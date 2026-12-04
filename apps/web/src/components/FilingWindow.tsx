@@ -296,7 +296,8 @@ export default function FilingWindow({
         >
           <Dialog.Title className="text-base font-semibold [overflow-wrap:anywhere]">{title}</Dialog.Title>
           <Dialog.Description className="sr-only">{DESCRIPTION[purpose]}</Dialog.Description>
-          <div ref={box} className="flex min-h-0 flex-1 flex-col">
+          {/* The list under Or choose yourself shrinks to the room left, down to a floor; below it, on a very short screen, this scrolls instead, so nothing is drawn outside its box ("File… window: with three suggestions the Panel list spills over the window's bottom edge and Cancel", issue 2186). */}
+          <div ref={box} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             {purpose === 'file' && (
               <section>
                 <Heading>Suggested</Heading>
@@ -317,16 +318,17 @@ export default function FilingWindow({
                       data-suggestion
                       title={`${VERB[s.kind]} ${name}: ${s.reason} (Claude is ${SURE_WORD[s.sureness]})`}
                       onClick={() => takeSuggestion(s)}
-                      className={`${rowClass} items-center py-2.5 pl-3 ${i === 0 ? 'bg-accent-tint' : ''}`}
+                      className={`${rowClass} items-center pl-3 ${i === 0 ? 'bg-accent-tint' : ''}`}
                     >
-                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="truncate">
+                      {/* One line: the way and name, then the place fainter. The place is cut short first (it shrinks far faster), then the name. */}
+                      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                        <span className="min-w-0 truncate">
                           <span className="text-ink-soft">{VERB[s.kind]} </span>
                           {name}
                           {category ? <span className="text-ink-soft"> · under {category}</span> : null}
                         </span>
-                        <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-faint">
-                          <span>in</span>
+                        <span style={{ flexShrink: 1000 }} className="flex min-w-0 items-center gap-1.5 text-xs text-ink-faint">
+                          <span className="shrink-0">in</span>
                           <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: data?.workspace.color }} />
                           <span className="truncate">{[data?.workspace.name ?? '', ...path].join(' ▸ ')}</span>
                         </span>
@@ -339,10 +341,10 @@ export default function FilingWindow({
               </section>
             )}
 
-            <section className={purpose === 'file' ? 'mt-3 flex min-h-0 flex-1 flex-col border-t border-shade/10 pt-3' : 'flex min-h-0 flex-1 flex-col pt-1'}>
+            <section className={purpose === 'file' ? 'mt-3 flex min-h-[20rem] flex-1 flex-col border-t border-shade/10 pt-3' : 'flex min-h-[20rem] flex-1 flex-col pt-1'}>
               {purpose === 'file' && <Heading>Or choose yourself</Heading>}
               {/* Folder tabs: the open one filled, with an accent bar along its top, joined to the panel below; the others sit back in grey. */}
-              <div role="tablist" aria-label="Where it goes" onKeyDown={onTabKey} className="relative z-[1] mt-5 flex gap-1 overflow-x-auto overflow-y-hidden text-sm">
+              <div role="tablist" aria-label="Where it goes" onKeyDown={onTabKey} className="relative z-[1] mt-3 flex gap-1 overflow-x-auto overflow-y-hidden text-sm">
                 {ways.map((way) => (
                   <button
                     key={way}
@@ -378,7 +380,7 @@ export default function FilingWindow({
                   </label>
                 )}
                 {/* The search and the list sit together in a well, apart from the explanation and the choice above them. */}
-                <div className="mt-4 flex min-h-0 flex-1 flex-col rounded-lg border border-shade/10 bg-shade/5 p-2">
+                <div className="mt-3 flex min-h-0 flex-1 flex-col rounded-lg border border-shade/10 bg-shade/5 p-2">
                   <input
                     id="filing-search"
                     type="search"
@@ -389,7 +391,7 @@ export default function FilingWindow({
                     aria-label={mode === 'panel' ? 'Find a panel or dashboard' : 'Find an item'}
                     className="w-full rounded-md border border-shade/15 bg-field px-3 py-2 text-sm placeholder:text-ink-faint focus:border-accent focus:outline-none"
                   />
-                  <div className="mt-2 min-h-[8rem] flex-1 overflow-y-auto pb-1 [scrollbar-width:thin]">
+                  <div className="mt-2 min-h-0 flex-1 overflow-y-auto pb-1 [scrollbar-width:thin]">
                     {cannotMerge && <p className="px-2 py-3 text-sm text-ink-faint">A note that finishes from a source cannot be merged.</p>}
                     {!cannotMerge && shownGroups.length === 0 && (
                       <p className="px-2 py-3 text-sm text-ink-faint">{q ? `Nothing matches “${query}”` : 'Nothing here yet'}</p>
