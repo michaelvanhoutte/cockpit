@@ -3061,7 +3061,7 @@ function whereAddressesSitAmong(
   placed: readonly { id: string; sitsOn: { panelId: string }[]; since: string }[],
 ): { addresses: AddressSeen[]; companies: CompanySeen[] } {
   const held = db.select({ addresses: items.addresses }).from(items).where(and(eq(items.tenantId, tenantId), eq(items.id, noteId))).get()?.addresses ?? [];
-  // Yours are left out as they are now, before the cut and the company parts, so an address kept before a mailbox was connected stops counting (issue 2169).
+  // Yours are left out as they are now, before the cut and the company parts, and from the notes counted below, so an address kept before a mailbox was connected stops counting (issue 2169).
   const yours = held.length === 0 ? null : addressesOfYours(db, tenantId);
   const own = yours === null ? held : held.filter((address) => !yours.has(address));
   if (own.length === 0 || placed.length === 0) return whereAddressesSit(own, []);
@@ -3103,7 +3103,9 @@ function whereAddressesSitAmong(
       .where(and(eq(items.tenantId, tenantId), inArray(items.id, ids), isNull(items.deletedAt), isNotNull(items.addresses)))
       .all()) {
       const held = countsFor.get(row.id)!;
-      if (row.addresses && row.addresses.length > 0) counted.push({ addresses: row.addresses, panelIds: [...held.panelIds], since: held.since });
+      // Yours are left out of what is counted too, so an older note holding only your own address decides nothing (issue 2169).
+      const theirs = (row.addresses ?? []).filter((address) => !yours!.has(address));
+      if (theirs.length > 0) counted.push({ addresses: theirs, panelIds: [...held.panelIds], since: held.since });
     }
   }
   return whereAddressesSit(own, counted);

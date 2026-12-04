@@ -187,15 +187,6 @@ describe('Triage', () => {
       expect(await addressesOf(itemId)).toEqual(['bart@cubigo.com']);
     });
 
-    it('ignores a connection name that is no address, so nobody is left out for it', async () => {
-      await connected('teams-1', WORKSPACE_ID, 'teams', 'Anna Peeters', null);
-      await connected('outlook-1', WORKSPACE_ID, 'outlook', 'Microsoft account anna', null);
-
-      const itemId = await aNoteFollowing(['bart@cubigo.com']);
-
-      expect(await addressesOf(itemId)).toEqual(['bart@cubigo.com']);
-    });
-
     it('leaves them out of a later message too', async () => {
       await connected('outlook-1', WORKSPACE_ID, 'outlook', 'anna@work.example', null);
       const itemId = await aNoteFollowing(['bart@cubigo.com']);

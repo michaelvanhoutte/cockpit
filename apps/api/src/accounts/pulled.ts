@@ -401,7 +401,15 @@ export function filePulledItem(
       // is the same Item, which starts following it here (issue 1705).
       const outcomes = item.names ? recordNames(db, accountName, holds, link, item.names, item.followed, at, forms) : [];
       followTheConversation(db, accountName, holds, link.itemId, item, ids.followCommandId, at);
-      gainAddresses(db, accountName, link.itemId, addressesToCarry(item.addresses));
+      // Not on a finished or dismissed Item, which is changed in nothing; a reopen follows this call, so an Item it reopens gains them at the next read.
+      const standing = db
+        .select({ completedAt: items.completedAt, deletedAt: items.deletedAt })
+        .from(items)
+        .where(and(eq(items.tenantId, accountName), eq(items.id, link.itemId)))
+        .get();
+      if (standing && standing.completedAt === null && standing.deletedAt === null) {
+        gainAddresses(db, accountName, link.itemId, addressesToCarry(item.addresses));
+      }
       return { answer: 'already-known', named: namedOn(link.itemId, outcomes) };
     }
     // A mark on a conversation an open Item follows already - one Email… made
