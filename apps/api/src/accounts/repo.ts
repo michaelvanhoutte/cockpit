@@ -3584,18 +3584,13 @@ export function liveClaudeStart(db: AccountDb, tenantId: string, startId: string
 
 /** The live start of this name (however it is cased) opening in this destination, or undefined: names are one per destination. */
 export function liveClaudeStartNamed(db: AccountDb | InTheStore, tenantId: string, label: string, destination: ClaudeDestination) {
+  // Compared here, not in SQL, whose `lower()` folds ASCII only: a label that starts with "É" must match itself.
   return db
-    .select({ id: claudeStarts.id })
+    .select({ id: claudeStarts.id, label: claudeStarts.label })
     .from(claudeStarts)
-    .where(
-      and(
-        eq(claudeStarts.tenantId, tenantId),
-        eq(sql`lower(${claudeStarts.label})`, label.toLowerCase()),
-        eq(claudeStarts.destination, destination),
-        isNull(claudeStarts.deletedAt),
-      ),
-    )
-    .get();
+    .where(and(eq(claudeStarts.tenantId, tenantId), eq(claudeStarts.destination, destination), isNull(claudeStarts.deletedAt)))
+    .all()
+    .find((one) => one.label.toLowerCase() === label.toLowerCase());
 }
 
 /**

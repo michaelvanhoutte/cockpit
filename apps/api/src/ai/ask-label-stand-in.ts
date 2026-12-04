@@ -1,3 +1,4 @@
+import { isAskLabel } from '@cockpit/shared';
 import type { AskToLabel } from './prompts/label-an-ask.v1.js';
 import type { AskLabelled } from './ask-label.js';
 
@@ -27,5 +28,7 @@ export function standInLabel(ask: AskToLabel): AskLabelled {
   const word = ask.line.match(/[\p{L}\p{N}]+/u)?.[0];
   const label = named ?? (word ? word[0]!.toUpperCase() + word.slice(1).toLowerCase() : undefined);
   if (!label) return { discarded: 'the stand-in found no word' };
+  // Held to what a real answer is, so a start the stand-in names is one the save accepts.
+  if (!isAskLabel(label)) return { discarded: 'the stand-in word was not a label' };
   return { label: ask.labels.find((one) => one.toLowerCase() === label.toLowerCase()) ?? label };
 }

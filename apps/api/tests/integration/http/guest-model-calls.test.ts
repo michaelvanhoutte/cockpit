@@ -8,7 +8,7 @@ import { GUEST_MODEL_CALLS_PER_DAY } from '../../../src/accounts/call-window.js'
 import { GUEST_CALLS_SPENT } from '../../../src/jobs/guest-model-calls.js';
 import youtube from '../../recordings/media/youtube-short.json';
 import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inStoreAsItIs, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
-import { A_READING, asked, isACleanUp, isASuggestion, restating, rewriting, splitting, theModelIs } from './note-cleanup.support.js';
+import { A_READING, asked, isACleanUp, isASuggestion, labelling, restating, rewriting, splitting, theModelIs } from './note-cleanup.support.js';
 
 /**
  * Integration level, through the real Worker: the shared guest demo spends the
@@ -193,7 +193,7 @@ async function spend(calls: number): Promise<void> {
 }
 
 /** Every request the model was sent for a note, a proposal or a split: what the day should have counted. */
-const modelWasAskedFor = () => asked.length + restating.asked.length + splitting.asked.length + pageCalls.length;
+const modelWasAskedFor = () => asked.length + restating.asked.length + splitting.asked.length + labelling.asked.length + pageCalls.length;
 
 beforeEach(async () => {
   // Only the date is faked, so the Worker reads the same UTC day the cases spend on.
@@ -208,7 +208,9 @@ beforeEach(async () => {
   reachedTheModel = 0;
   overloaded = 0;
   reachedWorkersAi = 0;
-  for (const kept of [asked, restating.asked, splitting.asked, rewriting.asked]) kept.length = 0;
+  for (const kept of [asked, restating.asked, splitting.asked, rewriting.asked, labelling.asked]) kept.length = 0;
+  labelling.answer = { label: 'Scope' };
+  labelling.fails = false;
   restating.answer = { language: 'English', restated: 'Call Jan about the invoice, not before 10.' };
   restating.fails = false;
   splitting.answer = { language: 'English', items: [] };
@@ -583,6 +585,34 @@ Video by My First Million on YouTube`);
       expect(rewriting.asked).toEqual([]);
       expect((await itemOf(itemId)).description).toBe(WORDS);
       expect(await whatCockpitChangedSaysOf(itemId)).toContainEqual({ status: 'left-as-is', message: `not rewritten: ${GUEST_CALLS_SPENT}` });
+      expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
+    });
+  });
+
+  describe('naming what a send asked is one of the guest’s day’s calls, and none once the day is spent', () => {
+    /** The guest sends an Item with a line typed above its words, then the offer is asked for. */
+    async function sendAndAskForTheOffer(): Promise<Response> {
+      const itemId = (await snapshot()).items[0]!.id;
+      const runId = nextId();
+      await postChange('send_item_to_claude', { workspaceId: WORKSPACE, itemId, runId, destination: 'code', folder: '', typedLine: 'scope this feature:' });
+      return SELF.fetch(`http://cockpit.test/v1/workspaces/${WORKSPACE}/claude-runs/${runId}/offer`, { method: 'POST', headers: { cookie } });
+    }
+
+    it('names the ask with one of the day\'s calls', async () => {
+      const answer = await sendAndAskForTheOffer();
+
+      expect(answer.status).toBe(200);
+      expect(labelling.asked).toHaveLength(1);
+      expect(await spentToday()).toBe(1);
+    });
+
+    it('asks the model nothing and offers nothing once the day\'s calls are spent', async () => {
+      await spend(GUEST_MODEL_CALLS_PER_DAY);
+
+      const answer = await sendAndAskForTheOffer();
+
+      expect(await answer.json()).toEqual({ offer: null });
+      expect(labelling.asked).toEqual([]);
       expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
     });
   });

@@ -2827,7 +2827,7 @@ export const agentRuns = sqliteTable(
  * - **`line` never begins with `/`** (a CHECK), since Claude's app turns a leading
  *   `/` into `／` in a prompt sent by link.
  * - **`folder` is the repository the start opens in**, NULL until a session
- *   reports where it works (issue 2146); nothing writes it yet.
+ *   reports where it works ("Send to Claude: every send asks for a folder path: open a start in the repository its last session reported", issue 2146); nothing writes it yet.
  * - **No index beyond the key**: an account's starts are read whole, tens of rows.
  *   `deleted_at` is a tombstone, unread until a start can be removed.
  */

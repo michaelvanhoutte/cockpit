@@ -499,6 +499,37 @@ describe('Agents', () => {
       expect((await prompt()).value.startsWith('scope this:')).toBe(false);
     });
 
+    it('stays on Cowork when the start the Item was last sent with there is turned off', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Write mail', 'cowork'), START('2', 'Scope', 'code')];
+      held.lastSend = { startId: held.starts[0]!.id };
+      showWindow();
+      await prompt();
+
+      await user.click(toggle('Write mail'));
+
+      expect(screen.getByRole('radio', { name: 'Cowork' })).toBeChecked();
+      expect(toggle('Write mail')).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: 'Open in Cowork ↗' })).toBeEnabled();
+    });
+
+    it('does not turn the Item’s last start on by itself when the destination pressed before the plan answered is pressed back', async () => {
+      const user = userEvent.setup();
+      held.starts = [START('1', 'Write mail', 'cowork')];
+      held.lastSend = { startId: held.starts[0]!.id };
+      let answer: (response: Response) => void = () => undefined;
+      held.plan = () => new Promise<Response>((resolve) => (answer = resolve));
+      showWindow();
+      await user.click(screen.getByRole('radio', { name: 'Code' }));
+      answer(new Response(JSON.stringify(planBody(null))));
+      await prompt();
+
+      await user.click(screen.getByRole('radio', { name: 'Cowork' }));
+
+      expect(toggle('Write mail')).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: 'Open in Cowork ↗' })).toBeEnabled();
+    });
+
     it('opens with none on where the Item’s latest send used none, though the account has starts', async () => {
       held.starts = [START('1', 'Scope')];
       held.lastSend = { startId: null };

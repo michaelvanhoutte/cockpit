@@ -197,6 +197,8 @@ export function SendToClaudeWindow({
   const choose = (next: string) => {
     const chosen = starts.find((one) => one.id === next) ?? null;
     setPicked(next);
+    // Where the window opened on the start's destination, turning the start off keeps that destination rather than falling back to Code.
+    if (destinationSet === null) setDestination(destination);
     if (edited !== null) setEdited(withStart(edited, promptPartsOf(promptItem), start?.line ?? null, chosen?.line ?? null));
   };
 
@@ -330,6 +332,8 @@ export function SendToClaudeWindow({
                     onClick={() => {
                       // A start saved for the other destination turns off: it would open where it was not saved.
                       if (start && start.destination !== one) choose('');
+                      // The Item's last start, hidden while the other destination was set, does not turn itself on as the destination changes back.
+                      else if (!start && wanted) setPicked('');
                       setDestination(one);
                     }}
                     className={`rounded px-3 py-1 text-sm ${destination === one ? 'bg-accent text-on-accent' : 'text-ink-soft hover:bg-accent-tint'}`}
