@@ -727,11 +727,11 @@ test.describe('Item editing', () => {
       await expect(window.getByRole('button', { name: '+ New section' })).toBeVisible();
       // The wheel moves the text: the scroll lock of the form's own dialog must
       // not cancel it for the dialog opened on top.
-      const secondInterview = window.getByRole('heading', { name: '21 Nov 2026 · Second interview' });
-      await expect(secondInterview).not.toBeInViewport();
-      await window.getByRole('heading', { name: '23 Nov 2026' }).hover();
+      const firstHeading = window.getByRole('heading', { name: '23 Nov 2026' });
+      await expect(firstHeading).toBeInViewport();
+      await firstHeading.hover();
       await page.mouse.wheel(0, 800);
-      await expect(secondInterview).toBeInViewport();
+      await expect(firstHeading).not.toBeInViewport();
       await window.getByRole('button', { name: '+ New section' }).click();
       await page.keyboard.type('Typed while expanded');
       await window.getByRole('button', { name: /Back to form/ }).click();
