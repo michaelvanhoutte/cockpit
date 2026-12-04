@@ -2770,10 +2770,22 @@ export const agentRuns = sqliteTable(
     stage: text('stage'),
     resultUrl: text('result_url'),
     note: text('note'),
+    /**
+     * Claude's own id for the conversation (`CLAUDE_CODE_SESSION_ID`), written
+     * by the first report, *On it*, and what every later report finds its Run
+     * by ("Send to Claude: a finished or dropped task never reaches the Item",
+     * issue 2142). Not unique: a conversation that reports again for another
+     * Item finds its newest open Run.
+     */
+    conversationId: text('conversation_id'),
+    /** When Claude last reported on this Run; *No word from Claude since* counts from it, or from `started_at` before the first. */
+    lastReportAt: text('last_report_at'),
   },
   (t) => [
     uniqueIndex('agent_runs_one_open_per_item').on(t.itemId).where(sql`${t.endedAt} IS NULL`),
     index('agent_runs_tenant_workspace_open').on(t.tenantId, t.workspaceId, t.endedAt),
+    index('agent_runs_tenant_conversation').on(t.tenantId, t.conversationId).where(sql`${t.conversationId} IS NOT NULL`),
+    check('agent_runs_last_report_at_is_timestamp', isTimestamp('last_report_at')),
     check('agent_runs_status_is_known', oneOf('status', AGENT_RUN_STATUSES)),
     check('agent_runs_destination_is_known', oneOf('destination', CLAUDE_DESTINATIONS)),
     check('agent_runs_started_at_is_timestamp', isTimestamp('started_at')),

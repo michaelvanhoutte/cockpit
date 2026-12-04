@@ -363,17 +363,26 @@ async function reportRun(
       issuedAt: new Date().toISOString(),
       // Replaced by the Run's own Workspace where it is written.
       workspaceId: ACCOUNT_WIDE,
-      runId: read.runId,
+      ...(read.runId ? { runId: read.runId } : {}),
+      ...(read.conversationId ? { conversationId: read.conversationId } : {}),
       stage: read.stage,
+      ...(read.outcome ? { outcome: read.outcome } : {}),
+      ...(read.ending ? { ending: read.ending } : {}),
       ...(read.sessionUrl ? { sessionUrl: read.sessionUrl } : {}),
       ...(read.resultUrl ? { resultUrl: read.resultUrl } : {}),
       ...(read.note ? { note: read.note } : {}),
     });
   } catch (error) {
     if (error instanceof NotFoundInAccountError) {
-      return { refusal: 'There is no open run with that id. It may have ended, or the id may be wrong; check the prompt.' };
+      // A later report names the conversation alone, so it is the conversation that is unknown or ended.
+      return {
+        refusal: read.runId
+          ? 'There is no open run with that id. It may have ended, or the id may be wrong; check the prompt.'
+          : 'Cockpit knows no run for this conversation. It may have ended; the first report names run as well as session.',
+      };
     }
-    if (error instanceof RefusedByAccountError) return { refusal: error.message };
+    // A refusal the report earned, in words Claude can act on: the kinds of Done to pick from, or what a Needs you lacks.
+    if (error instanceof RefusedByAccountError || error instanceof ConflictInAccountError) return { refusal: error.message };
     throw error;
   }
   return { reply: 'Reported. Cockpit now shows this on the item.' };

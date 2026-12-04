@@ -248,6 +248,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     FILING_DECISIONS_HOW,
     ITEM_COLOUR,
     ITEM_ADDRESSES,
+    AGENT_RUNS_CONVERSATION,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3370,6 +3371,40 @@ const ITEM_COLOUR: Change = {
 const ITEM_ADDRESSES: Change = {
   name: '0140-item-addresses',
   statements: [{ sql: 'ALTER TABLE `items` ADD COLUMN `addresses` text' }],
+};
+
+/**
+ * What lets a report find its Run by Claude's conversation id ("Send to Claude:
+ * a finished or dropped task never reaches the Item", issue 2142, a child of
+ * issue 2109): `agent_runs.conversation_id` and `last_report_at`, and the index
+ * a report reads the Run through. `schema.ts` says what each carries. Expand
+ * only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: two `ADD COLUMN`s,
+ *   nullable with no default, and an index; no statement reads or writes a row.
+ *   Every run already there reads as one that has not reported by conversation.
+ * - **Rows the new rule rejects:** none; each existing row holds NULL, which the
+ *   check allows, and a partial index leaves them out.
+ * - **If it stops halfway, or runs twice:** the statements and the record that
+ *   they ran commit in one transaction, so a failure leaves none of them and the
+ *   change is retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release names its columns on
+ *   insert and never reads these, and finds a Run by its id; a session that
+ *   reports by conversation alone is refused until the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const AGENT_RUNS_CONVERSATION: Change = {
+  name: '0141-agent-runs-conversation',
+  statements: [
+    { sql: 'ALTER TABLE `agent_runs` ADD COLUMN `conversation_id` text' },
+    {
+      sql: `ALTER TABLE \`agent_runs\` ADD COLUMN \`last_report_at\` text CONSTRAINT "agent_runs_last_report_at_is_timestamp" CHECK(last_report_at IS NULL OR (datetime(last_report_at) IS NOT NULL AND substr(last_report_at, 11, 1) = 'T' AND substr(last_report_at, -1) = 'Z' AND length(last_report_at) >= 20 AND date(last_report_at) = substr(last_report_at, 1, 10)))`,
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `agent_runs_tenant_conversation` ON `agent_runs` (`tenant_id`,`conversation_id`) WHERE `conversation_id` IS NOT NULL',
+    },
+  ],
 };
 
 /** What Combine put before the first Item's title until "Faithful text" (issue 2042) stopped writing it. */

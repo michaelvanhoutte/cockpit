@@ -4011,6 +4011,48 @@ describe('Triage', () => {
   });
 
   /**
+   * "Send to Claude: a finished or dropped task never reaches the Item" (issue
+   * 2142): an account from before it gains the conversation id and last report
+   * of its runs, and the index a report reads through. Every run it already had
+   * reads as one that has not reported by conversation.
+   */
+  describe('every run an account already had reads as having reported nothing by conversation', () => {
+    const AGENT_RUNS_CONVERSATION = '0141-agent-runs-conversation';
+    const runsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM agent_runs ORDER BY id').toArray());
+
+    it('adds the columns and the index, leaves every run as it was, and holds nothing in them', async () => {
+      const name = 'aged-store-before-agent-runs-conversation';
+      await agedTo(name, justBefore(AGENT_RUNS_CONVERSATION));
+      await fillWithWhatIsAlreadyThere(name);
+      await inStoreAsItIs(name, (sql) =>
+        sql.exec(
+          `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at, destination, stage)
+           VALUES ('run-before', ?, 'ws-before', 'it-before', '', 'working', ?, 'code', 'on_it')`,
+          name,
+          AT,
+        ),
+      );
+      const before = await runsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await runsIn(name);
+      expect(after.map((row) => [row.conversation_id, row.last_report_at])).toEqual(before.map(() => [null, null]));
+      expect(after.map(({ conversation_id: _conversation, last_report_at: _at, ...row }) => row)).toEqual(before);
+      const index = await inStoreAsItIs(name, (sql) =>
+        sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'agent_runs_tenant_conversation'").toArray(),
+      );
+      expect(index).toHaveLength(1);
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await runsIn(name)).toEqual(after);
+    });
+  });
+
+  /**
    * "Board view: a Panel can only be a list" (issue 1896): an account from
    * before it gains a column on its Panels, and every Panel it already had is
    * drawn as the list it was.

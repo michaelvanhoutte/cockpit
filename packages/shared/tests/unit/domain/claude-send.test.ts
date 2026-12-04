@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  claudeDesktopSessionLink,
   claudeLinkFor,
   claudeResultLink,
   claudeSessionLink,
@@ -165,8 +166,22 @@ describe('Agents', () => {
       { situation: 'a host that only ends the same way', link: 'https://notclaude.ai/x', kept: false },
       { situation: 'credentials in front of claude.ai', link: 'https://claude.ai@evil.example/x', kept: false },
       { situation: 'plain http', link: 'http://claude.ai/code/1', kept: false },
+      { situation: 'the desktop app’s own address for a session', link: 'claude://claude.ai/epitaxy/local_0f3a-91', kept: true },
+      { situation: 'a desktop address whose id is not local_ and an id', link: 'claude://claude.ai/epitaxy/session_01', kept: false },
+      { situation: 'a desktop address that goes on past the id', link: 'claude://claude.ai/epitaxy/local_01/../x', kept: false },
+      { situation: 'the desktop app’s address for something else', link: 'claude://code/new?q=hello', kept: false },
     ])('session link: $situation', ({ link, kept }) => {
       expect(claudeSessionLink(link) !== null).toBe(kept);
+    });
+
+    it.each([
+      { situation: 'local_ and an id', desktop: 'local_8d2c-41ab', opens: 'claude://claude.ai/epitaxy/local_8d2c-41ab' },
+      { situation: 'an id with no local_', desktop: '8d2c-41ab', opens: null },
+      { situation: 'local_ alone', desktop: 'local_', opens: null },
+      { situation: 'an id carrying a path', desktop: 'local_1/../../x', opens: null },
+      { situation: 'nothing', desktop: undefined, opens: null },
+    ])('desktop session link: $situation', ({ desktop, opens }) => {
+      expect(claudeDesktopSessionLink(desktop)).toBe(opens);
     });
 
     it.each([

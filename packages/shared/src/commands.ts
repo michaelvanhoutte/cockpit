@@ -30,16 +30,13 @@ import { CHILDREN_ADDED_AT_ONCE } from './domain/item-children.js';
 import type { boardCommandSchemas } from './commands-board.js';
 import type { stageCommandSchemas } from './commands-stages.js';
 import type { combineCommandSchemas } from './commands-combine.js';
+import type { reportCommandSchemas, reportClaudeRunSchema } from './commands-report.js';
 import type { splitCommandSchemas } from './commands-split.js';
 import type { storyCommandSchemas } from './commands-story.js';
 import {
   CLAUDE_PROMPT_LIMIT,
-  CLAUDE_REPORTED_STAGES,
-  REPORT_NOTE_LIMIT,
   claudeDestinationSchema,
   claudeFolderSchema,
-  claudeResultLink,
-  claudeSessionLink,
 } from './domain/claude-send.js';
 import { dueInDaysSchema, ownAliasSchema } from './domain/source-account.js';
 import { emailLocalPartSchema } from './domain/email-address.js';
@@ -848,26 +845,8 @@ export function reportSaysWhatItNeeds(report: { stage: string; note?: string | u
 }
 
 /**
- * report_claude_run — Cowork or Claude Code saying how a Run it was sent
- * stands ("Follow on the row what Claude reports back", issue 1160). Sent by
- * the MCP tool alone, never posted as JSON: the Run's own Workspace is found
- * from the Run, so `workspaceId` here is not read. Only the stage, the two
- * links and the note change, and a link that is not safe to open is refused
- * (`claudeSessionLink`, `claudeResultLink`).
+ * report_claude_run (`reportClaudeRunSchema`, `commands-report.ts`) is kept in an entry point of its own: only the API reads it.
  */
-export const reportClaudeRunSchema = commandEnvelopeSchema.extend({
-  runId: z.uuid(),
-  stage: z.enum(CLAUDE_REPORTED_STAGES),
-  sessionUrl: z
-    .string()
-    .refine((value) => claudeSessionLink(value) !== null)
-    .optional(),
-  resultUrl: z
-    .string()
-    .refine((value) => claudeResultLink(value) !== null)
-    .optional(),
-  note: z.string().max(REPORT_NOTE_LIMIT).optional(),
-}).refine(reportSaysWhatItNeeds, { message: NEEDS_YOU_WITHOUT_A_QUESTION, path: ['note'] });
 export type ReportClaudeRunCommand = z.infer<typeof reportClaudeRunSchema>;
 
 /**
@@ -1652,7 +1631,6 @@ export const commandSchemas = {
   stop_waiting: stopWaitingSchema,
   stop_following: stopFollowingSchema,
   send_item_to_claude: sendItemToClaudeSchema,
-  report_claude_run: reportClaudeRunSchema,
   end_claude_run: endClaudeRunSchema,
   finish_agent_run: finishAgentRunSchema,
   set_dismissed: setDismissedSchema,
@@ -1706,6 +1684,7 @@ type Registered = Omit<typeof commandSchemas, keyof typeof boardCommandSchemas> 
   typeof combineCommandSchemas &
   typeof storyCommandSchemas &
   typeof splitCommandSchemas &
+  typeof reportCommandSchemas &
   typeof boardCommandSchemas &
   typeof stageCommandSchemas;
 export type CommandName = keyof Registered;

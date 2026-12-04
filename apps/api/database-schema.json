@@ -1503,6 +1503,24 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "note"
+            },
+            {
+              "name": "conversation_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "conversationId"
+            },
+            {
+              "name": "last_report_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "lastReportAt"
             }
           ],
           "indexes": [
@@ -1513,6 +1531,15 @@
                 "item_id"
               ],
               "where": "`ended_at` IS NULL"
+            },
+            {
+              "name": "agent_runs_tenant_conversation",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "conversation_id"
+              ],
+              "where": "`conversation_id` IS NOT NULL"
             },
             {
               "name": "agent_runs_tenant_workspace_open",

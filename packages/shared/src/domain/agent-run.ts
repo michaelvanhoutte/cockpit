@@ -60,6 +60,8 @@ export const agentRunSchema = z.object({
   resultUrl: z.string().nullable().optional(),
   /** What Claude said with its last report: the answer, or the question it needs answered (issue 1160). */
   note: z.string().nullable().optional(),
+  /** When Claude last reported on a Run it was sent, which *No word from Claude since* counts from; null until it does (issue 2142). */
+  lastReportAt: z.iso.datetime().nullable().optional(),
 });
 export type AgentRun = z.infer<typeof agentRunSchema>;
 
