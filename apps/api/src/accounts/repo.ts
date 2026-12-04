@@ -3662,6 +3662,93 @@ export function liveClaudeStarts(db: AccountDb, tenantId: string): ClaudeStart[]
   return starts.map((start) => ({ ...start, uses: used.get(start.id) ?? 0 }));
 }
 
+/** The sends of a start that Cockpit's pick reads as its examples: the Items of its latest sends. */
+export const START_EXAMPLES_READ = 8;
+
+/** A start's example for the pick: the Item it was used on, by its title, and the Panels that Item is filed on. */
+export interface StartExample {
+  title: string;
+  panels: string[];
+}
+
+/**
+ * The Items each of these starts was last used on, for Cockpit's pick ("Send to
+ * Claude: a saved start has to be switched on by hand on every Item…", issue 2145):
+ * **the eight latest sends of each, read through `agent_runs_tenant_start_started`**,
+ * so the read is bounded by the starts and never by the account's history. The Item
+ * being sent is left out (its own sends are not examples of what it is), and so is
+ * an Item that was deleted. An Item sent twice with a start is one example, its
+ * latest. Each example carries the names of the live Panels its Item is filed on.
+ */
+export function startExamples(db: AccountDb, tenantId: string, startIds: readonly string[], exceptItemId: string): Map<string, StartExample[]> {
+  const latest = new Map<string, { itemId: string; title: string }[]>();
+  for (const startId of startIds) {
+    const seen = new Set<string>();
+    latest.set(
+      startId,
+      startExamplesQuery(db, tenantId, startId, exceptItemId)
+        .all()
+        .filter((row) => !seen.has(row.itemId) && seen.add(row.itemId)),
+    );
+  }
+  const itemIds = [...new Set([...latest.values()].flat().map((row) => row.itemId))];
+  const panelsOf = new Map<string, string[]>(itemIds.map((id) => [id, []]));
+  if (itemIds.length > 0) {
+    const rows = db.all<{ item_id: string; name: string }>(
+      sql`SELECT f.item_id AS item_id, p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
+           WHERE f.tenant_id = ${tenantId} AND f.item_id IN (${sql.join(itemIds.map((id) => sql`${id}`), sql`, `)}) AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
+           ORDER BY p.name`,
+    );
+    for (const row of rows) panelsOf.get(row.item_id)?.push(row.name);
+  }
+  return new Map([...latest].map(([startId, rows]) => [startId, rows.map((row) => ({ title: row.title, panels: panelsOf.get(row.itemId) ?? [] }))]));
+}
+
+/** The query `startExamples` reads one start's latest sends with, on its own so a test can read its plan. */
+export function startExamplesQuery(db: AccountDb, tenantId: string, startId: string, exceptItemId: string) {
+  return db
+    .select({ itemId: agentRuns.itemId, title: items.title })
+    .from(agentRuns)
+    .innerJoin(items, eq(items.id, agentRuns.itemId))
+    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.startId, startId), ne(agentRuns.itemId, exceptItemId), isNull(items.deletedAt)))
+    .orderBy(desc(agentRuns.startedAt))
+    .limit(START_EXAMPLES_READ);
+}
+
+/** The names of the live Panels an Item is filed on, for the pick: what sort of Item this is. */
+export function panelNamesOfItem(db: AccountDb, tenantId: string, itemId: string): string[] {
+  return db
+    .all<{ name: string }>(
+      sql`SELECT p.name AS name FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
+           WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId} AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
+           ORDER BY p.name`,
+    )
+    .map((row) => row.name);
+}
+
+/**
+ * Records that these sends used a start, those that used none only: the start's first examples are the two sends that made it.
+ * **Only a send that opened where the start opens**: an earlier send of the same ask to the other destination is not an example
+ * of a start that opens elsewhere.
+ */
+export function useStartOnSends(db: InTheStore, tenantId: string, runIds: readonly string[], startId: string, destination: ClaudeDestination): void {
+  if (runIds.length === 0) return;
+  db.update(agentRuns)
+    .set({ startId })
+    .where(and(eq(agentRuns.tenantId, tenantId), inArray(agentRuns.id, [...runIds]), isNull(agentRuns.startId), eq(agentRuns.destination, destination)))
+    .run();
+}
+
+/** Replaces a live start's line; how many starts changed (none where it is not live or already says it). */
+export function changeStartLine(db: InTheStore, tenantId: string, startId: string, line: string, at: string): number {
+  return db
+    .update(claudeStarts)
+    .set({ line, updatedAt: at })
+    .where(and(eq(claudeStarts.tenantId, tenantId), eq(claudeStarts.id, startId), isNull(claudeStarts.deletedAt), ne(claudeStarts.line, line)))
+    .returning({ id: claudeStarts.id })
+    .all().length;
+}
+
 /** One live start by its id, or undefined. */
 export function liveClaudeStart(db: AccountDb, tenantId: string, startId: string) {
   return db
@@ -3698,7 +3785,8 @@ export function latestSendOfItemQuery(db: AccountDb, tenantId: string, itemId: s
   return db
     .select({ startId: agentRuns.startId })
     .from(agentRuns)
-    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.itemId, itemId)))
+    // A run of the retired Agents has no destination and was no send to Claude: it does not make the Item "sent", which Cockpit's pick reads.
+    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.itemId, itemId), isNotNull(agentRuns.destination)))
     .orderBy(desc(agentRuns.startedAt))
     .limit(1);
 }

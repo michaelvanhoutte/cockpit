@@ -4096,6 +4096,44 @@ describe('Triage', () => {
   });
 
   /**
+   * "Send to Claude: a saved start has to be switched on by hand on every Item…" (issue 2145): an account from before it gains the
+   * index a start's latest sends are read through, and nothing else. Every run it already had is as it was.
+   */
+  describe('every run an account already had is as it was once a start’s sends have an index', () => {
+    const AGENT_RUNS_START_STARTED = '0143-agent-runs-start-started';
+    const runsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM agent_runs ORDER BY id').toArray());
+
+    it('adds the index, leaves every run as it was, and applies once', async () => {
+      const name = 'aged-store-before-agent-runs-start-started';
+      await agedTo(name, justBefore(AGENT_RUNS_START_STARTED));
+      await fillWithWhatIsAlreadyThere(name);
+      await inStoreAsItIs(name, (sql) =>
+        sql.exec(
+          `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at, destination, stage, start_id)
+           VALUES ('run-before-start-index', ?, 'ws-before', 'it-before', '', 'working', ?, 'code', 'on_it', 'start-before')`,
+          name,
+          AT,
+        ),
+      );
+      const before = await runsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+      const indexes = () =>
+        inStoreAsItIs(name, (sql) => sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'agent_runs_tenant_start_started'").toArray());
+      expect(await indexes()).toHaveLength(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      expect(await indexes()).toHaveLength(1);
+      expect(await runsIn(name)).toEqual(before);
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await runsIn(name)).toEqual(before);
+    });
+  });
+
+  /**
    * "Board view: a Panel can only be a list" (issue 1896): an account from
    * before it gains a column on its Panels, and every Panel it already had is
    * drawn as the list it was.

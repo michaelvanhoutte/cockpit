@@ -210,7 +210,7 @@ test.describe('Agents', () => {
      * (`RESTATE_STAND_IN`), which restates an Item as its own words with a mark that it did.
      * The request that carries them is held for a moment at the network boundary, as a slow
      * model would hold it, so the wait can be seen. That the real model restates without adding
-     * anything is the contract tier's (apps/api/tests/contract/restate-an-item.v1.test.ts); what
+     * anything is the contract tier's (apps/api/tests/contract/restate-an-item.v2.test.ts); what
      * the request answers where Claude cannot be asked is
      * apps/api/tests/integration/http/send-plan.test.ts's.
      */
@@ -254,14 +254,14 @@ test.describe('Agents', () => {
     });
   });
 
-  test.describe('a first line typed on two sends is offered as a start, and the window then turns it on', () => {
+  test.describe('a first line typed on two sends is offered as a start, and the window then turns it on by itself', () => {
     /**
      * The ask is named by the stand-in (`LABEL_STAND_IN`) on this stack, as the restated words are: a line
      * about scoping is *Scope*. That the real model gives two wordings of one ask one label is the contract
      * tier's (apps/api/tests/contract/label-an-ask.v1.test.ts); what the offer and its answers do to the
      * store is apps/api/tests/integration/http/claude-offer.test.ts's.
      */
-    test('asks after the second send, saves on Yes, and shows the start as a toggle that opens the prompt with it', async ({ page, isMobile }) => {
+    test('asks after the second send, saves on Yes, and opens the next Item with the start picked, its reason on hover', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone has no Send to Claude…');
       await openFirstWorkspace(page, isMobile);
       const first = uniqueTitle('Plan the garden');
@@ -291,19 +291,22 @@ test.describe('Agents', () => {
       await press(offer.getByRole('button', { name: 'Yes' }), isMobile);
       await expect(offer).toHaveCount(0);
 
-      // A third Item opens with the start as a toggle, off until it is turned on.
+      // A third Item, filed like the two the start was kept from, opens with the start picked by Cockpit: on, with why on hover.
       await press(itemRow(page, third).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Send to Claude…' }), isMobile);
       const review = page.getByRole('dialog', { name: `Send “${third}” to Claude` });
       const toggle = review.getByRole('button', { name: 'Scope', exact: true });
-      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-      await expect(review.getByRole('button', { name: 'Open in Code ↗' })).toBeEnabled();
-      await press(toggle, isMobile);
       await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await expect(toggle).toHaveAttribute('title', /^Picked by Cockpit: /);
       await expect(review.getByLabel('Prompt')).toHaveValue(/^run scoping on:\n\n/);
       await expect(review.getByRole('button', { name: 'Scope in Code ↗' })).toBeVisible();
+      // Clicking it takes the line out of the prompt, and it is no longer Cockpit's pick that is on once it is clicked back on.
       await press(toggle, isMobile);
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
       await expect(review.getByRole('button', { name: 'Open in Code ↗' })).toBeVisible();
+      await press(toggle, isMobile);
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await expect(toggle).not.toHaveAttribute('title', /.+/);
       await page.keyboard.press('Escape');
 
       for (const title of [first, second]) {

@@ -80,7 +80,7 @@ describe('Triage', () => {
 describe('Agents', () => {
   hasAKey();
 
-  it('restate-an-item.v1 answers with the item restated, not a discard', async () => {
+  it('restate-an-item.v2 answers with the item restated, not a discard', async () => {
     const answer = await asking.restateAnItem(
       { title: 'Mail the corrected invoice for September', description: 'The VAT number on the first one was wrong.' },
       A_CONTRACT_RUN,

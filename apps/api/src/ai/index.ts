@@ -8,7 +8,7 @@ import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompt
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
 import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
-import { buildRestateAnItem, RESTATE_LIMITS, type ItemToRestate } from './prompts/restate-an-item.v1.js';
+import { buildRestateAnItem, PICK_STARTS_OFFERED, RESTATE_LIMITS, type ItemToRestate, type StartToPick } from './prompts/restate-an-item.v2.js';
 import { buildDraftAReply, REPLY_LIMITS, type ReplyBrief } from './prompts/draft-a-reply.v1.js';
 import { buildMergeItems, type MergeBrief } from './prompts/merge-items.v1.js';
 import { readMergedText, type MergeWritten } from './merge-text.js';
@@ -31,7 +31,7 @@ export type { ChatRead, NoteTexts, PlaceRead, ProposalRead, ReadingCandidate } f
 export type { FilingsRead } from './filing-suggestions.js';
 export type { PageRead, PageSummary } from './page-summary.js';
 export type { FilingOffer, ItemOffered, NoteToFile, PanelOffered, SimilarNote } from './prompts/suggest-a-filing.v3.js';
-export type { ItemToRestate } from './prompts/restate-an-item.v1.js';
+export type { ItemToRestate, StartToPick } from './prompts/restate-an-item.v2.js';
 export type { ItemRestated } from './restated-item.js';
 export type { AskToLabel } from './prompts/label-an-ask.v1.js';
 export type { AskLabelled } from './ask-label.js';
@@ -52,7 +52,7 @@ export type { SplitProposed } from './split-cards.js';
 const CLEAN_UP_A_NOTE = 'clean-up-a-note.v25';
 const SUGGEST_A_FILING = 'suggest-a-filing.v3';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
-const RESTATE_AN_ITEM = 'restate-an-item.v1';
+const RESTATE_AN_ITEM = 'restate-an-item.v2';
 const LABEL_AN_ASK = 'label-an-ask.v1';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
@@ -182,7 +182,7 @@ export interface AiService {
    * seconds and never repeated. A call that fails or passes the cut-off throws,
    * and the window uses the Item's own words.
    */
-  restateAnItem(item: ItemToRestate, callFor: CallFor): Promise<ItemRestated>;
+  restateAnItem(item: ItemToRestate, callFor: CallFor, starts?: readonly StartToPick[]): Promise<ItemRestated>;
 
   /**
    * What a send asked, in one word, reusing a label the person already has where
@@ -466,15 +466,15 @@ export class ClaudeAiService implements AiService {
     return 'refused' in answer ? { discarded: answer.refused } : readSplit(answer.text, brief.blocks);
   }
 
-  async restateAnItem(item: ItemToRestate, callFor: CallFor): Promise<ItemRestated> {
-    const prompt = buildRestateAnItem(item);
+  async restateAnItem(item: ItemToRestate, callFor: CallFor, starts: readonly StartToPick[] = []): Promise<ItemRestated> {
+    const prompt = buildRestateAnItem(item, starts);
     const answer = await this.#ask(
       prompt,
       prompt.message,
       { ...callFor, operation: 'restate-an-item', promptVersion: RESTATE_AN_ITEM },
       RESTATE_LIMITS,
     );
-    return 'refused' in answer ? { discarded: answer.refused } : readRestatedItem(answer.text, item);
+    return 'refused' in answer ? { discarded: answer.refused } : readRestatedItem(answer.text, item, Math.min(starts.length, PICK_STARTS_OFFERED));
   }
 
   async labelAnAsk(ask: AskToLabel, callFor: CallFor): Promise<AskLabelled> {

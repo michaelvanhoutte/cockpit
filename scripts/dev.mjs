@@ -273,7 +273,8 @@ if (running.api) {
         '--var',
         'REWRITE_STAND_IN:true',
         // And the Item restated for Send to Claude… (issue 2143): its own words with a mark that a stand-in wrote them, so the
-        // window can be driven here with no key. What the real model writes is the contract tier's question
+        // window can be driven here with no key, and its pick of a start (issue 2145): the start most used on Items filed
+        // where this one is. What the real model writes and picks is the contract tier's question
         // (apps/api/src/ai/restate-stand-in.ts).
         '--var',
         'RESTATE_STAND_IN:true',
