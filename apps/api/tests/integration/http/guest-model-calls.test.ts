@@ -5,9 +5,10 @@ import { handleQueue, handleScheduled } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import { GUEST_MODEL_CALLS_PER_DAY } from '../../../src/accounts/call-window.js';
+import { GUEST_CALLS_SPENT } from '../../../src/jobs/guest-model-calls.js';
 import youtube from '../../recordings/media/youtube-short.json';
 import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inStoreAsItIs, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
-import { A_READING, asked, isACleanUp, isASuggestion, restating, splitting, theModelIs } from './note-cleanup.support.js';
+import { A_READING, asked, isACleanUp, isASuggestion, restating, rewriting, splitting, theModelIs } from './note-cleanup.support.js';
 
 /**
  * Integration level, through the real Worker: the shared guest demo spends the
@@ -153,7 +154,7 @@ async function snapshot(): Promise<WorkspaceSnapshot> {
   return (await res.json()) as WorkspaceSnapshot;
 }
 
-async function postChange<N extends CommandName>(name: N, payload: Omit<CommandPayload<N>, 'commandId' | 'issuedAt'>) {
+async function postChange<N extends CommandName>(name: N, payload: Omit<CommandPayload<N>, 'commandId' | 'issuedAt'> & { issuedAt?: string }) {
   const res = await SELF.fetch(`http://cockpit.test/v1/commands/${name}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie },
@@ -207,7 +208,7 @@ beforeEach(async () => {
   reachedTheModel = 0;
   overloaded = 0;
   reachedWorkersAi = 0;
-  for (const kept of [asked, restating.asked, splitting.asked]) kept.length = 0;
+  for (const kept of [asked, restating.asked, splitting.asked, rewriting.asked]) kept.length = 0;
   restating.answer = { language: 'English', restated: 'Call Jan about the invoice, not before 10.' };
   restating.fails = false;
   splitting.answer = { language: 'English', items: [] };
@@ -548,6 +549,41 @@ Video by My First Million on YouTube`);
 
       expect(reachedTheModel).toBe(0);
       expect(await spentToday()).toBe(10);
+    });
+  });
+
+  describe('Rewrite on the Item form follows the same day’s count', () => {
+    const WORDS = 'Skyscrapers partnership, and the words added at the end';
+
+    /** Asks for a rewrite of a note with words, and has the one job it queued delivered. */
+    async function askedAndDelivered(): Promise<string> {
+      const itemId = await capture('Skyscrapers partnership');
+      await postChange('set_description', { workspaceId: WORKSPACE, itemId, issuedAt: '2026-11-23T12:05:00.000Z', description: WORDS });
+      await postChange('ask_for_a_rewrite', { workspaceId: WORKSPACE, itemId, attemptId: nextId() });
+      await vi.waitFor(() => expect(held.some((job) => job.kind === 'rewrite-a-description' && job.itemId === itemId)).toBe(true), { timeout: 15_000, interval: 20 });
+      await deliver(held.splice(held.findIndex((job) => job.kind === 'rewrite-a-description' && job.itemId === itemId), 1)[0]!);
+      return itemId;
+    }
+
+    it('counts the one call, and writes the rewrite', async () => {
+      rewriting.answer = { language: 'English', description: 'A rewritten description.' };
+
+      const itemId = await askedAndDelivered();
+
+      expect(rewriting.asked).toHaveLength(1);
+      expect((await itemOf(itemId)).description).toBe('A rewritten description.');
+      expect(await spentToday()).toBe(1);
+    });
+
+    it('does not rewrite once the day’s calls are spent, and the row says so', async () => {
+      await spend(GUEST_MODEL_CALLS_PER_DAY);
+
+      const itemId = await askedAndDelivered();
+
+      expect(rewriting.asked).toEqual([]);
+      expect((await itemOf(itemId)).description).toBe(WORDS);
+      expect(await whatCockpitChangedSaysOf(itemId)).toContainEqual({ status: 'left-as-is', message: `not rewritten: ${GUEST_CALLS_SPENT}` });
+      expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
     });
   });
 

@@ -46,5 +46,6 @@ export const CLEAN_UP_STAND_IN: AiService = {
   writeAReply: notStoodIn,
   mergeItems: notStoodIn,
   tidyADescription: notStoodIn,
+  rewriteADescription: notStoodIn,
   proposeASplit: notStoodIn,
 };

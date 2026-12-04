@@ -1,6 +1,6 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, startRefusal, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
-import { CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
+import { REWRITE_OPEN_FOR_MS, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
@@ -96,6 +96,8 @@ import {
   textCorrectionExistsFor,
   descriptionTidiesOf,
   recordRewriteOutcome,
+  queueRewriteAttempt,
+  descriptionRewriteUnderWay,
 } from './repo.js';
 import { pausedByADraft } from './pulled.js';
 import { attachmentFromCommand } from '../domain/attachments.js';
@@ -1953,6 +1955,8 @@ export function runCommand<N extends CommandName>(
   let unmergedFrom: string | null = null;
   // Set only by `merge_items` into an Item, where a merged Item's words would take its description past what it holds.
   let descriptionFull = false;
+  /** Why an ask for a rewrite opened nothing (`ask_for_a_rewrite`), where the description may not be rewritten. */
+  let notRewritten: string | null = null;
   // Set only by `split_item`, where it applied: each Item's description exactly as the Split left it.
   let splitTexts: { itemId: string; description: string | null }[] | null = null;
   const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'mergeRewriteInto'> => ({
@@ -3636,9 +3640,49 @@ export function runCommand<N extends CommandName>(
           // In the same change as the words, so an Undo that finds these words finds the row that says they are the tidy's.
           recordRewriteOutcome(tx, tenantId, cmd.attemptId, {
             status: 'rewritten',
-            message: 'tidied the description, keeping what it says',
+            message: cmd.said ?? 'tidied the description, keeping what it says',
             titleAfter: holder.title,
             descriptionAfter: cmd.description,
+          });
+          tx.insert(commands).values(commandRow).run();
+        });
+      }
+      break;
+    }
+    case 'settle_a_rewrite': {
+      const cmd = payload as CommandPayload<'settle_a_rewrite'>;
+      // Logged with the row it settles, so the stream announces the end of a rewrite that wrote nothing: no change to the Item says so.
+      db.transaction((tx) => {
+        recordRewriteOutcome(tx, tenantId, cmd.attemptId, { status: cmd.status, message: cmd.message, unlessRewritten: true });
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
+    case 'ask_for_a_rewrite': {
+      const cmd = payload as CommandPayload<'ask_for_a_rewrite'>;
+      const holder = getItem(db, tenantId, cmd.itemId);
+      // Not found for an Item that is gone, and for one a Workspace of another does not hold, as it is where it is read.
+      if (!holder || holder.deletedAt || (holder.workspaceDecided && holder.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
+      if (!holder.workspaceDecided) everyWorkspaceSees(commandRow);
+      notRewritten = whyNotRewritten(holder) ?? null;
+      const since = new Date(Date.parse(commandRow.receivedAt) - REWRITE_OPEN_FOR_MS).toISOString();
+      // Nothing opened where it may not be, or where a rewrite of it is under way: two asks a few seconds apart cost one call.
+      if (notRewritten !== null || descriptionRewriteUnderWay(db, tenantId, cmd.itemId, since)) {
+        db.insert(commands).values(commandRow).run();
+        applied = false;
+      } else {
+        db.transaction((tx) => {
+          // The words it is asked about are the row's before, which the job later writes only against.
+          queueRewriteAttempt(tx, {
+            id: cmd.attemptId,
+            tenantId,
+            workspaceId: holder.workspaceId,
+            itemId: holder.id,
+            titleBefore: holder.title,
+            descriptionBefore: holder.description,
+            looksAt: 'rewrite',
+            panelBeforeId: null,
+            attemptedAt: commandRow.receivedAt,
           });
           tx.insert(commands).values(commandRow).run();
         });
@@ -5410,6 +5454,7 @@ export function runCommand<N extends CommandName>(
     ...(unmergedFrom ? { unmergedFrom } : {}),
     ...(descriptionFull ? { descriptionFull: true as const } : {}),
     ...(splitTexts && applied ? { splitTexts } : {}),
+    ...(notRewritten !== null ? { notRewritten } : {}),
     ...(recordedCorrection ? { recordedCorrection } : {}),
     ...(fieldsSet ? { fieldsSet } : {}),
     ...(addressLetGo ? { addressLetGo } : {}),

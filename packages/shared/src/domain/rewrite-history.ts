@@ -23,9 +23,11 @@ export type RewriteAttemptStatus = z.infer<typeof rewriteAttemptStatusSchema>;
  * Panel alone. `texts` is a re-read after you edited another item, which
  * nothing queues any more (issue 887); the rows it left stay readable.
  * `description` is Claude tidying the words of an Item a Split made, which looks at
- * the description alone ("Split: the new Items keep their fragments exactly as cut…", issue 2120).
+ * the description alone ("Split: the new Items keep their fragments exactly as cut…", issue 2120). `rewrite` is Claude writing an Item's
+ * whole description again for *Rewrite* on its form, which looks at the description alone too and is kept apart from a Split's tidy so
+ * that a rewrite under way is never one of those ("Item form: a description can't be rewritten once words were added at its end…", issue 2160).
  */
-export const refinementScopeSchema = z.enum(['texts-and-panel', 'texts', 'panel', 'description']);
+export const refinementScopeSchema = z.enum(['texts-and-panel', 'texts', 'panel', 'description', 'rewrite']);
 export type RefinementScope = z.infer<typeof refinementScopeSchema>;
 
 /**
@@ -85,3 +87,10 @@ export type RewriteHistoryResponse = z.infer<typeof rewriteHistoryResponseSchema
  * whatever the account holds.
  */
 export const REWRITE_HISTORY_LIMIT = 20;
+
+/**
+ * Sent by a tab that reads a history row looking at `rewrite` (`refinementScopeSchema`). A tab from before that value was added
+ * cannot read it and would fail the whole history, so the Worker serves it `description` where this is not sent: the same words, as
+ * the old tab understands them.
+ */
+export const KNOWS_REWRITE_ROWS_HEADER = 'x-cockpit-knows-rewrite-rows';

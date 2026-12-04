@@ -148,6 +148,28 @@ export const tidying: { asked: { system: string; item: string }[]; answer: unkno
 export const isATidy = (call: { system: string }) => call.system.includes('You tidy the description of one item');
 
 /**
+ * The calls rewriting the description of an Item from its form ("Item form: a description can't be rewritten once words were added
+ * at its end…", issue 2160), kept apart and answered apart for the same reason. `stopReason` is how the model ended: `max_tokens` is an
+ * answer cut off by the token limit.
+ */
+export const rewriting: {
+  asked: { system: string; item: string }[];
+  answer: unknown;
+  fails: boolean;
+  stopReason: string;
+  during: (() => Promise<unknown>) | null;
+} = {
+  asked: [],
+  answer: { language: 'English', description: 'A rewritten description.' },
+  fails: false,
+  stopReason: 'end_turn',
+  during: null,
+};
+
+/** Whether a call is a description being rewritten, by the sentence only that prompt carries. */
+export const isARewrite = (call: { system: string }) => call.system.includes('The person asks you to rewrite the description of one item');
+
+/**
  * The calls proposing how to split an Item ("Brainstorming: a note holding
  * several ideas can't be taken apart", issue 1828), kept apart and answered
  * apart for the same reason. `answer` is what the model proposes; `fails` makes
@@ -201,6 +223,20 @@ export function theModelIs(answering: Answering): void {
         model: sent.model,
         content: [{ type: 'text', text: JSON.stringify(splitting.answer) }],
         stop_reason: 'end_turn',
+        usage: { input_tokens: 1, output_tokens: 1 },
+      });
+    }
+    if (isARewrite({ system })) {
+      rewriting.asked.push({ system, item: sent.messages[0]!.content });
+      if (rewriting.during) await rewriting.during();
+      if (rewriting.fails) throw new Error('the model could not be reached');
+      return Response.json({
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: sent.model,
+        content: [{ type: 'text', text: JSON.stringify(rewriting.answer) }],
+        stop_reason: rewriting.stopReason,
         usage: { input_tokens: 1, output_tokens: 1 },
       });
     }
@@ -830,6 +866,11 @@ export function aModelThatReads(): void {
     merging.asked.length = 0;
     merging.answer = { language: 'English', description: 'A joined description.' };
     merging.fails = false;
+    rewriting.asked.length = 0;
+    rewriting.answer = { language: 'English', description: 'A rewritten description.' };
+    rewriting.fails = false;
+    rewriting.stopReason = 'end_turn';
+    rewriting.during = null;
     tidying.asked.length = 0;
     tidying.answer = { language: 'English', description: 'A tidied description.' };
     tidying.fails = false;

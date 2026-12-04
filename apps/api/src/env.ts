@@ -130,6 +130,12 @@ export interface Env {
    */
   DRAFT_STAND_IN?: string;
   /**
+   * Writes the same description for any rewrite asked of Claude, rather than asking a model (`src/ai/rewrite-stand-in.ts`, "Item
+   * form: a description can't be rewritten once words were added at its end…", issue 2160). Set by the two local stacks and by
+   * nothing else; compared to the literal 'true' as `DRAFT_STAND_IN` is.
+   */
+  REWRITE_STAND_IN?: string;
+  /**
    * Reads a capture's screenshot with one recorded answer rather than asking a model (`src/ai/chat-stand-in.ts`, "Capture: a
    * captured chat screenshot is never seen by the reading", issue 2149), for a capture of images alone and for no other.
    * Set by the browser tier's stack (scripts/e2e-stack.mjs) and by nothing else, because that stack has no model key on

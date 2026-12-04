@@ -365,6 +365,10 @@ const api = start(
     // writes is the contract tier's question (apps/api/src/ai/reply-stand-in.ts).
     '--var',
     'DRAFT_STAND_IN:true',
+    // And Claude's rewrite of a description (issue 2160): the same words under a line saying a stand-in wrote them, so Rewrite
+    // is driven end to end and spends no key. What the real model writes is the contract tier's question (apps/api/src/ai/rewrite-stand-in.ts).
+    '--var',
+    'REWRITE_STAND_IN:true',
     // And the reading of a capture's screenshot (issue 2149): one recorded answer, for a capture of images alone and for
     // no other, so a note with words, a shared photo included, still sees exactly what capture wrote. What the real model makes of a
     // screenshot is the contract tier's question (apps/api/tests/contract/clean-up-a-note.v25.test.ts).

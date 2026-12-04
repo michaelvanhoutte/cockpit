@@ -14,6 +14,7 @@ import { buildMergeItems, type MergeBrief } from './prompts/merge-items.v1.js';
 import { readMergedText, type MergeWritten } from './merge-text.js';
 import { buildTidyADescription, type TidyBrief } from './prompts/tidy-a-description.v1.js';
 import { readTidiedText, type TidyWritten } from './tidy-text.js';
+import { buildRewriteADescription, type RewriteBrief } from './prompts/rewrite-a-description.v1.js';
 import { buildProposeASplit, SPLIT_LIMITS, type SplitBrief } from './prompts/propose-a-split.v3.js';
 import { readSplit, type SplitProposed } from './split-cards.js';
 import { readReplyBody, type ReplyWritten } from './reply-body.js';
@@ -40,6 +41,7 @@ export type { MergeBrief } from './prompts/merge-items.v1.js';
 export type { MergeWritten } from './merge-text.js';
 export type { TidyBrief } from './prompts/tidy-a-description.v1.js';
 export type { TidyWritten } from './tidy-text.js';
+export type { RewriteBrief } from './prompts/rewrite-a-description.v1.js';
 export type { SplitBrief } from './prompts/propose-a-split.v3.js';
 export type { SplitProposed } from './split-cards.js';
 
@@ -56,6 +58,10 @@ const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
 const MERGE_ITEMS = 'merge-items.v1';
 const TIDY_A_DESCRIPTION = 'tidy-a-description.v1';
+const REWRITE_A_DESCRIPTION = 'rewrite-a-description.v1';
+
+/** Room for the longest description a rewrite reads (`REWRITE_TEXT_READ`) written out again, with the reasoning the model does first. */
+const REWRITE_TOKENS_OUT = 16_000;
 const PROPOSE_A_SPLIT = 'propose-a-split.v3';
 
 /** One image of a capture, as the clean-up is sent it: its type and its bytes in base64 ("Capture: a captured chat screenshot is never seen by the reading", issue 2149). */
@@ -211,6 +217,14 @@ export interface AiService {
    * cut…", issue 2120). Refuses and throws on the same terms as `cleanUpNote`.
    */
   tidyADescription(brief: TidyBrief, callFor: CallFor): Promise<TidyWritten>;
+
+  /**
+   * One Item's whole description written again, keeping every fact, with the words added at its end moved to the part they
+   * are about (*Rewrite* on the Item's form, "Item form: a description can't be rewritten once words were added at its end…",
+   * issue 2160). An answer cut off by the token limit is discarded, never stored. Refuses and throws on the same terms as
+   * `cleanUpNote`.
+   */
+  rewriteADescription(brief: RewriteBrief, callFor: CallFor): Promise<TidyWritten>;
 
   /**
    * The parts an Item could be cut into, whole consecutive runs of its blocks
@@ -432,6 +446,15 @@ export class ClaudeAiService implements AiService {
     return 'refused' in answer ? { discarded: answer.refused } : readTidiedText(answer.text);
   }
 
+  async rewriteADescription(brief: RewriteBrief, callFor: CallFor): Promise<TidyWritten> {
+    const prompt = buildRewriteADescription(brief);
+    const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'rewrite-a-description', promptVersion: REWRITE_A_DESCRIPTION }, undefined, REWRITE_TOKENS_OUT);
+    if ('refused' in answer) return { discarded: answer.refused };
+    // Cut off mid-answer, the text is a part of the description: never read, so a part is never stored as the whole.
+    if (answer.cutOff) return { discarded: 'the answer was cut off by the token limit' };
+    return readTidiedText(answer.text);
+  }
+
   async proposeASplit(brief: SplitBrief, callFor: CallFor): Promise<SplitProposed> {
     const prompt = buildProposeASplit(brief);
     const answer = await this.#ask(
@@ -478,12 +501,14 @@ export class ClaudeAiService implements AiService {
     callFor: CallFor & { operation: string; promptVersion: string },
     // A call someone waits on: room for this many tokens out, cut off after this long, and made once.
     limits?: { maxTokens: number; cutoffMs: number },
-  ): Promise<{ text: string | undefined } | { refused: string }> {
+    // Room for this many tokens out where no one is waiting, so the call keeps its retries and has no cut-off of its own.
+    room?: number,
+  ): Promise<{ text: string | undefined; cutOff: boolean } | { refused: string }> {
     const about: CallAbout = { ...callFor, provider: 'anthropic', model: prompt.model, paidBy: this.#paidBy };
     const answer = await callThrough(
       about,
       async () => {
-        const answer = await this.#askOnce(prompt, content, limits);
+        const answer = await this.#askOnce(prompt, content, limits, room);
         const usage = answer.usage;
         return {
           value: answer,
@@ -503,7 +528,7 @@ export class ClaudeAiService implements AiService {
     // discarded proposal is.
     this.#onUsage?.(prompt.model, answer.usage);
     if (answer.stop_reason === 'refusal') return { refused: 'the model declined the note' };
-    return { text: answer.content.find((block) => block.type === 'text')?.text };
+    return { text: answer.content.find((block) => block.type === 'text')?.text, cutOff: answer.stop_reason === 'max_tokens' };
   }
 
   /** One attempt, as the API is asked it. */
@@ -516,6 +541,7 @@ export class ClaudeAiService implements AiService {
     },
     content: string | Anthropic.ContentBlockParam[],
     limits?: { maxTokens: number; cutoffMs: number },
+    room?: number,
   ): Promise<Anthropic.Message> {
     // A call someone waits on is cut off at its own limit, which the SDK ends with a timeout the gateway records as `timed-out`.
     const client = limits ? this.#client.withOptions({ timeout: limits.cutoffMs }) : this.#client;
@@ -528,7 +554,7 @@ export class ClaudeAiService implements AiService {
        * off mid-JSON, which reaches `readProposal` as an answer that will not
        * parse.
        */
-      max_tokens: limits?.maxTokens ?? 8_192,
+      max_tokens: limits?.maxTokens ?? room ?? 8_192,
       /**
        * Three blocks, the one that changes least first, with a breakpoint
        * after each of the first two: the fixed instructions, then what changes
