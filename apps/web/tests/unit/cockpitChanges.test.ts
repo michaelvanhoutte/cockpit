@@ -4,6 +4,7 @@ import type { RewriteHistoryEntry } from '@cockpit/shared';
 import {
   SEEN_CHANGES_KEPT,
   noteFor,
+  putBackOffer,
   rememberSeenChange,
   seenChangeIn,
 } from '../../src/cockpitChanges';
@@ -116,6 +117,63 @@ describe('Suggestions', () => {
       { situation: 'no history at all', entries: [] },
     ])('no note for $situation', ({ entries }) => {
       expect(noteFor(entries, null)).toBeNull();
+    });
+  });
+
+  describe('Put back is offered on a rewrite of the description for as long as the description is still that rewrite', () => {
+    const rewrite = (over: Partial<RewriteHistoryEntry> = {}) =>
+      anAttempt({ looksAt: 'rewrite', descriptionBefore: 'before', descriptionAfter: 'after', ...over });
+
+    it.each([
+      { situation: 'the newest rewrite, the description still its text', description: 'after', entries: () => [rewrite({ id: 'r' })], offered: 'r' },
+      { situation: 'the description edited since', description: 'after, and more', entries: () => [rewrite({ id: 'r' })], offered: null },
+      {
+        situation: 'an older rewrite under a newer one',
+        description: 'newer',
+        entries: () => [
+          rewrite({ id: 'old', attemptedAt: '2026-10-01T09:00:00.000Z' }),
+          rewrite({ id: 'new', descriptionBefore: 'after', descriptionAfter: 'newer', attemptedAt: '2026-10-02T09:00:00.000Z' }),
+        ],
+        offered: 'new',
+      },
+      {
+        situation: 'the older of two, though its words are the description',
+        description: 'after',
+        entries: () => [
+          rewrite({ id: 'old', attemptedAt: '2026-10-01T09:00:00.000Z' }),
+          rewrite({ id: 'new', descriptionBefore: 'x', descriptionAfter: 'newer', attemptedAt: '2026-10-02T09:00:00.000Z' }),
+        ],
+        offered: null,
+      },
+      {
+        situation: 'a row that changed the title and description at capture',
+        description: 'after',
+        entries: () => [anAttempt({ id: 'c', looksAt: 'texts-and-panel', titleAfter: 'Call Ann', descriptionBefore: 'before', descriptionAfter: 'after' })],
+        offered: null,
+      },
+      {
+        situation: 'a tidy after a Split, still standing',
+        description: 'after',
+        entries: () => [rewrite({ id: 't', looksAt: 'description' })],
+        offered: 't',
+      },
+      {
+        situation: 'a row that says not rewritten',
+        description: 'before',
+        entries: () => [rewrite({ id: 'n', status: 'left-as-is', descriptionAfter: null, message: 'not rewritten: you changed the description since it was asked for' })],
+        offered: null,
+      },
+      { situation: 'a row from before what it looked at was recorded', description: 'after', entries: () => [rewrite({ id: 'o', looksAt: null })], offered: null },
+      { situation: 'a rewrite that is still pending', description: 'before', entries: () => [rewrite({ id: 'p', status: 'pending', descriptionAfter: null })], offered: null },
+    ])('$situation', ({ description, entries, offered }) => {
+      expect(putBackOffer(entries(), description)).toBe(offered);
+    });
+
+    it('offers it again once Undo of the put back has written the rewrite again', () => {
+      const row = rewrite({ id: 'r' });
+
+      expect(putBackOffer([row], 'before')).toBeNull();
+      expect(putBackOffer([row], 'after')).toBe('r');
     });
   });
 

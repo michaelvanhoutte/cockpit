@@ -76,6 +76,18 @@ export function changesOn(entries: readonly RewriteHistoryEntry[]): RewriteHisto
     .sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt));
 }
 
+/**
+ * The row that still offers *Put back* ("Item form: the Undo of a rewrite is gone after 10 seconds…", issue 2162): the
+ * newest change to the description, when it was a rewrite of the description alone (**Rewrite**, or the tidy after a
+ * Split) and the description is still its words. Anything newer that changed the description, an edit since, or a
+ * capture's refinement, leaves none: **Put back** would write over words the person did not ask to lose.
+ */
+export function putBackOffer(entries: readonly RewriteHistoryEntry[], description: string | null | undefined): string | null {
+  const newest = changesOn(entries).find((entry) => changedFields(entry).includes('description'));
+  if (!newest || (newest.looksAt !== 'rewrite' && newest.looksAt !== 'description')) return null;
+  return (description ?? '') === newest.descriptionAfter ? newest.id : null;
+}
+
 export type TextField = 'title' | 'description';
 
 /** The newest change that touched a text, which is what the note is about and what seeing it is recorded against. */

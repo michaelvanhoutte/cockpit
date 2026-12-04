@@ -1071,8 +1071,8 @@ export const items = sqliteTable(
      * first reported first ("Inbox filing suggestions: a Gmail email's addresses
      * are dropped when it is brought in…", issue 2168). NULL where none is known:
      * every Item from before, a note you typed, another source. Written by
-     * `follow_conversation` and `record_conversation_turn`, which only add to it;
-     * read by Item id for the filing suggestion, never filtered or sorted on, so
+     * `follow_conversation`, `record_conversation_turn` and `follow_email`, which only add to it;
+     * read by Item id for the filing suggestion and by the refresh after a filing, which picks the waiting Items sharing an address (issue 2170), never filtered or sorted on, so
      * **no index**, and **never sent to the browser**: `itemColumns` (repo.ts)
      * leaves it out. No CHECK, for the reason `claude_proposals` has none.
      */

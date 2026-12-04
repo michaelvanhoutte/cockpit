@@ -1311,7 +1311,7 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
   const waiting = await account.unfiledItemsInWorkspace(job.workspaceId);
   if (waiting.length === 0) return sayForWorkspace(job.workspaceId, 'nothing was waiting to be refreshed');
 
-  // Only the Items a filing since the previous refresh could have changed, at
+  // Only the Items a filing since the previous refresh could have changed (close in meaning, or sharing an address or company part with a filed Item), at
   // most the 20 most recently captured; the rest keep the proposal they have
   // ("Cut what cleaning up a captured note costs", issue 887). **The run's
   // time is taken before the filings are read**, so one made while this runs
@@ -1329,7 +1329,7 @@ export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promis
     waiting.map((candidate) => candidate.id),
     EMBEDDING_MODEL,
   );
-  const chosen = new Set(itemsToReadAgain(meanings.candidates, meanings.filings));
+  const chosen = new Set(itemsToReadAgain(meanings.candidates, meanings.filings, undefined, meanings.filedAddresses));
   const candidates = waiting.filter((candidate) => chosen.has(candidate.id));
   const recordThatItRan = async () => {
     try {

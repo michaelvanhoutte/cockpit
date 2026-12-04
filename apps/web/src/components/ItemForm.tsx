@@ -2933,6 +2933,8 @@ function TheForm({
                         onRetry={cockpit.retry}
                         savedByAnOlderVersion={cockpit.savedByAnOlderVersion}
                         unavailableOffline={cockpit.unavailableOffline}
+                        putBackId={cockpit.putBackId}
+                        onPutBack={(entry) => void rewrite.putBackRow(entry)}
                       />
                     </Suspense>
                   </div>

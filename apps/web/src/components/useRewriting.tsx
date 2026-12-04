@@ -37,7 +37,7 @@ export function useRewriting({
   onWords: (words: string) => void;
   /** Writes the words back as an ordinary edit, for Undo. */
   putBack: (words: string) => Promise<void>;
-}): { button: (className: string) => ReactNode } {
+}): { button: (className: string) => ReactNode; putBackRow: (row: RewriteHistoryEntry) => Promise<void> } {
   const send = useSendCommand();
   const offerToUndo = useUndo();
   const queryClient = useQueryClient();
@@ -110,6 +110,33 @@ export function useRewriting({
     );
   };
 
+  /**
+   * *Put back* on the row of a rewrite that is still the description: the words from before as an ordinary edit, with its own
+   * Undo that writes the rewrite again. Said in the bar where the edit was refused, rather than thrown at the row.
+   */
+  const puttingBack = useRef(false);
+  const putBackRow = async (row: RewriteHistoryEntry) => {
+    // The row stays until the write is read back, so a second press meanwhile would write twice and say it twice.
+    if (puttingBack.current) return;
+    puttingBack.current = true;
+    try {
+      await putBackOnce(row);
+    } finally {
+      puttingBack.current = false;
+    }
+  };
+  const putBackOnce = async (row: RewriteHistoryEntry) => {
+    const before = row.descriptionBefore ?? '';
+    const after = row.descriptionAfter ?? '';
+    try {
+      await hands.current.putBack(before);
+    } catch (failure) {
+      hands.current.offerToUndo({ what: `The description was not put back: ${failure instanceof Error ? failure.message : whyNotDone(failure)}` });
+      return;
+    }
+    hands.current.offerToUndo({ what: 'The description was put back', undo: () => hands.current.putBack(after) });
+  };
+
   const button = (className: string): ReactNode => {
     if (!item || item.completedAt) return null;
     const why = whyNotRewritten(item);
@@ -127,5 +154,5 @@ export function useRewriting({
     );
   };
 
-  return { button };
+  return { button, putBackRow };
 }
