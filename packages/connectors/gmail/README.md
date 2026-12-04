@@ -55,7 +55,7 @@ out of the core", issue 944).
   such From addresses seen (`sendsFrom`), so a turn, which reads one message, also
   leaves out an alias the mailbox sent from earlier. An alias never seen sending
   is not recognised and counts as somebody else's by the connector; the host
-  still leaves out the addresses of the account's own connections (issue 2169).
+  still leaves out the addresses of the account's own connections.
   Bcc is not read. A LinkedIn conversation carries none.
   A draft (`DRAFT`), and a message in the bin or spam, is no turn. Turns
   are read before the star's changes on the same page, and the page's turns
