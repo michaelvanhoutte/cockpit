@@ -13,6 +13,7 @@
     "./combine-commands": "./src/commands-combine.ts",
     "./story-commands": "./src/commands-story.ts",
     "./split-commands": "./src/commands-split.ts",
+    "./report-commands": "./src/commands-report.ts",
     "./board": "./src/board.ts",
     "./board-commands": "./src/commands-board.ts",
     "./stages": "./src/stages.ts",

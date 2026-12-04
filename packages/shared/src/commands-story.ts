@@ -59,7 +59,22 @@ export const proposeStorySchema = commandEnvelopeSchema.extend({
 });
 export type ProposeStoryCommand = z.infer<typeof proposeStorySchema>;
 
+/**
+ * remember_sentence, edit_remembered_sentence, delete_remembered_sentence - retired
+ * ("Send to Claude: the prompt adds instructions nobody asked for…", issue 2143):
+ * Cockpit no longer remembers sentences, so none is kept, reworded or forgotten. A
+ * tab on an older release still sends them, and each is accepted and changes
+ * nothing, so the tab needs a reload and not an error. `remembered_sentences` is
+ * left in place, unread and unwritten. Registered here, beside the other retired
+ * commands, so the app does not carry them.
+ */
+export const retiredSentenceSchema = commandEnvelopeSchema;
+export type RetiredSentenceCommand = z.infer<typeof retiredSentenceSchema>;
+
 export const storyCommandSchemas = {
+  remember_sentence: retiredSentenceSchema,
+  edit_remembered_sentence: retiredSentenceSchema,
+  delete_remembered_sentence: retiredSentenceSchema,
   set_keeps_story: setKeepsStorySchema,
   rewrite_story: rewriteStorySchema,
   use_story: useStorySchema,

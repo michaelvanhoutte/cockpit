@@ -9,7 +9,7 @@ import type { CommandArgs } from './queries';
 /**
  * What a window needs to draw a list of its own with the tab's unanswered changes
  * laid over it ("Show a change made in Settings the moment you make it", issue
- * 1356): the connections, the remembered sentences, the connected apps and the
+ * 1356): the connections, the connected apps and the
  * users. A list is told apart by its query key, which is also the scope its
  * changes are given in the queue (`changeQueue.ts`).
  *

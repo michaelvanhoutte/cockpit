@@ -12,9 +12,7 @@ import {
   userDeletedSchema,
   attachmentLinksRequestSchema,
   attachmentLinksSchema,
-  rememberOfferAnswerSchema,
-  rememberedSentenceListSchema,
-  ACCOUNT_WIDE,
+  sendPlanSchema,
   commandResultSchema,
   commandSchemas,
   MAX_ATTACHMENT_SIZE,
@@ -101,7 +99,6 @@ import { ALLOWANCE_SPENT_MESSAGE, allowanceSpent } from '../accounts/allowance.j
 import { attachmentR2Key, thumbnailR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import {
   ATTACHMENT_LINK_PREFIX,
-  attachmentLinkAddress,
   attachmentLinkKey,
   openAttachmentLink,
 } from '../auth/attachment-link.js';
@@ -116,8 +113,6 @@ import {
 import {
   CannotReadMeaningError,
   enqueueCleanUp,
-  enqueueProposalForClaude,
-  enqueueProposalsForSentence,
   enqueueReadingItsMeaning,
   enqueueRepropose,
   enqueueMergeRewrite,
@@ -127,8 +122,6 @@ import {
   readWhatTheseNotesMean,
 } from '../jobs/index.js';
 import { imagesToRead } from '../jobs/capture-images.js';
-import { offerToRemember } from '../jobs/offer-to-remember.js';
-import { onOneLine } from '../domain/remembered-sentences.js';
 import { readUsage } from '../accounts/usage.js';
 import { USAGE_RECORDS_PATH, receiveRecord } from '../gateway/receive.js';
 import { readClaudeCalls, readTokenAccepted } from '../gateway/feed.js';
@@ -189,10 +182,12 @@ import { connectors, getConnector, messageLinks, phoneLinks, pulledConnectorIds,
 import { handlePush } from '../connectors/push-host.js';
 import { DraftNotMadeError, checkableOf, claudeMayDraft, mailboxesOf, makeTheDraft } from '../connectors/drafts.js';
 import { combineCommandSchemas } from '@cockpit/shared/combine-commands';
+import { reportCommandSchemas } from '@cockpit/shared/report-commands';
 import { splitCommandSchemas } from '@cockpit/shared/split-commands';
 import { stageCommandSchemas } from '@cockpit/shared/stages-commands';
 import { stageListSchema } from '@cockpit/shared/stages';
 import { proposeASplit } from './split-proposal.js';
+import { attachmentLinksFor, sendPlanFor } from './send-plan.js';
 import { storyCommandSchemas } from '@cockpit/shared/story-commands';
 import { boardCommandSchemas } from '@cockpit/shared/board-commands';
 import { onWhiteboardsRefusalSchema, whiteboardsSchema } from '@cockpit/shared/board';
@@ -1191,21 +1186,6 @@ const connectedAppsRoute = createRoute({
 });
 
 /**
- * What Settings lists under *What Cockpit remembers* ("See and change what
- * Cockpit remembers", issue 1164): this account's sentences, the newest first.
- */
-const rememberedSentencesRoute = createRoute({
-  method: 'get',
-  path: '/v1/remembered-sentences',
-  responses: {
-    200: {
-      description: 'The remembered sentences, newest first',
-      content: { 'application/json': { schema: rememberedSentenceListSchema } },
-    },
-  },
-});
-
-/**
  * The address each of these files opens at for a Claude session that cannot
  * sign in ("Send an item to Cowork or Claude Code with its prompt reviewed
  * first", issue 1159). Made for this account only, and checked when opened
@@ -1227,20 +1207,28 @@ const attachmentLinksRoute = createRoute({
 });
 
 /**
- * The sentence worth remembering from the edit a send was made with ("Remember
- * an edit as a sentence you confirm", issue 1163). Asked after the link has
- * opened, so it is a request of its own and never part of the send; **always a
- * 200**, with no offer for every way there is none (`offerToRemember`).
+ * What *Send to Claude…* opens on ("Send to Claude: the prompt adds instructions
+ * nobody asked for…", issue 2143): the Item restated more clearly in its own
+ * language with nothing added, and the address of each of its files, in **one
+ * request** - a POST because it spends the key and changes nothing. The Item is
+ * read from the store, never taken from the request. `restated` is null, and the
+ * window uses the Item's own words, where Claude could not be asked: the guest's
+ * day of calls spent, no key, a call that fails or runs past its cut-off, or an
+ * answer that is not a restatement.
  */
-const rememberOfferRoute = createRoute({
+const sendPlanRoute = createRoute({
   method: 'post',
-  path: '/v1/claude-sends/{runId}/remember-offer',
-  request: { params: z.object({ runId: z.uuid() }) },
+  path: '/v1/workspaces/{workspaceId}/items/{itemId}/send-plan',
+  request: {
+    params: z.object({ workspaceId: z.string(), itemId: z.string() }),
+    body: { required: true, content: { 'application/json': { schema: attachmentLinksRequestSchema } } },
+  },
   responses: {
     200: {
-      description: 'The offer, or none',
-      content: { 'application/json': { schema: rememberOfferAnswerSchema } },
+      description: 'The Item restated, or null, and one address per file',
+      content: { 'application/json': { schema: sendPlanSchema } },
     },
+    404: { description: 'Unknown Item', content: { 'application/json': { schema: errorSchema } } },
   },
 });
 
@@ -1326,7 +1314,7 @@ function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: 
     request: {
       body: {
         required: true,
-        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
+        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...reportCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
       },
     },
     responses: {
@@ -1388,20 +1376,6 @@ async function change<N extends CommandName>(
 }
 
 /**
- * A remembered sentence as it stands before it is reworded or deleted
- * (issue 1164), undefined where there is none. **Held to the same minute as
- * Remember**, since each change asks for Items to be proposed again.
- */
-async function sentenceBeforeItChanges(env: Env, accountName: string, sentenceId: string) {
-  const account = await openAccount(env, accountName);
-  const before = (await account.rememberedSentences()).sentences.find((one) => one.id === sentenceId);
-  if ((await account.sentenceCallArrived('remember', new Date().toISOString())) === 'too-many') {
-    throw new ConflictInAccountError('Too many sentences were changed in the last minute. Try again shortly.');
-  }
-  return before;
-}
-
-/**
  * `move_item_to_panel` and `add_item_to_panel`, either of which may settle a
  * routing - landing an Item on a real Panel for the first time - which is
  * the moment a refresh of the rest of its Workspace's Inbox is worth firing
@@ -1429,8 +1403,6 @@ async function changeThatMightSettleARouting<N extends 'move_item_to_panel' | 'a
   if (result.settledRouting) {
     c.executionCtx.waitUntil(enqueueRepropose(c.env, accountName, payload.workspaceId));
   }
-  // Any filing, settling or not, changes the Panel a proposal for Claude is made from (issue 1161).
-  if (result.applied) c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, payload.itemId, 'item-changed'));
   return result;
 }
 
@@ -1461,9 +1433,7 @@ async function changeThatMightFileIntoAnItem<N extends 'add_children' | 'put_ins
  * this account writes ("Learn how you write from the titles you correct",
  * issue 394).
  *
- * **A correction queues the re-reading of what the Item means, and of what to
- * do with it** ("Propose what to do with each item before you look", issue
- * 1161), and nothing else: what it teaches reaches later captures only; the
+ * **A correction queues the re-reading of what the Item means**, and nothing else: what it teaches reaches later captures only; the
  * Items already in the Inbox keep the texts they have ("Cut what cleaning up a captured note costs",
  * issue 887).
  *
@@ -1484,10 +1454,7 @@ async function changeThatRewritesTheTexts<N extends 'set_title' | 'set_descripti
 ): Promise<CommandResult> {
   const accountName = c.get('visitor').accountName;
   const result = await change(c, name, payload);
-  if (result.applied) {
-    c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, payload.itemId));
-    c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, payload.itemId, 'item-changed'));
-  }
+  if (result.applied) c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, payload.itemId));
   return result;
 }
 
@@ -1785,6 +1752,12 @@ const routes = app
     const accountName = c.get('visitor').accountName;
     return c.json(await proposeASplit(c.env, await openAccount(c.env, accountName), accountName, workspaceId, itemId), 200);
   })
+  .openapi(sendPlanRoute, async (c) => {
+    const { workspaceId, itemId } = c.req.valid('param');
+    const { attachmentIds } = c.req.valid('json');
+    const accountName = c.get('visitor').accountName;
+    return c.json(await sendPlanFor(c.env, await openAccount(c.env, accountName), accountName, workspaceId, itemId, attachmentIds), 200);
+  })
   .openapi(sentEmailsRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
@@ -1880,10 +1853,6 @@ const routes = app
     );
     return connected.done ? c.json({ number: connected.number }, 200) : c.json({ error: connected.error }, connected.status);
   })
-  .openapi(rememberedSentencesRoute, async (c) => {
-    const account = await openAccount(c.env, c.get('visitor').accountName);
-    return c.json(await account.rememberedSentences(), 200);
-  })
   .openapi(connectedAppsRoute, async (c) => {
     return c.json({ apps: await connectedAppsOf(c.env, c.get('visitor').userId) }, 200);
   })
@@ -1896,18 +1865,8 @@ const routes = app
   })
   .openapi(attachmentLinksRoute, async (c) => {
     const { attachmentIds } = c.req.valid('json');
-    const key = await attachmentLinkKey(c.env.CONNECTOR_CREDENTIAL_KEY);
-    if (!key) return c.json({ links: {} }, 200);
-    const now = new Date();
     const accountName = c.get('visitor').accountName;
-    const account = await openAccount(c.env, accountName);
-    const links: Record<string, string> = {};
-    for (const attachmentId of attachmentIds) {
-      // Only a file of this account on an Item that is not deleted gets an address.
-      if (!(await account.attachmentForDownload(attachmentId))) continue;
-      links[attachmentId] = await attachmentLinkAddress(key, { accountName, attachmentId }, now, c.env.APP_ORIGIN);
-    }
-    return c.json({ links }, 200);
+    return c.json({ links: await attachmentLinksFor(c.env, await openAccount(c.env, accountName), accountName, attachmentIds) }, 200);
   })
   .openapi(rewriteHistoryForWorkspaceRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
@@ -2058,55 +2017,10 @@ const routes = app
     commandRoute('send_item_to_claude', { conflict: 'The item is done, dismissed, or Claude is already on it' }),
     async (c) => c.json(await change(c, 'send_item_to_claude', c.req.valid('json')), 200),
   )
-  .openapi(rememberOfferRoute, async (c) => {
-    // Counted before the model is reached, and every ask is counted: each is a
-    // call that is paid for. Over the rate is no offer, as any other reason is.
-    const account = await openAccount(c.env, c.get('visitor').accountName);
-    if ((await account.sentenceCallArrived('offer', new Date().toISOString())) === 'too-many') return c.json({ offer: null }, 200);
-    return c.json({ offer: await offerToRemember(c.env, c.get('visitor').accountName, c.req.valid('param').runId) }, 200);
-  })
-  .openapi(commandRoute('remember_sentence', { conflict: 'The sentence is refused: it points somewhere, the account keeps too many, or too many were remembered in a minute' }), async (c) => {
-    const cmd = c.req.valid('json');
-    // The kinds of source Cockpit names, and the two front doors it does not.
-    if (![...Object.keys(sourceNames(c.env)), 'internal', 'mcp'].includes(cmd.sourceKind)) {
-      throw new ConflictInAccountError('Cockpit does not know that kind of source, so it cannot remember a sentence for it.');
-    }
-    const account = await openAccount(c.env, c.get('visitor').accountName);
-    if ((await account.sentenceCallArrived('remember', new Date().toISOString())) === 'too-many') {
-      throw new ConflictInAccountError('Too many sentences were remembered in the last minute. Try again shortly.');
-    }
-    const result = await change(c, 'remember_sentence', cmd);
-    // The open Items it may fit are proposed for again behind the work already
-    // queued; a replay of the same Remember asks for nothing twice.
-    if (result.applied) {
-      c.executionCtx.waitUntil(
-        enqueueProposalsForSentence(c.env, c.get('visitor').accountName, cmd.sourceKind, cmd.workspaceId === ACCOUNT_WIDE ? null : cmd.workspaceId),
-      );
-    }
-    return c.json(result, 200);
-  })
-  .openapi(commandRoute('edit_remembered_sentence', { conflict: 'The sentence is refused: it points somewhere, or too many were changed in a minute' }), async (c) => {
-    const cmd = c.req.valid('json');
-    const accountName = c.get('visitor').accountName;
-    const before = await sentenceBeforeItChanges(c.env, accountName, cmd.sentenceId);
-    const result = await change(c, 'edit_remembered_sentence', cmd);
-    // Proposed again with the sentence as it now reads, unless it reads as it did.
-    if (result.applied && before && before.sentence !== onOneLine(cmd.sentence)) {
-      c.executionCtx.waitUntil(enqueueProposalsForSentence(c.env, accountName, before.sourceKind, before.workspaceId));
-    }
-    return c.json(result, 200);
-  })
-  .openapi(commandRoute('delete_remembered_sentence', { conflict: 'Too many sentences were changed in a minute' }), async (c) => {
-    const cmd = c.req.valid('json');
-    const accountName = c.get('visitor').accountName;
-    const before = await sentenceBeforeItChanges(c.env, accountName, cmd.sentenceId);
-    const result = await change(c, 'delete_remembered_sentence', cmd);
-    // The Items it shaped are proposed again without it; already gone asks for nothing.
-    if (result.applied && before) {
-      c.executionCtx.waitUntil(enqueueProposalsForSentence(c.env, accountName, before.sourceKind, before.workspaceId));
-    }
-    return c.json(result, 200);
-  })
+  // Cockpit no longer remembers sentences (issue 2143): a tab on an older release still sends these, and each is accepted and changes nothing.
+  .openapi(commandRoute('remember_sentence'), async (c) => c.json(await change(c, 'remember_sentence', c.req.valid('json')), 200))
+  .openapi(commandRoute('edit_remembered_sentence'), async (c) => c.json(await change(c, 'edit_remembered_sentence', c.req.valid('json')), 200))
+  .openapi(commandRoute('delete_remembered_sentence'), async (c) => c.json(await change(c, 'delete_remembered_sentence', c.req.valid('json')), 200))
   .openapi(commandRoute('set_workspace_theme'), async (c) => c.json(await change(c, 'set_workspace_theme', c.req.valid('json')), 200))
   .openapi(commandRoute('delete_workspace'), async (c) => c.json(await change(c, 'delete_workspace', c.req.valid('json')), 200))
   .openapi(commandRoute('capture_item'), async (c) => {
@@ -2146,8 +2060,6 @@ const routes = app
       if (captured.message !== '') {
         c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, captured.itemId, 'captured-in-app'));
       }
-      // And what to do with it, debounced so the cleanup's rewrite takes this ask's place (issue 1161).
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, captured.itemId, 'captured-in-app'));
     }
     return c.json(result, 200);
   })
@@ -2177,22 +2089,13 @@ const routes = app
     async (c) =>
       c.json(await changeThatMightSettleARouting(c, 'add_item_to_panel', c.req.valid('json')), 200),
   )
-  .openapi(commandRoute('remove_item_from_panel', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => {
-    const payload = c.req.valid('json');
-    const result = await change(c, 'remove_item_from_panel', payload);
-    // Off a Panel is a filing changed too, as in `changeThatMightSettleARouting` (issue 1161).
-    if (result.applied) {
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
-    }
-    return c.json(result, 200);
-  })
+  .openapi(commandRoute('remove_item_from_panel', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'remove_item_from_panel', c.req.valid('json')), 200))
   .openapi(commandRoute('add_children'), async (c) => c.json(await changeThatMightFileIntoAnItem(c, 'add_children', c.req.valid('json')), 200))
   .openapi(commandRoute('put_inside', { conflict: 'The item it goes inside has changed since the order was made' }), async (c) => c.json(await changeThatMightFileIntoAnItem(c, 'put_inside', c.req.valid('json')), 200))
   .openapi(commandRoute('remove_child', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'remove_child', c.req.valid('json')), 200))
   .openapi(commandRoute('merge_items'), async (c) => {
     const payload = c.req.valid('json');
     const result = await change(c, 'merge_items', payload);
-    // The Item it makes is filed where its originals were, so what to do with it is proposed as for any filing changed.
     // Only where it was made, so a resend buys nothing.
     if (result.applied) {
       const accountName = c.get('visitor').accountName;
@@ -2200,7 +2103,6 @@ const routes = app
       const itemId = payload.into ?? payload.itemId;
       // A note merged into an Item out of the Inbox settles a routing, as a move to a Panel does.
       if (result.settledRouting) c.executionCtx.waitUntil(enqueueRepropose(c.env, accountName, payload.workspaceId));
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, itemId, 'item-changed'));
       // Read for what it means as made, so a rewrite that never lands (no key, edited first, too much to read) leaves it read too.
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, itemId, 'item-changed'));
     }
@@ -2209,10 +2111,9 @@ const routes = app
   .openapi(commandRoute('unmerge_items'), async (c) => {
     const { unmergedFrom, ...result } = await change(c, 'unmerge_items', c.req.valid('json'));
     // The Item a Merge into it was taken back from stays without the words it gained ("Merge: an Item merged into
-    // another…", issue 2090): read again for what it means and proposed again, as the merge route asked for them.
+    // another…", issue 2090): read again for what it means, as the merge route asked for it.
     if (unmergedFrom) {
       const accountName = c.get('visitor').accountName;
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, unmergedFrom, 'item-changed'));
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, unmergedFrom, 'item-changed'));
     }
     return c.json(result, 200);
@@ -2220,17 +2121,15 @@ const routes = app
   .openapi(commandRoute('split_item'), async (c) => {
     const payload = c.req.valid('json');
     const { splitTexts, ...result } = await change(c, 'split_item', payload);
-    // Only where it was made, so a resend buys nothing. Each new Item is read for what it means and proposed for, as a capture is ("Brainstorming:
+    // Only where it was made, so a resend buys nothing. Each new Item is read for what it means, as a capture is ("Brainstorming:
     // a note holding several ideas can't be taken apart", issue 1828); the original has lost words, which is what an edit is told as. **No
     // clean-up is queued: the titles are final as the window showed them** ("Split: the window shows every paragraph twice…", issue 2118).
     if (result.applied) {
       const accountName = c.get('visitor').accountName;
       for (const child of payload.children) {
         c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, child.itemId, 'split-in-app'));
-        c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, child.itemId, 'split-in-app'));
       }
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, payload.itemId, 'item-changed'));
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, payload.itemId, 'item-changed'));
       // Ticked: Claude tidies the words of every Item of the Split, the original's included, one description-only rewrite each ("Split: the new
       // Items keep their fragments exactly as cut…", issue 2120). A tab from before the tickbox sends none, and nothing is tidied.
       if (payload.tidy === true) {
@@ -2255,20 +2154,10 @@ const routes = app
     // The original has its words back.
     if (result.applied) {
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
     }
     return c.json(result, 200);
   })
-  .openapi(commandRoute('combine_under_new_parent'), async (c) => {
-    const payload = c.req.valid('json');
-    const result = await change(c, 'combine_under_new_parent', payload);
-    // The new parent alone ("Combine under a new parent onto a Panel never asks Claude for a proposal for the new parent",
-    // issue 1849): its children keep the proposals they have. Only where it was made, so a resend buys nothing.
-    if (result.applied) {
-      c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, c.get('visitor').accountName, payload.parentId, 'item-changed'));
-    }
-    return c.json(result, 200);
-  })
+  .openapi(commandRoute('combine_under_new_parent'), async (c) => c.json(await change(c, 'combine_under_new_parent', c.req.valid('json')), 200))
   // A whiteboard Panel's board ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917).
   .openapi(commandRoute('place_card'), async (c) => c.json(await change(c, 'place_card', c.req.valid('json')), 200))
   .openapi(commandRoute('move_card'), async (c) => c.json(await change(c, 'move_card', c.req.valid('json')), 200))
@@ -3116,7 +3005,6 @@ const routes = app
       filed: (accountName, itemId, filedBy) => {
         c.executionCtx.waitUntil(enqueueCleanUp(c.env, accountName, itemId, `connector:${filedBy}`));
         c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, itemId, `connector:${filedBy}`));
-        c.executionCtx.waitUntil(enqueueProposalForClaude(c.env, accountName, itemId, `connector:${filedBy}`));
       },
     });
   })

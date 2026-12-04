@@ -159,7 +159,7 @@ export default defineConfig({
           EMBEDDINGS_STAND_IN: '',
           /** Empty for the same reason: a case that wants a transcriber sets the stand-in on `env` itself. */
           TRANSCRIPTION_STAND_IN: '',
-          REMEMBER_OFFER_STAND_IN: '',
+          RESTATE_STAND_IN: '',
           CLEAN_UP_STAND_IN: '',
           DRAFT_STAND_IN: '',
           REWRITE_STAND_IN: '',

@@ -43,7 +43,6 @@ function anItem(
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    claudeProposals: null,
     seriesId: null,
     waitingSince: null,
     stageId: null,

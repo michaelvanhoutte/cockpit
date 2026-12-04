@@ -30,23 +30,14 @@ import { CHILDREN_ADDED_AT_ONCE } from './domain/item-children.js';
 import type { boardCommandSchemas } from './commands-board.js';
 import type { stageCommandSchemas } from './commands-stages.js';
 import type { combineCommandSchemas } from './commands-combine.js';
+import type { reportCommandSchemas, reportClaudeRunSchema } from './commands-report.js';
 import type { splitCommandSchemas } from './commands-split.js';
 import type { storyCommandSchemas } from './commands-story.js';
 import {
-  REMEMBERED_ACTION_LIMIT,
-  REMEMBERED_SENTENCE_LIMIT,
-  REMEMBERED_SENTENCES_SHOWN,
-} from './domain/remembered-sentence.js';
-import {
   CLAUDE_PROMPT_LIMIT,
-  CLAUDE_REPORTED_STAGES,
-  REPORT_NOTE_LIMIT,
   claudeDestinationSchema,
   claudeFolderSchema,
-  claudeResultLink,
-  claudeSessionLink,
 } from './domain/claude-send.js';
-import { claudeProposalsSchema } from './domain/claude-proposal.js';
 import { dueInDaysSchema, ownAliasSchema } from './domain/source-account.js';
 import { emailLocalPartSchema } from './domain/email-address.js';
 import { itemFormPresentationSchema } from './domain/item-form-presentation.js';
@@ -63,7 +54,7 @@ import {
 } from './domain/panel.js';
 import { hexColorSchema } from './domain/workspace-themes.js';
 
-/** What a change to the whole account names instead of a workspace: remembered sentences, the Item form's presentation, the Follow-ups number, the Email to Cockpit address. */
+/** What a change to the whole account names instead of a workspace: the Item form's presentation, the Follow-ups number, the Email to Cockpit address. */
 export const ACCOUNT_WIDE = 'account';
 
 /**
@@ -820,12 +811,10 @@ export type StopFollowingCommand = z.infer<typeof stopFollowingSchema>;
  * `claude://` address ("Send an item to Cowork or Claude Code with its prompt
  * reviewed first", issue 1159). `runId` is chosen by the browser, because the
  * prompt it is about to send already names it. **The Run does not keep the
- * prompt**; the send is kept apart, as an example for later proposals ("Learn
- * from what you sent to Claude", issue 1162), from `prompt` - what the window
- * sent - and `proposed` - what it opened on, which the Item's own proposal may
- * have moved on from by now. Both optional, so a tab from before them still
- * sends, and learns nothing; an edit made later inside Claude is not Cockpit's
- * to keep.
+ * prompt**, and nothing learns from it: `prompt` and `proposed` are what a tab
+ * from before "Send to Claude: the prompt adds instructions nobody asked for…"
+ * (issue 2143) still sends, accepted and not read. An edit made later inside
+ * Claude is not Cockpit's to keep.
  */
 export const sendItemToClaudeSchema = commandEnvelopeSchema.extend({
   runId: z.uuid(),
@@ -856,26 +845,8 @@ export function reportSaysWhatItNeeds(report: { stage: string; note?: string | u
 }
 
 /**
- * report_claude_run — Cowork or Claude Code saying how a Run it was sent
- * stands ("Follow on the row what Claude reports back", issue 1160). Sent by
- * the MCP tool alone, never posted as JSON: the Run's own Workspace is found
- * from the Run, so `workspaceId` here is not read. Only the stage, the two
- * links and the note change, and a link that is not safe to open is refused
- * (`claudeSessionLink`, `claudeResultLink`).
+ * report_claude_run (`reportClaudeRunSchema`, `commands-report.ts`) is kept in an entry point of its own: only the API reads it.
  */
-export const reportClaudeRunSchema = commandEnvelopeSchema.extend({
-  runId: z.uuid(),
-  stage: z.enum(CLAUDE_REPORTED_STAGES),
-  sessionUrl: z
-    .string()
-    .refine((value) => claudeSessionLink(value) !== null)
-    .optional(),
-  resultUrl: z
-    .string()
-    .refine((value) => claudeResultLink(value) !== null)
-    .optional(),
-  note: z.string().max(REPORT_NOTE_LIMIT).optional(),
-}).refine(reportSaysWhatItNeeds, { message: NEEDS_YOU_WITHOUT_A_QUESTION, path: ['note'] });
 export type ReportClaudeRunCommand = z.infer<typeof reportClaudeRunSchema>;
 
 /**
@@ -1417,21 +1388,6 @@ export const proposeFilingSuggestionsSchema = commandEnvelopeSchema.extend({
 });
 export type ProposeFilingSuggestionsCommand = z.infer<typeof proposeFilingSuggestionsSchema>;
 
-/**
- * propose_item_for_claude - what Cockpit proposes doing with an Item, sent by
- * the enrichment job ("Propose what to do with each item before you look",
- * issue 1161), replacing whatever the Item carried. `madeFrom` is the Item's
- * `updatedAt` as the job read it: an Item changed since is left alone, and the
- * job asks for its proposal again.
- */
-export const proposeItemForClaudeSchema = commandEnvelopeSchema.extend({
-  itemId: z.uuid(),
-  proposals: claudeProposalsSchema,
-  madeFrom: z.iso.datetime(),
-  /** The remembered sentences this proposal was made with, each counted as used once the proposal is written (issue 1163). */
-  usedSentenceIds: z.array(z.uuid()).max(REMEMBERED_SENTENCES_SHOWN).optional(),
-});
-export type ProposeItemForClaudeCommand = z.infer<typeof proposeItemForClaudeSchema>;
 /** The most Panels one note is filed on; the job sends no more, so a long answer never fails the whole reading (issue 1116). */
 export const PANELS_A_NOTE_FILES_ON = 20;
 
@@ -1635,40 +1591,6 @@ export const setDuplicateSettledSchema = commandEnvelopeSchema
   });
 export type SetDuplicateSettledCommand = z.infer<typeof setDuplicateSettledSchema>;
 
-/**
- * remember_sentence - a sentence the person pressed *Remember* on, offered
- * after an edit made before Open ("Remember an edit as a sentence you
- * confirm", issue 1163). `sentence` is as they left it, reworded or not.
- * The envelope's `workspaceId` is the Workspace the sentence names, or
- * `ACCOUNT_WIDE` for one that applies to every Workspace. `sourceKind` is
- * where the Item the edit was on came from, which is how a later proposal knows
- * the kind of action it fits. The same `sentenceId` again is the same sentence.
- */
-export const rememberSentenceSchema = commandEnvelopeSchema.extend({
-  sentenceId: z.uuid(),
-  sentence: z.string().trim().min(1).max(REMEMBERED_SENTENCE_LIMIT),
-  action: z.string().trim().min(1).max(REMEMBERED_ACTION_LIMIT),
-  sourceKind: z.string().min(1).max(100),
-});
-export type RememberSentenceCommand = z.infer<typeof rememberSentenceSchema>;
-
-/**
- * edit_remembered_sentence - a remembered sentence reworded in Settings ("See
- * and change what Cockpit remembers", issue 1164). Only the words change: what
- * it applies to stays, and a different kind of action is a new sentence. The
- * envelope's `workspaceId` is `ACCOUNT_WIDE`, since a sentence is the account's.
- */
-export const editRememberedSentenceSchema = commandEnvelopeSchema.extend({
-  sentenceId: z.uuid(),
-  sentence: z.string().trim().min(1).max(REMEMBERED_SENTENCE_LIMIT),
-});
-export type EditRememberedSentenceCommand = z.infer<typeof editRememberedSentenceSchema>;
-
-/** delete_remembered_sentence - a remembered sentence forgotten; already gone is as good as done. */
-export const deleteRememberedSentenceSchema = commandEnvelopeSchema.extend({
-  sentenceId: z.uuid(),
-});
-export type DeleteRememberedSentenceCommand = z.infer<typeof deleteRememberedSentenceSchema>;
 
 /**
  * The command registry: name → payload schema. The API mounts one POST route
@@ -1709,7 +1631,6 @@ export const commandSchemas = {
   stop_waiting: stopWaitingSchema,
   stop_following: stopFollowingSchema,
   send_item_to_claude: sendItemToClaudeSchema,
-  report_claude_run: reportClaudeRunSchema,
   end_claude_run: endClaudeRunSchema,
   finish_agent_run: finishAgentRunSchema,
   set_dismissed: setDismissedSchema,
@@ -1743,7 +1664,6 @@ export const commandSchemas = {
   propose_item_panel: proposeItemPanelSchema,
   propose_filing_suggestions: proposeFilingSuggestionsSchema,
   propose_item_fields: proposeItemFieldsSchema,
-  propose_item_for_claude: proposeItemForClaudeSchema,
   connect_source_account: connectSourceAccountSchema,
   disconnect_source_account: disconnectSourceAccountSchema,
   set_connection_choice: setConnectionChoiceSchema,
@@ -1751,9 +1671,6 @@ export const commandSchemas = {
   set_connection_due_in_days: setConnectionDueInDaysSchema,
   set_connection_own_alias: setConnectionOwnAliasSchema,
   set_duplicate_settled: setDuplicateSettledSchema,
-  remember_sentence: rememberSentenceSchema,
-  edit_remembered_sentence: editRememberedSentenceSchema,
-  delete_remembered_sentence: deleteRememberedSentenceSchema,
 } as const;
 
 /**
@@ -1767,6 +1684,7 @@ type Registered = Omit<typeof commandSchemas, keyof typeof boardCommandSchemas> 
   typeof combineCommandSchemas &
   typeof storyCommandSchemas &
   typeof splitCommandSchemas &
+  typeof reportCommandSchemas &
   typeof boardCommandSchemas &
   typeof stageCommandSchemas;
 export type CommandName = keyof Registered;
@@ -1783,7 +1701,6 @@ export type SelfSentCommandName =
   | 'propose_item_panel'
   | 'propose_filing_suggestions'
   | 'propose_item_fields'
-  | 'propose_item_for_claude'
   // Claude's description for what a Merge made ("Faithful text", issue 2042).
   | 'propose_story'
   // Claude's tidy of the words of an Item a Split made ("Split: the new Items keep their fragments exactly as cut…", issue 2120).

@@ -63,7 +63,6 @@ function anItem(id: string, holding: { priority?: Priority | null; dueDate?: str
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    claudeProposals: null,
     seriesId: null,
     sourceResolvedAt: null,
     nextAction: null,

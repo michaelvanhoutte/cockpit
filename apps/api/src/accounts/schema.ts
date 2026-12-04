@@ -27,7 +27,6 @@ import type {
   AgentEngine,
   AgentRunStatus,
   ClaudeDestination,
-  ClaudeProposal,
   FiledHow,
   FilingSuggestion,
   AssociationKind,
@@ -1047,12 +1046,14 @@ export const items = sqliteTable(
      */
     proposedPanelFit: text('proposed_panel_fit').$type<PanelFit>(),
     /**
-     * What Cockpit proposes doing with this Item - Cowork, Claude Code, or
-     * nothing - as JSON, read back whole with the Item the way `readings` is
-     * ("Propose what to do with each item before you look", issue 1161). NULL
-     * until worked out. No CHECK, for the reason `proposed_panel_id` has none.
+     * **Unused since the window opens on the Item restated** ("Send to Claude: the
+     * prompt adds instructions nobody asked for…", issue 2143): nothing reads or
+     * writes it, and a later contract step drops it. It held what Cockpit proposed
+     * doing with this Item - Cowork, Claude Code, or nothing - as JSON ("Propose
+     * what to do with each item before you look", issue 1161). No CHECK, for the
+     * reason `proposed_panel_id` has none.
      */
-    claudeProposals: text('claude_proposals', { mode: 'json' }).$type<ClaudeProposal[]>(),
+    claudeProposals: text('claude_proposals', { mode: 'json' }).$type<unknown[]>(),
     /**
      * The ranked ways this waiting note could be filed, as one JSON list
      * replaced whole ("Inbox filing suggestions: a waiting note only ever gets
@@ -2769,10 +2770,22 @@ export const agentRuns = sqliteTable(
     stage: text('stage'),
     resultUrl: text('result_url'),
     note: text('note'),
+    /**
+     * Claude's own id for the conversation (`CLAUDE_CODE_SESSION_ID`), written
+     * by the first report, *On it*, and what every later report finds its Run
+     * by ("Send to Claude: a finished or dropped task never reaches the Item",
+     * issue 2142). Not unique: a conversation that reports again for another
+     * Item finds its newest open Run.
+     */
+    conversationId: text('conversation_id'),
+    /** When Claude last reported on this Run; *No word from Claude since* counts from it, or from `started_at` before the first. */
+    lastReportAt: text('last_report_at'),
   },
   (t) => [
     uniqueIndex('agent_runs_one_open_per_item').on(t.itemId).where(sql`${t.endedAt} IS NULL`),
     index('agent_runs_tenant_workspace_open').on(t.tenantId, t.workspaceId, t.endedAt),
+    index('agent_runs_tenant_conversation').on(t.tenantId, t.conversationId).where(sql`${t.conversationId} IS NOT NULL`),
+    check('agent_runs_last_report_at_is_timestamp', isTimestamp('last_report_at')),
     check('agent_runs_status_is_known', oneOf('status', AGENT_RUN_STATUSES)),
     check('agent_runs_destination_is_known', oneOf('destination', CLAUDE_DESTINATIONS)),
     check('agent_runs_started_at_is_timestamp', isTimestamp('started_at')),
@@ -2806,21 +2819,24 @@ export const agentRunActivity = sqliteTable(
 );
 
 /**
- * What was sent to Claude, kept as an example for the next proposals ("Learn
- * from what you sent to Claude", issue 1162): one row per send, `id` being the
- * Run's own, so the same send twice is one row.
+ * **Unused since the window opens on the Item restated** ("Send to Claude: the
+ * prompt adds instructions nobody asked for…", issue 2143): nothing reads or writes
+ * it, and a later contract step drops it. It kept what was sent to Claude, as an
+ * example for the next proposals ("Learn from what you sent to Claude", issue
+ * 1162): one row per send, `id` being the Run's own, so the same send twice was
+ * one row.
  *
- * - **Append-only, and never shown as a list.** Nothing updates or deletes a
- *   row; the only reader is the proposal for another Item, which takes the few
- *   closest to it (`closestSends`, domain/claude-sends.ts).
+ * - **Append-only, and never shown as a list.** Nothing updated or deleted a
+ *   row; the only reader was the proposal for another Item, which took the few
+ *   closest to it.
  * - **The Item as it read when sent** (`item_title`, `item_description`, the
  *   latter kept short), since the Item's words move on and an example has to
  *   say what it was about. Its meaning is *not* copied: the closeness of two
  *   Items is read from `item_meanings`, the vectors already kept for
  *   duplicates, by `item_id`.
  * - **`proposed_*` and `sent_*`** are a destination, a folder and the prompt
- *   without the parts Cockpit writes itself (`promptWithoutFixedParts`). The
- *   prompt may be taken from untrusted mail, so a proposal reads it as data.
+ *   without the parts Cockpit wrote itself. The prompt may have been taken from
+ *   untrusted mail, so a proposal read it as data.
  * - **No foreign key to `agent_runs`**: a Run is ended, never erased, but this
  *   row would outlive any change to that table.
  */
@@ -2853,14 +2869,17 @@ export const claudeSends = sqliteTable(
 );
 
 /**
- * A sentence the person chose to remember after editing a proposal ("Remember an
- * edit as a sentence you confirm", issue 1163): one row per sentence, `id` being
- * the one the window made, so the same Remember twice is one row.
+ * **Unused since the window opens on the Item restated** ("Send to Claude: the
+ * prompt adds instructions nobody asked for…", issue 2143): nothing reads or writes
+ * it, and a later contract step drops it. It held a sentence the person chose to
+ * remember after editing a proposal ("Remember an edit as a sentence you confirm",
+ * issue 1163): one row per sentence, `id` being the one the window made, so the
+ * same Remember twice was one row.
  *
  * - **Nothing is here the person did not press Remember on**, and `sentence` is
- *   as they left it. It is shown to later proposals as data and never as an
- *   instruction (`propose-for-claude.v4`), since the edit it was summarised
- *   from may have carried text from someone else's mail.
+ *   as they left it. It was shown to later proposals as data and never as an
+ *   instruction, since the edit it was summarised from may have carried text
+ *   from someone else's mail.
  * - **`workspace_id` is null for a sentence that applies to every Workspace**,
  *   the default, and a Workspace's id for one that names it. No foreign key: a
  *   deleted Workspace's sentences simply never fit anything.

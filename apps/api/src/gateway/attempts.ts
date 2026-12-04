@@ -35,11 +35,13 @@ export type Trigger =
   | 'draft-asked-in-app'
   | 'mcp'
   | 'panel-settled'
-  /** An Item's words or filing changed, so what to do with it is proposed again (issue 1161). */
+  /** An Item's words or filing changed (issue 1161). */
   | 'item-changed'
-  /** An Item was opened in Claude after an edit, so a sentence to remember is offered (issue 1163). */
+  /** Send to Claude was opened on an Item, so its words are restated for the window ("Send to Claude: the prompt adds instructions nobody asked for…", issue 2143). */
+  | 'send-window-opened'
+  /** Retired with the sentences to remember (issue 2143): only records from before, and a job queued before, carry it. */
   | 'edit-sent-to-claude'
-  /** A sentence was remembered, so the open Items it may fit are proposed again (issue 1163). */
+  /** Retired with the sentences to remember (issue 2143): only records from before, and a job queued before, carry it. */
   | 'sentence-remembered'
   /** A Merge's description was asked for ("Faithful text", issue 2042). */
   | 'story-changed'

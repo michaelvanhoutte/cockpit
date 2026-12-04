@@ -4,7 +4,7 @@ import { z } from 'zod';
  * Reading what the model wrote as a reply ("Mail follow-up: Reply… in Gmail
  * makes an empty draft: have Claude write it from the Item, your points and the
  * conversation", issue 1730). Pure and apart from the call, as
- * `sentence-offers.ts` is: every way an answer can be unusable ends in no draft
+ * `merge-text.ts` is: every way an answer can be unusable ends in no draft
  * at all, never in a draft of something else.
  */
 

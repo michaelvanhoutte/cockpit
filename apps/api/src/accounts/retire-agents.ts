@@ -1,41 +1,35 @@
-import { and, count, eq, isNull } from 'drizzle-orm';
-import { REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
-import { sentenceForAgent, type AgentNotRemembered } from '../domain/agent-sentence.js';
+import { and, eq, isNull } from 'drizzle-orm';
+import { uuidv7 } from '@cockpit/shared';
 import { CLAUDE_CODE } from '../domain/named-sources.js';
 import type { AccountDb } from './client.js';
 import { runCommand } from './command-service.js';
-import { agents, connectorAccounts, rememberedSentences } from './schema.js';
+import { agents, connectorAccounts } from './schema.js';
 
 /**
  * Retiring an account's Agents ("Retire the agents' dock and routines, keeping
- * what each agent knew", issue 1165): each Agent not yet retired becomes one
- * remembered sentence, or is passed over and logged where it cannot
- * (`sentenceForAgent`); and once every Agent of the account is retired, each
- * Claude Code routine connection is disconnected the way Disconnect does it
- * (`disconnect_source_account`), which forgets its credential.
+ * what each agent knew", issue 1165): each Agent not yet retired is marked so, and
+ * once every Agent of the account is retired, each Claude Code routine connection
+ * is disconnected the way Disconnect does it (`disconnect_source_account`), which
+ * forgets its credential.
+ *
+ * **An Agent no longer becomes a remembered sentence** ("Send to Claude: the
+ * prompt adds instructions nobody asked for…", issue 2143): Cockpit remembers no
+ * sentences, so the mark says `not-kept`. `remembered_sentences` is neither read
+ * nor written; what an earlier release converted stays there.
  *
  * **Run by the store after every change has applied, until it has nothing
  * left to do** (`AccountStoreBase`, store.ts), rather than as a change of its
- * own: a change runs once and fails the account's opening when it throws,
- * where this has to pass over a row it cannot convert and be tried again
- * after one that failed. Once done, it finds no Agent and no routine
- * connection, which is two reads.
+ * own: a change runs once and fails the account's opening when it throws, where
+ * this has to be tried again after one that failed. Once done, it finds no Agent
+ * and no routine connection, which is two reads.
  *
  * Its failure modes, held by apps/api/tests/integration/accounts/aged-store.test.ts:
  *
- * - **Halfway, and a second run:** each Agent is retired in a transaction of
- *   its own, its sentence and the mark on its row together, and only an
- *   unmarked Agent is read again - so a re-run converts what is left, and an
- *   Agent already converted is never converted twice.
- * - **Interrupted between the sentence and the mark:** a sentence names the
- *   Agent it came from, at most one per Agent (`remembered_sentences_one_per_agent`),
- *   so a re-run that meets one marks the Agent and adds none.
- * - **Rows breaking the rule:** an Agent deleted, with an empty template, an
- *   unknown placeholder, too long, or naming an address or command, becomes
- *   no sentence; it is marked with why and logged, never dropped silently.
- *   The same for an account already holding as many sentences as it keeps.
+ * - **Halfway, and a second run:** each Agent is marked in a transaction of its
+ *   own, and only an unmarked Agent is read again - so a re-run marks what is
+ *   left, and an Agent already marked is never marked twice.
  * - **A routine connection is disconnected only after its account's Agents
- *   are all retired.** One whose conversion throws is left unmarked and logged,
+ *   are all retired.** One whose marking throws is left unmarked and logged,
  *   the connection stays connected, and both are tried again next time.
  */
 
@@ -52,7 +46,7 @@ export function retireAgents(
   mirroring: readonly string[],
 ): Retired {
   const waiting = db
-    .select({ id: agents.id, name: agents.name, message: agents.message, deletedAt: agents.deletedAt })
+    .select({ id: agents.id })
     .from(agents)
     .where(and(eq(agents.tenantId, tenantId), isNull(agents.retiredAt)))
     .orderBy(agents.position, agents.createdAt)
@@ -93,55 +87,18 @@ export function retireAgents(
 function retireOne(
   db: AccountDb,
   tenantId: string,
-  agent: { id: string; name: string; message: string; deletedAt: string | null },
+  agent: { id: string },
   at: string,
 ): void {
-  db.transaction((tx) => {
-    const already = tx
-      .select({ id: rememberedSentences.id })
-      .from(rememberedSentences)
-      .where(and(eq(rememberedSentences.tenantId, tenantId), eq(rememberedSentences.agentId, agent.id)))
-      .get();
-    let becameNone: AgentNotRemembered | 'full' | null = null;
-    if (!already) {
-      const became = sentenceForAgent({ name: agent.name, message: agent.message, deleted: agent.deletedAt !== null });
-      if ('notRemembered' in became) {
-        becameNone = became.notRemembered;
-      } else if (heldSentences(tx, tenantId) >= REMEMBERED_SENTENCES_KEPT) {
-        becameNone = 'full';
-      } else {
-        tx.insert(rememberedSentences)
-          .values({
-            id: uuidv7(),
-            tenantId,
-            // Every Workspace, as an Agent was the account's; for the Items a
-            // person captured, which is what an Agent was mostly dropped on.
-            workspaceId: null,
-            sourceKind: 'internal',
-            action: became.action,
-            sentence: became.sentence,
-            createdAt: at,
-            agentId: agent.id,
-          })
-          .run();
-      }
-    }
-    tx.update(agents)
-      .set({ retiredAt: at, retiredAs: becameNone ?? 'sentence' })
-      .where(and(eq(agents.tenantId, tenantId), eq(agents.id, agent.id)))
-      .run();
-    // The id and the reason alone: what an Agent's template says belongs to the person.
-    if (becameNone) log('warn', 'an Agent became no remembered sentence', { agentId: agent.id, because: becameNone });
-  });
-}
-
-function heldSentences(db: Pick<AccountDb, 'select'>, tenantId: string): number {
-  return db.select({ n: count() }).from(rememberedSentences).where(eq(rememberedSentences.tenantId, tenantId)).get()?.n ?? 0;
+  db.update(agents)
+    .set({ retiredAt: at, retiredAs: 'not-kept' })
+    .where(and(eq(agents.tenantId, tenantId), eq(agents.id, agent.id)))
+    .run();
 }
 
 /**
  * Why a retirement step failed, without the person's words: a failed query's
- * message carries its SQL and parameters - a sentence, an Agent's template -
+ * message carries its SQL and parameters - an Agent's template -
  * so only the error's name and the database's own reason are kept.
  */
 export function whyItFailed(error: unknown): string {

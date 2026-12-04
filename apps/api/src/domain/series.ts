@@ -194,7 +194,6 @@ export function occurrenceOf(
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    claudeProposals: null,
     nextAction: null,
     completedAt: null,
     startedAt: null,

@@ -8,7 +8,7 @@ import { GUEST_MODEL_CALLS_PER_DAY } from '../../../src/accounts/call-window.js'
 import { GUEST_CALLS_SPENT } from '../../../src/jobs/guest-model-calls.js';
 import youtube from '../../recordings/media/youtube-short.json';
 import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inStoreAsItIs, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
-import { A_READING, asked, isACleanUp, isASuggestion, offering, proposing, rewriting, splitting, theModelIs } from './note-cleanup.support.js';
+import { A_READING, asked, isACleanUp, isASuggestion, restating, rewriting, splitting, theModelIs } from './note-cleanup.support.js';
 
 /**
  * Integration level, through the real Worker: the shared guest demo spends the
@@ -193,7 +193,7 @@ async function spend(calls: number): Promise<void> {
 }
 
 /** Every request the model was sent for a note, a proposal or a split: what the day should have counted. */
-const modelWasAskedFor = () => asked.length + proposing.asked.length + splitting.asked.length + pageCalls.length;
+const modelWasAskedFor = () => asked.length + restating.asked.length + splitting.asked.length + pageCalls.length;
 
 beforeEach(async () => {
   // Only the date is faked, so the Worker reads the same UTC day the cases spend on.
@@ -208,8 +208,9 @@ beforeEach(async () => {
   reachedTheModel = 0;
   overloaded = 0;
   reachedWorkersAi = 0;
-  for (const kept of [asked, proposing.asked, splitting.asked, offering.asked, rewriting.asked]) kept.length = 0;
-  proposing.answer = { proposals: [{ destination: 'nothing', label: '', folder: '', prompt: '', why: 'Nothing to do.' }] };
+  for (const kept of [asked, restating.asked, splitting.asked, rewriting.asked]) kept.length = 0;
+  restating.answer = { language: 'English', restated: 'Call Jan about the invoice, not before 10.' };
+  restating.fails = false;
   splitting.answer = { language: 'English', items: [] };
   splitting.fails = false;
   cookie = await continueAsGuest();
@@ -243,11 +244,11 @@ describe('Capture', () => {
       const item = await itemOf(itemId);
       expect(item.title).toBe(A_READING.title);
       expect(item.filingSuggestions?.find((one) => one.kind === 'panel')).toEqual(expect.objectContaining({ panelId }));
-      // The clean-up, where it could be filed, and what to do with the Item once its words changed.
+      // The clean-up and where it could be filed: nothing proposes what to do with the Item any more.
       expect(asked.filter(isACleanUp)).toHaveLength(1);
       expect(asked.filter(isASuggestion)).toHaveLength(1);
-      expect(proposing.asked).toHaveLength(1);
-      expect(await spentToday()).toBe(3);
+      expect(restating.asked).toHaveLength(0);
+      expect(await spentToday()).toBe(2);
     });
 
     it('summarises the page a link in a note names', async () => {
@@ -401,16 +402,15 @@ Video by My First Million on YouTube`);
 
       expect((await itemOf(itemId)).title).toBe(A_READING.title);
       expect(asked.filter(isACleanUp)).toHaveLength(1);
-      expect(proposing.asked).toHaveLength(0);
       expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
     });
 
-    it('refuses a Split, a proposal and the Workers AI reading alike, each asked after every other reason to decline has passed', async () => {
+    it('refuses a Split, a restatement and the Workers AI reading alike, each asked after every other reason to decline has passed', async () => {
       env.EMBEDDINGS_STAND_IN = 'true';
       const itemId = await capture('Pay the rent before Friday.\n\nBook the ferry to Texel.');
       await vi.waitFor(
         () => {
-          for (const kind of ['propose-for-claude', 'read-what-a-note-means']) expect(held.some((job) => job.kind === kind), kind).toBe(true);
+          expect(held.some((job) => job.kind === 'read-what-a-note-means')).toBe(true);
         },
         { timeout: 15_000, interval: 20 },
       );
@@ -426,10 +426,16 @@ Video by My First Million on YouTube`);
 
       const split = await SELF.fetch(`http://cockpit.test/v1/workspaces/${WORKSPACE}/items/${itemId}/split-proposal`, { method: 'POST', headers: { cookie } });
       for (const job of held.splice(0)) {
-        if (['propose-for-claude', 'read-what-a-note-means'].includes(job.kind)) await deliver(job);
+        if (job.kind === 'read-what-a-note-means') await deliver(job);
       }
+      const restated = await SELF.fetch(`http://cockpit.test/v1/workspaces/${WORKSPACE}/items/${itemId}/send-plan`, {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ attachmentIds: [] }),
+      });
 
       expect(await split.json()).toEqual({ cards: null });
+      expect(await restated.json()).toEqual({ restated: null, links: {} });
       expect(modelWasAskedFor()).toBe(0);
       expect(reachedWorkersAi).toBe(0);
       expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
@@ -485,7 +491,11 @@ Video by My First Million on YouTube`);
     it('keeps 250 spent through the 03:00 UTC reset, which does put the demonstration back and drops the asks, and through the store being evicted and woken', async () => {
       vi.setSystemTime(new Date('2026-11-23T03:00:00.000Z'));
       const itemId = await capture('a note a guest added today');
-      await vi.waitFor(async () => expect(await asksKept()).toBeGreaterThan(0), { timeout: 15_000, interval: 20 });
+      // An ask a refresh left, as a Merge's rewrite does: a capture leaves none now that nothing is proposed for an Item.
+      await runInDurableObject(storeNamed(GUEST_ACCOUNT_NAME), (_store, state) => {
+        state.storage.kv.put(`refresh-ask:${GUEST_ACCOUNT_NAME}:merge-rewrite:${itemId}`, { at: Date.now(), id: nextId() });
+      });
+      expect(await asksKept()).toBe(1);
       await spend(250);
 
       await handleScheduled({} as never, env);
@@ -577,27 +587,33 @@ Video by My First Million on YouTube`);
     });
   });
 
-  describe('Draft with Claude and What Cockpit remembers stay off for the guest', () => {
-    it('offers no sentence to remember from an edited proposal, and asks the model nothing', async () => {
-      const { items } = await snapshot();
-      const itemId = items[0]!.id;
-      const runId = nextId();
-      await postChange('send_item_to_claude', {
-        workspaceId: WORKSPACE,
-        itemId,
-        runId,
-        destination: 'cowork',
-        folder: '',
-        prompt: 'Schrijf kort een antwoord aan de boekhouder.',
-        proposed: { destination: 'cowork', folder: '', prompt: 'Draft a reply to the accountant.' },
+  describe('Send to Claude opens on the Item restated, counted as any call of the guest is', () => {
+    const plan = (itemId: string) =>
+      SELF.fetch(`http://cockpit.test/v1/workspaces/${WORKSPACE}/items/${itemId}/send-plan`, {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ attachmentIds: [] }),
       });
-      offering.answer = { sentence: 'Replies: Dutch, short, signed Michael.', action: 'reply to a mail', workspace: '' };
 
-      const answer = await SELF.fetch(`http://cockpit.test/v1/claude-sends/${runId}/remember-offer`, { method: 'POST', headers: { cookie } });
+    it('restates the Item with one of the day\'s calls', async () => {
+      const itemId = (await snapshot()).items[0]!.id;
 
-      expect(answer.status).toBe(200);
-      expect(await answer.json()).toEqual({ offer: null });
-      expect(offering.asked).toEqual([]);
+      const answer = await plan(itemId);
+
+      expect(await answer.json()).toEqual({ restated: 'Call Jan about the invoice, not before 10.', links: {} });
+      expect(restating.asked).toHaveLength(1);
+      expect(await spentToday()).toBe(1);
+    });
+
+    it('answers no words, and asks the model nothing, once the day\'s calls are spent', async () => {
+      const itemId = (await snapshot()).items[0]!.id;
+      await spend(GUEST_MODEL_CALLS_PER_DAY);
+
+      const answer = await plan(itemId);
+
+      expect(await answer.json()).toEqual({ restated: null, links: {} });
+      expect(restating.asked).toEqual([]);
+      expect(await spentToday()).toBe(GUEST_MODEL_CALLS_PER_DAY);
     });
   });
 });

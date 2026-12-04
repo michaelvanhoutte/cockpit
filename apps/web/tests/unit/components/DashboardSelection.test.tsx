@@ -77,7 +77,6 @@ function anItem(id: string, title: string): Item {
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    claudeProposals: null,
     seriesId: null,
     waitingSince: null,
     stageId: null,
