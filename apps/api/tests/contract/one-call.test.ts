@@ -119,6 +119,12 @@ describe('Triage', () => {
     expect(answer, JSON.stringify(answer)).toHaveProperty('description');
   });
 
+  it('rewrite-a-description.v1 answers with a description, not a discard', async () => {
+    const description = 'Pay the rent before friday.\n\n## Ferry\n\nBook the ferry for the 7:45 boat.';
+    const answer = await asking.rewriteADescription({ title: 'Pay the rent', description }, A_CONTRACT_RUN);
+    expect(answer, JSON.stringify(answer)).toHaveProperty('description');
+  });
+
   it('propose-a-split.v3 answers with cards, not a discard', async () => {
     const answer = await asking.proposeASplit(
       {

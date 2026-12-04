@@ -29,6 +29,7 @@ export const WHY: Record<RefinementScope, string> = {
   texts: 'After you edited another item',
   panel: 'After you filed another item',
   description: 'After you split it',
+  rewrite: 'After you asked for a rewrite',
 };
 
 type FieldLine =

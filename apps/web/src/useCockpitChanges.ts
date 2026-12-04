@@ -55,6 +55,8 @@ export function useCockpitChanges(itemId: string, item: Item | undefined) {
   }, [itemId, latest]);
 
   return {
+    /** Every row, settled or not: what a rewrite under way is read from. */
+    entries,
     changes,
     note,
     markSeen,

@@ -1705,6 +1705,8 @@ export type SelfSentCommandName =
   | 'propose_story'
   // Claude's tidy of the words of an Item a Split made ("Split: the new Items keep their fragments exactly as cut…", issue 2120).
   | 'tidy_description'
+  // A rewrite *Rewrite* asked for that left the description as it was, settled so the stream announces it (issue 2160).
+  | 'settle_a_rewrite'
   // Sent by the callback Microsoft returns to, which is a navigation rather
   // than a request a page makes - and which carries a sealed credential no
   // browser may ever hand over (see `connectSourceAccountSchema` above).
@@ -1757,6 +1759,8 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * reach the Details tab only ("Merge into an Item: the merged words show only on the Details tab…", issue 2159).
  * `splitTexts` is what an applied Split left each of its Items holding (the
  * original first), the words a tidy queued from it is asked about; the same, read by the Worker alone.
+ * `notRewritten` is why an `ask_for_a_rewrite` opened nothing, where the description may not be rewritten (issue 2160); absent
+ * where it opened a row, or where a rewrite of the Item was under way already.
  *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
  * only where the write recorded or updated a `text_corrections` row - the
@@ -1807,6 +1811,7 @@ export const commandResultSchema = z.object({
   unmergedFrom: z.string().optional(),
   descriptionFull: z.literal(true).optional(),
   splitTexts: z.array(z.object({ itemId: z.string(), description: z.string().nullable() })).optional(),
+  notRewritten: z.string().optional(),
   recordedCorrection: z.boolean().optional(),
   addressLetGo: z.string().optional(),
   textsWritten: z.boolean().optional(),

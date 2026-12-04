@@ -55,6 +55,7 @@ import {
   type CommandName,
   type CommandPayload,
   type CommandResult,
+  KNOWS_REWRITE_ROWS_HEADER,
 } from '@cockpit/shared';
 import {
   accountBackupSchema,
@@ -116,6 +117,7 @@ import {
   enqueueRepropose,
   enqueueMergeRewrite,
   enqueueDescriptionTidies,
+  enqueueDescriptionRewrite,
   enqueueGuestArrivals,
   readWhatTheseNotesMean,
 } from '../jobs/index.js';
@@ -1296,6 +1298,11 @@ const rewriteHistoryForItemRoute = createRoute({
 
 // --- changes ("Mutations are commands"): one POST endpoint per change --------
 
+/** A history row for a tab that reads it: one looking at `rewrite` reads as `description` to a tab that did not say it knows `rewrite` (`KNOWS_REWRITE_ROWS_HEADER`). */
+function forTheTab<T extends { looksAt: string | null }>(knowsRewrite: string | undefined, rows: T[]): T[] {
+  return knowsRewrite ? rows : rows.map((row) => (row.looksAt === 'rewrite' ? { ...row, looksAt: 'description' } : row));
+}
+
 // `ClientCommandName`, not `CommandName`: a command with no generic JSON
 // endpoint (`add_attachment`, `packages/shared/src/commands.ts`) must not be
 // wired onto this route at all, or it would accept a client-claimed
@@ -1864,12 +1871,12 @@ const routes = app
   .openapi(rewriteHistoryForWorkspaceRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
-    return c.json({ entries: await account.rewriteHistoryForWorkspace(workspaceId) }, 200);
+    return c.json({ entries: forTheTab(c.req.header(KNOWS_REWRITE_ROWS_HEADER), await account.rewriteHistoryForWorkspace(workspaceId)) }, 200);
   })
   .openapi(rewriteHistoryForItemRoute, async (c) => {
     const { itemId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
-    return c.json({ entries: await account.rewriteHistoryForItem(itemId) }, 200);
+    return c.json({ entries: forTheTab(c.req.header(KNOWS_REWRITE_ROWS_HEADER), await account.rewriteHistoryForItem(itemId)) }, 200);
   })
   .openapi(
     commandRoute('create_workspace', { conflict: 'A workspace already has that name' }),
@@ -2128,6 +2135,16 @@ const routes = app
       if (payload.tidy === true) {
         c.executionCtx.waitUntil(enqueueDescriptionTidies(c.env, accountName, splitTexts ?? [], 'split-in-app'));
       }
+    }
+    return c.json(result, 200);
+  })
+  .openapi(commandRoute('ask_for_a_rewrite'), async (c) => {
+    const payload = c.req.valid('json');
+    const result = await change(c, 'ask_for_a_rewrite', payload);
+    // Only where a row was opened, so a resend, a second ask while one is under way and a refusal queue nothing: the job needs
+    // nothing but that row ("Item form: a description can't be rewritten once words were added at its end…", issue 2160).
+    if (result.applied) {
+      c.executionCtx.waitUntil(enqueueDescriptionRewrite(c.env, c.get('visitor').accountName, payload.itemId, payload.attemptId, 'item-changed'));
     }
     return c.json(result, 200);
   })

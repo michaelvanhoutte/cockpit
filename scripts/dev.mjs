@@ -268,6 +268,10 @@ if (running.api) {
         // writes is the contract tier's question (apps/api/src/ai/reply-stand-in.ts).
         '--var',
         'DRAFT_STAND_IN:true',
+        // And Claude's rewrite of a description (issue 2160): the same words under a line saying a stand-in wrote them, so Rewrite
+        // is driven end to end and spends no key. What the real model writes is the contract tier's question (apps/api/src/ai/rewrite-stand-in.ts).
+        '--var',
+        'REWRITE_STAND_IN:true',
         // And the Item restated for Send to Claude… (issue 2143): its own words with a mark that a stand-in wrote them, so the
         // window can be driven here with no key. What the real model writes is the contract tier's question
         // (apps/api/src/ai/restate-stand-in.ts).
