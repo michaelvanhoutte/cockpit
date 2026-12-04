@@ -698,7 +698,7 @@ test.describe('Item editing', () => {
     }
     const heading = (page: Page, name: string) => descriptionBox(page).getByRole('heading', { name });
 
-    test('desk: the outline lists the headings, a click scrolls to one and marks it, Expand takes the window and Back to form keeps what was typed for Save', async ({
+    test('desk: the outline lists the headings, a click scrolls to one and marks it, Expand takes the window, the wheel scrolls it, and Back to form keeps what was typed for Save', async ({
       page,
       isMobile,
     }) => {
@@ -725,6 +725,13 @@ test.describe('Item editing', () => {
       await expect(window.getByText(northwind)).toBeVisible();
       await expect(window.getByRole('navigation', { name: 'Outline' }).getByRole('button')).toHaveCount(4);
       await expect(window.getByRole('button', { name: '+ New section' })).toBeVisible();
+      // The wheel moves the text: the scroll lock of the form's own dialog must
+      // not cancel it for the dialog opened on top.
+      const secondInterview = window.getByRole('heading', { name: '21 Nov 2026 · Second interview' });
+      await expect(secondInterview).not.toBeInViewport();
+      await window.getByRole('heading', { name: '23 Nov 2026' }).hover();
+      await page.mouse.wheel(0, 800);
+      await expect(secondInterview).toBeInViewport();
       await window.getByRole('button', { name: '+ New section' }).click();
       await page.keyboard.type('Typed while expanded');
       await window.getByRole('button', { name: /Back to form/ }).click();
