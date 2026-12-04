@@ -2061,9 +2061,10 @@ export async function enqueueDescriptionRewrite(env: Env, accountName: string, i
  * Rewrites one Item's description in the background (*Rewrite*, issue 2160). **Written only if the description is still what it was
  * when it was asked**, so a word typed since, or an Undo, is never written over; the title is never touched, and the row of what Cockpit
  * changed says what happened either way. **A decision is a return and a failure is a throw**, as `tidyADescription` splits them: a
- * redelivery of a rewrite that landed finds the row settled and writes nothing twice.
+ * redelivery of a rewrite that landed finds the row settled and writes nothing twice. **A failed call leaves the row pending for
+ * the queue's next try**, and settles it as failed only on the last, so one busy moment of Claude's (a 529) is not the end of it.
  */
-export async function rewriteADescription(env: Env, job: RewriteDescriptionJob): Promise<void> {
+export async function rewriteADescription(env: Env, job: RewriteDescriptionJob, delivery: { lastAttempt: boolean }): Promise<void> {
   let account;
   try {
     account = await openAccount(env, job.accountName);
@@ -2101,7 +2102,8 @@ export async function rewriteADescription(env: Env, job: RewriteDescriptionJob):
       ai.rewriteADescription({ title: item.title, description: was }, { accountName: job.accountName, itemId: job.itemId, triggeredBy: job.triggeredBy ?? null }),
     );
   } catch (error) {
-    await settle('failed', `not rewritten: ${error instanceof Error ? error.message : String(error)}`);
+    // Still *Rewriting…* while the queue will try again; said only once it will not.
+    if (delivery.lastAttempt) await settle('failed', `not rewritten: ${error instanceof Error ? error.message : String(error)}`);
     throw error;
   }
   if (!('description' in written)) return leave(written.discarded);
@@ -2114,7 +2116,7 @@ export async function rewriteADescription(env: Env, job: RewriteDescriptionJob):
       was,
       description: written.description,
       attemptId: job.attemptId,
-      said: 'rewrote the description, keeping what it says',
+      said:'rewrote the description, keeping what it says',
     });
     if (!result.applied) return leave('the description changed while Claude was reading it, or it already said so');
     say(job.itemId, 'rewrote the description');

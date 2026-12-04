@@ -10,13 +10,17 @@ const watched = new Map<string, number>();
  * rewritten once words were added at its end…", issue 2160): the job's end is announced, including one that wrote nothing, and
  * changes nothing the snapshot draws. **One being read is read again**, since a read begun before the end holds the row still
  * pending, and so is one watched for a rewrite's end (`whenARewriteEnds`) whose read failed and holds nothing.
+ *
+ * **Every open one that was read is read again for a change this tab did not make** (`fromElsewhere`): a rewrite asked in
+ * another tab changes nothing the snapshot draws either, and the design has the form read *Rewriting…* in any tab.
  */
-export function readRewritesUnderWay(client: QueryClient): void {
+export function readRewritesUnderWay(client: QueryClient, fromElsewhere = false): void {
   const now = Date.now();
   for (const query of client.getQueryCache().findAll({ queryKey: ['rewriteHistory', 'item'] })) {
     const held = query.state.data as RewriteHistoryResponse | undefined;
     const failedEmpty = held === undefined && query.state.status === 'error' && (watched.get(query.queryHash) ?? 0) > 0;
-    if (query.isActive() && (query.state.fetchStatus === 'fetching' || failedEmpty || held?.entries.some((entry) => rewriteIsUnderWay(entry, now)))) {
+    const underWay = held?.entries.some((entry) => rewriteIsUnderWay(entry, now)) ?? false;
+    if (query.isActive() && (query.state.fetchStatus === 'fetching' || failedEmpty || underWay || (fromElsewhere && held !== undefined))) {
       void client.invalidateQueries({ queryKey: query.queryKey });
     }
   }

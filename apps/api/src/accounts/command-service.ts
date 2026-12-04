@@ -1966,7 +1966,8 @@ export function runCommand<N extends CommandName>(
   let textsWritten: boolean | null = null;
   // What a Merge made: its description is written by the merge prompt ("Faithful text", issue 2042).
   const mergeRewriteAsked = new Set<string>();
-  // The row a Merge into an Item whose tickbox asked for a rewrite opened (issue 2161), for the route to queue its job.
+  // The row a Merge into an Item whose tickbox asked for a rewrite opened ("Merge into an Item: a ticked rewrite is skipped
+  // without a word…", issue 2161), for the route to queue its job.
   let rewriteAsked: CommandResult['rewriteAsked'] = undefined;
   // Set only by `unmerge_items`, where it took a Merge into an Item back and that Item stays.
   let unmergedFrom: string | null = null;

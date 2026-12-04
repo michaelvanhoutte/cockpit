@@ -1761,7 +1761,8 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * original first), the words a tidy queued from it is asked about; the same, read by the Worker alone.
  * `notRewritten` is why an `ask_for_a_rewrite` opened nothing, where the description may not be rewritten (issue 2160); absent
  * where it opened a row, or where a rewrite of the Item was under way already. A Merge into an Item whose tickbox asked
- * answers it too, where the description with the merged words may not be rewritten (issue 2161), and goes through all the same.
+ * answers it too, where the description with the merged words may not be rewritten ("Merge into an Item: a ticked rewrite is
+ * skipped without a word…", issue 2161), and goes through all the same.
  *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
  * only where the write recorded or updated a `text_corrections` row - the

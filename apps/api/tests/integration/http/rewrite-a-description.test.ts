@@ -322,20 +322,44 @@ describe('Triage', () => {
       expect(await recorded(itemId)).toEqual([expect.objectContaining({ status: 'left-as-is', description_after: null, message: expect.stringContaining('cut off by the token limit') })]);
     });
 
-    it('leaves the description as it was, and says so, where Claude fails, asking the queue to try again', async () => {
+    /** One delivery of the job, the queue's `attempts`-th, noting whether it asked to be tried again. */
+    async function deliveredAs(job: EnrichmentJob, attempts: number): Promise<{ retried: boolean }> {
+      const said = { retried: false };
+      const batch = batchOf(job, () => {
+        said.retried = true;
+      });
+      (batch.messages[0] as { attempts: number }).attempts = attempts;
+      await handleQueue(batch, env);
+      return said;
+    }
+
+    it('keeps it Rewriting… where Claude fails and the queue will try again, and rewrites it on the next try', async () => {
+      const itemId = await anItem();
+      await ask(itemId);
+      await waitForJobs(1);
+      const job = jobs()[0]!;
+      rewriting.fails = true;
+
+      expect(await deliveredAs(job, 1)).toEqual({ retried: true });
+      expect(await recorded(itemId)).toEqual([expect.objectContaining({ status: 'pending' })]);
+
+      rewriting.fails = false;
+      rewriting.answer = { language: 'English', description: 'Rewritten on the second try.' };
+      expect(await deliveredAs(job, 2)).toEqual({ retried: false });
+
+      expect(await shown(itemId)).toBe('Rewritten on the second try.');
+      expect(await recorded(itemId)).toEqual([expect.objectContaining({ status: 'rewritten' })]);
+    });
+
+    it('leaves the description as it was, and says so, where Claude fails on the queue’s last try', async () => {
       const itemId = await anItem();
       await ask(itemId);
       await waitForJobs(1);
       rewriting.fails = true;
-      let retried = false;
-      const failing = batchOf(jobs()[0]!);
-      failing.messages[0]!.retry = () => {
-        retried = true;
-      };
 
-      await handleQueue(failing, env);
+      // The delivery after the last retry wrangler.jsonc allows (`QUEUE_RETRIES`, 3).
+      await deliveredAs(jobs()[0]!, 4);
 
-      expect(retried).toBe(true);
       expect(await shown(itemId)).toBe(SKYSCRAPERS);
       expect(await recorded(itemId)).toEqual([expect.objectContaining({ status: 'failed', description_after: null })]);
     });

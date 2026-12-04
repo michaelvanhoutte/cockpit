@@ -40,4 +40,36 @@ describe('Triage', () => {
     expect(fetchRewriteHistoryForItem).toHaveBeenCalledTimes(1);
     form();
   });
+
+  describe("an open form's history, with no rewrite under way in it", () => {
+    async function anOpenForm() {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      fetchRewriteHistoryForItem.mockReset();
+      fetchRewriteHistoryForItem.mockResolvedValueOnce(history(row('rewritten')));
+      const { rewriteHistoryForItemQuery } = await import('../../../src/api/queries');
+      const form = new QueryObserver(client, rewriteHistoryForItemQuery('item')).subscribe(() => {});
+      await vi.waitFor(() => expect(client.getQueryState(['rewriteHistory', 'item', 'item'])?.status).toBe('success'));
+      fetchRewriteHistoryForItem.mockResolvedValueOnce(history(row('rewritten')));
+      return { client, form };
+    }
+
+    it('is read again on a change another tab made, so a rewrite asked there reads Rewriting… here', async () => {
+      const { client, form } = await anOpenForm();
+
+      readRewritesUnderWay(client, true);
+
+      await vi.waitFor(() => expect(fetchRewriteHistoryForItem).toHaveBeenCalledTimes(2));
+      form();
+    });
+
+    it('is not read again on a change this tab made', async () => {
+      const { client, form } = await anOpenForm();
+
+      readRewritesUnderWay(client, false);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(fetchRewriteHistoryForItem).toHaveBeenCalledTimes(1);
+      form();
+    });
+  });
 });
