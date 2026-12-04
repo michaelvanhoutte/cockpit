@@ -218,7 +218,11 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
     since: string | null,
     candidateIds: string[],
     model: string,
-  ): Awaitable<Answer<{ filings: (number[] | null)[] | null; candidates: { itemId: string; reading: number[] | null }[] }>>;
+  ): Awaitable<Answer<{
+    filings: (number[] | null)[] | null;
+    candidates: { itemId: string; reading: number[] | null; addresses: string[] }[];
+    filedAddresses: string[];
+  }>>;
   /**
    * Records when one Workspace's refresh last ran, so the next weighs only
    * the filings made since - kept beside the asks, and only advisory.

@@ -261,7 +261,11 @@ export interface Account {
     since: string | null,
     candidateIds: string[],
     model: string,
-  ): Promise<{ filings: (number[] | null)[] | null; candidates: { itemId: string; reading: number[] | null }[] }>;
+  ): Promise<{
+    filings: (number[] | null)[] | null;
+    candidates: { itemId: string; reading: number[] | null; addresses: string[] }[];
+    filedAddresses: string[];
+  }>;
   /**
    * Records when one Workspace's refresh last ran, so the next weighs only
    * the filings made since. Advisory: losing it makes the next refresh

@@ -3340,6 +3340,58 @@ export function meaningsOfItems(
   });
 }
 
+/**
+ * The addresses of the notes filed in one Workspace since `since`, and of each
+ * candidate, with the person's own left out of both so two emails are never
+ * linked by them ("Inbox filing suggestions: filing an email re-suggests only
+ * waiting notes with similar words…", issue 2170). Read with the meanings
+ * above, from the same rows: nothing here reaches the Workspace read.
+ * `filed` is empty where `since` is null, the previous refresh being unknown.
+ */
+export function addressesForRefresh(
+  db: AccountDb,
+  tenantId: string,
+  workspaceId: string,
+  since: string | null,
+  candidateIds: readonly string[],
+): { filed: string[]; candidates: Map<string, string[]> } {
+  const heldBy = (ids: readonly string[]): { id: string; addresses: string[] }[] => {
+    const rows: { id: string; addresses: string[] }[] = [];
+    for (let from = 0; from < ids.length; from += IDS_PER_QUERY) {
+      for (const row of db
+        .select({ id: items.id, addresses: items.addresses })
+        .from(items)
+        .where(and(eq(items.tenantId, tenantId), inArray(items.id, ids.slice(from, from + IDS_PER_QUERY)), isNotNull(items.addresses)))
+        .all()) {
+        if (row.addresses && row.addresses.length > 0) rows.push({ id: row.id, addresses: row.addresses });
+      }
+    }
+    return rows;
+  };
+  const filedIds =
+    since === null
+      ? []
+      : [
+          ...new Set(
+            db
+              .select({ itemId: filingDecisions.itemId })
+              .from(filingDecisions)
+              .where(and(eq(filingDecisions.tenantId, tenantId), eq(filingDecisions.workspaceId, workspaceId), gt(filingDecisions.decidedAt, since)))
+              .all()
+              .map((row) => row.itemId),
+          ),
+        ];
+  const filedRows = heldBy(filedIds);
+  const candidateRows = heldBy(candidateIds);
+  if (filedRows.length === 0 || candidateRows.length === 0) return { filed: [], candidates: new Map() };
+  const yours = addressesOfYours(db, tenantId);
+  const theirs = (all: readonly string[]) => all.filter((address) => !yours.has(address));
+  return {
+    filed: [...new Set(filedRows.flatMap((row) => theirs(row.addresses)))],
+    candidates: new Map(candidateRows.map((row) => [row.id, theirs(row.addresses)])),
+  };
+}
+
 export function commandAlreadyApplied(db: AccountDb, commandId: string): boolean {
   return db.select().from(commands).where(eq(commands.commandId, commandId)).all().length > 0;
 }

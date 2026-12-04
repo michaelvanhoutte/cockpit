@@ -237,6 +237,77 @@ async function rowsOfWhatCockpitChangedFor(itemId: string): Promise<number> {
   return rows[0]!.n;
 }
 
+const OTHER_WORKSPACE = 'ws-atlas';
+
+/** An email waiting in the Inbox holding these addresses, as a check would leave it; captured at `createdAt` and only a refresh ever asks about it. */
+async function anEmailWaiting(
+  note: string,
+  addresses: string[] | null,
+  { reading = TOWARDS.unrelated, createdAt = now(), workspaceId = WORKSPACE_ID }: { reading?: readonly number[]; createdAt?: string; workspaceId?: string } = {},
+): Promise<string> {
+  const itemId = nextId();
+  await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+    sql.exec(
+      `INSERT INTO items
+         (id, tenant_id, workspace_id, source, captured_message, title, texts_proposed_at, status, unseen, addresses, created_at, updated_at)
+       VALUES (?, ?, ?, 'internal', ?, 'An email', ?, 'to_process', 0, ?, ?, ?)`,
+      itemId,
+      ACCOUNT_NAME,
+      workspaceId,
+      note,
+      createdAt,
+      addresses === null ? null : JSON.stringify(addresses),
+      createdAt,
+      createdAt,
+    ),
+  );
+  await aMeaning(itemId, reading);
+  return itemId;
+}
+
+/** Captures an email holding these addresses, with a meaning unlike the waiting ones', and files it: on the Panel, or inside an Item. */
+async function fileAnEmail(addresses: string[], where: 'on a Panel' | 'inside an Item', reading: readonly number[] = TOWARDS.other): Promise<void> {
+  const itemId = nextId();
+  await postChange('capture_item', { commandId: nextId(), issuedAt: now(), workspaceId: WORKSPACE_ID, itemId, message: `an email filed ${where}` });
+  await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec('UPDATE items SET addresses = ? WHERE id = ? AND tenant_id = ?', JSON.stringify(addresses), itemId, ACCOUNT_NAME));
+  await aMeaning(itemId, reading);
+  if (where === 'on a Panel') {
+    onPanel = [...onPanel, itemId];
+    await postChange('move_item_to_panel', { commandId: nextId(), issuedAt: now(), workspaceId: WORKSPACE_ID, itemId, panelId, order: onPanel });
+    return;
+  }
+  const parentId = nextId();
+  await postChange('capture_item', { commandId: nextId(), issuedAt: now(), workspaceId: WORKSPACE_ID, itemId: parentId, message: 'an Item to put it inside' });
+  await postChange('add_children', { commandId: nextId(), issuedAt: now(), workspaceId: WORKSPACE_ID, parentId, childIds: [itemId] });
+}
+
+/** A refresh has run, so the next weighs only the filings made after it. Nothing it asked is counted. */
+async function afterAnEarlierRefresh(): Promise<void> {
+  await fileANote('an earlier filing', TOWARDS.other);
+  await runTheRefresh();
+  await aMomentLater();
+  asked = [];
+}
+
+/** A mailbox of the account signed in as this address. */
+async function connectedAs(displayName: string): Promise<void> {
+  await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+    sql.exec(
+      `INSERT INTO connector_accounts (id, tenant_id, workspace_id, connector_id, external_account_key, display_name,
+         encrypted_credential, credential_nonce, connected_at, updated_at)
+       VALUES (?, ?, ?, 'outlook', ?, ?, 'sealed', 'nonce', '2026-09-09T10:00:00.000Z', '2026-09-09T10:00:00.000Z')`,
+      `mailbox-${nextId()}`,
+      ACCOUNT_NAME,
+      WORKSPACE_ID,
+      `object-${nextId()}`,
+      displayName,
+    ),
+  );
+}
+
+/** The `index`th second of a morning, so the order notes were captured in is plain. */
+const capturedAt = (index: number) => new Date(Date.UTC(2026, 8, 9, 8, 0, index)).toISOString();
+
 /** Long enough that a filing made next is later than the refresh that just ran, by the clock both are written with. */
 const aMomentLater = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -360,6 +431,114 @@ describe('Triage', () => {
 
       // Close to the filing whose refresh failed, so asked about again; far from it but close to the latest.
       expect([timesAskedAbout(CLOSE_NOTE), timesAskedAbout(FAR_NOTE)]).toEqual([3, 2]);
+    });
+  });
+});
+
+describe('Triage', () => {
+  /**
+   * "Inbox filing suggestions: filing an email re-suggests only waiting notes with similar words…" (issue 2170): a
+   * waiting Item sharing an address or a company part with an Item filed since the previous refresh is read again too,
+   * inside the same cap of 20. The waiting emails' words are at a right angle to the filed one's, so only an address can pick them.
+   */
+  describe('a filing also re-reads the Panel of the unfiled items sharing an address or company part with what was filed', () => {
+    const WAITING = 'a waiting email with unlike words';
+
+    it.each([
+      { shared: 'the same address', waiting: ['bart@cubigo.com'], filed: ['bart@cubigo.com'], reread: true },
+      { shared: 'only the company part', waiting: ['jan@cubigo.com'], filed: ['bart@cubigo.com'], reread: true },
+      { shared: 'only a public mail domain', waiting: ['jan@gmail.com'], filed: ['bart@gmail.com'], reread: false },
+      { shared: 'nothing', waiting: ['jan@acme.example'], filed: ['bart@cubigo.com'], reread: false },
+    ])('an email filed on a Panel re-reads a waiting email sharing $shared: $reread', async ({ waiting, filed, reread }) => {
+      await anEmailWaiting(WAITING, waiting);
+      await afterAnEarlierRefresh();
+
+      await fileAnEmail(filed, 'on a Panel');
+      await runTheRefresh();
+
+      expect(timesAskedAbout(WAITING)).toBe(reread ? 1 : 0);
+    });
+
+    it('an email put inside an Item re-reads the waiting emails sharing its address', async () => {
+      await anEmailWaiting(WAITING, ['bart@cubigo.com']);
+      await afterAnEarlierRefresh();
+
+      await fileAnEmail(['bart@cubigo.com'], 'inside an Item');
+      await runTheRefresh();
+
+      expect(timesAskedAbout(WAITING)).toBe(1);
+    });
+
+    it('a note typed and filed picks as before: the one close in words, and not the one holding an address', async () => {
+      await anEmailWaiting('a waiting email close in words', ['bart@cubigo.com'], { reading: TOWARDS.filed });
+      await anEmailWaiting(WAITING, ['bart@cubigo.com']);
+      await afterAnEarlierRefresh();
+
+      await fileANote('call jan about the invoice', TOWARDS.filed);
+      await runTheRefresh();
+
+      expect([timesAskedAbout('a waiting email close in words'), timesAskedAbout(WAITING)]).toEqual([1, 0]);
+    });
+
+    it('more than 20 waiting emails sharing the address read the 20 most recently captured', async () => {
+      for (let one = 0; one < 22; one += 1) await anEmailWaiting(`email ${one}`, ['bart@cubigo.com'], { createdAt: capturedAt(one) });
+      await afterAnEarlierRefresh();
+
+      await fileAnEmail(['bart@cubigo.com'], 'on a Panel');
+      await runTheRefresh();
+
+      expect(asked.sort()).toEqual(Array.from({ length: 20 }, (_, one) => `email ${one + 2}`).sort());
+    });
+
+    it('picks by words and picks by address together read 20 in all, the most recently captured', async () => {
+      // Even ones are close to the filing in words, odd ones share its address, and none is both.
+      for (let one = 0; one < 24; one += 1) {
+        await anEmailWaiting(`email ${one}`, one % 2 === 0 ? null : ['bart@cubigo.com'], {
+          createdAt: capturedAt(one),
+          reading: one % 2 === 0 ? TOWARDS.filed : TOWARDS.unrelated,
+        });
+      }
+      await afterAnEarlierRefresh();
+
+      await fileAnEmail(['bart@cubigo.com'], 'on a Panel', TOWARDS.filed);
+      await runTheRefresh();
+
+      expect(asked.sort()).toEqual(Array.from({ length: 20 }, (_, one) => `email ${one + 4}`).sort());
+    });
+
+    it('a waiting email in another Workspace is not re-read', async () => {
+      await anEmailWaiting(WAITING, ['bart@cubigo.com'], { workspaceId: OTHER_WORKSPACE });
+      await afterAnEarlierRefresh();
+
+      await fileAnEmail(['bart@cubigo.com'], 'on a Panel');
+      await runTheRefresh();
+
+      expect(timesAskedAbout(WAITING)).toBe(0);
+    });
+
+    it('two filings inside the refresh pause make one refresh, covering both filed emails’ addresses', async () => {
+      await anEmailWaiting('waiting at Cubigo', ['jan@cubigo.com']);
+      await anEmailWaiting('waiting at Acme', ['jan@acme.example']);
+      await afterAnEarlierRefresh();
+
+      await fileAnEmail(['bart@cubigo.com'], 'on a Panel');
+      await fileAnEmail(['anna@acme.example'], 'on a Panel');
+      expect(held.filter((job) => job.kind === 're-propose-panels')).toHaveLength(2);
+      await runTheRefresh();
+
+      expect([timesAskedAbout('waiting at Cubigo'), timesAskedAbout('waiting at Acme')]).toEqual([1, 1]);
+    });
+
+    // Beyond the issue's list: the person's own address, kept before a mailbox was connected, links no two emails.
+    it('an address that is the person’s own links no two emails, whichever side holds it', async () => {
+      await connectedAs('michael@acme.example');
+      await anEmailWaiting(WAITING, ['michael@acme.example']);
+      await afterAnEarlierRefresh();
+
+      await fileAnEmail(['michael@acme.example'], 'on a Panel');
+      await runTheRefresh();
+
+      expect(timesAskedAbout(WAITING)).toBe(0);
     });
   });
 });
