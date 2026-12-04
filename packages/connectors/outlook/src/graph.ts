@@ -2,6 +2,7 @@ import { SourceError, type ConnectorHost, type OnDemandHost } from '@cockpit/con
 import {
   credentialIn,
   credentialRefreshed,
+  mailboxAddressIn,
   sealable,
   usableAccessToken,
   type OutlookCredential,
@@ -121,6 +122,8 @@ interface GraphRequest {
 
 export class Mailbox {
   #token: string | null;
+  /** The mailbox's own address where the sign-in's identity token names it (issue 2169): yours, among the people on a conversation. */
+  readonly address: string | null;
   readonly #origin: string;
 
   constructor(
@@ -129,6 +132,7 @@ export class Mailbox {
     private credential: OutlookCredential,
     private readonly calls: { left: number },
   ) {
+    this.address = mailboxAddressIn(credential);
     this.#token = usableAccessToken(credential, this.#now());
     this.#origin = (config.apiOrigin?.trim() || 'https://graph.microsoft.com').replace(/\/$/, '');
   }

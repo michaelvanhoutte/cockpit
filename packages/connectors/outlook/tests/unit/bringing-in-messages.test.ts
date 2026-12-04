@@ -14,7 +14,7 @@ describe('Capture', () => {
     it('brings in a flagged message with its subject, sender, text, link in Outlook on the web and the choice it came in under', async () => {
       const world = new GraphWorld();
       world.arrives('m-1', { flag: 'flagged', subject: 'Chase the invoice', text: 'Please pay by Friday.' });
-      const host = signedInHost();
+      const host = signedInHost({ mailbox: 'anna@example.com' });
 
       await world.connector().sync(host);
 
@@ -35,6 +35,7 @@ describe('Capture', () => {
           startedAt: '2026-10-01T08:30:00.000Z',
           withWhom: 'Pieter Claes',
           othersOnIt: true,
+          addresses: ['pieter@example.com'],
         },
       });
     });

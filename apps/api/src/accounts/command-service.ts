@@ -1433,6 +1433,8 @@ type EmailFollowed = {
   person: string | null;
   at: string;
   excerpt: string;
+  /** The others' addresses on it, as the list read them (issue 2169); absent from a tab from before it. */
+  addresses?: readonly string[] | undefined;
   issuedAt: string;
 };
 
@@ -1550,6 +1552,8 @@ function planFollowEmail(
         stoppedAt: null,
       });
       if (updated) writeTurnStatus(tx, tenantId, updated, by, cmd.issuedAt);
+      // The people on the picked email, kept for the Item's filing suggestion as a followed conversation's are (issue 2169).
+      gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
     },
   };
 }
@@ -2669,6 +2673,9 @@ export function runCommand<N extends CommandName>(
         if (follow && !follow.unchanged) {
           const stored = getItem(db, tenantId, item.id);
           if (stored) follow.write(tx, stored);
+        } else if (follow && cmd.follows) {
+          // A resend of a pick already applied: any address not held yet is still kept (issue 2169).
+          gainAddresses(tx, tenantId, item.id, cmd.follows.addresses);
         }
         tx.insert(commands).values(commandRow).run();
       });
@@ -4578,8 +4585,11 @@ export function runCommand<N extends CommandName>(
       if (!existing || !couldStillBeActedOn(existing)) throw new ItemNotFoundError(cmd.itemId);
       const plan = planFollowEmail(db, tenantId, existing, cmd, false);
       if (plan.unchanged) {
-        // Sent twice, or picked on another device: logged, and nothing else changes.
-        db.insert(commands).values(commandRow).run();
+        // Sent twice, or picked on another device: logged, and nothing else changes; an address not held yet is still kept (issue 2169).
+        db.transaction((tx) => {
+          gainAddresses(tx, tenantId, cmd.itemId, cmd.addresses);
+          tx.insert(commands).values(commandRow).run();
+        });
         applied = false;
         break;
       }

@@ -484,8 +484,24 @@ export function othersOn(turns: readonly MailTurn[], yours: ReadonlySet<string>)
   );
 }
 
+/**
+ * Everyone on these messages but you, by address, in the order first named, each once ("Inbox filing suggestions: an Outlook
+ * email, and one picked in Follow an email…, bring no addresses…", issue 2169): who wrote each, then whom it went To and Cc.
+ * **Yours** are the addresses `addressesOfYours` gives, as `othersOn` reads them, so the Cockpit alias is left out; a person
+ * named with no address is no address. Bcc is never on a copy received. Pure.
+ */
+export function addressesOnOthers(turns: readonly Pick<MailTurn, 'fromAddress' | 'recipients'>[], yours: ReadonlySet<string>): string[] {
+  const others: string[] = [];
+  for (const one of turns) {
+    for (const address of [...(one.fromAddress === null ? [] : [one.fromAddress]), ...one.recipients]) {
+      if (!yours.has(address) && !others.includes(address)) others.push(address);
+    }
+  }
+  return others;
+}
+
 /** The addresses in a To or Cc list, as compared. */
-function addressesIn(list: unknown): string[] {
+export function addressesIn(list: unknown): string[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((one: { emailAddress?: { address?: unknown } | null } | null) => {
     const address = one?.emailAddress?.address;

@@ -207,6 +207,18 @@ describe('Capture', () => {
       ]);
     });
 
+    // "Inbox filing suggestions: an Outlook email, and one picked in Follow an email…, bring no addresses…" (issue 2169): which
+    // addresses Graph's messages give is the connector's (counting-your-own-mail.test.ts); this proves they reach the Item, and
+    // that the mailbox's own address, read from the sealed sign-in's identity token, is not among them.
+    it('keeps on the Item the addresses of the people on the flagged email, and not the mailbox’s own', async () => {
+      graphHolds([{ ...FLAGGED_IN_C1, from: { name: 'Pieter Claes', address: 'Pieter@Example.com' }, to: [{ address: ANNA.email }], cc: [{ address: 'lien@example.com' }] }]);
+      await connectedByFlag();
+
+      const stored = await inTheStore((sql) => sql.exec<{ addresses: string | null }>("SELECT addresses FROM items WHERE source_id = 'conversation:c-1'").one().addresses);
+
+      expect(JSON.parse(stored!)).toEqual(['pieter@example.com', 'lien@example.com']);
+    });
+
     it('makes no new Item for a second message flagged in that conversation', async () => {
       await aFollowedConversation();
       graphAdds([{ id: 'message-2', flag: 'flagged', conversation: 'c-1', receivedAt: later() }]);

@@ -284,10 +284,13 @@ turns:
 - **`users.messages.list` with `labelIds=SENT&maxResults=30`** (three times the
   limit) answers the ids of the newest sent emails, newest first, of which the
   newest of each conversation is kept (up to ten) (the bin and spam are left out as Gmail
-  leaves them); **each is read once with `format=metadata`** and the `Subject` and
-  `To` headers, which gives its conversation (`threadId`), time (`internalDate`)
+  leaves them); **each is read once with `format=metadata`** and the `Subject`, `To`,
+  `From` and `Cc` headers, which gives its conversation (`threadId`), time (`internalDate`)
   and `snippet`, HTML-escaped by Gmail and unescaped here. At most 14 calls: a
   refresh, the list, the mailbox's address where no check saved it, ten reads.
+- **Each carries the others' addresses** ("Inbox filing suggestions: an Outlook email, and one picked in Follow an email…, bring no
+  addresses…", issue 2169): everyone in its From, To and Cc but you, as a conversation's are (`othersOn`, with the send-as
+  addresses the last check saved), which the pick puts on the Item.
 - A message that is a draft, in the bin, or has no conversation or time is not
   listed. A `To` header is shown as a person reads it: a name where there is one,
   else the address.

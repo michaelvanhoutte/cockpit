@@ -67,6 +67,8 @@ const keptOf = (email: EmailEntry): KeptEmail => ({
   at: email.sentAt,
   excerpt: email.excerpt,
   subject: email.subject,
+  // Handed on with the capture for the Item's filing suggestion (issue 2169).
+  ...(email.addresses && email.addresses.length > 0 ? { addresses: email.addresses } : {}),
 });
 
 /**

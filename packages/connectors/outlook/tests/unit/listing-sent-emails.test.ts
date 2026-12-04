@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SourceError, type OnDemandHost } from '@cockpit/connector-sdk';
 import type { FakeHost } from './fake-host.js';
 import { GraphWorld, SENT_ITEMS_ID, signedInHost } from './outlook-world.js';
+import { MAILBOX } from '../graph-payloads.js';
 import { recipientsIn, sentEmailsIn } from '../../src/sent.js';
 
 /**
@@ -53,6 +54,7 @@ describe('Triage', () => {
           sentAt: '2026-10-08T09:15:00.000Z',
           link: 'https://outlook.office365.com/owa/?ItemID=sent-new&exvsurl=1&viewmodel=ReadMessageItem',
           excerpt: 'Attached is the quote.',
+          addresses: ['marc@example.com'],
         },
         {
           conversationId: 'conversation-lease',
@@ -61,8 +63,35 @@ describe('Triage', () => {
           sentAt: '2026-10-06T14:40:00.000Z',
           link: 'https://outlook.office365.com/owa/?ItemID=sent-old&exvsurl=1&viewmodel=ReadMessageItem',
           excerpt: 'Our offer is below.',
+          addresses: ['sofie@example.com', 'legal@example.com'],
         },
       ]);
+    });
+
+    it.each([
+      {
+        situation: 'an email you sent, to Bart, Cc Anna, from your address',
+        message: { from: MAILBOX, to: [{ address: 'Bart@Cubigo.com' }], cc: [{ address: 'anna.claes@cubigo.com' }, { address: 'bart@cubigo.com' }] },
+        addresses: ['bart@cubigo.com', 'anna.claes@cubigo.com'],
+      },
+      { situation: 'an email naming nobody but you', message: { from: MAILBOX, to: [MAILBOX] }, addresses: [] },
+    ])('lists $situation with the addresses of everyone on it but you', async ({ message, addresses }) => {
+      const world = new GraphWorld();
+      world.arrives('sent', { folder: SENT_ITEMS_ID, ...message });
+
+      const [listed] = await world.connector().listRecentSent!(onDemand(signedInHost()), 10);
+
+      expect(listed!.addresses).toEqual(addresses);
+    });
+
+    it('leaves out the address the sign-in names and the ones the mailbox was seen sending from', async () => {
+      const world = new GraphWorld();
+      world.arrives('sent', { folder: SENT_ITEMS_ID, from: MAILBOX, to: [{ address: 'bart@cubigo.com' }, { address: 'me@work.example' }, { address: 'alias@work.example' }] });
+      const host = signedInHost({ mailbox: 'me@work.example' });
+
+      const [listed] = await world.connector().listRecentSent!({ ...onDemand(host), getState: async () => ({ sendsFrom: ['alias@work.example'] }) }, 10);
+
+      expect(listed!.addresses).toEqual(['bart@cubigo.com']);
     });
 
     it('asks Sent Items alone for thirty, keeps ten conversations, in one read, and changes nothing', async () => {
@@ -78,7 +107,7 @@ describe('Triage', () => {
       expect(listed).toHaveLength(10);
       expect(listed[0]!.sentAt).toBe('2026-10-12T09:00:00.000Z');
       expect(world.requests).toEqual([
-        'GET /v1.0/me/mailFolders/sentitems/messages?$top=30&$orderby=sentDateTime desc&$select=id,conversationId,subject,toRecipients,sentDateTime,bodyPreview,webLink,isDraft',
+        'GET /v1.0/me/mailFolders/sentitems/messages?$top=30&$orderby=sentDateTime desc&$select=id,conversationId,subject,from,toRecipients,ccRecipients,sentDateTime,bodyPreview,webLink,isDraft',
       ]);
     });
 

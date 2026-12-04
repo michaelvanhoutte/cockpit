@@ -10,7 +10,7 @@ import {
   SignInLost,
   type OutlookConnectorConfig,
 } from './graph.js';
-import { NO_SUBJECT, TITLE_LENGTH, cutTo, oneLine, withoutQuotedText } from './messages.js';
+import { NO_SUBJECT, TITLE_LENGTH, addressKey, addressesIn, addressesOnOthers, cutTo, oneLine, withoutQuotedText } from './messages.js';
 
 /**
  * *Follow a sent email…* ("Follow a sent email… in Capture", issue 1710): the
@@ -29,7 +29,8 @@ const OVER_FETCH = 3;
 /** The longest an excerpt is: as a turn's, the first lines. */
 const EXCERPT_LENGTH = 280;
 
-const LISTED_FIELDS = 'id,conversationId,subject,toRecipients,sentDateTime,bodyPreview,webLink,isDraft';
+/** `from` and `ccRecipients` are asked for the others' addresses on the email (issue 2169); the list shows neither. */
+const LISTED_FIELDS = 'id,conversationId,subject,from,toRecipients,ccRecipients,sentDateTime,bodyPreview,webLink,isDraft';
 
 export async function listOutlookSent(host: OnDemandHost, config: OutlookConnectorConfig, limit: number): Promise<SentEmail[]> {
   try {
@@ -39,20 +40,29 @@ export async function listOutlookSent(host: OnDemandHost, config: OutlookConnect
     const answer = await mailbox.get(
       `mailFolders/sentitems/messages?$top=${limit * OVER_FETCH}&$orderby=${encodeURIComponent('sentDateTime desc')}&$select=${LISTED_FIELDS}`,
     );
-    return sentEmailsIn(answer, limit);
+    // The addresses the mailbox was seen sending from, saved by the last check, so a send-as address is not somebody else's.
+    const saved = (await host.getState()) as { sendsFrom?: unknown } | null;
+    const sendsFrom = Array.isArray(saved?.sendsFrom) ? saved.sendsFrom.filter((one): one is string => typeof one === 'string').map(addressKey) : [];
+    return sentEmailsIn(answer, limit, mailbox.address === null ? sendsFrom : [...sendsFrom, addressKey(mailbox.address)]);
   } catch (error) {
     throw inTheirWords(error);
   }
 }
 
 /** The emails a page of Sent Items holds, newest first, at most `limit`: a draft or a message with no conversation or time is no email sent. */
-export function sentEmailsIn(answer: unknown, limit: number): SentEmail[] {
+export function sentEmailsIn(answer: unknown, limit: number, sendsFrom: readonly string[] = []): SentEmail[] {
   const { value } = (answer ?? {}) as { value?: unknown };
   const emails: SentEmail[] = [];
   for (const one of Array.isArray(value) ? (value as unknown[]) : []) {
     const message = (one ?? {}) as Record<string, unknown>;
     const at = typeof message.sentDateTime === 'string' ? Date.parse(message.sentDateTime) : Number.NaN;
     if (message.isDraft === true || typeof message.conversationId !== 'string' || !message.conversationId || !Number.isFinite(at)) continue;
+    // Everyone on it but you (issue 2169): the message is in Sent Items, so its sender is yours, with any address the mailbox sends from.
+    const sender = addressesIn([(message as { from?: unknown }).from]);
+    const addresses = addressesOnOthers(
+      [{ fromAddress: null, recipients: [...addressesIn(message.toRecipients), ...addressesIn(message.ccRecipients)] }],
+      new Set([...sendsFrom, ...sender]),
+    );
     emails.push({
       conversationId: message.conversationId,
       subject: cutTo(oneLine(typeof message.subject === 'string' ? message.subject : ''), TITLE_LENGTH) || NO_SUBJECT,
@@ -63,6 +73,7 @@ export function sentEmailsIn(answer: unknown, limit: number): SentEmail[] {
           ? message.webLink
           : `https://outlook.office.com/mail/deeplink/read/${encodeURIComponent(String(message.id ?? ''))}`,
       excerpt: cutTo(oneLine(withoutQuotedText(typeof message.bodyPreview === 'string' ? message.bodyPreview : '')), EXCERPT_LENGTH),
+      addresses,
     });
   }
   // Newest first, then the newest of each conversation: one written in four times is listed once.

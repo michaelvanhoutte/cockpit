@@ -166,7 +166,8 @@ describe('Triage', () => {
       {
         situation: 'the draft sent',
         happens: (world: GraphWorld, draftId: string) => world.sends(draftId),
-        turns: [{ by: 'you' }],
+        // Whom it went to is the message's, a list of the people on it but you (issue 2169).
+        turns: [{ by: 'you', addresses: expect.any(Array) }],
         gone: [],
       },
       {

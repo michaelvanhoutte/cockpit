@@ -578,6 +578,12 @@ export interface SentEmail {
   link: string;
   /** The email's first lines, on one line. */
   excerpt: string;
+  /**
+   * The addresses of everyone on this email but you, lower-case and each once: who wrote it and whom it went to ("Inbox
+   * filing suggestions: an Outlook email, and one picked in Follow an email…, bring no addresses…", issue 2169). The host
+   * keeps those of an address's shape, at most 50, and the pick puts them on the Item. Absent, or empty, where it names nobody else.
+   */
+  addresses?: readonly string[];
 }
 
 /**

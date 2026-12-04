@@ -192,7 +192,10 @@ function readFollowed(raw: unknown): KeptEmail | null {
   if (typeof one.sourceAccountId !== 'string' || typeof one.conversationId !== 'string' || typeof one.link !== 'string') return null;
   if (typeof one.byYou !== 'boolean' || typeof one.at !== 'string' || typeof one.excerpt !== 'string') return null;
   if (typeof one.subject !== 'string' || (one.person !== null && typeof one.person !== 'string')) return null;
-  return one as KeptEmail;
+  // Addresses kept by a build that did not check them are not trusted: one that is not a list of strings would have the server refuse the capture.
+  const { addresses, ...rest } = one;
+  const clean = Array.isArray(addresses) && addresses.every((address) => typeof address === 'string') ? { addresses } : {};
+  return { ...rest, ...clean } as KeptEmail;
 }
 
 function readRecording(raw: unknown): WaitingRecording | null {

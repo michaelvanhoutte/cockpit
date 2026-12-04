@@ -3852,6 +3852,18 @@ describe('Capture', () => {
       expect(screen.queryByText(/Follows: Quote for the kitchen renovation/)).toBeNull();
     });
 
+    it('carries the picked row’s addresses with the email the capture follows (issue 2169)', async () => {
+      vi.mocked(fetchEmails).mockResolvedValue({ emails: [{ ...WROTE, addresses: ['marc@example.com'] }, RECEIVED], failing: [], mailboxes: [] });
+      const user = await thePage();
+      await user.type(box(), 'Ask Bart to start mowing in March');
+      await pick(user, 'Quote for the kitchen renovation');
+
+      await user.click(chip('Capture'));
+
+      const sent = await captured();
+      expect(sent.payload.follows).toEqual({ ...followedAs(WROTE), addresses: ['marc@example.com'] });
+    });
+
     it('captures one note carrying the email, with what the strip chose and the Panels it is filed on', async () => {
       const user = await thePage();
       await user.click(chip('Work'));

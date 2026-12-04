@@ -356,6 +356,26 @@ describe('Triage', () => {
       expect(body.emails.map((one) => Date.parse(one.sentAt))).toEqual([...body.emails.map((one) => Date.parse(one.sentAt))].sort((a, b) => b - a));
     });
 
+    // "Inbox filing suggestions: an Outlook email, and one picked in Follow an email…, bring no addresses…" (issue 2169): which
+    // addresses each source's headers give is the connector's; this proves each row reaches the window with them, and that the
+    // previous release's sent list is answered as it was.
+    it('lists each email with the addresses of the others on it, Gmail’s and Outlook’s, and the sent list without them', async () => {
+      gmailMail([{ id: 'm-1', subject: 'Offer for the lease', person: 'Sofie Maes <Sofie@Example.com>', at: '2026-10-01T09:00:00Z', byYou: false }]);
+      graphHolds([]);
+      await connect('gmail');
+      await connect('outlook');
+      outlookSent([{ id: 'o-1', subject: 'Quote', to: 'Marc Lambrecht', at: '2026-10-02T12:00:00Z' }]);
+
+      const { body } = await listedEmails();
+      const { body: sent } = await listed();
+
+      expect(body.emails.map((one) => [one.connectorId, one.addresses])).toEqual([
+        ['outlook', ['someone@example.com']],
+        ['gmail', ['sofie@example.com']],
+      ]);
+      expect(sent.emails.every((one) => !('addresses' in one))).toBe(true);
+    });
+
     it('lists the others and names the mailbox that failed, and why', async () => {
       gmailMail(MIXED.slice(0, 3));
       graphHolds([]);

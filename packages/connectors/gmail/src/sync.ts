@@ -148,7 +148,7 @@ function freshState(choice: string, address: string | null = null, sendsFrom: st
 export const SENDS_FROM_KEPT = 20;
 
 /** The addresses this mailbox sends from, as a saved state holds them: strings with an `@`, each once, the latest `SENDS_FROM_KEPT`. */
-function sendsFromIn(value: unknown): string[] {
+export function sendsFromIn(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const kept = [...new Set(value.filter((one): one is string => typeof one === 'string' && one.includes('@')))];
   return kept.slice(-SENDS_FROM_KEPT);

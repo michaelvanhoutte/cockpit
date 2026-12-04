@@ -251,7 +251,7 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
       // before the conversation is read as where things stand.
       if (followed.size > 0) {
         const since = state.turnsSince ?? new Date(runStart.getTime() - OVERLAP_MS).toISOString();
-        const turns = await reportTurnsSince(host, mailbox, await foldersNow(), followed, since, runStart, alias, sendsFrom);
+        const turns = await reportTurnsSince(host, mailbox, await foldersNow(), followed, since, runStart, alias, sendsFrom, mailbox.address);
         turnsSince = turns.next;
         for (const address of turns.sendFrom) sendsFrom.add(address);
         if (turns.moreToDo) {
@@ -430,7 +430,7 @@ async function bringInConversation(
   if (!message) return null;
   const whole = await conversationMessages(mailbox, message.conversationId, await foldersNow(), alias, sendsFrom);
   for (const address of sendFromAddresses(whole)) sendsFrom.add(address);
-  const conversation = standingOf(whole, message.conversationId, alias, sendsFrom);
+  const conversation = standingOf(whole, message.conversationId, alias, sendsFrom, mailbox.address);
   const sourceId = conversationKey(message.conversationId);
   const filing = await host.emitItem({
     sourceId,
