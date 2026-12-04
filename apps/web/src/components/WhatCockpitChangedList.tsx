@@ -152,6 +152,8 @@ export function WhatCockpitChangedOnAnItem({
   onRetry,
   savedByAnOlderVersion = false,
   unavailableOffline = false,
+  putBackId = null,
+  onPutBack,
 }: {
   changes: RewriteHistoryEntry[];
   error: unknown;
@@ -161,6 +163,9 @@ export function WhatCockpitChangedOnAnItem({
   savedByAnOlderVersion?: boolean;
   /** Offline, and this history was never opened here to be saved. */
   unavailableOffline?: boolean;
+  /** The row whose rewrite is still the description (`putBackOffer`): the only one that offers *Put back*. */
+  putBackId?: string | null;
+  onPutBack?: (entry: RewriteHistoryEntry) => void;
 }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   if (savedByAnOlderVersion || unavailableOffline) {
@@ -213,6 +218,15 @@ export function WhatCockpitChangedOnAnItem({
               </span>
             </button>
             {isOpen && <FieldLines entry={entry} />}
+            {onPutBack && entry.id === putBackId && (
+              <button
+                type="button"
+                onClick={() => onPutBack(entry)}
+                className="ml-5 mt-1 rounded-md border border-shade/10 px-2 py-0.5 text-xs text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
+              >
+                Put back
+              </button>
+            )}
           </li>
         );
       })}
