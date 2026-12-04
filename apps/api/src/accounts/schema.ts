@@ -2780,17 +2780,76 @@ export const agentRuns = sqliteTable(
     conversationId: text('conversation_id'),
     /** When Claude last reported on this Run; *No word from Claude since* counts from it, or from `started_at` before the first. */
     lastReportAt: text('last_report_at'),
+    /**
+     * The saved start this send used (`claude_starts.id`), or NULL for a send with none on
+     * ("Send to Claude: a way of starting used on every send has to be typed every time…", issue 2144).
+     * No foreign key: a start is tombstoned, never erased, and a run outlives any change to it.
+     */
+    startId: text('start_id'),
+    /** The line the person typed above the Item's words where no start was on: what the offer to keep a start is made from. */
+    typedLine: text('typed_line'),
+    /** What that line asked, in one word (*Scope*, *Fix*), named after the link opened and reusing a label already used where the ask is the same. */
+    askLabel: text('ask_label'),
+    /** The answer to the offer made over this send: `yes` or `no`, NULL until answered, so the pair is never offered twice. */
+    offerAnswer: text('offer_answer').$type<'yes' | 'no'>(),
   },
   (t) => [
     uniqueIndex('agent_runs_one_open_per_item').on(t.itemId).where(sql`${t.endedAt} IS NULL`),
     index('agent_runs_tenant_workspace_open').on(t.tenantId, t.workspaceId, t.endedAt),
     index('agent_runs_tenant_conversation').on(t.tenantId, t.conversationId).where(sql`${t.conversationId} IS NOT NULL`),
+    // The Item's latest send, which start sticks to it: one row read from this index (issue 2144).
+    index('agent_runs_tenant_item_started').on(t.tenantId, t.itemId, t.startedAt),
+    // An earlier send of the same ask that nobody has answered an offer over (issue 2144).
+    index('agent_runs_tenant_label_unanswered')
+      .on(t.tenantId, t.askLabel, t.startedAt)
+      .where(sql`${t.askLabel} IS NOT NULL AND ${t.startId} IS NULL AND ${t.offerAnswer} IS NULL`),
+    check('agent_runs_offer_answer_is_known', oneOf('offer_answer', ['yes', 'no'])),
     check('agent_runs_last_report_at_is_timestamp', isTimestamp('last_report_at')),
     check('agent_runs_status_is_known', oneOf('status', AGENT_RUN_STATUSES)),
     check('agent_runs_destination_is_known', oneOf('destination', CLAUDE_DESTINATIONS)),
     check('agent_runs_started_at_is_timestamp', isTimestamp('started_at')),
     check('agent_runs_settled_at_is_timestamp', isTimestamp('settled_at')),
     check('agent_runs_ended_at_is_timestamp', isTimestamp('ended_at')),
+  ],
+);
+
+/**
+ * The starts an account saved ("Send to Claude: a way of starting used on every
+ * send has to be typed every time…", issue 2144, a child of issue 2109): a first
+ * line in the person's own words with the destination it opens in, which the send
+ * window puts at the top of the prompt. **A start is only ever made by the person's
+ * Yes** to the offer after two sends that asked the same (`save_claude_start`), so
+ * nothing here was written by Cockpit or by a model.
+ *
+ * - **`label` is its name**, the ask's one word (*Scope*), and what the window's
+ *   toggle and send button say. Not unique: two starts may share a name, one per
+ *   destination.
+ * - **`line` never begins with `/`** (a CHECK), since Claude's app turns a leading
+ *   `/` into `／` in a prompt sent by link.
+ * - **`folder` is the repository the start opens in**, NULL until a session
+ *   reports where it works ("Send to Claude: every send asks for a folder path: open a start in the repository its last session reported", issue 2146); nothing writes it yet.
+ * - **No index beyond the key**: an account's starts are read whole, tens of rows.
+ *   `deleted_at` is a tombstone, unread until a start can be removed.
+ */
+export const claudeStarts = sqliteTable(
+  'claude_starts',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    label: text('label').notNull(),
+    line: text('line').notNull(),
+    destination: text('destination').notNull().$type<ClaudeDestination>(),
+    folder: text('folder'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    deletedAt: text('deleted_at'),
+  },
+  () => [
+    check('claude_starts_destination_is_known', oneOf('destination', CLAUDE_DESTINATIONS)),
+    check('claude_starts_line_is_not_a_command', sql.raw("substr(line, 1, 1) <> '/'")),
+    check('claude_starts_created_at_is_timestamp', isTimestamp('created_at')),
+    check('claude_starts_updated_at_is_timestamp', isTimestamp('updated_at')),
+    check('claude_starts_deleted_at_is_timestamp', isTimestamp('deleted_at')),
   ],
 );
 

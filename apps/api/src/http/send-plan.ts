@@ -41,6 +41,9 @@ export async function attachmentLinksFor(
  * could not be asked: no key, the guest's day of calls spent, a description too
  * long to be read whole, a call that fails or runs past its cut-off, or an answer
  * that is not a restatement. None of these is an error: sending still works.
+ *
+ * **It answers the account's starts and the Item's latest send beside the words** ("Send to Claude: a way of starting used on every send has to
+ * be typed every time…", issue 2144): two reads of the store, bounded by the account's starts and by one row of the Item's sends.
  */
 export async function sendPlanFor(
   env: Env,
@@ -54,7 +57,8 @@ export async function sendPlanFor(
   // Another Workspace's Item is not one this Workspace can name, as on a Panel.
   if (!item || (item.workspaceDecided && item.workspaceId !== workspaceId)) throw new NotFoundInAccountError(`item ${itemId} not found`);
   const links = await attachmentLinksFor(env, account, accountName, attachmentIds);
-  return { restated: await restatedWords(env, account, accountName, item), links };
+  const { starts, lastSend } = await account.claudeStartsFor(itemId);
+  return { restated: await restatedWords(env, account, accountName, item), links, starts, lastSend };
 }
 
 async function restatedWords(

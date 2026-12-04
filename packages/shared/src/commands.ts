@@ -31,6 +31,7 @@ import type { boardCommandSchemas } from './commands-board.js';
 import type { stageCommandSchemas } from './commands-stages.js';
 import type { combineCommandSchemas } from './commands-combine.js';
 import type { reportCommandSchemas, reportClaudeRunSchema } from './commands-report.js';
+import type { startCommandSchemas } from './commands-start.js';
 import type { splitCommandSchemas } from './commands-split.js';
 import type { storyCommandSchemas } from './commands-story.js';
 import {
@@ -38,6 +39,7 @@ import {
   claudeDestinationSchema,
   claudeFolderSchema,
 } from './domain/claude-send.js';
+import { CLAUDE_START_LIMIT } from './domain/claude-start.js';
 import { dueInDaysSchema, ownAliasSchema } from './domain/source-account.js';
 import { emailLocalPartSchema } from './domain/email-address.js';
 import { itemFormPresentationSchema } from './domain/item-form-presentation.js';
@@ -822,12 +824,20 @@ export type StopFollowingCommand = z.infer<typeof stopFollowingSchema>;
  * from before "Send to Claude: the prompt adds instructions nobody asked for…"
  * (issue 2143) still sends, accepted and not read. An edit made later inside
  * Claude is not Cockpit's to keep.
+ *
+ * **The Run does keep what the send began with** ("Send to Claude: a way of
+ * starting used on every send has to be typed every time…", issue 2144): `startId`
+ * is the saved start that was on, and `typedLine` the line the person typed above
+ * the Item's words where none was (what the offer to keep a start is made from).
+ * Both optional, so a tab from before them still sends, and starts nothing.
  */
 export const sendItemToClaudeSchema = commandEnvelopeSchema.extend({
   runId: z.uuid(),
   itemId: z.uuid(),
   destination: claudeDestinationSchema,
   folder: claudeFolderSchema.default(''),
+  startId: z.uuid().optional(),
+  typedLine: z.string().max(CLAUDE_START_LIMIT).optional(),
   prompt: z.string().max(CLAUDE_PROMPT_LIMIT).optional(),
   proposed: z
     .object({
@@ -1692,6 +1702,7 @@ type Registered = Omit<typeof commandSchemas, keyof typeof boardCommandSchemas> 
   typeof storyCommandSchemas &
   typeof splitCommandSchemas &
   typeof reportCommandSchemas &
+  typeof startCommandSchemas &
   typeof boardCommandSchemas &
   typeof stageCommandSchemas;
 export type CommandName = keyof Registered;
