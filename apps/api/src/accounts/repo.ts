@@ -3344,8 +3344,8 @@ export function meaningsOfItems(
  * The addresses of the notes filed in one Workspace since `since`, and of each
  * candidate, with the person's own left out of both so two emails are never
  * linked by them ("Inbox filing suggestions: filing an email re-suggests only
- * waiting notes with similar words…", issue 2170). Read with the meanings
- * above, from the same rows: nothing here reaches the Workspace read.
+ * waiting notes with similar words…", issue 2170). Read in the same store call as
+ * the meanings above, in separate reads of `items`, `filing_decisions` and `connector_accounts`: nothing here reaches the Workspace read.
  * `filed` is empty where `since` is null, the previous refresh being unknown.
  */
 export function addressesForRefresh(

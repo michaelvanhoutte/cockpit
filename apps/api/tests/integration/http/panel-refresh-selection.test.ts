@@ -508,6 +508,8 @@ describe('Triage', () => {
 
     it('a waiting email in another Workspace is not re-read', async () => {
       await anEmailWaiting(WAITING, ['bart@cubigo.com'], { workspaceId: OTHER_WORKSPACE });
+      // Something waits in this Workspace too, so its refresh gets past the empty Inbox and is recorded.
+      await anEmailWaiting('a waiting email here, nothing shared', null);
       await afterAnEarlierRefresh();
 
       await fileAnEmail(['bart@cubigo.com'], 'on a Panel');
@@ -529,13 +531,16 @@ describe('Triage', () => {
       expect([timesAskedAbout('waiting at Cubigo'), timesAskedAbout('waiting at Acme')]).toEqual([1, 1]);
     });
 
-    // Beyond the issue's list: the person's own address, kept before a mailbox was connected, links no two emails.
-    it('an address that is the person’s own links no two emails, whichever side holds it', async () => {
+    // Beyond the issue's list: the person's own address, kept before a mailbox was connected, links no two emails, from either side.
+    it.each([
+      { side: 'the waiting email', waiting: ['michael@acme.example'], filed: ['jan@acme.example'] },
+      { side: 'the filed email', waiting: ['jan@acme.example'], filed: ['michael@acme.example'] },
+    ])('the person’s own address on $side links it to no other email at the same company', async ({ waiting, filed }) => {
       await connectedAs('michael@acme.example');
-      await anEmailWaiting(WAITING, ['michael@acme.example']);
+      await anEmailWaiting(WAITING, waiting);
       await afterAnEarlierRefresh();
 
-      await fileAnEmail(['michael@acme.example'], 'on a Panel');
+      await fileAnEmail(filed, 'on a Panel');
       await runTheRefresh();
 
       expect(timesAskedAbout(WAITING)).toBe(0);

@@ -254,7 +254,8 @@ export interface Account {
    * The meaning of each candidate, and of each note filed in the Workspace
    * since `since` (`null` where `since` is) - what a filing's refresh chooses
    * which candidates to read again by ("Cut what cleaning up a captured note
-   * costs", issue 887). Read by the enrichment job and by nothing else.
+   * costs", issue 887) - and the addresses each candidate holds, and those of the notes filed since, with the
+   * person's own left out, which pick the candidates sharing one (issue 2170). Read by the enrichment job and by nothing else.
    */
   meaningsForRefresh(
     workspaceId: string,
