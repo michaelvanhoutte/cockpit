@@ -1,4 +1,4 @@
-import { type Page, type Response } from '@playwright/test';
+import { type Locator, type Page, type Response } from '@playwright/test';
 import { arrange, giveADashboard, giveAnEmptyDashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
   ADA,
@@ -650,6 +650,129 @@ test.describe('Triage', () => {
     });
   });
 });
+
+/**
+ * F3, and it can be nowhere else: where a row ends and whether a list spills out of its box exist only in a laid-out
+ * browser. A note with three suggestions was drawn with its list over the bottom of its grey box, the tab's page and
+ * Cancel (issue 2186). The words of a suggestion, and its hover text, are
+ * apps/web/tests/unit/components/FilingWindow.test.tsx. Move to… draws the same list in the same box with no
+ * suggestions above it and so more room, so it has no walk of its own.
+ */
+test.describe('Triage', () => {
+  /**
+   * A note in the Inbox carrying three suggestions, on a Dashboard whose name is too long for a phone's line, with File…
+   * open on it. The Dashboard has twelve more Panels, so the list under Or choose yourself is longer than any window.
+   */
+  async function openFileWithThreeSuggestions(page: Page, isMobile: boolean, height?: number) {
+    const dashboardName = uniqueTitle('A Dashboard named at length so its place gets cut');
+    const title = uniqueTitle('Look into a chemistry thing');
+    await signIn(page, ADA, isMobile);
+    const dashboard = await giveADashboard(page, dashboardName, [
+      uniqueTitle('Falcon'),
+      uniqueTitle('Heron'),
+      uniqueTitle('Plover'),
+      ...Array.from({ length: 12 }, (_, n) => uniqueTitle(`Panel ${n}`)),
+    ]);
+    const [note] = await giveToTheInbox(page, [title]);
+    const [first, second, third] = dashboard.panels;
+    // The list is the background job's to write and no command a browser sends can (`propose_filing_suggestions` answers
+    // 404), so the note is read back carrying it, as every read of the Workspace is from here on.
+    const suggestions = [
+      { kind: 'panel', panelId: first!.id, category: null, reason: 'It names a bird of prey.', sureness: 'sure' },
+      { kind: 'panel', panelId: second!.id, category: null, reason: 'It could be a bird.', sureness: 'likely' },
+      { kind: 'panel', panelId: third!.id, category: null, reason: 'It might be a bird.', sureness: 'likely' },
+    ];
+    await page.route('**/v1/workspaces/*/snapshot*', async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { items: { id: string; filingSuggestions?: unknown }[] };
+      for (const item of body.items) if (item.id === note) item.filingSuggestions = suggestions;
+      await route.fulfill({ response, json: body });
+    });
+    await page.reload();
+    await goToTheInbox(page, isMobile);
+    // Sized after the page is read and before the window opens, which takes its height from the screen's.
+    if (height) await page.setViewportSize({ width: page.viewportSize()!.width, height });
+    await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
+    await pressFilingEntry(page, isMobile);
+    const window = page.getByRole('dialog');
+    await expect(window.locator('[data-suggestion]')).toHaveCount(3);
+    return { window, dashboardName, firstPanel: first!.name };
+  }
+
+  /** The list is inside its grey box, which is inside the tab's page, and the page ends above Cancel. */
+  async function expectTheListInsideItsBox(window: Locator) {
+    const well = window.getByRole('searchbox').locator('xpath=..');
+    const list = well.locator(':scope > div');
+    const [listBox, wellBox, pageBox, cancelBox] = await Promise.all([
+      list.boundingBox(),
+      well.boundingBox(),
+      window.getByRole('tabpanel').boundingBox(),
+      window.getByRole('button', { name: 'Cancel' }).boundingBox(),
+    ]);
+    const bottom = (box: { y: number; height: number } | null) => box!.y + box!.height;
+    expect(bottom(listBox)).toBeLessThanOrEqual(bottom(wellBox) + 0.5);
+    expect(bottom(wellBox)).toBeLessThanOrEqual(bottom(pageBox) + 0.5);
+    expect(bottom(pageBox)).toBeLessThanOrEqual(cancelBox!.y);
+    return { list, listBox: listBox! };
+  }
+
+  /** A suggestion that is one line high holds its text and a pill at 12px type with padding, well under two lines of the 14px text. */
+  async function expectEachSuggestionOnOneLine(window: Locator) {
+    for (const row of await window.locator('[data-suggestion]').all()) {
+      expect((await row.boundingBox())!.height).toBeLessThanOrEqual(46);
+    }
+  }
+
+  test.describe('the File… window keeps its list inside its box, with each suggestion on one line', () => {
+    test('with three suggestions at the full height of the window, and a place too long for the line is cut before the name', async ({
+      page,
+      isMobile,
+    }) => {
+      const { window, firstPanel } = await openFileWithThreeSuggestions(page, isMobile);
+      await expectEachSuggestionOnOneLine(window);
+      const { list, listBox } = await expectTheListInsideItsBox(window);
+
+      // Rows of the list that are in view whole, before it scrolls.
+      const rows = await list.locator('[data-choice]').all();
+      let inView = 0;
+      for (const row of rows) {
+        const box = (await row.boundingBox())!;
+        if (box.y >= listBox.y - 0.5 && box.y + box.height <= listBox.y + listBox.height + 0.5) inView += 1;
+      }
+      if (!isMobile) expect(inView).toBeGreaterThanOrEqual(3);
+
+      if (isMobile) {
+        const first = window.locator('[data-suggestion]').first();
+        const cut = (text: string) => first.getByText(text).evaluate((el) => el.scrollWidth > el.clientWidth);
+        expect(await cut(firstPanel)).toBe(false);
+        expect(await cut('A Dashboard named')).toBe(true);
+      }
+    });
+
+    test('on a screen too short for the whole window, the list shrinks and scrolls inside its box', async ({ page, isMobile }) => {
+      const { window } = await openFileWithThreeSuggestions(page, isMobile, 600);
+      await expectEachSuggestionOnOneLine(window);
+      const { list, listBox } = await expectTheListInsideItsBox(window);
+      // It is the list that scrolls: it holds more than it shows.
+      expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+
+      // Shorter still, the list keeps a floor and the window's own contents scroll instead, so the list is never drawn over Cancel.
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 420 });
+      const well = window.getByRole('searchbox').locator('xpath=..');
+      const [shortList, shortWell, cancel, window_] = await Promise.all([
+        list.boundingBox(),
+        well.boundingBox(),
+        window.getByRole('button', { name: 'Cancel' }).boundingBox(),
+        window.boundingBox(),
+      ]);
+      expect(shortList!.y + shortList!.height).toBeLessThanOrEqual(shortWell!.y + shortWell!.height + 0.5);
+      expect(shortList!.height).toBeGreaterThan(0);
+      expect(cancel!.y + cancel!.height).toBeLessThanOrEqual(window_!.y + window_!.height);
+      expect(listBox.height).toBeGreaterThan(0);
+    });
+  });
+});
+
 /**
  * F3, and it can be nowhere else: what a drop draws before the server has
  * answered is a claim about the page. Every filing is held three seconds on

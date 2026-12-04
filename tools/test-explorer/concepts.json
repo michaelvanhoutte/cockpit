@@ -185,7 +185,7 @@
     {
       "key": "Triage",
       "label": "Triage",
-      "browserWalks": 32,
+      "browserWalks": 34,
       "parent": "Inbox",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
