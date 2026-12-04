@@ -827,7 +827,7 @@ export type StopFollowingCommand = z.infer<typeof stopFollowingSchema>;
  *
  * **The Run does keep what the send began with** ("Send to Claude: a way of
  * starting used on every send has to be typed every time…", issue 2144): `startId`
- * is the saved start that was on, and `typedLine` the line the person typed above
+ * is the saved start that was on (Cockpit's pick or the person's own, issue 2145; none where its line was taken out of the prompt), and `typedLine` the line the person typed above
  * the Item's words where none was (what the offer to keep a start is made from).
  * Both optional, so a tab from before them still sends, and starts nothing.
  */

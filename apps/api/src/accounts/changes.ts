@@ -3475,8 +3475,8 @@ const CLAUDE_STARTS: Change = {
  *
  * - **Nothing is deleted, re-seeded, wiped or restored**: one `CREATE INDEX`; no
  *   statement reads or writes a row, and no column or table changes.
- * - **Rows the new rule rejects:** none; an index is no rule, and the partial index
- *   leaves out every run that used no start, which is every run already there.
+ * - **Rows the new rule rejects:** none; an index is no rule. The partial index
+ *   covers only the runs that named a start, and is built over those already there.
  * - **If it stops halfway, or runs twice:** the statement and the record that it
  *   ran commit in one transaction, so a failure leaves neither and the change is
  *   retried whole; once recorded it never runs again.

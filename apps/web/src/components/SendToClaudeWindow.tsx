@@ -472,7 +472,7 @@ export function SendToClaudeWindow({
             )}
 
             {changing && start ? (
-              <div className="mt-4 rounded-md bg-accent-tint px-3 py-2 text-sm">
+              <div role="alert" className="mt-4 rounded-md bg-accent-tint px-3 py-2 text-sm">
                 <p>You changed how {start.label} starts. Use the new start just for this item, or from now on?</p>
                 {startRefusal(changing.line) !== null && <p className="mt-1 text-over-ink">{startRefusal(changing.line)}</p>}
                 <div className="mt-2 flex justify-end gap-2">
@@ -480,6 +480,8 @@ export function SendToClaudeWindow({
                     Back
                   </button>
                   <button
+                    // The Open button that had focus is gone: focus lands on the choice that changes nothing saved.
+                    autoFocus
                     type="button"
                     disabled={!canOpen}
                     onClick={() => void open('once')}

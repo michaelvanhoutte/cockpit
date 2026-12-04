@@ -3674,12 +3674,16 @@ export function panelNamesOfItem(db: AccountDb, tenantId: string, itemId: string
     .map((row) => row.name);
 }
 
-/** Records that these sends used a start, those that used none only: the start's first examples are the two sends that made it. */
-export function useStartOnSends(db: InTheStore, tenantId: string, runIds: readonly string[], startId: string): void {
+/**
+ * Records that these sends used a start, those that used none only: the start's first examples are the two sends that made it.
+ * **Only a send that opened where the start opens**: an earlier send of the same ask to the other destination is not an example
+ * of a start that opens elsewhere.
+ */
+export function useStartOnSends(db: InTheStore, tenantId: string, runIds: readonly string[], startId: string, destination: ClaudeDestination): void {
   if (runIds.length === 0) return;
   db.update(agentRuns)
     .set({ startId })
-    .where(and(eq(agentRuns.tenantId, tenantId), inArray(agentRuns.id, [...runIds]), isNull(agentRuns.startId)))
+    .where(and(eq(agentRuns.tenantId, tenantId), inArray(agentRuns.id, [...runIds]), isNull(agentRuns.startId), eq(agentRuns.destination, destination)))
     .run();
 }
 
@@ -3729,7 +3733,8 @@ export function latestSendOfItemQuery(db: AccountDb, tenantId: string, itemId: s
   return db
     .select({ startId: agentRuns.startId })
     .from(agentRuns)
-    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.itemId, itemId)))
+    // A run of the retired Agents has no destination and was no send to Claude: it does not make the Item "sent", which Cockpit's pick reads.
+    .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.itemId, itemId), isNotNull(agentRuns.destination)))
     .orderBy(desc(agentRuns.startedAt))
     .limit(1);
 }

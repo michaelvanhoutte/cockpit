@@ -651,8 +651,12 @@ describe('Agents', () => {
       await sendReworded((text) => text.replace('scope this:', 'scope this properly:'));
 
       expect(await screen.findByText('You changed how Scope starts. Use the new start just for this item, or from now on?')).toBeInTheDocument();
+      // Said to a screen reader as it appears, since focus moves to a button and would otherwise read only its name.
+      expect(screen.getByRole('alert')).toHaveTextContent('You changed how Scope starts.');
       expect(screen.getByRole('button', { name: 'Just this once' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Change it' })).toBeEnabled();
+      // Open is gone, so focus is put on the choice that changes nothing saved, not dropped on the dialog.
+      expect(screen.getByRole('button', { name: 'Just this once' })).toHaveFocus();
       expect(held.sent).toEqual([]);
       expect(held.opened).toEqual([]);
     });

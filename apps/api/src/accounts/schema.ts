@@ -2821,7 +2821,9 @@ export const agentRuns = sqliteTable(
  * line in the person's own words with the destination it opens in, which the send
  * window puts at the top of the prompt. **A start is only ever made by the person's
  * Yes** to the offer after two sends that asked the same (`save_claude_start`), so
- * nothing here was written by Cockpit or by a model.
+ * nothing here was written by Cockpit or by a model. Its line changes only by the
+ * person's *Change it* in the send window (issue 2145), and Cockpit's pick of a start
+ * for an Item never writes one.
  *
  * - **`label` is its name**, the ask's one word (*Scope*), and what the window's
  *   toggle and send button say. Not unique: two starts may share a name, one per

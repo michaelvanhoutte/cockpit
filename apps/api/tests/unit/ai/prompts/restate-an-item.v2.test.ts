@@ -11,7 +11,7 @@ import { addsALinkOrCommand, readRestatedItem, readStartPick } from '../../../..
 
 describe('Agents', () => {
   describe('the restating prompt names the language before it writes, and holds the model to the words', () => {
-    it('is v1, on Sonnet, and carries the rule for words a person wrote, the language and that nothing is added', () => {
+    it('is v2, on Sonnet, and carries the rule for words a person wrote, the language and that nothing is added', () => {
       const prompt = buildRestateAnItem({ title: 'T', description: null });
 
       expect(prompt.version).toBe('v2');

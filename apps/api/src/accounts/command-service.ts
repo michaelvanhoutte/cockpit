@@ -5206,7 +5206,7 @@ export function runCommand<N extends CommandName>(
           .onConflictDoNothing()
           .run();
         // The two sends the offer was about are the start's first examples: Cockpit's pick judges the sort of Item a start was used on.
-        useStartOnSends(tx, tenantId, cmd.runIds, cmd.startId);
+        useStartOnSends(tx, tenantId, cmd.runIds, cmd.startId, cmd.destination);
         tx.insert(commands).values(commandRow).run();
       });
       break;

@@ -248,9 +248,46 @@ describe('Agents', () => {
       expect(titles.without.some((title) => title.includes('Third idea'))).toBe(false);
       expect(titles.all.filter((title) => title.includes('Third idea'))).toHaveLength(2);
       const plan = await planFor(await anItem('Fourth idea'));
-      picking('1');
       expect(plan.starts[0]!.uses).toBe(4);
       expect(restating.asked[0]!.system.match(/"Third idea/g)).toHaveLength(1);
+    });
+  });
+
+  describe('a start is only ever used by sends that opened where it opens', () => {
+    it('leaves an earlier send of the same ask to the other destination as it was, and keeps the one that opened where the start does', async () => {
+      const cowork = await sentTo(await anItem('Scope the invoice export'), { typedLine: 'run scoping on', destination: 'cowork' });
+      const code = await sentTo(await anItem('Scope the reminders'), { typedLine: 'run scoping on', destination: 'code' });
+      const startId = nextId();
+
+      const res = await postChange('save_claude_start', { ...envelope(), startId, label: 'Scope', line: 'run scoping on', destination: 'code', runIds: [cowork, code] });
+
+      expect(res.status).toBe(200);
+      const used = await inTheStore((sql) => sql.exec<{ id: string; start_id: string | null }>('SELECT id, start_id FROM agent_runs WHERE id IN (?, ?)', cowork, code).toArray());
+      expect(used.find((run) => run.id === cowork)!.start_id).toBeNull();
+      expect(used.find((run) => run.id === code)!.start_id).toBe(startId);
+    });
+  });
+
+  describe('a run of the retired Agents is no send to Claude', () => {
+    it('leaves an Item whose only run had no destination as never sent, so Cockpit picks for it', async () => {
+      const scope = await savedStart('Scope', 'run scoping on');
+      const item = await anItem('A bug in the filter panel');
+      await inTheStore((sql) =>
+        sql.exec(
+          `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at, destination, stage)
+           VALUES (?, ?, ?, ?, '', 'working', '2026-12-01T00:00:00.000Z', NULL, 'on_it')`,
+          nextId(),
+          ACCOUNT_NAME,
+          WORKSPACE_ID,
+          item,
+        ),
+      );
+      picking('1');
+
+      const plan = await planFor(item);
+
+      expect(plan.lastSend).toBeNull();
+      expect(plan.pick?.startId).toBe(scope);
     });
   });
 

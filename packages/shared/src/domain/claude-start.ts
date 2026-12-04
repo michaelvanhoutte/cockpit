@@ -6,8 +6,9 @@ import { claudeDestinationSchema, type ClaudeDestination } from './claude-send.j
  * destination it goes to ("Send to Claude: a way of starting used on every send
  * has to be typed every time…", issue 2144, a child of issue 2109). **The prompt is
  * the start, then the Item restated, then the closing** (`promptFor`), and a
- * start is the person's own words: Cockpit never writes one, and it is only
- * saved once the person has typed it on two sends and said Yes to keeping it.
+ * start is the person's own words: Cockpit never writes one, it is only
+ * saved once the person has typed it on two sends and said Yes to keeping it, and
+ * only the person's *Change it* in the window replaces its line (issue 2145).
  * Its name is the ask's one-word label (*Scope*, *Fix*, *Write mail*), which is
  * also what the window's toggle and its send button say.
  */
