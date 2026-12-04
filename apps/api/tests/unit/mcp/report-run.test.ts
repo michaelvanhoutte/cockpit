@@ -41,9 +41,10 @@ describe('Agents', () => {
       { situation: 'a session link off claude.ai', args: { run: RUN, stage: 'on_it', session_url: 'https://example.com/s' }, names: 'claude.ai' },
       { situation: 'a desktop id that is not local_ and an id', args: { run: RUN, stage: 'on_it', desktop: 'session_01' }, names: 'CLAUDE_CODE_HOST_SESSION_ID' },
       { situation: 'a folder that is relative', args: { run: RUN, stage: 'on_it', folder: 'repos\\cockpit' }, names: 'absolute path' },
-      { situation: 'a folder with a line break at its end', args: { run: RUN, stage: 'on_it', folder: 'C:\\GitHub\\Cockpit\n' }, names: 'no control characters' },
-      { situation: 'a folder with a null byte in it', args: { run: RUN, stage: 'on_it', folder: '/home/me\u0000/x' }, names: 'no control characters' },
+      { situation: 'a folder with a line break at its end', args: { run: RUN, stage: 'on_it', folder: 'C:\\GitHub\\Cockpit\n' }, names: 'no control, invisible' },
+      { situation: 'a folder with a null byte in it', args: { run: RUN, stage: 'on_it', folder: '/home/me\u0000/x' }, names: 'no control, invisible' },
       { situation: 'a folder over 1,000 characters', args: { run: RUN, stage: 'on_it', folder: '/' + 'a'.repeat(1_000) }, names: '1,000' },
+      { situation: 'a network share', args: { run: RUN, stage: 'on_it', folder: '\\\\evil.example\\x\\Cockpit' }, names: 'not a network share' },
       { situation: 'a folder that is not text', args: { run: RUN, stage: 'on_it', folder: 42 }, names: 'absolute path' },
       { situation: 'a result link that is a file', args: { run: RUN, stage: 'ready', result_url: 'file:///etc/passwd' }, names: 'https' },
       { situation: 'a result link that is javascript', args: { run: RUN, stage: 'ready', result_url: 'javascript:alert(1)' }, names: 'https' },
@@ -77,10 +78,13 @@ describe('Agents', () => {
 
     it.each([
       { situation: 'a Windows drive', folder: 'C:\\GitHub\\Cockpit\\.claude\\worktrees\\x' },
-      { situation: 'a UNC share', folder: '\\\\server\\share\\repo' },
       { situation: 'a POSIX path', folder: ' /home/me/cockpit ' },
     ])('keeps the folder of the first report: $situation', ({ folder }) => {
       expect(readReport({ run: RUN, stage: 'on_it', folder })).toMatchObject({ ok: true, folder: folder.trim() });
+    });
+
+    it('reads no folder of a later stage, and refuses nothing for one', () => {
+      expect(readReport({ session: CONVERSATION, stage: 'done', folder: '.' })).toEqual({ ok: true, runId: null, conversationId: CONVERSATION, stage: 'done' });
     });
 
     it('takes a blank folder as none', () => {

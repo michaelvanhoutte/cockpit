@@ -143,7 +143,8 @@ export function readReport(args: unknown): ReadReport {
     }
     read.ending = given.ending.trim();
   }
-  if (given.folder !== undefined && given.folder !== null && given.folder !== '') {
+  if (stage === 'on_it' && given.folder !== undefined && given.folder !== null && given.folder !== '') {
+    // Only *On it* reads a folder, so a later stage that repeats a bad one is not refused for it (and loses no status).
     // Read as given, so a line break at its end is refused and not trimmed away; a blank folder is none.
     const asked = typeof given.folder === 'string' ? given.folder : null;
     if (asked === null || asked.trim() !== '') {

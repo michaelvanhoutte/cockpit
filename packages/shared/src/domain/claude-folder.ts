@@ -13,11 +13,22 @@ import type { ClaudeDestination } from './claude-send.js';
 /** The longest folder a report may carry, a path being as long as the machine makes it. */
 export const CLAUDE_FOLDER_LIMIT = 1000;
 
-/** What a folder may not contain: a control character, or a line or paragraph separator. */
-const NOT_A_PATH_CHARACTER = /[\p{Cc}\u2028\u2029]/u;
+/**
+ * What a folder may not contain: a control character, a character that draws nothing or changes the order text is drawn in
+ * (zero-width space, direction marks and overrides, word joiner, byte order mark), or a line or paragraph separator.
+ * Zero-width joiners stay, since emoji and Persian or Indic names need them.
+ */
+const NOT_A_PATH_CHARACTER = /[\p{Cc}\u200b\u200e\u200f\u061c\u202a-\u202e\u2060-\u2069\ufeff\u2028\u2029]/u;
 
-/** An absolute path: a Windows drive (`C:\` or `C:/`), a UNC share (`\\server\share`), or a POSIX root (`/`). */
-const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]|\/)/;
+/** A `.` or `..` segment, which names a folder other than the one the last name says. */
+const DOT_SEGMENT = /(?:^|[\\/])\.\.?(?:[\\/]|$)/;
+
+/**
+ * An absolute path on this machine: a Windows drive (`C:\` or `C:/`) or a POSIX root (`/`).
+ * **Never a network share** (two separators first, `\\server\share`, `//server/share`, `\\?\…`): a
+ * session's word must not make Claude's app reach another machine, which the line draws only by its last name.
+ */
+const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\/(?![\\/]))/;
 
 /**
  * Why a reported folder is no folder to open in, in words the model can act on;
@@ -25,9 +36,11 @@ const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]|\/)/;
  * refused rather than trimmed away.
  */
 export function claudeFolderRefusal(folder: string): string | null {
-  const wanted = 'folder must be the absolute path of the folder you are working in, at most 1,000 characters, with no control characters.';
+  const wanted =
+    'folder must be the absolute path of the folder you are working in (a drive path or one starting with /, not a network share, with no . or .. in it), at most 1,000 characters, with no control, invisible or direction-changing characters.';
   if (folder.length > CLAUDE_FOLDER_LIMIT || NOT_A_PATH_CHARACTER.test(folder)) return wanted;
-  return ABSOLUTE.test(folder.trim()) ? null : wanted;
+  const given = folder.trim();
+  return ABSOLUTE.test(given) && !DOT_SEGMENT.test(given) ? null : wanted;
 }
 
 /** A Claude Code worktree sits at `<repository>/.claude/worktrees/<name>`, with either separator. */

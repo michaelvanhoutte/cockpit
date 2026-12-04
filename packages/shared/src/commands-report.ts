@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { NEEDS_YOU_WITHOUT_A_QUESTION, commandEnvelopeSchema, reportSaysWhatItNeeds } from './commands.js';
-import { claudeFolderRefusal } from './domain/claude-folder.js';
+import { CLAUDE_FOLDER_LIMIT, claudeFolderRefusal } from './domain/claude-folder.js';
 import {
   CLAUDE_DROP_OUTCOMES,
   CLAUDE_REPORT_STAGES,
@@ -39,7 +39,8 @@ import {
  * **`folder`, on *On it*, is where the session works** ("Send to Claude: every
  * send asks for a folder path: open a start in the repository its last session
  * reported", issue 2146): an absolute path of at most 1,000 characters with no
- * control character (`claudeFolderRefusal`), cut back from a Claude Code worktree
+ * control, invisible or direction-changing character, no `.` or `..` segment and
+ * not a network share (`claudeFolderRefusal`), cut back from a Claude Code worktree
  * to its repository (`repositoryOf`) and kept on the start the Run's send used, in
  * the same write as the Run. A later stage's folder is not read.
  */
@@ -50,10 +51,7 @@ export const reportClaudeRunSchema = commandEnvelopeSchema
     stage: z.enum(CLAUDE_REPORT_STAGES),
     outcome: z.enum(CLAUDE_DROP_OUTCOMES).optional(),
     ending: z.string().trim().min(1).max(200).optional(),
-    folder: z
-      .string()
-      .refine((value) => claudeFolderRefusal(value) === null)
-      .optional(),
+    folder: z.string().max(CLAUDE_FOLDER_LIMIT).optional(),
     sessionUrl: z
       .string()
       .refine((value) => claudeSessionLink(value) !== null)
@@ -67,6 +65,10 @@ export const reportClaudeRunSchema = commandEnvelopeSchema
   .refine((cmd) => cmd.runId !== undefined || cmd.conversationId !== undefined, {
     message: 'a report names its run, its conversation, or both',
     path: ['conversationId'],
+  })
+  .refine((cmd) => cmd.stage !== 'on_it' || cmd.folder === undefined || cmd.folder.trim() === '' || claudeFolderRefusal(cmd.folder) === null, {
+    message: 'a folder is the absolute path of where the session works',
+    path: ['folder'],
   })
   .refine(reportSaysWhatItNeeds, { message: NEEDS_YOU_WITHOUT_A_QUESTION, path: ['note'] });
 export type ReportClaudeRunCommand = z.infer<typeof reportClaudeRunSchema>;

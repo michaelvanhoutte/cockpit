@@ -552,6 +552,20 @@ describe('Agents', () => {
     });
   });
 
+  describe('the folder of an On it report is a folder, and any other stage is not held to one', () => {
+    const base = { commandId: uuidv7(), issuedAt: '2026-10-20T09:00:00.000Z', workspaceId: 'ws-work', runId: uuidv7() };
+
+    it.each([
+      { situation: 'On it with a repository', report: { stage: 'on_it', folder: 'C:\\GitHub\\Cockpit' }, accepted: true },
+      { situation: 'On it with a blank folder, which is none', report: { stage: 'on_it', folder: '  ' }, accepted: true },
+      { situation: 'On it with a relative folder', report: { stage: 'on_it', folder: '.' }, accepted: false },
+      { situation: 'On it with a network share', report: { stage: 'on_it', folder: '\\\\server\\share' }, accepted: false },
+      { situation: 'Done repeating a relative folder', report: { stage: 'done', folder: '.' }, accepted: true },
+    ])('$situation', ({ report, accepted }) => {
+      expect(reportClaudeRunSchema.safeParse({ ...base, ...report }).success).toBe(accepted);
+    });
+  });
+
   describe('a report names its run, its conversation, or both', () => {
     const base = { commandId: uuidv7(), issuedAt: '2026-10-20T09:00:00.000Z', workspaceId: 'ws-work', stage: 'done' };
 
