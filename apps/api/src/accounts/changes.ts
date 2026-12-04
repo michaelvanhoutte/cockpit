@@ -7,7 +7,6 @@ import {
   NAME_MAX_LENGTH,
   UNTITLED,
   attachmentFilenameSchema,
-  claudeProposalsSchema,
   demoAddress,
   filterGroupingSchema,
   panelFilterSchema,
@@ -7574,8 +7573,6 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
     // An Inbox Item's suggestion is a foreign key to a Panel, found by name
     // across every Dashboard of its Workspace - so the name has to find
     // exactly one, and one that takes Items.
-    // A proposal the app would not read back is one the window never opens on,
-    // so it is a typo here, not a demonstration (issue 1161).
     const filedItems = workspace.dashboards.flatMap((dashboard) =>
       dashboard.rows.flatMap((row) => row.panels.flatMap(itemsFiledOn)),
     );
@@ -7592,9 +7589,6 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
     }
     for (const item of items) {
       checkTheItem(item, wrong);
-      if (item.forClaude && !claudeProposalsSchema.safeParse(item.forClaude).success) {
-        wrong(`"${item.title}" is proposed something the app cannot read`);
-      }
     }
     for (const item of workspace.inbox) {
       if (item.stage !== undefined) wrong(`"${item.title}" is in the Inbox, which has no stages`);
@@ -8379,10 +8373,10 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
       sql: `INSERT INTO items (id, tenant_id, workspace_id, workspace_decided, captured_message, source, source_connector,
                                source_link, sender, source_timestamp, title,
                                description, type_id, priority, due_date, started_at,
-                               filing_suggestions, claude_proposals, status, created_at, updated_at)
+                               filing_suggestions, status, created_at, updated_at)
               SELECT ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                      (SELECT json_array(json_object('kind', 'panel', 'panelId', id, 'category', NULL, 'reason', ?, 'sureness', 'sure'))
-                        FROM panels WHERE id = ? AND tenant_id = ?), ?, 'to_process', ?, ?
+                        FROM panels WHERE id = ? AND tenant_id = ?), 'to_process', ?, ?
               WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND tenant_id = ?)
                 AND NOT EXISTS (SELECT 1 FROM items WHERE id = ?)`,
       params: [
@@ -8405,8 +8399,6 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
         suggestion?.why ?? null,
         suggestion?.panelId ?? null,
         accountId,
-        // Seeded, so the demo opens with proposals before any of the guest's day's calls is spent (issue 1161).
-        item.forClaude ? JSON.stringify(item.forClaude) : null,
         madeAt,
         madeAt,
         workspaceId,

@@ -8,8 +8,7 @@ import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompt
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
 import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
-import { buildProposeForClaude, type ItemToPropose } from './prompts/propose-for-claude.v4.js';
-import { buildRememberASentence, type EditToRemember } from './prompts/remember-a-sentence.v1.js';
+import { buildRestateAnItem, RESTATE_LIMITS, type ItemToRestate } from './prompts/restate-an-item.v1.js';
 import { buildDraftAReply, REPLY_LIMITS, type ReplyBrief } from './prompts/draft-a-reply.v1.js';
 import { buildMergeItems, type MergeBrief } from './prompts/merge-items.v1.js';
 import { readMergedText, type MergeWritten } from './merge-text.js';
@@ -18,23 +17,19 @@ import { readTidiedText, type TidyWritten } from './tidy-text.js';
 import { buildProposeASplit, SPLIT_LIMITS, type SplitBrief } from './prompts/propose-a-split.v3.js';
 import { readSplit, type SplitProposed } from './split-cards.js';
 import { readReplyBody, type ReplyWritten } from './reply-body.js';
-import { readSentenceOffer, type SentenceOfferRead } from './sentence-offers.js';
-import type { RememberedSentence } from '../domain/remembered-sentences.js';
-import { readClaudeProposals, type ClaudeProposalsRead } from './claude-proposals.js';
+import { readRestatedItem, type ItemRestated } from './restated-item.js';
 import { readPlace, readProposal, type PlaceRead, type ProposalRead } from './note-texts.js';
 import { readFilingSuggestions, type FilingsRead } from './filing-suggestions.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { CaptureDay } from '../domain/capture-day.js';
-import type { PastSend } from '../domain/claude-send-records.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
 
 export type { ChatRead, NoteTexts, PlaceRead, ProposalRead, ReadingCandidate } from './note-texts.js';
 export type { FilingsRead } from './filing-suggestions.js';
 export type { PageRead, PageSummary } from './page-summary.js';
 export type { FilingOffer, ItemOffered, NoteToFile, PanelOffered, SimilarNote } from './prompts/suggest-a-filing.v3.js';
-export type { ItemToPropose } from './prompts/propose-for-claude.v4.js';
-export type { EditToRemember } from './prompts/remember-a-sentence.v1.js';
-export type { SentenceOfferRead } from './sentence-offers.js';
+export type { ItemToRestate } from './prompts/restate-an-item.v1.js';
+export type { ItemRestated } from './restated-item.js';
 export type { ReplyBrief } from './prompts/draft-a-reply.v1.js';
 export type { ReplyWritten } from './reply-body.js';
 export type { MergeBrief } from './prompts/merge-items.v1.js';
@@ -43,7 +38,6 @@ export type { TidyBrief } from './prompts/tidy-a-description.v1.js';
 export type { TidyWritten } from './tidy-text.js';
 export type { SplitBrief } from './prompts/propose-a-split.v3.js';
 export type { SplitProposed } from './split-cards.js';
-export type { ClaudeProposalsRead } from './claude-proposals.js';
 
 /**
  * The prompt file each call is built from, as a record names it -
@@ -52,8 +46,7 @@ export type { ClaudeProposalsRead } from './claude-proposals.js';
 const CLEAN_UP_A_NOTE = 'clean-up-a-note.v25';
 const SUGGEST_A_FILING = 'suggest-a-filing.v3';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
-const PROPOSE_FOR_CLAUDE = 'propose-for-claude.v4';
-const REMEMBER_A_SENTENCE = 'remember-a-sentence.v1';
+const RESTATE_AN_ITEM = 'restate-an-item.v1';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
 const MERGE_ITEMS = 'merge-items.v1';
@@ -78,7 +71,7 @@ export interface CallFor {
  * The AI layer behind a project-owned interface (architecture, "AI layer"):
  * takes domain values, returns domain values, so everything around it stays
  * testable with the model faked. Enrichment runs on ingest, in jobs; nothing a
- * person waits for waits on a model call but `writeAReply` and `proposeASplit`, below.
+ * person waits for waits on a model call but `writeAReply`, `proposeASplit` and `restateAnItem`, below.
  *
  * **No method that nothing reads back.** `summarizeFilingPatterns` wrote a
  * paragraph nothing ever read ("Drop the nightly filing summary, keep the
@@ -172,27 +165,13 @@ export interface AiService {
   suggestFilings(note: NoteToFile, offer: FilingOffer, callFor: CallFor): Promise<FilingsRead>;
 
   /**
-   * What to do with an Item - Cowork, Claude Code, or nothing - with a folder
-   * among `folders`, the ones this account has opened Claude in, and a prompt
-   * ("Propose what to do with each item before you look", issue 1161).
-   * Refuses and throws on the same terms as `cleanUpNote`.
+   * The Item's words restated more clearly, in their own language, with nothing
+   * added ("Send to Claude: the prompt adds instructions nobody asked for…", issue
+   * 2143). **A call a person waits on**, as `proposeASplit` is: cut off at 20
+   * seconds and never repeated. A call that fails or passes the cut-off throws,
+   * and the window uses the Item's own words.
    */
-  proposeForClaude(
-    item: ItemToPropose,
-    folders: readonly string[],
-    pastSends: readonly PastSend[],
-    remembered: readonly Pick<RememberedSentence, 'sentence' | 'action'>[],
-    callFor: CallFor,
-  ): Promise<ClaudeProposalsRead>;
-
-  /**
-   * One sentence worth remembering from what the person changed in a proposal
-   * before Open, or none ("Remember an edit as a sentence you confirm", issue
-   * 1163). `workspaces` are the account's live ones, which a sentence may name.
-   * The sentence is shown to the person to keep or drop, and never kept here.
-   * Refuses and throws on the same terms as `cleanUpNote`.
-   */
-  offerSentence(edit: EditToRemember, workspaces: readonly { id: string; name: string }[], callFor: CallFor): Promise<SentenceOfferRead>;
+  restateAnItem(item: ItemToRestate, callFor: CallFor): Promise<ItemRestated>;
 
   /**
    * The body of an email, written as the person from the Item, the points they
@@ -415,12 +394,6 @@ export class ClaudeAiService implements AiService {
     return readPage(answer.content as unknown as AnswerBlock[], answer.stop_reason);
   }
 
-  async offerSentence(edit: EditToRemember, workspaces: readonly { id: string; name: string }[], callFor: CallFor): Promise<SentenceOfferRead> {
-    const prompt = buildRememberASentence(edit);
-    const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'remember-a-sentence', promptVersion: REMEMBER_A_SENTENCE });
-    return 'refused' in answer ? { none: answer.refused } : readSentenceOffer(answer.text, workspaces);
-  }
-
   async writeAReply(brief: ReplyBrief, callFor: CallFor): Promise<ReplyWritten> {
     const prompt = buildDraftAReply(brief);
     const answer = await this.#ask(
@@ -455,16 +428,15 @@ export class ClaudeAiService implements AiService {
     return 'refused' in answer ? { discarded: answer.refused } : readSplit(answer.text, brief.blocks);
   }
 
-  async proposeForClaude(
-    item: ItemToPropose,
-    folders: readonly string[],
-    pastSends: readonly PastSend[],
-    remembered: readonly Pick<RememberedSentence, 'sentence' | 'action'>[],
-    callFor: CallFor,
-  ): Promise<ClaudeProposalsRead> {
-    const prompt = buildProposeForClaude(item, folders, pastSends, remembered);
-    const answer = await this.#ask(prompt, prompt.message, { ...callFor, operation: 'propose-for-claude', promptVersion: PROPOSE_FOR_CLAUDE });
-    return 'refused' in answer ? { discarded: answer.refused } : readClaudeProposals(answer.text, folders);
+  async restateAnItem(item: ItemToRestate, callFor: CallFor): Promise<ItemRestated> {
+    const prompt = buildRestateAnItem(item);
+    const answer = await this.#ask(
+      prompt,
+      prompt.message,
+      { ...callFor, operation: 'restate-an-item', promptVersion: RESTATE_AN_ITEM },
+      RESTATE_LIMITS,
+    );
+    return 'refused' in answer ? { discarded: answer.refused } : readRestatedItem(answer.text, item);
   }
 
   /** One call through the gateway, constrained to the prompt's own schema: its text, or that the model declined. */

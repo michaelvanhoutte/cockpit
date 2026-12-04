@@ -1,8 +1,7 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
-import { CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, REMEMBERED_SENTENCES_KEPT, uuidv7 } from '@cockpit/shared';
+import { CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
-import { SENTENCE_POINTS_SOMEWHERE, onOneLine, sentenceMayBeKept } from '../domain/remembered-sentences.js';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
@@ -80,11 +79,6 @@ import {
   openAgentRunOfConversation,
   openAgentRunOn,
   recentCapturedTimeZones,
-  recordClaudeSend,
-  rememberSentence,
-  editRememberedSentence,
-  deleteRememberedSentence,
-  countSentencesUsed,
   listFilingsOnPanel,
   listFilingsOnPanelOutOfTheRead,
   listLayoutIds,
@@ -119,7 +113,6 @@ import {
   type ReplacedFollow,
 } from '../domain/conversations.js';
 import { addressesGained } from '../domain/addresses.js';
-import { recordOfSend } from '../domain/claude-send-records.js';
 import { endingForNotDoing, itemFollowingReport, reportEndsTheRun } from '../domain/claude-report.js';
 import { couldStillBeActedOn, pairOf } from '../domain/duplicates.js';
 import {
@@ -185,7 +178,6 @@ import {
   type FieldsSet,
   applyProposedPanel,
   applyFilingSuggestions,
-  applyClaudeProposals,
   applyProposedTexts,
   applyPastedLinkRead,
   applySetDescription,
@@ -380,22 +372,6 @@ export class DraftRefusedError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'DraftRefusedError';
-  }
-}
-
-/** A sentence to remember that is refused, in the words the person is told (issue 1163). */
-export class SentenceRefusedError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SentenceRefusedError';
-  }
-}
-
-/** A remembered sentence that is not in the account, most likely deleted from another tab (issue 1164). */
-export class SentenceNotFoundError extends Error {
-  constructor(sentenceId: string) {
-    super(`remembered sentence ${sentenceId} not found`);
-    this.name = 'SentenceNotFoundError';
   }
 }
 
@@ -3630,30 +3606,6 @@ export function runCommand<N extends CommandName>(
       }
       break;
     }
-    case 'propose_item_for_claude': {
-      const cmd = payload as CommandPayload<'propose_item_for_claude'>;
-      const existing = getItem(db, tenantId, cmd.itemId);
-      // The same 404, for the reason `propose_item_panel` above gives.
-      if (!existing) throw new ItemNotFoundError(cmd.itemId);
-      if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
-
-      const updated = applyClaudeProposals(existing, cmd);
-      if (updated === null) {
-        // Discarded rather than refused, as a stale Panel proposal is: the
-        // change that made it stale queued the proposal that replaces it.
-        db.insert(commands).values(commandRow).run();
-        applied = false;
-      } else {
-        db.transaction((tx) => {
-          storeItem(tx, tenantId, updated);
-          // Counted only for a proposal that was written, so a replay or a
-          // proposal discarded for a later change uses nothing (issue 1163).
-          countSentencesUsed(tx, tenantId, cmd.usedSentenceIds ?? [], cmd.issuedAt);
-          tx.insert(commands).values(commandRow).run();
-        });
-      }
-      break;
-    }
     // The parent story is gone ("Parent story: Claude rewrites a parent's description from its children…", issue 2084): a tab on an
     // older release still sends these, and each is accepted and changes nothing, so it needs a reload and not an error.
     case 'set_keeps_story':
@@ -3711,26 +3663,13 @@ export function runCommand<N extends CommandName>(
       }
       break;
     }
-    case 'edit_remembered_sentence': {
-      const cmd = payload as CommandPayload<'edit_remembered_sentence'>;
-      everyWorkspaceSees(commandRow);
-      // The checks a sentence is kept under, again: what is typed here may have been pasted.
-      const sentence = onOneLine(cmd.sentence);
-      if (!sentenceMayBeKept(sentence)) throw new SentenceRefusedError(SENTENCE_POINTS_SOMEWHERE);
-      db.transaction((tx) => {
-        if (!editRememberedSentence(tx, tenantId, cmd.sentenceId, sentence)) throw new SentenceNotFoundError(cmd.sentenceId);
-        tx.insert(commands).values(commandRow).run();
-      });
-      break;
-    }
+    // Cockpit no longer remembers sentences ("Send to Claude: the prompt adds instructions nobody asked for…", issue 2143): a tab on an
+    // older release still sends these, and each is accepted and changes nothing, so it needs a reload and not an error.
+    case 'remember_sentence':
+    case 'edit_remembered_sentence':
     case 'delete_remembered_sentence': {
-      const cmd = payload as CommandPayload<'delete_remembered_sentence'>;
-      everyWorkspaceSees(commandRow);
-      // Gone already - another tab, or a replay under a new id - is as good as done.
-      db.transaction((tx) => {
-        deleteRememberedSentence(tx, tenantId, cmd.sentenceId);
-        tx.insert(commands).values(commandRow).run();
-      });
+      db.insert(commands).values(commandRow).run();
+      applied = false;
       break;
     }
     case 'propose_item_fields': {
@@ -3814,35 +3753,6 @@ export function runCommand<N extends CommandName>(
 
       db.transaction((tx) => {
         settleDuplicate(tx, tenantId, pairOf(cmd.itemId, cmd.otherItemId), cmd.settled, cmd.issuedAt);
-        tx.insert(commands).values(commandRow).run();
-      });
-      break;
-    }
-    case 'remember_sentence': {
-      const cmd = payload as CommandPayload<'remember_sentence'>;
-      const workspaceId = cmd.workspaceId === ACCOUNT_WIDE ? null : cmd.workspaceId;
-      // A sentence naming a Workspace that is gone has nothing to apply to.
-      if (workspaceId !== null && !getWorkspace(db, tenantId, workspaceId)) throw new WorkspaceNotFoundError(workspaceId);
-      // A sentence is for every Workspace's proposals unless it names one, and
-      // what it changes is proposals, which no tab draws from the stream.
-      everyWorkspaceSees(commandRow);
-      // Read as an offer is read, though the person confirmed it: it is shown
-      // to every later proposal, and what they confirm may have been pasted.
-      const sentence = onOneLine(cmd.sentence);
-      const action = onOneLine(cmd.action);
-      if (!sentenceMayBeKept(sentence, action)) throw new SentenceRefusedError(SENTENCE_POINTS_SOMEWHERE);
-      db.transaction((tx) => {
-        const kept = rememberSentence(tx, tenantId, {
-          id: cmd.sentenceId,
-          workspaceId,
-          sourceKind: cmd.sourceKind,
-          action,
-          sentence,
-          createdAt: cmd.issuedAt,
-        });
-        if (kept === 'full') {
-          throw new SentenceRefusedError(`Cockpit keeps at most ${REMEMBERED_SENTENCES_KEPT} remembered sentences. Remove one before adding another.`);
-        }
         tx.insert(commands).values(commandRow).run();
       });
       break;
@@ -5127,11 +5037,6 @@ export function runCommand<N extends CommandName>(
             stage: 'sent',
           })
           .run();
-        // Kept as an example for later proposals, in the same transaction as
-        // the Run it belongs to (issue 1162): a send that opened Claude has
-        // its record, and one the server refused has none.
-        const kept = recordOfSend(cmd, item);
-        if (kept) recordClaudeSend(tx, tenantId, kept);
         tx.insert(commands).values(commandRow).run();
       });
       break;

@@ -1,6 +1,5 @@
-import { beforeEach } from 'vitest';
 import { env } from 'cloudflare:test';
-import { heldProposals, holdProposalsForClaude } from './held-proposals.js';
+import type { EnrichmentJob } from '../src/jobs/enrichment.js';
 
 /**
  * No model, in any tier this config drives.
@@ -19,12 +18,20 @@ import { heldProposals, holdProposalsForClaude } from './held-proposals.js';
 Reflect.deleteProperty(env as unknown as Record<string, unknown>, 'AI');
 
 /**
- * Nor a proposal for Claude that nobody asked to see: each is held, even where
- * a case sets a key, and a case about them delivers them (`held-proposals.ts`).
- * Each case starts with none held, so it delivers only what it queued. A
- * guest's delayed arrivals are dropped by the same hold.
+ * **A guest arrival is dropped for every file**: each guest sign-in queues a
+ * mail and a Teams message that land twenty and thirty seconds later as Items in
+ * the guest account, which under a loaded run is inside a later case comparing
+ * what that account holds (`guest-reset.test.ts`). The case about arrivals holds
+ * the whole queue itself (`guest-arrivals.test.ts`). Every other job goes
+ * through to the real queue.
  */
-holdProposalsForClaude(env);
-beforeEach(() => {
-  heldProposals.length = 0;
-});
+const queue = env.ENRICHMENT;
+env.ENRICHMENT = {
+  send: async (body: EnrichmentJob, options?: QueueSendOptions) => {
+    if (body.kind === 'guest-arrival') return;
+    await queue.send(body, options);
+  },
+  sendBatch: async (messages: Iterable<MessageSendRequest<EnrichmentJob>>, options?: QueueSendBatchOptions) => {
+    await queue.sendBatch(messages, options);
+  },
+} as unknown as typeof env.ENRICHMENT;

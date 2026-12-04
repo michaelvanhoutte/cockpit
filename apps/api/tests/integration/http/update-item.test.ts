@@ -530,7 +530,7 @@ describe('MCP connections', () => {
       }
     });
 
-    it('queues Claude\'s proposal for a filed item, and the Inbox refresh of the workspace where it settled a routing', async () => {
+    it('queues the Inbox refresh of the workspace where it settled a routing, and no proposal for Claude', async () => {
       const { token } = await connected();
       const panelId = await aPanel('Admin');
       const itemId = await anItem('Pay the invoice');
@@ -547,9 +547,9 @@ describe('MCP connections', () => {
         expect(queued).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ kind: 're-propose-panels', workspaceId: WORKSPACE_ID }),
-            expect.objectContaining({ itemId }),
           ]),
         );
+        expect(queued.filter((job) => job.kind === 'propose-for-claude')).toEqual([]);
         expect(await panelsOf(itemId)).toEqual([panelId]);
         queued.length = 0;
         expect((await updateItem(token, { id: itemId, add_panels: ['Admin'] })).isError).toBeFalsy();

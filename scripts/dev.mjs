@@ -268,6 +268,11 @@ if (running.api) {
         // writes is the contract tier's question (apps/api/src/ai/reply-stand-in.ts).
         '--var',
         'DRAFT_STAND_IN:true',
+        // And the Item restated for Send to Claude… (issue 2143): its own words with a mark that a stand-in wrote them, so the
+        // window can be driven here with no key. What the real model writes is the contract tier's question
+        // (apps/api/src/ai/restate-stand-in.ts).
+        '--var',
+        'RESTATE_STAND_IN:true',
         // Where this Worker's Claude calls are recorded ("Record staging's and
         // local Claude calls in production, under a token per environment",
         // issue 1458): sent to production, with this checkout's branch on each.

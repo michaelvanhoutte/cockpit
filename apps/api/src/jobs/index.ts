@@ -7,7 +7,6 @@ import {
   cleanUpACapturedNote,
   enqueueCleanUp,
   enqueueReadingItsMeaning,
-  enqueueProposalForClaude,
   enrichmentJobSchema,
   proposeForClaude,
   readWhatANoteMeans,
@@ -25,8 +24,6 @@ export {
   cleanUpACapturedNote,
   enqueueCleanUp,
   enqueueReadingItsMeaning,
-  enqueueProposalForClaude,
-  enqueueProposalsForSentence,
   enqueueRepropose,
   enrichmentJobSchema,
   proposeForClaude,
@@ -307,7 +304,6 @@ function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolean }): 
         async (accountName, itemId, connectorId) => {
           await enqueueCleanUp(env, accountName, itemId, `connector:${connectorId}`);
           await enqueueReadingItsMeaning(env, accountName, itemId, `connector:${connectorId}`);
-          await enqueueProposalForClaude(env, accountName, itemId, `connector:${connectorId}`);
         },
       );
   }

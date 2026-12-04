@@ -175,7 +175,6 @@ describe('Across the app', () => {
         'Connections',
         'Connected apps',
         'Follow-ups',
-        'What Cockpit remembers',
       ]);
     });
   });

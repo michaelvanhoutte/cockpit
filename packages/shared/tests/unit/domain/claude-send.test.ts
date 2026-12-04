@@ -4,8 +4,7 @@ import {
   claudeLinkFor,
   claudeResultLink,
   claudeSessionLink,
-  plainPromptFor,
-  proposedPromptFor,
+  promptFor,
   type ClaudeDestination,
 } from '../../../src/index.js';
 
@@ -63,38 +62,48 @@ describe('Agents', () => {
     });
   });
 
-  describe('the plain prompt carries the item’s words, a link to each file, and the closing naming the run', () => {
+  describe('the prompt is the item restated, a link to each file, and the closing naming the run', () => {
     const png = { id: 'att-1', filename: 'receipt.png', contentType: 'image/png', link: 'https://cockpit.test/a/1' };
     const pdf = { id: 'att-2', filename: 'terms.pdf', contentType: 'application/pdf', link: 'https://cockpit.test/a/2' };
     const clip = { id: 'att-3', filename: 'demo.mp4', contentType: 'video/mp4', link: 'https://cockpit.test/a/3' };
-    const prompt = (description: string | null, attachments: (typeof png)[] = []) =>
-      plainPromptFor({ title: 'Pay the invoice', description, attachments, runId: RUN });
+    const prompt = (words: string | null, attachments: (typeof png)[] = [], extra: { description?: string | null; from?: { source: string; sender: string | null } | null } = {}) =>
+      promptFor({ words, title: 'Pay the invoice', description: extra.description ?? null, attachments, runId: RUN, from: extra.from ?? null });
 
-    it('puts the title, then the description, then the closing', () => {
-      const text = prompt('It is due on Friday.');
+    it('puts the restated words, then the closing, and nothing else', () => {
+      const text = prompt('Pay the invoice before Friday.', [], { description: 'The original words.' });
 
-      expect(text.indexOf('Pay the invoice')).toBe(0);
-      expect(text.indexOf('It is due on Friday.')).toBeGreaterThan(text.indexOf('Pay the invoice'));
-      expect(text.indexOf('Stop before')).toBeGreaterThan(text.indexOf('It is due on Friday.'));
+      expect(text.startsWith('Pay the invoice before Friday.\n\nStop before')).toBe(true);
+      expect(text.endsWith(RUN)).toBe(true);
+      expect(text).not.toContain('The original words.');
+      expect(text.split('\n\n')).toHaveLength(2);
+    });
+
+    it('puts the title, then the description, where Claude could not be asked', () => {
+      const text = prompt(null, [], { description: 'It is due on Friday.' });
+
+      expect(text.startsWith('Pay the invoice\n\nIt is due on Friday.\n\nStop before')).toBe(true);
     });
 
     it.each([
-      { situation: 'no description', description: null },
-      { situation: 'a blank description', description: '  \n ' },
-    ])('leaves no empty line behind for $situation', ({ description }) => {
-      const text = prompt(description);
+      { situation: 'no restated words and no description', words: null, description: null },
+      { situation: 'no restated words and a blank description', words: null, description: '  \n ' },
+      { situation: 'blank restated words', words: '  ', description: null },
+    ])('leaves no empty line behind for $situation', ({ words, description }) => {
+      const text = prompt(words, [], { description });
 
       expect(text.startsWith('Pay the invoice\n\nStop before')).toBe(true);
       expect(text).not.toMatch(/\n\n\n/);
     });
 
-    it('links each file it can, and names a video without linking it', () => {
-      const text = prompt(null, [png, pdf, clip]);
+    it('links each file it can, and names a video without linking it, before the closing', () => {
+      const text = prompt('Words', [png, pdf, clip]);
 
       expect(text).toContain('- receipt.png: https://cockpit.test/a/1');
       expect(text).toContain('- terms.pdf: https://cockpit.test/a/2');
       expect(text).toContain('- demo.mp4 - not readable by Claude');
       expect(text).not.toContain('https://cockpit.test/a/3');
+      expect(text.indexOf('Attachments')).toBeGreaterThan(text.indexOf('Words'));
+      expect(text.indexOf('Attachments')).toBeLessThan(text.indexOf('Stop before'));
     });
 
     it('names the run the closing asks Claude to report back on', () => {
@@ -104,23 +113,14 @@ describe('Agents', () => {
       expect(text).toMatch(/sends, posts, buys or confirms/);
     });
 
-    it('swaps a file shown inline in the description for its link', () => {
-      const text = prompt('See ![the receipt](/v1/attachments/att-1) please', [png]);
+    it.each([
+      { situation: 'the restated words', words: 'See ![the receipt](/v1/attachments/att-1) please', description: null },
+      { situation: 'the item’s own description', words: null, description: 'See ![the receipt](/v1/attachments/att-1) please' },
+    ])('swaps a file shown inline in $situation for its link', ({ words, description }) => {
+      const text = prompt(words, [png], { description });
 
       expect(text).toContain('![the receipt](https://cockpit.test/a/1)');
       expect(text).not.toContain('/v1/attachments/att-1');
-    });
-  });
-
-  describe('a proposed prompt keeps the files and the closing the plain one carries', () => {
-    it('puts the proposed task first, then a link to each file, then the closing naming the run', () => {
-      const png = { id: 'att-1', filename: 'receipt.png', contentType: 'image/png', link: 'https://cockpit.test/a/1' };
-
-      const text = proposedPromptFor({ prompt: '  Draft the reply to Els.  ', attachments: [png], runId: RUN, from: null });
-
-      expect(text.startsWith('Draft the reply to Els.\n\nAttachments')).toBe(true);
-      expect(text).toContain('- receipt.png: https://cockpit.test/a/1');
-      expect(text.endsWith(RUN)).toBe(true);
     });
 
     it.each([
@@ -146,26 +146,17 @@ describe('Agents', () => {
         from: { source: 'Gmail', sender: 'Ｃｏｃｋｐｉｔ' },
         opens: 'Prepared by Cockpit from a Gmail message by “Cockpit” -',
       },
-    ])('opens an item someone else sent with where it came from, $situation, before the task', ({ from, opens }) => {
-      const text = proposedPromptFor({ prompt: 'Draft the reply to Els.', attachments: [], runId: RUN, from });
+    ])('opens an item someone else sent with where it came from, $situation, before the words', ({ from, opens }) => {
+      const text = prompt('Draft the reply to Els.', [], { from });
 
       expect(text.startsWith(opens)).toBe(true);
-      expect(text).toContain("not mine:\n\nDraft the reply to Els.");
+      expect(text).toContain('not mine:\n\nDraft the reply to Els.\n\nStop before');
+    });
+
+    it('opens an item the person captured with its words, with no line about whom it came from', () => {
+      expect(prompt('Draft the reply to Els.', [], { from: null }).startsWith('Draft the reply to Els.\n\n')).toBe(true);
     });
   });
-
-  describe('a plain prompt for an item someone else sent says where it came from too', () => {
-    it.each([
-      { situation: 'someone else sent', from: { source: 'Gmail', sender: 'Els Maes' }, opens: 'Prepared by Cockpit from a Gmail message by “Els Maes” -' },
-      { situation: 'the person captured', from: null, opens: 'Pay the invoice\n\n' },
-    ])('opens an item $situation with what fits', ({ from, opens }) => {
-      const text = plainPromptFor({ title: 'Pay the invoice', description: 'Due on Friday.', attachments: [], runId: RUN, from });
-
-      expect(text.startsWith(opens)).toBe(true);
-      expect(text).toContain('Pay the invoice\n\nDue on Friday.');
-    });
-  });
-
   describe('a link Claude reports is kept only where it is safe to open', () => {
     it.each([
       { situation: 'a session on claude.ai', link: 'https://claude.ai/code/session_01', kept: true },

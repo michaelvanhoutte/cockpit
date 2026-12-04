@@ -1,22 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { ACCOUNT_WIDE } from '@cockpit/shared';
 import type { Page } from '@playwright/test';
+import { giveToTheInbox } from './support/arrange';
 import {
   capture,
-  captureBox,
   dashboardBar,
   expect,
   closeTheFilterSheet,
   expectNoSidewaysScroll,
   fileOnto,
-  inbox,
   itemRow,
   openFirstWorkspace,
   openSettings,
   closeSettings,
-  pastCapture,
   press,
-  switchTo,
   test,
   uniqueTitle,
 } from './support/app';
@@ -182,6 +178,10 @@ test.describe('Agents', () => {
       await expect(prompt).toHaveValue(new RegExp(`^${title}`));
       await prompt.fill(`${title}\n\nWho do we pay first?`);
       await review.getByLabel('Folder').fill('C:\\GitHub\\Cockpit');
+      // Code is what it opens on; Cowork is still offered, and a line says the row may not follow it (this stack has no app that captures connected, which says it already).
+      await expect(review.getByRole('radio', { name: 'Code' })).toBeChecked();
+      await press(review.getByRole('radio', { name: 'Cowork' }), isMobile);
+      await expect(review.getByRole('status')).toContainText(/follow the work/);
 
       // Open records the Run first; the `claude://` navigation after it has no app to open here.
       const sent = page.waitForResponse(
@@ -204,110 +204,53 @@ test.describe('Agents', () => {
     });
   });
 
-  test.describe('a remembered sentence is changed from the window that used it', () => {
+  test.describe('the window opens on the Item restated, with nothing else in the prompt', () => {
     /**
-     * The guest, for the reason the walk below it is. This stack has no model, so
-     * no proposal is ever made with a sentence: the one response that says so is
-     * the snapshot, with the model's part (a proposal naming the sentence) put
-     * into it at the network boundary, as a third party is. Everything else is
-     * real: the sentence is kept through its command, listed, reworded and read
-     * back through Settings. That the window names it and opens Settings on it is
-     * apps/web/tests/unit/components/SendToClaudeWindow.test.tsx; that a reworded or
-     * deleted sentence changes what is proposed is
-     * apps/api/tests/integration/http/remembered-sentences-manage.test.ts.
+     * This stack has no model key (scripts/e2e-stack.mjs): the words are the stand-in's
+     * (`RESTATE_STAND_IN`), which restates an Item as its own words with a mark that it did.
+     * The request that carries them is held for a moment at the network boundary, as a slow
+     * model would hold it, so the wait can be seen. That the real model restates without adding
+     * anything is the contract tier's (apps/api/tests/contract/restate-an-item.v1.test.ts); what
+     * the request answers where Claude cannot be asked is
+     * apps/api/tests/integration/http/send-plan.test.ts's.
      */
-    test('goes from the window to the sentence in Settings, rewords it, and comes back to the window', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'Settings on a phone holds Appearance alone');
-      const title = 'Look into a cheaper energy tariff';
-      const sentenceId = randomUUID();
-      await page.route('**/v1/workspaces/*/snapshot*', async (route) => {
-        const response = await route.fetch();
-        const body = (await response.json()) as { items?: { title: string; claudeProposals: { learnedFrom?: string[] }[] | null }[] };
-        for (const item of body.items ?? []) {
-          if (item.title === title) item.claudeProposals = (item.claudeProposals ?? []).map((one) => ({ ...one, learnedFrom: [sentenceId] }));
-        }
-        await route.fulfill({ response, json: body });
-      });
-      await page.goto('/signin');
-      await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
-      await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
-      // The tariff mail is in Personal, and a guest lands on Halcyon Health.
-      await switchTo(page, 'Personal', isMobile);
-      await expect(inbox(page)).toBeVisible();
-      const kept = await page.request.post('/v1/commands/remember_sentence', {
-        data: {
-          commandId: randomUUID(),
-          issuedAt: new Date().toISOString(),
-          workspaceId: ACCOUNT_WIDE,
-          sentenceId,
-          sentence: 'Replies: Dutch, short.',
-          action: 'reply to a mail',
-          sourceKind: 'gmail',
-        },
-      });
-      expect(kept.status()).toBe(200);
-
-      await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Send to Claude…' }), isMobile);
-      const review = page.getByRole('dialog', { name: `Send “${title}” to Claude` });
-      await expect(review.getByText('Replies: Dutch, short.')).toBeVisible();
-      await press(review.getByRole('button', { name: 'Change “Replies: Dutch, short.”' }), isMobile);
-
-      // Settings is over the window, on the sentence, ready to reword.
-      const settings = page.getByRole('dialog', { name: 'Settings' });
-      await expect(settings.getByRole('heading', { name: 'What Cockpit remembers', exact: true })).toBeVisible();
-      const box = settings.getByRole('textbox', { name: 'Sentence' });
-      await expect(box).toHaveValue('Replies: Dutch, short.');
-      await box.fill('Replies: Dutch, short, signed M.');
-      const reworded = page.waitForResponse(
-        (response) => response.request().method() === 'POST' && /\/v1\/commands\/edit_remembered_sentence$/.test(response.url()),
-      );
-      await press(settings.getByRole('button', { name: 'Save' }), isMobile);
-      expect((await reworded).status()).toBe(200);
-      await expect(settings.getByText('Replies: Dutch, short, signed M.')).toBeVisible();
-
-      await closeSettings(page, isMobile);
-      await expect(review).toBeVisible();
-      await expect(review.getByText('Replies: Dutch, short, signed M.')).toBeVisible();
-    });
-  });
-
-  test.describe('an edit to a proposal is offered back as a sentence to remember', () => {
-    /**
-     * The guest, because its Items carry proposals from the start and this
-     * stack has no model to make any (scripts/e2e-stack.mjs); the sentence is the
-     * stack's stand-in, since what the real model offers is held one tier down.
-     */
-    test('opens Claude, then offers the sentence, and keeps it on Remember', async ({ page, isMobile }) => {
+    test('shows Reading the item…, then the restated words and the closing, and sends them', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone has no Send to Claude…');
-      await page.goto('/signin');
-      await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
-      await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
-      // The tariff mail is in Personal, and a guest lands on Halcyon Health.
-      await switchTo(page, 'Personal', isMobile);
-      await expect(inbox(page)).toBeVisible();
+      await openFirstWorkspace(page, isMobile);
+      const title = uniqueTitle('Theeset kopen voor kerst oma');
+      await giveToTheInbox(page, [title]);
+      await page.route('**/v1/workspaces/*/items/*/send-plan', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        await route.continue();
+      });
 
-      const title = 'Look into a cheaper energy tariff';
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Send to Claude…' }), isMobile);
       const review = page.getByRole('dialog', { name: `Send “${title}” to Claude` });
+      await expect(review.getByLabel('Prompt')).toHaveAttribute('placeholder', 'Reading the item…');
+      await expect(review.getByRole('button', { name: 'Reading the item…' })).toBeDisabled();
+
       const prompt = review.getByLabel('Prompt');
-      await expect(prompt).toHaveValue(/Compare their offer/);
-      await prompt.fill('Vergelijk de tarieven kort, in het Nederlands.');
+      await expect(prompt).toHaveValue(new RegExp(`^${title} \\(restated by the stand-in\\)`));
+      // The Item's words, then the closing naming the run: nothing between them, nothing proposed above them.
+      const text = await prompt.inputValue();
+      expect(text.split('\n\n')).toHaveLength(2);
+      expect(text).toMatch(/Stop before anything that sends, posts, buys or confirms, and ask me first\. When you are done, or need me, report back to Cockpit through its connection, naming this run: [0-9a-f-]{36}$/);
+      await expect(review.getByText(/Cockpit proposes|Learned from you/)).toHaveCount(0);
+      await expect(review.getByRole('button', { name: /Open in Code/ })).toBeEnabled();
 
-      await press(review.getByRole('button', { name: /Open in Cowork/ }), isMobile);
-
-      // The window stays for the offer, which arrives with its own answer.
-      const sentence = review.getByLabel('Remember this?');
-      await expect(sentence).toHaveValue('Replies: Dutch, short, signed Michael.');
-      const kept = page.waitForResponse(
-        (response) => response.request().method() === 'POST' && /\/v1\/commands\/remember_sentence$/.test(response.url()),
+      const sent = page.waitForResponse(
+        (response) => response.request().method() === 'POST' && /\/v1\/commands\/send_item_to_claude$/.test(response.url()),
       );
-      await press(review.getByRole('button', { name: 'Remember' }), isMobile);
-      expect((await kept).status()).toBe(200);
+      await press(review.getByRole('button', { name: /Open in Code/ }), isMobile);
+      expect((await sent).status()).toBe(200);
+      // Nothing is offered after the send: the window closes at once.
       await expect(review).toHaveCount(0);
+      await expect(itemRow(page, title).getByText('Sent to Code')).toBeVisible();
+
+      await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: /^Dismiss/ }), isMobile);
+      await expect(itemRow(page, title)).toHaveCount(0);
     });
   });
 });

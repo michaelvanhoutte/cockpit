@@ -69,7 +69,7 @@ import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useLanding } from '../landOnItem';
 import { usePanelListCollapsed, usePanelListing } from '../panelList';
 import { useConnections } from '../connections';
-import { ConnectionHistoryOpener, SettingsOpener } from '../settingsOpener';
+import { ConnectionHistoryOpener } from '../settingsOpener';
 import type { ConnectOutcomeFor, SettingsKey } from '../components/SettingsWindow';
 import { useScrollWhileDraggingAnItem } from '../dragScroll';
 import { useOutbox, useSendingCaptures, useWaitingCaptures } from '../captureOutboxSender';
@@ -502,8 +502,6 @@ function TheShell() {
   /** The section Settings opens on, and how a trip out to Microsoft ended where that is what opened it. */
   const [settingsOn, setSettingsOn] = useState<SettingsKey>('connections');
   const [connectOutcome, setConnectOutcome] = useState<ConnectOutcomeFor | undefined>(undefined);
-  /** The remembered sentence Settings opens for editing, where a window that used it sent the person there. */
-  const [settingsSentence, setSettingsSentence] = useState<string | undefined>(undefined);
   /** The connection whose history Settings opens on, where the Inbox's ↻ named it as failed ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835). */
   const [settingsConnection, setSettingsConnection] = useState<{ workspaceId: string; sourceAccountId: string } | undefined>(undefined);
   /** The profile control, which the focus returns to when Settings closes. */
@@ -533,15 +531,6 @@ function TheShell() {
   const openSettings = useCallback((on: SettingsKey, outcome?: ConnectOutcomeFor) => {
     setSettingsOn(on);
     setConnectOutcome(outcome);
-    setSettingsSentence(undefined);
-    setSettingsConnection(undefined);
-    setManaging('settings');
-  }, []);
-  /** Settings on one remembered sentence, over the window that used it (issue 1164). */
-  const openSentence = useCallback((sentenceId: string) => {
-    setSettingsOn('remembered');
-    setConnectOutcome(undefined);
-    setSettingsSentence(sentenceId);
     setSettingsConnection(undefined);
     setManaging('settings');
   }, []);
@@ -549,7 +538,6 @@ function TheShell() {
   const openConnectionHistory = useCallback((workspaceId: string, sourceAccountId: string) => {
     setSettingsOn('connections');
     setConnectOutcome(undefined);
-    setSettingsSentence(undefined);
     setSettingsConnection({ workspaceId, sourceAccountId });
     setManaging('settings');
   }, []);
@@ -751,7 +739,6 @@ function TheShell() {
 
   return (
     <CaptureOpenerContext.Provider value={openCaptureOn}>
-    <SettingsOpener.Provider value={openSentence}>
     <ConnectionHistoryOpener.Provider value={openConnectionHistory}>
     <div
       className="flex h-dvh flex-col"
@@ -1238,8 +1225,7 @@ function TheShell() {
         )}
       </main>
 
-      {/* Settings - the account's connections, MCP apps and what Cockpit
-          remembers - over the workspace rather than instead of it. Here rather than
+      {/* Settings - the account's connections and MCP apps - over the workspace rather than instead of it. Here rather than
           in a page, because there is no page: the shell is the one thing that
           is always drawn inside a workspace. Drawn only while open, so its code
           is fetched when it is first asked for. */}
@@ -1250,7 +1236,6 @@ function TheShell() {
             startsIn={params.workspaceId}
             outcome={connectOutcome}
             guest={me?.user.id === GUEST_USER_ID}
-            sentenceId={settingsSentence}
             connection={settingsConnection}
             onConnectionShown={() => setSettingsConnection(undefined)}
             onlyAppearance={!roomForTheInbox}
@@ -1323,7 +1308,6 @@ function TheShell() {
       )}
     </div>
     </ConnectionHistoryOpener.Provider>
-    </SettingsOpener.Provider>
     </CaptureOpenerContext.Provider>
   );
 }
