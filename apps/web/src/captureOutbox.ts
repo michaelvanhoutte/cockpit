@@ -1,4 +1,4 @@
-import { conversationAddressesSchema, dictationLanguageSchema, type CommandPayload, type DictationLanguage, type Priority } from '@cockpit/shared';
+import { addressesToCarry, dictationLanguageSchema, type CommandPayload, type DictationLanguage, type Priority } from '@cockpit/shared';
 
 /** The email a capture follows, as the command carries it. */
 export type FollowedEmail = NonNullable<CommandPayload<'capture_item'>['follows']>;
@@ -194,10 +194,10 @@ function readFollowed(raw: unknown): KeptEmail | null {
   if (typeof one.sourceAccountId !== 'string' || typeof one.conversationId !== 'string' || typeof one.link !== 'string') return null;
   if (typeof one.byYou !== 'boolean' || typeof one.at !== 'string' || typeof one.excerpt !== 'string') return null;
   if (typeof one.subject !== 'string' || (one.person !== null && typeof one.person !== 'string')) return null;
-  // Addresses kept by a build that did not check them are not trusted: a list the command's own schema would refuse would have the server refuse the capture.
+  // Addresses kept by a build that did not check them are not trusted: what the command's own rule would refuse would have the server refuse the capture, so those are cut as a conversation change cuts them.
   const { addresses, ...rest } = one;
-  const checked = conversationAddressesSchema.safeParse(addresses);
-  const clean = checked.success ? { addresses: checked.data } : {};
+  const kept = Array.isArray(addresses) ? addressesToCarry(addresses) : [];
+  const clean = kept.length > 0 ? { addresses: kept } : {};
   return { ...rest, ...clean } as KeptEmail;
 }
 

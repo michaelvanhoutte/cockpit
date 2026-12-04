@@ -10,7 +10,8 @@ import {
   SignInLost,
   type OutlookConnectorConfig,
 } from './graph.js';
-import { NO_SUBJECT, TITLE_LENGTH, addressKey, addressesIn, addressesOnOthers, cutTo, oneLine, withoutQuotedText } from './messages.js';
+import { withMailbox } from './conversations.js';
+import { NO_SUBJECT, TITLE_LENGTH, addressKey, addressesIn, addressesOfYours, addressesOnOthers, cutTo, oneLine, withoutQuotedText } from './messages.js';
 
 /**
  * *Follow a sent email…* ("Follow a sent email… in Capture", issue 1710): the
@@ -44,8 +45,7 @@ export async function listOutlookSent(host: OnDemandHost, config: OutlookConnect
     const saved = (await host.getState()) as { sendsFrom?: unknown } | null;
     const sendsFrom = Array.isArray(saved?.sendsFrom) ? saved.sendsFrom.filter((one): one is string => typeof one === 'string').map(addressKey) : [];
     // Yours too: the mailbox's own address and your Cockpit alias, so neither is somebody else's on the email.
-    const yours = [...sendsFrom, ...(mailbox.address === null ? [] : [addressKey(mailbox.address)]), ...(host.ownAlias?.trim() ? [addressKey(host.ownAlias)] : [])];
-    return sentEmailsIn(answer, limit, yours);
+    return sentEmailsIn(answer, limit, [...withMailbox(addressesOfYours(host.ownAlias ?? null, sendsFrom), mailbox.address)]);
   } catch (error) {
     throw inTheirWords(error);
   }
