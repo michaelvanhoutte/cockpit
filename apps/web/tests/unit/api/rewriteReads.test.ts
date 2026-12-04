@@ -8,7 +8,7 @@ vi.mock('../../../src/api/client', async (importOriginal) => ({ ...(await import
 import { readRewritesUnderWay, whenARewriteEnds } from '../../../src/api/rewriteReads';
 
 const row = (status: string): RewriteHistoryEntry =>
-  ({ id: 'attempt', itemId: 'item', status, looksAt: 'rewrite', message: null, descriptionBefore: 'Before', descriptionAfter: null, attemptedAt: new Date().toISOString() }) as RewriteHistoryEntry;
+  ({ id: 'attempt', itemId: 'item', status, looksAt: 'rewrite', message: null, descriptionBefore: 'Before', descriptionAfter: null, attemptedAt: '2026-11-19T10:00:00.000Z' }) as RewriteHistoryEntry;
 const history = (...entries: RewriteHistoryEntry[]): RewriteHistoryResponse => ({ entries }) as RewriteHistoryResponse;
 
 describe('Triage', () => {
