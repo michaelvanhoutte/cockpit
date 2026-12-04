@@ -264,4 +264,24 @@ describe('Triage', () => {
       });
     });
   });
+  describe('the addresses of your connections are left out of the waiting note, as they are now', () => {
+    it('shows no address of a mailbox connected after the note kept it, and no company part taken only from it', async () => {
+      env.ANTHROPIC_API_KEY = '';
+      const cubigo = await aPanel('Cubigo');
+      const note = await captureANote({ message: 'the waiting email' });
+      await holding(note, ['anna@cubigo.com', 'bart@gmail.com']);
+      await anEmailOn(cubigo, ['anna@cubigo.com']);
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec(
+          `INSERT INTO connector_accounts (id, tenant_id, workspace_id, connector_id, external_account_key, display_name,
+             encrypted_credential, credential_nonce, connected_at, updated_at)
+           VALUES ('mailbox-2', ?, ?, 'outlook', 'object-2', 'Anna@Cubigo.com', 'sealed', 'nonce', '2026-09-09T10:00:00.000Z', '2026-09-09T10:00:00.000Z')`,
+          ACCOUNT_NAME,
+          WORKSPACE_ID,
+        ),
+      );
+
+      expect(await seenFor(note)).toEqual({ addresses: [{ address: 'bart@gmail.com', company: null, panelIds: [] }], companies: [] });
+    });
+  });
 });

@@ -97,6 +97,7 @@ import {
   textCorrectionExistsFor,
   descriptionTidiesOf,
   recordRewriteOutcome,
+  addressesOfYours,
 } from './repo.js';
 import { pausedByADraft } from './pulled.js';
 import { attachmentFromCommand } from '../domain/attachments.js';
@@ -1409,16 +1410,18 @@ function writeFollowRow(
 
 /**
  * Adds the addresses a conversation change reported to the Item, in the caller's transaction ("Inbox filing suggestions: a
- * Gmail email's addresses are dropped when it is brought in…", issue 2168): each it does not hold yet, up to
+ * Gmail email's addresses are dropped when it is brought in…", issue 2168): each it does not hold yet and is not yours, up to
  * `ITEM_ADDRESSES_MOST`, and none taken away (`addressesGained`). Nothing is written where nothing is new. The Item's
  * `updated_at` stays, since nothing the person sees changed, and no tab reads the column.
  */
-function gainAddresses(tx: InATransaction, tenantId: string, itemId: string, reported: readonly string[] | undefined): void {
+export function gainAddresses(tx: Pick<AccountDb, 'select' | 'update'>, tenantId: string, itemId: string, reported: readonly string[] | undefined): void {
   if (!reported || reported.length === 0) return;
   const where = and(eq(items.tenantId, tenantId), eq(items.id, itemId));
   const held = tx.select({ addresses: items.addresses }).from(items).where(where).get();
   if (!held) return;
-  const gained = addressesGained(held.addresses, reported);
+  // Yours are never kept: the addresses the tenant's connections are signed in as, and their aliases (issue 2169).
+  const yours = addressesOfYours(tx, tenantId);
+  const gained = addressesGained(held.addresses, reported.filter((address) => !yours.has(address)));
   if (gained !== null) tx.update(items).set({ addresses: gained }).where(where).run();
 }
 

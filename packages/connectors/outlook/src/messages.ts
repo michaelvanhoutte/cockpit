@@ -33,7 +33,7 @@ export const NO_SUBJECT = '(no subject)';
 export const LIST_FIELDS = 'id,parentFolderId,flag,categories,conversationId';
 
 /** What a message is read for in full. */
-export const READ_FIELDS = `${LIST_FIELDS},subject,from,body,webLink,receivedDateTime`;
+export const READ_FIELDS = `${LIST_FIELDS},subject,from,toRecipients,ccRecipients,body,webLink,receivedDateTime`;
 
 /** The filter that asks Graph for messages carrying the mark - narrowing the listing, never trusted alone (`isMarked` decides). */
 export function markFilter(mark: Mark): string {
@@ -206,6 +206,10 @@ export interface OutlookMessage {
   readonly categories: string[];
   /** The conversation it is in. */
   readonly conversationId: string;
+  /** Who wrote it, by address, lower-case; null where it names no address. */
+  readonly fromAddress: string | null;
+  /** Whom it went To and Cc, by address, lower-case. */
+  readonly recipients: string[];
 }
 
 /**
@@ -235,6 +239,8 @@ export function messageFrom(answer: unknown, mark: Mark, deletedItems: string): 
     receivedAt: Number.isFinite(received) ? new Date(received).toISOString() : null,
     categories: categoryNames(message.categories),
     conversationId: conversationIdOf(message),
+    fromAddress: addressesIn([message.from])[0] ?? null,
+    recipients: [...addressesIn(message.toRecipients), ...addressesIn(message.ccRecipients)],
   };
 }
 

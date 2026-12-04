@@ -40,6 +40,33 @@ describe('Capture', () => {
       });
     });
 
+    it('brings in a categorised message with the addresses of the others on that one message: its sender and Cc, never you', async () => {
+      const world = new GraphWorld();
+      world.arrives('m-1', {
+        categories: ['Cockpit'],
+        from: { name: 'Pieter', address: 'Pieter@Example.com' },
+        to: [{ address: 'anna@example.com' }, { address: 'alias@work.example' }],
+        cc: [{ address: 'Bart@Cubigo.com' }, { address: 'pieter@example.com' }],
+      });
+      const host = signedInHost({ choice: 'category', ownAlias: 'alias@work.example', mailbox: 'anna@example.com' });
+
+      await world.connector().sync(host);
+
+      const item = host.filed.get('m-1')!;
+      expect(item.addresses).toEqual(['pieter@example.com', 'bart@cubigo.com']);
+      expect(item.conversation).toBeUndefined();
+    });
+
+    it('reports no addresses for a categorised message with nobody on it but you', async () => {
+      const world = new GraphWorld();
+      world.arrives('m-1', { categories: ['Cockpit'], from: { address: 'anna@example.com' }, to: [{ address: 'anna@example.com' }] });
+      const host = signedInHost({ choice: 'category', mailbox: 'anna@example.com' });
+
+      await world.connector().sync(host);
+
+      expect(host.filed.get('m-1')).not.toHaveProperty('addresses');
+    });
+
     it('brings in a message categorised Cockpit when following the category', async () => {
       const world = new GraphWorld();
       world.arrives('m-1', { categories: ['Cockpit'] });

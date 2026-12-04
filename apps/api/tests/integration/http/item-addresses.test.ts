@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
 import type { CommandPayload } from '@cockpit/shared';
-import { ACCOUNT_NAME, WORKSPACE_ID, inStoreAsItIs, storeNamed } from '../seed.js';
+import { ACCOUNT_NAME, WORKSPACE_ID, alsoWorkspaces, inStoreAsItIs, inTheStore, storeNamed } from '../seed.js';
 import { aModelThatReads, captureANote, nextId, postChange } from './note-cleanup.support.js';
 
 /**
@@ -151,6 +151,58 @@ describe('Triage', () => {
       await aTurn(itemId, '2026-12-02T09:00:00.000Z', ['lien@cubigo.com']);
 
       expect(await addressesOf(itemId)).toEqual(['bart@cubigo.com']);
+    });
+  });
+  describe('an Item never gains the addresses of your connections', () => {
+    const connected = (id: string, workspaceId: string, connectorId: string, displayName: string, ownAlias: string | null) =>
+      inTheStore((sql) =>
+        sql.exec(
+          `INSERT INTO connector_accounts (id, tenant_id, workspace_id, connector_id, external_account_key, display_name, own_alias,
+             encrypted_credential, credential_nonce, connected_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'sealed', 'nonce', '2026-12-01T08:00:00.000Z', '2026-12-01T08:00:00.000Z')`,
+          id,
+          ACCOUNT_NAME,
+          workspaceId,
+          connectorId,
+          `key-${id}`,
+          displayName,
+          ownAlias,
+        ),
+      );
+
+    it('leaves out the sign-in address of another connection, whatever its connector or case', async () => {
+      await connected('outlook-1', WORKSPACE_ID, 'outlook', 'Anna@Work.example', null);
+
+      const itemId = await aNoteFollowing(['anna@work.example', 'bart@cubigo.com']);
+
+      expect(await addressesOf(itemId)).toEqual(['bart@cubigo.com']);
+    });
+
+    it('leaves out the Cockpit alias of another connection, and one of another Workspace', async () => {
+      await alsoWorkspaces();
+      await connected('outlook-1', 'ws-atlas', 'outlook', 'Anna Peeters', 'cockpit-alias@work.example');
+
+      const itemId = await aNoteFollowing(['cockpit-alias@work.example', 'bart@cubigo.com']);
+
+      expect(await addressesOf(itemId)).toEqual(['bart@cubigo.com']);
+    });
+
+    it('ignores a connection name that is no address, so nobody is left out for it', async () => {
+      await connected('teams-1', WORKSPACE_ID, 'teams', 'Anna Peeters', null);
+      await connected('outlook-1', WORKSPACE_ID, 'outlook', 'Microsoft account anna', null);
+
+      const itemId = await aNoteFollowing(['bart@cubigo.com']);
+
+      expect(await addressesOf(itemId)).toEqual(['bart@cubigo.com']);
+    });
+
+    it('leaves them out of a later message too', async () => {
+      await connected('outlook-1', WORKSPACE_ID, 'outlook', 'anna@work.example', null);
+      const itemId = await aNoteFollowing(['bart@cubigo.com']);
+
+      await aTurn(itemId, '2026-12-02T09:00:00.000Z', ['anna@work.example', 'lien@cubigo.com']);
+
+      expect(await addressesOf(itemId)).toEqual(['bart@cubigo.com', 'lien@cubigo.com']);
     });
   });
 });

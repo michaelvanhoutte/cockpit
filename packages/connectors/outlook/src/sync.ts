@@ -1,11 +1,13 @@
 import type { ConnectorHost, SyncAnswer } from '@cockpit/connector-sdk';
 import { NotAnswering, OutOfCalls, mailboxOf, type Mailbox, type OutlookConnectorConfig } from './graph.js';
 import { checkDrafts } from './drafts.js';
-import { OVERLAP_MS, conversationMessages, foldersOf, reportTurnsSince, standingOf, type Folders } from './conversations.js';
+import { OVERLAP_MS, conversationMessages, foldersOf, reportTurnsSince, standingOf, withMailbox, type Folders } from './conversations.js';
 import {
   COCKPIT_CATEGORY,
   LIST_FIELDS,
   READ_FIELDS,
+  addressesOfYours,
+  addressesOnOthers,
   conversationKey,
   deletedItemsIn,
   markFilter,
@@ -293,7 +295,7 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
             dueReported[conversationKey(conversationId)] = '';
           }
         } else {
-          const names = await bringIn(host, mailbox, mark, listing.deletedItems, messageId, now);
+          const names = await bringIn(host, mailbox, mark, listing.deletedItems, messageId, now, alias, sendsFrom);
           if (names) reported[messageId] = names;
         }
         done.add(messageId);
@@ -382,11 +384,15 @@ async function bringIn(
   deletedItems: string,
   messageId: string,
   now: () => Date,
+  alias: string | null,
+  sendsFrom: ReadonlySet<string>,
 ): Promise<string[] | null> {
   const answer = await mailbox.get(`messages/${encodeURIComponent(messageId)}?$select=${READ_FIELDS}`, { bodyAsText: true });
   const message = messageFrom(answer, mark, deletedItems);
   if (!message) return null;
   const names = namesOf(message.categories, mark);
+  // The others on this one message (issue 2169): it follows no conversation, so later replies add nothing.
+  const addresses = addressesOnOthers([message], withMailbox(addressesOfYours(alias, sendsFrom), mailbox.address));
   const filing = await host.emitItem({
     sourceId: message.messageId,
     sourceLink: message.link,
@@ -398,6 +404,7 @@ async function bringIn(
     choice: mark,
     names,
     ...(mark === 'category' ? { followed: COCKPIT_CATEGORY } : {}),
+    ...(addresses.length > 0 ? { addresses } : {}),
   });
   if (filing === 'already-known') {
     await host.emitSourceStateChange({ sourceId: message.messageId, change: 'reopened', observedAt: now().toISOString() });

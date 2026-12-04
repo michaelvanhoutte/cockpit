@@ -62,7 +62,7 @@ import {
   type LookupVote,
 } from '../domain/filing-suggestions.js';
 import { panelsItSat, placementAsOf } from './placement-then.js';
-import { NOTES_INSIDE_READ, whereAddressesSit, type AddressSeen, type CompanySeen, type NoteCounted } from '../domain/addresses.js';
+import { NOTES_INSIDE_READ, addressesOfYourConnections, whereAddressesSit, type AddressSeen, type CompanySeen, type NoteCounted } from '../domain/addresses.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
 import type { ChildRow, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
 import { REMEMBERED_SENTENCES_KEPT, isChatSource, type RememberedSentenceView } from '@cockpit/shared';
@@ -3027,6 +3027,20 @@ export function filingContextFor(
 }
 
 /**
+ * The addresses that are yours across the tenant's connections, every Workspace and connector (issue 2169): the one read the
+ * addresses an Item gains and the addresses a note is filed by both leave out. Read in the caller's transaction where there is one.
+ */
+export function addressesOfYours(db: Pick<AccountDb, 'select'>, tenantId: string): Set<string> {
+  return addressesOfYourConnections(
+    db
+      .select({ displayName: connectorAccounts.displayName, ownAlias: connectorAccounts.ownAlias })
+      .from(connectorAccounts)
+      .where(eq(connectorAccounts.tenantId, tenantId))
+      .all(),
+  );
+}
+
+/**
  * Where notes sharing the waiting note's addresses or their company parts sit,
  * for `filingContextFor` ("Inbox filing suggestions: a Gmail email's addresses
  * are dropped when it is brought in…", issue 2168): among `placed`, the notes
@@ -3046,7 +3060,10 @@ function whereAddressesSitAmong(
   inside: ReadonlySet<string>,
   placed: readonly { id: string; sitsOn: { panelId: string }[]; since: string }[],
 ): { addresses: AddressSeen[]; companies: CompanySeen[] } {
-  const own = db.select({ addresses: items.addresses }).from(items).where(and(eq(items.tenantId, tenantId), eq(items.id, noteId))).get()?.addresses ?? [];
+  const held = db.select({ addresses: items.addresses }).from(items).where(and(eq(items.tenantId, tenantId), eq(items.id, noteId))).get()?.addresses ?? [];
+  // Yours are left out as they are now, before the cut and the company parts, so an address kept before a mailbox was connected stops counting (issue 2169).
+  const yours = held.length === 0 ? null : addressesOfYours(db, tenantId);
+  const own = yours === null ? held : held.filter((address) => !yours.has(address));
   if (own.length === 0 || placed.length === 0) return whereAddressesSit(own, []);
   const countsFor = new Map<string, { panelIds: Set<string>; since: string }>();
   const count = (itemId: string, panelIds: readonly string[], since: string) => {

@@ -376,6 +376,12 @@ export type SourceItem = Pick<
    */
   dueDay?: string;
   /**
+   * The addresses of the others on the one message this Item is made from, lower-case, never yours (issue 2169), for a source
+   * whose Item follows no conversation. The host keeps those of an address's shape on the Item, at most
+   * `ITEM_ADDRESSES_MOST`, and adds any it does not hold when the message is read again. Absent: none known.
+   */
+  addresses?: readonly string[];
+  /**
    * The conversation this Item follows at the source, and where it stands as
    * read, for a connector whose Items follow one (a Gmail thread under the
    * star). The host has the Item follow it, whether the Item was just made or

@@ -90,11 +90,11 @@ async function nextCheckRuns(): Promise<void> {
 }
 
 /** Connect on the Outlook card choosing the flag - with your Cockpit alias, where one is given - the whole trip through Microsoft, and its first check. */
-async function connectedByFlag(ownAlias?: string): Promise<void> {
+async function connectedByFlag(ownAlias?: string, choice: 'flag' | 'category' = 'flag'): Promise<void> {
   const session = await signInAs();
   const alias = ownAlias === undefined ? '' : `&${new URLSearchParams({ ownAlias })}`;
   const started = await SELF.fetch(
-    `http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/connections/outlook/connect?choice=flag&filesByName=false${alias}`,
+    `http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/connections/outlook/connect?choice=${choice}&filesByName=false${alias}`,
     { redirect: 'manual', headers: { cookie: session } },
   );
   const asked = new URL(started.headers.get('location')!);
@@ -217,6 +217,29 @@ describe('Capture', () => {
       const stored = await inTheStore((sql) => sql.exec<{ addresses: string | null }>("SELECT addresses FROM items WHERE source_id = 'conversation:c-1'").one().addresses);
 
       expect(JSON.parse(stored!)).toEqual(['pieter@example.com', 'lien@example.com']);
+    });
+
+    // The minimum for the category choice (issue 2169): the one message brought in carries its own others' addresses; it follows no conversation.
+    it('keeps on an Item brought in by its category the addresses of the people on that one message, and the Workspace read has none', async () => {
+      graphHolds([
+        {
+          id: 'message-c',
+          categories: ['Cockpit'],
+          subject: 'Quote',
+          from: { name: 'Pieter Claes', address: 'Pieter@Example.com' },
+          to: [{ address: ANNA.email }],
+          cc: [{ address: 'lien@example.com' }],
+        },
+      ]);
+      await connectedByFlag(undefined, 'category');
+
+      const stored = await inTheStore((sql) => sql.exec<{ addresses: string | null }>("SELECT addresses FROM items WHERE source_id = 'message-c'").one().addresses);
+
+      expect(JSON.parse(stored!)).toEqual(['pieter@example.com', 'lien@example.com']);
+      const snapshot = await opened();
+      const made = snapshot.items.find((item) => item.sourceId === 'message-c')!;
+      expect(made).not.toHaveProperty('addresses');
+      expect((snapshot.conversations ?? []).filter((one) => one.itemId === made.id)).toEqual([]);
     });
 
     it('makes no new Item for a second message flagged in that conversation', async () => {
