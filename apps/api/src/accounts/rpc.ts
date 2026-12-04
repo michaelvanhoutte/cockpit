@@ -2,6 +2,7 @@ import type { Rpc } from '@cloudflare/workers-types';
 import type {
   CommandName,
   CommandPayload,
+  ClaudeStart,
   CommandResult,
   ConnectionHistory,
   ClosedItems,
@@ -18,7 +19,7 @@ import type {
 } from '@cockpit/shared';
 import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
 import type { AccountBackup, ForeignRow } from './backup.js';
-import type { FilingContext, FirstFiling, NoteToReplay, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
+import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
@@ -224,6 +225,23 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
     candidates: { itemId: string; reading: number[] | null; addresses: string[] }[];
     filedAddresses: string[];
   }>>;
+  /**
+   * The starts the send window offers and what the Item's latest send began with
+   * ("Send to Claude: a way of starting used on every send has to be typed every
+   * time…", issue 2144): every live start with how many sends used it, and the
+   * start that send used (null for none), null where the Item was never sent.
+   */
+  claudeStartsFor(accountName: string, itemId: string): Awaitable<Answer<{ starts: ClaudeStart[]; lastSend: { startId: string | null } | null }>>;
+  /** One send as the offer after it reads it, or null where this account holds none by that id. */
+  askedOfRun(accountName: string, runId: string): Awaitable<Answer<AskedOfRun | null>>;
+  /** The labels this account already uses for what a send asked, which a new send is given one of where the ask is the same. */
+  knownAskLabels(accountName: string): Awaitable<Answer<string[]>>;
+  /**
+   * Names what a send asked, once, and answers the latest earlier send of the same
+   * ask, on another Item, that has no answer to an offer: the pair a start is
+   * offered over. Null where there is none.
+   */
+  recordAskLabel(accountName: string, runId: string, label: string): Awaitable<Answer<AskedOfRun | null>>;
   /**
    * Records when one Workspace's refresh last ran, so the next weighs only
    * the filings made since - kept beside the asks, and only advisory.

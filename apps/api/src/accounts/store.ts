@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import type {
   CommandName,
   CommandPayload,
+  ClaudeStart,
   CommandResult,
   ConnectionHistory,
   ClosedItems,
@@ -220,6 +221,13 @@ import {
   filingContextFor,
   firstFilingsOf,
   noteToReplay,
+  askedOfRun,
+  earlierUnansweredSend,
+  knownAskLabels,
+  latestSendOfItem,
+  liveClaudeStarts,
+  setAskLabel,
+  type AskedOfRun,
   type FirstFiling,
   type NoteToReplay,
   type UnfiledCandidate,
@@ -881,6 +889,26 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         })),
         filedAddresses: shared.filed,
       };
+    });
+  }
+
+  claudeStartsFor(accountName: string, itemId: string): Answer<{ starts: ClaudeStart[]; lastSend: { startId: string | null } | null }> {
+    return this.#answer(accountName, (db) => ({ starts: liveClaudeStarts(db, accountName), lastSend: latestSendOfItem(db, accountName, itemId) }));
+  }
+
+  askedOfRun(accountName: string, runId: string): Answer<AskedOfRun | null> {
+    return this.#answer(accountName, (db) => askedOfRun(db, accountName, runId) ?? null);
+  }
+
+  knownAskLabels(accountName: string): Answer<string[]> {
+    return this.#answer(accountName, (db) => knownAskLabels(db, accountName));
+  }
+
+  recordAskLabel(accountName: string, runId: string, label: string): Answer<AskedOfRun | null> {
+    return this.#answer(accountName, (db) => {
+      setAskLabel(db, accountName, runId, label);
+      const run = askedOfRun(db, accountName, runId);
+      return run ? (earlierUnansweredSend(db, accountName, run) ?? null) : null;
     });
   }
 

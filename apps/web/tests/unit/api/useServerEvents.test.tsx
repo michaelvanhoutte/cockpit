@@ -509,8 +509,10 @@ describe('Triage', () => {
       { situation: 'a rewrite under way', data: pending(new Date().toISOString()), reads: true },
       { situation: 'a rewrite pending for longer than it is read as under way', data: pending('2020-01-01T00:00:00.000Z'), reads: false },
       { situation: 'nothing pending', data: { entries: [] }, reads: false },
-    ])('reads the history again for an announcement where it shows $situation: $reads', async ({ data, reads }) => {
+    ])('reads the history again for an announcement of a change this tab holds already where it shows $situation: $reads', async ({ data, reads }) => {
       open();
+      // The Workspace's copy holds the change announced: this tab's own, so nothing else it shows needs reading for it.
+      client.setQueryData(['snapshot', 'ws-work'], { upTo: '2026-09-08T10:00:05.000Z' });
       const read = vi.fn(async () => data);
       const stop = watch('item-1', read);
       await vi.advanceTimersByTimeAsync(0);
@@ -522,6 +524,25 @@ describe('Triage', () => {
       await vi.advanceTimersByTimeAsync(0);
 
       expect(read).toHaveBeenCalledTimes(reads ? 1 : 0);
+      stop();
+    });
+
+    it.each([
+      { situation: 'a rewrite pending for longer than it is read as under way', data: pending('2020-01-01T00:00:00.000Z') },
+      { situation: 'nothing pending', data: { entries: [] } },
+    ])('reads the history again for a change made elsewhere where it shows $situation, as a rewrite asked there reads Rewriting… here', async ({ data }) => {
+      open();
+      const read = vi.fn(async () => data);
+      const stop = watch('item-1', read);
+      await vi.advanceTimersByTimeAsync(0);
+      read.mockClear();
+      const stream = FakeStream.made.at(-1)!;
+      stream.comesUp();
+
+      stream.announces({ type: 'snapshot_invalidated', workspaceId: 'ws-work', at: '2026-09-08T10:00:04.000Z' });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(read).toHaveBeenCalledTimes(1);
       stop();
     });
 

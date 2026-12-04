@@ -6,7 +6,7 @@ import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, alsoWorkspaces, asUser, inThe
 /**
  * L2, through the real Worker: "Merge: an Item merged into another…" (issue 2090). A Merge into an Item writes several
  * tables in one transaction and its Undo reads back the marks it left on them, so each holds only against a real store.
- * The rewrite the tickbox asks for is merge-rewrite.test.ts; what the screen draws ahead is the web's mergeDrawn test.
+ * The rewrite the tickbox asks for, and Undo after it, is merge-rewrite.test.ts; what the screen draws ahead is the web's mergeDrawn test.
  */
 
 beforeEach(async () => {

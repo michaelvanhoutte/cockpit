@@ -65,7 +65,7 @@ describe('Contract runs', () => {
     });
 
     it('a run naming one behaviour suite takes that suite only', () => {
-      for (const name of ['clean-up-a-note', 'suggest-a-filing', 'draft-a-reply', 'restate-an-item', 'resolve-a-place', 'merge-items', 'propose-a-split']) {
+      for (const name of ['clean-up-a-note', 'suggest-a-filing', 'draft-a-reply', 'restate-an-item', 'label-an-ask', 'resolve-a-place', 'merge-items', 'propose-a-split']) {
         const named = suitesNamed(commandLine(name));
         assert.deepEqual(named, [name]);
         assert.deepEqual(

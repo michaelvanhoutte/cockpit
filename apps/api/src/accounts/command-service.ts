@@ -1,6 +1,6 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
-import { asRead, FOLLOW_UP_DAYS, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
-import { REWRITE_OPEN_FOR_MS, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
+import { asRead, FOLLOW_UP_DAYS, startRefusal, isAskLabel, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
+import { REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
@@ -27,6 +27,7 @@ import {
   accountFollowUps,
   accountItemFormPresentation,
   agentRuns,
+  claudeStarts,
   associations,
   attachments,
   boardCards,
@@ -76,6 +77,9 @@ import {
   latestOccurrence,
   masterPanelIdsOf,
   listDashboards,
+  answerOffer,
+  liveClaudeStart,
+  liveClaudeStartNamed,
   openAgentRunOfConversation,
   openAgentRunOn,
   recentCapturedTimeZones,
@@ -96,6 +100,7 @@ import {
   addressesOfYours,
   queueRewriteAttempt,
   descriptionRewriteUnderWay,
+  rewriteAttemptOf,
 } from './repo.js';
 import { pausedByADraft } from './pulled.js';
 import { attachmentFromCommand } from '../domain/attachments.js';
@@ -1761,7 +1766,8 @@ function descriptionWithoutTheMerge(
 
 /**
  * The Item with the description a Merge's tickbox asked Claude for ("Merge: an Item merged into another…", issue 2090),
- * or null where it is not written: the description is no longer the one it was asked about, as you edited it since; no
+ * by a job queued before such a Merge asked for *Rewrite*'s own job instead ("Merge into an Item: a ticked rewrite is
+ * skipped without a word…", issue 2161), or null where it is not written: the description is no longer the one it was asked about, as you edited it since; no
  * Item it names is merged into it any more, as the Merge was undone; or it says so already. Whose the texts are is left
  * as it was.
  */
@@ -1799,8 +1805,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * The description an Item had before Claude rewrote it for a Merge now being undone, or undefined where there is none
  * to put back: no rewrite was asked or none landed, or the description is no longer that rewrite, since you edited it.
- * The rewrite's own change remembers what it replaced (`propose_story`'s `asked`), and is read from the log among the
- * changes since the Merge, a day's leeway allowed for the clock of the tab that made it.
+ * Read from the log among the changes since the Merge, a day's leeway allowed for the clock of the tab that made it.
+ *
+ * **The rewrite the Merge itself asked for, and no other.** Since "Merge into an Item: a ticked rewrite is skipped without
+ * a word…" (issue 2161) the Merge names the row of what Cockpit changed its rewrite is (`attemptId`), which holds the words
+ * before and after; one asked on the form afterwards is not the Merge's to take back. A Merge made before that was
+ * rewritten by its own change, which remembers what it replaced (`propose_story`'s `asked`), and is undone as it was.
  */
 function descriptionBeforeTheRewrite(
   db: AccountDb,
@@ -1811,13 +1821,27 @@ function descriptionBeforeTheRewrite(
   const mergedAt = Math.min(...back.map((one) => (one.deletedAt ? Date.parse(one.deletedAt) : Number.NaN)).filter((at) => !Number.isNaN(at)));
   if (!Number.isFinite(mergedAt)) return undefined;
   const since = new Date(mergedAt - DAY_MS).toISOString();
+  const ids = new Set(back.map((one) => one.id));
+  // The newest merge naming them is the one being undone: an older one's rewrite, of a merge undone since, is not its to put back.
+  const merges = db.all<{ payload: string }>(
+    sql`SELECT payload FROM commands
+         WHERE tenant_id = ${tenantId} AND received_at >= ${since} AND name = 'merge_items'
+           AND json_extract(payload, '$.into') = ${into.id}
+         ORDER BY received_at DESC`,
+  );
+  for (const row of merges) {
+    const logged = JSON.parse(row.payload) as CommandPayload<'merge_items'>;
+    if (!logged.originalIds.some((id) => ids.has(id))) continue;
+    if (!logged.attemptId) break;
+    const rewrite = rewriteAttemptOf(db, tenantId, into.id, logged.attemptId);
+    return rewrite?.status === 'rewritten' && rewrite.after !== null && into.description === rewrite.after ? rewrite.before : undefined;
+  }
   const rewrites = db.all<{ payload: string }>(
     sql`SELECT payload FROM commands
          WHERE tenant_id = ${tenantId} AND received_at >= ${since} AND name = 'propose_story'
            AND json_extract(payload, '$.itemId') = ${into.id} AND json_extract(payload, '$.asked') IS NOT NULL
          ORDER BY received_at DESC`,
   );
-  const ids = new Set(back.map((one) => one.id));
   for (const row of rewrites) {
     const logged = JSON.parse(row.payload) as CommandPayload<'propose_story'>;
     if (!logged.asked?.mergedIds.some((id) => ids.has(id))) continue;
@@ -1953,19 +1977,20 @@ export function runCommand<N extends CommandName>(
   let textsWritten: boolean | null = null;
   // What a Merge made: its description is written by the merge prompt ("Faithful text", issue 2042).
   const mergeRewriteAsked = new Set<string>();
-  // A Merge into an Item whose tickbox asked for a rewrite ("Merge: an Item merged into another…", issue 2090).
-  const mergeRewriteInto: NonNullable<CommandResult['mergeRewriteInto']> = [];
+  // The row a Merge into an Item whose tickbox asked for a rewrite opened ("Merge into an Item: a ticked rewrite is skipped
+  // without a word…", issue 2161), for the route to queue its job.
+  let rewriteAsked: CommandResult['rewriteAsked'] = undefined;
   // Set only by `unmerge_items`, where it took a Merge into an Item back and that Item stays.
   let unmergedFrom: string | null = null;
   // Set only by `merge_items` into an Item, where a merged Item's words would take its description past what it holds.
   let descriptionFull = false;
-  /** Why an ask for a rewrite opened nothing (`ask_for_a_rewrite`), where the description may not be rewritten. */
+  /** Why an ask for a rewrite opened nothing (`ask_for_a_rewrite`, or a ticked `merge_items`), where the description may not be rewritten. */
   let notRewritten: string | null = null;
   // Set only by `split_item`, where it applied: each Item's description exactly as the Split left it.
   let splitTexts: { itemId: string; description: string | null }[] | null = null;
-  const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'mergeRewriteInto'> => ({
+  const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'rewriteAsked'> => ({
     ...(mergeRewriteAsked.size > 0 ? { mergeRewriteOf: [...mergeRewriteAsked] } : {}),
-    ...(mergeRewriteInto.length > 0 ? { mergeRewriteInto } : {}),
+    ...(rewriteAsked ? { rewriteAsked } : {}),
   });
 
   // A whiteboard's own changes ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
@@ -2915,6 +2940,19 @@ export function runCommand<N extends CommandName>(
         // A note merged into an Item out of the Inbox is a first filing, unless a source made it.
         const notes = fromTheSource ? [] : notesInTheInbox(db, tenantId, merged);
         const inTheInboxNow = [...mergedIds, ...itemChildrenHeldBy(db, tenantId, mergedIds)];
+        // Ticked, the rewrite *Rewrite* asks for, of the description as the merge leaves it, its words at the end ("Merge into
+        // an Item: a ticked rewrite is skipped without a word…", issue 2161): one row however many were merged, or why not.
+        // Opened even where a rewrite of it is under way, since that one was asked about words this merge has just changed.
+        const rewriteRow = cmd.rewrite === true ? (cmd.attemptId ?? uuidv7()) : null;
+        if (rewriteRow !== null) {
+          // None of the words fitted: nothing of the merge's to rewrite, and a row opened over the description as it was would
+          // still be written after an Undo, which changes nothing.
+          notRewritten = whyNotRewritten({ description: written.description, completedAt: target.completedAt }) ?? (described ? null : MERGED_WORDS_DID_NOT_FIT);
+          // The row's id in the log only where this merge opened it, the Worker's where a tab of the release before named none:
+          // Undo finds the rewrite this merge asked for by it, and never a row of the Item's that this merge did not open.
+          const { attemptId: _named, ...logged } = cmd;
+          commandRow.payload = JSON.stringify(notRewritten === null ? { ...logged, attemptId: rewriteRow } : logged);
+        }
         db.transaction((tx) => {
           // Its children first, so a child already inside it keeps its own link, unmarked.
           for (const { from, childIds } of held) if (childIds.length > 0) putInside(tx, tenantId, target.id, childIds, cmd.issuedAt, from);
@@ -2924,8 +2962,8 @@ export function runCommand<N extends CommandName>(
               .run();
           }
           // Changed by the merge, so an edit of the description it held before is answered as stale. No longer what
-          // Claude proposed either, as after a rewrite it was asked for (`applyAskedRewrite`): an edit of it now teaches
-          // nothing about how you correct a proposal.
+          // Claude proposed either, as after a rewrite it was asked for: an edit of it now teaches nothing about how you
+          // correct a proposal.
           if (described) {
             tx.update(items)
               .set({ description: written.description, updatedAt: neverBackwards(target.updatedAt, cmd.issuedAt), textsProposedAt: null, readings: null })
@@ -2949,11 +2987,24 @@ export function runCommand<N extends CommandName>(
           // They leave every whiteboard, and so does anything they held that is in the Inbox now; the target's cards stay.
           keepNoCardInTheInbox(tx, tenantId, inTheInboxNow, true, cmd.issuedAt);
           recordFilingChoices(tx, tenantId, 'merge', notes, cmd, into);
+          // The words it is asked about are the row's before, which the job later writes only against.
+          if (rewriteRow !== null && notRewritten === null) {
+            queueRewriteAttempt(tx, {
+              id: rewriteRow,
+              tenantId,
+              workspaceId: target.workspaceId,
+              itemId: target.id,
+              titleBefore: target.title,
+              descriptionBefore: written.description,
+              looksAt: 'rewrite',
+              panelBeforeId: null,
+              attemptedAt: commandRow.receivedAt,
+            });
+          }
           tx.insert(commands).values(commandRow).run();
         });
         if (notes.length > 0) settledRouting = true;
-        // Only where the window's tickbox asked, against the description it has now, the merged words at its end.
-        if (cmd.rewrite === true) mergeRewriteInto.push({ itemId: target.id, replacing: written.description, mergedIds });
+        if (rewriteRow !== null && notRewritten === null) rewriteAsked = { itemId: target.id, attemptId: rewriteRow };
         break;
       }
       // A resend whose command id was lost finds the Item made already, and merges nothing twice. Asked first: by then the originals are dismissed.
@@ -5071,6 +5122,14 @@ export function runCommand<N extends CommandName>(
         case 'claude-already-on-item':
           throw new AgentRunRefusedError('Claude is already on this item.');
       }
+      // The start the send names is one this account holds and that opens where the send does ("Send to Claude: a way of starting used on
+      // every send has to be typed every time…", issue 2144); the window only ever offers such a one, so this is a tab on stale starts.
+      if (cmd.startId !== undefined) {
+        const start = liveClaudeStart(db, tenantId, cmd.startId);
+        if (!start || start.destination !== cmd.destination) throw new AgentRunRefusedError('That start is no longer there. Reopen the window and send again.');
+      }
+      // What a send typed above the Item's words is kept only where no start was on: it is what the offer to keep one is made from.
+      const typedLine = cmd.startId === undefined ? cmd.typedLine?.trim() : undefined;
       db.transaction((tx) => {
         // A run Claude refused started nothing, so a send replaces it.
         if (open) {
@@ -5092,8 +5151,57 @@ export function runCommand<N extends CommandName>(
             destination: cmd.destination,
             folder: cmd.folder === '' ? null : cmd.folder,
             stage: 'sent',
+            startId: cmd.startId ?? null,
+            typedLine: typedLine === undefined || typedLine === '' ? null : typedLine,
           })
           .run();
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
+    case 'save_claude_start': {
+      const cmd = payload as CommandPayload<'save_claude_start'>;
+      // The line is the person's own and is held to the rules of a start again here, where it reaches the table: a leading `/` is
+      // turned into `／` by Claude's app (issue 2144).
+      const refusal = startRefusal(cmd.line);
+      if (refusal !== null) throw new AgentRunRefusedError(refusal);
+      // A label is a toggle's name and a button's words: held to the shape the model's answer is, so no link or path is saved as one.
+      if (!isAskLabel(cmd.label)) throw new AgentRunRefusedError('A start is named by one to three plain words.');
+      db.transaction((tx) => {
+        // Yes sent twice, or from two tabs, is one start: once every send it names is answered there is nothing left to keep.
+        const answered = answerOffer(tx, tenantId, cmd.runIds, 'yes');
+        if (answered === 0) {
+          tx.insert(commands).values(commandRow).run();
+          applied = false;
+          return;
+        }
+        // One start of a name for a destination: a second Yes over the same ask, from another pair, keeps nothing more.
+        if (liveClaudeStartNamed(tx, tenantId, cmd.label, cmd.destination)) {
+          tx.insert(commands).values(commandRow).run();
+          return;
+        }
+        tx.insert(claudeStarts)
+          .values({
+            id: cmd.startId,
+            tenantId,
+            label: cmd.label,
+            line: cmd.line.trim(),
+            destination: cmd.destination,
+            folder: null,
+            createdAt: cmd.issuedAt,
+            updatedAt: cmd.issuedAt,
+          })
+          .onConflictDoNothing()
+          .run();
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
+    case 'decline_claude_start': {
+      const cmd = payload as CommandPayload<'decline_claude_start'>;
+      // No is not asked again for the pair: both sends are answered. Answered already is as good as done.
+      db.transaction((tx) => {
+        if (answerOffer(tx, tenantId, cmd.runIds, 'no') === 0) applied = false;
         tx.insert(commands).values(commandRow).run();
       });
       break;

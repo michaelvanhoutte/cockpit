@@ -14,6 +14,7 @@
     "./story-commands": "./src/commands-story.ts",
     "./split-commands": "./src/commands-split.ts",
     "./report-commands": "./src/commands-report.ts",
+    "./start-commands": "./src/commands-start.ts",
     "./board": "./src/board.ts",
     "./board-commands": "./src/commands-board.ts",
     "./stages": "./src/stages.ts",

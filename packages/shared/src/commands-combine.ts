@@ -30,8 +30,13 @@ import { panelNameSchema } from './domain/panel.js';
  * Cockpit learns only from Panel filings", issue 2038). This release sends
  * `itemId` as `into` and no title or description; a tab of the release before
  * sends a new `itemId` and both, which are then read by nothing. `rewrite`,
- * sent only by the File… window's tickbox, then has Claude rewrite its
- * description to join their words. Combine names no `into`, and makes a new
+ * sent only by the File… window's tickbox, asks for the rewrite *Rewrite* on the
+ * form asks for, of its description as it stands with their words at the end
+ * ("Merge into an Item: a ticked rewrite is skipped without a word…", issue
+ * 2161): the merge opens the row of what Cockpit changed that `attemptId` names,
+ * so the tab can tell how it ended, and answers `notRewritten` instead where the
+ * description may not be rewritten. A tab of the release before sends no
+ * `attemptId`, and the Worker makes one. Combine names no `into`, and makes a new
  * Item as above.
  */
 export const mergeItemsSchema = commandEnvelopeSchema
@@ -42,6 +47,7 @@ export const mergeItemsSchema = commandEnvelopeSchema
     description: itemDescriptionSchema.min(1).optional(),
     into: z.uuid().optional(),
     rewrite: z.boolean().optional(),
+    attemptId: z.uuid().optional(),
     /** How a merge into an Item was made, where it files a note out of the Inbox; absent is unknown. */
     how: filedHowSchema.optional(),
   })
@@ -54,7 +60,8 @@ export const mergeItemsSchema = commandEnvelopeSchema
     message: 'a new Item needs a title and a description',
     path: ['title'],
   })
-  .refine((cmd) => cmd.into !== undefined || cmd.rewrite === undefined, { message: 'only a merge into an Item asks for a rewrite', path: ['rewrite'] });
+  .refine((cmd) => cmd.into !== undefined || cmd.rewrite === undefined, { message: 'only a merge into an Item asks for a rewrite', path: ['rewrite'] })
+  .refine((cmd) => cmd.attemptId === undefined || cmd.rewrite === true, { message: 'only a merge that asks for a rewrite names its row', path: ['attemptId'] });
 export type MergeItemsCommand = z.infer<typeof mergeItemsSchema>;
 
 /**
@@ -67,7 +74,8 @@ export type MergeItemsCommand = z.infer<typeof mergeItemsSchema>;
  * A Merge into an Item (`into`, issue 2090) is undone the other way: the
  * originals come back, and the Item keeps everything but the Additions, files
  * and child links marked as theirs, and a description Claude rewrote for the
- * Merge while it is still that rewrite. The Worker tells the two kinds apart
+ * Merge while it is still that rewrite, then their words where they still stand
+ * at its end. The Worker tells the two kinds apart
  * itself, by whether `itemId` was made by that Merge; a tab of the release
  * before names the new Item it never made, which reads as the Item merged into.
  */

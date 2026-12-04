@@ -277,6 +277,11 @@ if (running.api) {
         // (apps/api/src/ai/restate-stand-in.ts).
         '--var',
         'RESTATE_STAND_IN:true',
+        // And the one-word name of what a send asked, which the offer to keep a start is made from (issue 2144): read from the
+        // line's first word, so the offer can be driven here with no key. What the real model names is the contract tier's
+        // question (apps/api/src/ai/ask-label-stand-in.ts).
+        '--var',
+        'LABEL_STAND_IN:true',
         // Where this Worker's Claude calls are recorded ("Record staging's and
         // local Claude calls in production, under a token per environment",
         // issue 1458): sent to production, with this checkout's branch on each.

@@ -31,6 +31,7 @@ import type { boardCommandSchemas } from './commands-board.js';
 import type { stageCommandSchemas } from './commands-stages.js';
 import type { combineCommandSchemas } from './commands-combine.js';
 import type { reportCommandSchemas, reportClaudeRunSchema } from './commands-report.js';
+import type { startCommandSchemas } from './commands-start.js';
 import type { splitCommandSchemas } from './commands-split.js';
 import type { storyCommandSchemas } from './commands-story.js';
 import {
@@ -38,6 +39,7 @@ import {
   claudeDestinationSchema,
   claudeFolderSchema,
 } from './domain/claude-send.js';
+import { CLAUDE_START_LIMIT } from './domain/claude-start.js';
 import { dueInDaysSchema, ownAliasSchema } from './domain/source-account.js';
 import { emailLocalPartSchema } from './domain/email-address.js';
 import { itemFormPresentationSchema } from './domain/item-form-presentation.js';
@@ -822,12 +824,20 @@ export type StopFollowingCommand = z.infer<typeof stopFollowingSchema>;
  * from before "Send to Claude: the prompt adds instructions nobody asked for…"
  * (issue 2143) still sends, accepted and not read. An edit made later inside
  * Claude is not Cockpit's to keep.
+ *
+ * **The Run does keep what the send began with** ("Send to Claude: a way of
+ * starting used on every send has to be typed every time…", issue 2144): `startId`
+ * is the saved start that was on, and `typedLine` the line the person typed above
+ * the Item's words where none was (what the offer to keep a start is made from).
+ * Both optional, so a tab from before them still sends, and starts nothing.
  */
 export const sendItemToClaudeSchema = commandEnvelopeSchema.extend({
   runId: z.uuid(),
   itemId: z.uuid(),
   destination: claudeDestinationSchema,
   folder: claudeFolderSchema.default(''),
+  startId: z.uuid().optional(),
+  typedLine: z.string().max(CLAUDE_START_LIMIT).optional(),
   prompt: z.string().max(CLAUDE_PROMPT_LIMIT).optional(),
   proposed: z
     .object({
@@ -1692,6 +1702,7 @@ type Registered = Omit<typeof commandSchemas, keyof typeof boardCommandSchemas> 
   typeof storyCommandSchemas &
   typeof splitCommandSchemas &
   typeof reportCommandSchemas &
+  typeof startCommandSchemas &
   typeof boardCommandSchemas &
   typeof stageCommandSchemas;
 export type CommandName = keyof Registered;
@@ -1755,10 +1766,10 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * `mergeRewriteOf` names the Items a Merge made, whose description Claude writes
  * from what the originals said ("Faithful text", issue 2042), read off the same
  * atomic call for the reason `settledRouting` is. Absent where there are none.
- * `mergeRewriteInto` is the same for a Merge into an Item whose tickbox asked
- * for a rewrite ("Merge: an Item merged into another…", issue 2090): the Item,
- * the description the rewrite may replace and the Items merged into it. Read by
- * the Worker and never sent to the browser. `unmergedFrom` is the Item an
+ * `rewriteAsked` is the row a Merge into an Item whose tickbox asked for a rewrite
+ * opened, the Item and the row's id, for the Worker to queue the rewrite *Rewrite*
+ * on the form queues ("Merge into an Item: a ticked rewrite is skipped without a
+ * word…", issue 2161). Read by the Worker and never sent to the browser. `unmergedFrom` is the Item an
  * applied Undo of such a Merge took its words back from, which stays and is
  * read again; absent where the Undo dismissed the Item a Combine made. Read by
  * the Worker and never sent to the browser either. `descriptionFull` is `true` where a Merge into an Item left a
@@ -1767,7 +1778,9 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * `splitTexts` is what an applied Split left each of its Items holding (the
  * original first), the words a tidy queued from it is asked about; the same, read by the Worker alone.
  * `notRewritten` is why an `ask_for_a_rewrite` opened nothing, where the description may not be rewritten (issue 2160); absent
- * where it opened a row, or where a rewrite of the Item was under way already.
+ * where it opened a row, or where a rewrite of the Item was under way already. A Merge into an Item whose tickbox asked
+ * answers it too, where the description with the merged words may not be rewritten ("Merge into an Item: a ticked rewrite is
+ * skipped without a word…", issue 2161), and goes through all the same.
  *
  * `recordedCorrection` is `true` only for `set_title`/`set_description`, and
  * only where the write recorded or updated a `text_corrections` row - the
@@ -1814,7 +1827,7 @@ export const commandResultSchema = z.object({
   at: z.iso.datetime().optional(),
   settledRouting: z.boolean().optional(),
   mergeRewriteOf: z.array(z.string()).optional(),
-  mergeRewriteInto: z.array(z.object({ itemId: z.string(), replacing: z.string().nullable(), mergedIds: z.array(z.string()) })).optional(),
+  rewriteAsked: z.object({ itemId: z.string(), attemptId: z.string() }).optional(),
   unmergedFrom: z.string().optional(),
   descriptionFull: z.literal(true).optional(),
   splitTexts: z.array(z.object({ itemId: z.string(), description: z.string().nullable() })).optional(),

@@ -13,6 +13,7 @@ import {
   attachmentLinksRequestSchema,
   attachmentLinksSchema,
   sendPlanSchema,
+  claudeOfferSchema,
   commandResultSchema,
   commandSchemas,
   MAX_ATTACHMENT_SIZE,
@@ -183,11 +184,13 @@ import { handlePush } from '../connectors/push-host.js';
 import { DraftNotMadeError, checkableOf, claudeMayDraft, mailboxesOf, makeTheDraft } from '../connectors/drafts.js';
 import { combineCommandSchemas } from '@cockpit/shared/combine-commands';
 import { reportCommandSchemas } from '@cockpit/shared/report-commands';
+import { startCommandSchemas } from '@cockpit/shared/start-commands';
 import { splitCommandSchemas } from '@cockpit/shared/split-commands';
 import { stageCommandSchemas } from '@cockpit/shared/stages-commands';
 import { stageListSchema } from '@cockpit/shared/stages';
 import { proposeASplit } from './split-proposal.js';
 import { attachmentLinksFor, sendPlanFor } from './send-plan.js';
+import { claudeOfferFor } from './claude-offer.js';
 import { storyCommandSchemas } from '@cockpit/shared/story-commands';
 import { boardCommandSchemas } from '@cockpit/shared/board-commands';
 import { onWhiteboardsRefusalSchema, whiteboardsSchema } from '@cockpit/shared/board';
@@ -1232,6 +1235,26 @@ const sendPlanRoute = createRoute({
   },
 });
 
+/**
+ * What a send offers after Claude has opened ("Send to Claude: a way of starting
+ * used on every send has to be typed every time…", issue 2144): to keep the line typed
+ * above the Item's words as a start, once an earlier send asked the same. A POST
+ * because it spends the key (one Haiku call that names what the send asked) and
+ * records the name. The send is read from the store, never taken from the request, so
+ * a run of another Workspace or account is answered as unknown. `offer` is null where
+ * there is nothing to offer, whatever the reason, and a label that could not be had is
+ * no error: the send stands.
+ */
+const claudeOfferRoute = createRoute({
+  method: 'post',
+  path: '/v1/workspaces/{workspaceId}/claude-runs/{runId}/offer',
+  request: { params: z.object({ workspaceId: z.string(), runId: z.string() }) },
+  responses: {
+    200: { description: 'The offer, or null', content: { 'application/json': { schema: claudeOfferSchema } } },
+    404: { description: 'Unknown send', content: { 'application/json': { schema: errorSchema } } },
+  },
+});
+
 /** Ends one app's access at once; what it captured stays. */
 const disconnectAppRoute = createRoute({
   method: 'delete',
@@ -1314,7 +1337,7 @@ function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: 
     request: {
       body: {
         required: true,
-        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...reportCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
+        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...reportCommandSchemas, ...startCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
       },
     },
     responses: {
@@ -1366,13 +1389,7 @@ async function change<N extends CommandName>(
   for (const itemId of result.mergeRewriteOf ?? []) {
     c.executionCtx.waitUntil(enqueueMergeRewrite(c.env, c.get('visitor').accountName, itemId));
   }
-  // A Merge into an Item, only where its tickbox asked ("Merge: an Item merged into another…", issue 2090); what it may
-  // replace is the Worker's to know and never the browser's.
-  const { mergeRewriteInto, ...answer } = result;
-  for (const { itemId, ...asked } of mergeRewriteInto ?? []) {
-    c.executionCtx.waitUntil(enqueueMergeRewrite(c.env, c.get('visitor').accountName, itemId, asked));
-  }
-  return answer;
+  return result;
 }
 
 /**
@@ -1758,6 +1775,11 @@ const routes = app
     const accountName = c.get('visitor').accountName;
     return c.json(await sendPlanFor(c.env, await openAccount(c.env, accountName), accountName, workspaceId, itemId, attachmentIds), 200);
   })
+  .openapi(claudeOfferRoute, async (c) => {
+    const { workspaceId, runId } = c.req.valid('param');
+    const accountName = c.get('visitor').accountName;
+    return c.json(await claudeOfferFor(c.env, await openAccount(c.env, accountName), accountName, workspaceId, runId), 200);
+  })
   .openapi(sentEmailsRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
@@ -2095,7 +2117,8 @@ const routes = app
   .openapi(commandRoute('remove_child', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'remove_child', c.req.valid('json')), 200))
   .openapi(commandRoute('merge_items'), async (c) => {
     const payload = c.req.valid('json');
-    const result = await change(c, 'merge_items', payload);
+    // The row a ticked merge opened is the Worker's to queue, and never the browser's to read.
+    const { rewriteAsked, ...result } = await change(c, 'merge_items', payload);
     // Only where it was made, so a resend buys nothing.
     if (result.applied) {
       const accountName = c.get('visitor').accountName;
@@ -2105,6 +2128,9 @@ const routes = app
       if (result.settledRouting) c.executionCtx.waitUntil(enqueueRepropose(c.env, accountName, payload.workspaceId));
       // Read for what it means as made, so a rewrite that never lands (no key, edited first, too much to read) leaves it read too.
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, itemId, 'item-changed'));
+      // Ticked: the job *Rewrite* on the form queues, once for the merge however many were merged ("Merge into an Item: a
+      // ticked rewrite is skipped without a word…", issue 2161).
+      if (rewriteAsked) c.executionCtx.waitUntil(enqueueDescriptionRewrite(c.env, accountName, rewriteAsked.itemId, rewriteAsked.attemptId, 'story-changed'));
     }
     return c.json(result, 200);
   })
@@ -2205,6 +2231,8 @@ const routes = app
   .openapi(commandRoute('follow_email'), async (c) => c.json(await change(c, 'follow_email', c.req.valid('json')), 200))
   .openapi(commandRoute('stop_following'), async (c) => c.json(await change(c, 'stop_following', c.req.valid('json')), 200))
   .openapi(commandRoute('end_claude_run'), async (c) => c.json(await change(c, 'end_claude_run', c.req.valid('json')), 200))
+  .openapi(commandRoute('save_claude_start'), async (c) => c.json(await change(c, 'save_claude_start', c.req.valid('json')), 200))
+  .openapi(commandRoute('decline_claude_start'), async (c) => c.json(await change(c, 'decline_claude_start', c.req.valid('json')), 200))
   .openapi(commandRoute('finish_agent_run'), async (c) =>
     c.json(await change(c, 'finish_agent_run', c.req.valid('json')), 200),
   )

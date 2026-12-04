@@ -129,9 +129,10 @@ function read(client: QueryClient, workspaceId: string, upTo: string, marked: bo
  * at or after it, which begins after that answer and so holds everything stored
  * up to it. **Every uncertainty reads**: a workspace with nothing cached, an
  * announcement without a time, a copy from before `upTo` existed, an answer
- * without a stamp - what the app does without this.
+ * without a stamp - what the app does without this. Answers whether it read: a
+ * change this tab did not make, which an open Item's history may also hold.
  */
-export function readForAnnouncement(client: QueryClient, event: ServerEvent): void {
+export function readForAnnouncement(client: QueryClient, event: ServerEvent): boolean {
   const at = event.type === 'snapshot_invalidated' ? event.at : undefined;
   const workspaceId = event.workspaceId === ACCOUNT_WIDE ? '' : event.workspaceId;
   if (at) {
@@ -146,9 +147,10 @@ export function readForAnnouncement(client: QueryClient, event: ServerEvent): vo
       held.every(upToAt) &&
       copies('finishedItems').every((query) => upToAt(query) || (!query.isActive() && query.state.isInvalidated && query.state.fetchStatus !== 'fetching'));
     // Owed for this Workspace, or for every one; nothing owed, or an answer without a stamp, is '' and covers nothing.
-    if (holds || (owed.get(event.workspaceId) ?? '') >= at || (owed.get('') ?? '') >= at) return;
+    if (holds || (owed.get(event.workspaceId) ?? '') >= at || (owed.get('') ?? '') >= at) return false;
   }
   read(client, workspaceId, at ?? UNTIMED, true);
+  return true;
 }
 
 /**

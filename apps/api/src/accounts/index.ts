@@ -1,6 +1,7 @@
 import type {
   CommandName,
   CommandPayload,
+  ClaudeStart,
   CommandResult,
   ConnectionHistory,
   ClosedItems,
@@ -30,7 +31,7 @@ import { describeForeignRows, type AccountBackup } from './backup.js';
 import { ALLOWANCE_SPENT_MESSAGE } from './allowance.js';
 import type { RestoreReport } from './rpc.js';
 import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
-import type { FilingContext, FirstFiling, NoteToReplay, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
+import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StorySources, UnfiledCandidate } from './repo.js';
 import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { FindAnswer, ItemSearch } from '../domain/item-search.js';
@@ -267,6 +268,14 @@ export interface Account {
     candidates: { itemId: string; reading: number[] | null; addresses: string[] }[];
     filedAddresses: string[];
   }>;
+  /** The account's live starts and what the Item's latest send began with, for the send window (issue 2144). */
+  claudeStartsFor(itemId: string): Promise<{ starts: ClaudeStart[]; lastSend: { startId: string | null } | null }>;
+  /** One send as the offer after it reads it, or null. */
+  askedOfRun(runId: string): Promise<AskedOfRun | null>;
+  /** The labels the account already uses for what a send asked. */
+  knownAskLabels(): Promise<string[]>;
+  /** Names what a send asked, once, and answers the earlier send of the same ask with no answer to an offer, if any. */
+  recordAskLabel(runId: string, label: string): Promise<AskedOfRun | null>;
   /**
    * Records when one Workspace's refresh last ran, so the next weighs only
    * the filings made since. Advisory: losing it makes the next refresh
@@ -562,6 +571,10 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       unwrap(await store.unfiledItemsInWorkspace(accountName, workspaceId)),
     meaningsForRefresh: async (workspaceId, since, candidateIds, model) =>
       unwrap(await store.meaningsForRefresh(accountName, workspaceId, since, candidateIds, model)),
+    claudeStartsFor: async (itemId) => unwrap(await store.claudeStartsFor(accountName, itemId)),
+    askedOfRun: async (runId) => unwrap(await store.askedOfRun(accountName, runId)),
+    knownAskLabels: async () => unwrap(await store.knownAskLabels(accountName)),
+    recordAskLabel: async (runId, label) => unwrap(await store.recordAskLabel(accountName, runId, label)),
     recordRefreshRan: async (refresh, at) => unwrap(await store.recordRefreshRan(accountName, refresh, at)),
     lastRefreshRan: async (refresh) => unwrap(await store.lastRefreshRan(accountName, refresh)),
     recordRefreshAsk: async (refresh, ask) => unwrap(await store.recordRefreshAsk(accountName, refresh, ask)),

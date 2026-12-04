@@ -187,6 +187,8 @@ export default function FilingWindow({
       offerToUndo,
       data,
       readEveryInboxAgain: () => void queryClient.invalidateQueries({ queryKey: ['snapshot'] }),
+      // How the rewrite the tickbox asked for ended, so a merge whose rewrite did not run says so. Fetched as the stream fetches it.
+      rewriteEnded: (itemId: string, attemptId: string) => import('../api/rewriteReads').then((reads) => reads.whenARewriteEnds(queryClient, itemId, attemptId)),
     };
     if (kind === 'parent') putInside(filing, target, movers, how);
     // A merge into the existing Item, which stays itself, naming which Item the note went into.

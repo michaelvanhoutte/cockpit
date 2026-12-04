@@ -39,6 +39,8 @@ export type Trigger =
   | 'item-changed'
   /** Send to Claude was opened on an Item, so its words are restated for the window ("Send to Claude: the prompt adds instructions nobody asked for…", issue 2143). */
   | 'send-window-opened'
+  /** Send to Claude opened Claude with a line typed above the Item's words, which is named by what it asks ("Send to Claude: a way of starting used on every send has to be typed every time…", issue 2144). */
+  | 'send-window-sent'
   /** Retired with the sentences to remember (issue 2143): only records from before, and a job queued before, carry it. */
   | 'edit-sent-to-claude'
   /** Retired with the sentences to remember (issue 2143): only records from before, and a job queued before, carry it. */

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { claudeStartSchema } from '../domain/claude-start.js';
 
 /**
  * Asking for the address a Claude session opens each of an Item's files at,
@@ -22,9 +23,38 @@ export type AttachmentLinks = z.infer<typeof attachmentLinksSchema>;
  * nobody asked for…", issue 2143): the Item restated, and the address of each of
  * its files, in one request. `restated` is null wherever Claude could not be
  * asked, and the window then uses the Item's own words.
+ *
+ * **It also answers the account's starts and the Item's latest send** ("Send to
+ * Claude: a way of starting used on every send has to be typed every time…", issue
+ * 2144): every live start with how many sends used it, for both destinations (the
+ * window shows the chosen one's), and `lastSend`, null where the Item was never
+ * sent, otherwise the start its latest send used (null for none), which is the one
+ * the window opens with on again.
  */
 export const sendPlanSchema = z.object({
   restated: z.string().nullable(),
   links: attachmentLinksSchema.shape.links,
+  starts: z.array(claudeStartSchema),
+  lastSend: z.object({ startId: z.uuid().nullable() }).nullable(),
 });
 export type SendPlan = z.infer<typeof sendPlanSchema>;
+
+/**
+ * What a send may offer after the link opened ("Send to Claude: a way of starting
+ * used on every send has to be typed every time…", issue 2144): to keep the line
+ * typed above the Item's words as a start, because an earlier send asked the same.
+ * `line` is the latest wording, `label` the ask's one word, and `runIds` the two
+ * sends (the earlier first) that Yes or No answers. Null where there is nothing to
+ * offer, whatever the reason: the first send of an ask, a send with a start on or
+ * no typed line, a pair already answered, a label that could not be had.
+ */
+export const claudeOfferSchema = z.object({
+  offer: z
+    .object({
+      label: z.string(),
+      line: z.string(),
+      runIds: z.tuple([z.uuid(), z.uuid()]),
+    })
+    .nullable(),
+});
+export type ClaudeOffer = z.infer<typeof claudeOfferSchema>;
