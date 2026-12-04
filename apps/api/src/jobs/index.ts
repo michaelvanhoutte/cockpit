@@ -298,7 +298,7 @@ function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolean }): 
     case 'tidy-a-description':
       return tidyADescription(env, job);
     case 'rewrite-a-description':
-      return rewriteADescription(env, job);
+      return rewriteADescription(env, job, delivery);
     case 'read-what-a-note-means':
       return readWhatANoteMeans(env, job);
     case 'guest-arrival':
