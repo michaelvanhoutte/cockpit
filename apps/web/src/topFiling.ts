@@ -42,18 +42,21 @@ interface Filing {
   rewriteEnded?: (itemId: string, attemptId: string) => Promise<RewriteHistoryEntry | undefined>;
 }
 
-/** What the bar says where a merge's ticked rewrite did not run, the reason in `why`: the words stay at the bottom. */
-function notRewrittenLine(label: string, why: string, asked: 'at the merge' | 'later'): Pick<Undoable, 'what' | 'split'> {
+/**
+ * What the bar says where a merge's ticked rewrite did not run, the reason in `why`: the words stay at the bottom. `merged`
+ * is the merge's own line (*Merged into “X”*, or *3 notes merged into “X”*), said at the merge; later, the Item's `label`.
+ */
+function notRewrittenLine(merged: string, label: string, why: string, asked: 'at the merge' | 'later'): Pick<Undoable, 'what' | 'split'> {
   if (asked === 'at the merge' && why === TOO_LONG_TO_REWRITE) {
     return {
-      what: `Merged into “${label}”: the description was too long to rewrite, so the words were added at the bottom`,
+      what: `${merged}: the description was too long to rewrite, so the words were added at the bottom`,
       // Short, as the bar is one line and the Item's name is what gives way to it.
-      split: { title: `Merged into “${label}`, rest: '”: too long to rewrite, words at the bottom' },
+      split: { title: merged.slice(0, -1), rest: '”: too long to rewrite, words at the bottom' },
     };
   }
   // A reason that ends a sentence of its own (an error's message) is not given a second full stop.
   const reason = why.replace(/[.\s]+$/, '');
-  const said = asked === 'at the merge' ? `Merged into “${label}”, not rewritten: ${reason}` : `The description of “${label}” was ${reason}`;
+  const said = asked === 'at the merge' ? `${merged}, not rewritten: ${reason}` : `The description of “${label}” was ${reason}`;
   return { what: `${said}. The words were added at the bottom`, split: { title: said, rest: '; words at the bottom' } };
 }
 
@@ -107,8 +110,11 @@ export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rew
       (said) => {
         const result = said as CommandResult | undefined;
         // Words that would take the description past what it holds reach the Details tab only, and the bar says so.
-        if (result?.descriptionFull) return { what: `${what}: its description is full, so what did not fit is on the Details tab only` };
-        if (result?.notRewritten) return notRewrittenLine(label, result.notRewritten, 'at the merge');
+        // A ticked rewrite it then did not ask for is said as well, since a full description is past what can be rewritten.
+        if (result?.descriptionFull) {
+          return { what: `${what}: its description is full, so what did not fit is on the Details tab only${result.notRewritten ? ', and it was not rewritten' : ''}` };
+        }
+        if (result?.notRewritten) return notRewrittenLine(what, label, result.notRewritten, 'at the merge');
         return undefined;
       },
       () => undefined,
@@ -118,16 +124,17 @@ export function mergeInto(d: Filing, target: Item, notes: readonly Item[], { rew
   const rewriteEnded = d.rewriteEnded;
   if (attemptId === null || !rewriteEnded) return;
   // A rewrite that settles without writing is said in a bar of its own, as it may come after the merge's bar has gone.
-  void answer.then(
-    async (said) => {
+  // A full description whose rewrite was asked all the same is watched too: only `notRewritten` says none was.
+  void answer
+    .then(async (said) => {
       const result = said as CommandResult | undefined;
-      if (!result?.applied || result.notRewritten || result.descriptionFull) return;
+      if (!result?.applied || result.notRewritten) return;
       const row = await rewriteEnded(target.id, attemptId);
       if (!row || row.status === 'rewritten' || undone) return;
-      d.offerToUndo({ ...notRewrittenLine(label, row.message ?? 'not rewritten', 'later'), undo });
-    },
-    () => undefined,
-  );
+      d.offerToUndo({ ...notRewrittenLine(what, label, row.message ?? 'not rewritten', 'later'), undo });
+    })
+    // A refused merge says so in its own bar; a read that cannot be loaded (a chunk gone after a deploy) says nothing more.
+    .catch(() => undefined);
 }
 
 /** Puts `notes` inside `target`, as the window's *Child of an Item* does. */

@@ -6,13 +6,14 @@ import { rewriteHistoryForItemQuery } from './queries';
  * Each open Item history that shows a rewrite under way is read again for an announcement ("Item form: a description can't be
  * rewritten once words were added at its end…", issue 2160): the job's end is announced, including one that wrote nothing, and
  * changes nothing the snapshot draws. **One being read is read again**, since a read begun before the end holds the row still
- * pending.
+ * pending, and so is one whose read failed and holds nothing, which may be watching for a rewrite's end (`whenARewriteEnds`).
  */
 export function readRewritesUnderWay(client: QueryClient): void {
   const now = Date.now();
   for (const query of client.getQueryCache().findAll({ queryKey: ['rewriteHistory', 'item'] })) {
     const held = query.state.data as RewriteHistoryResponse | undefined;
-    if (query.isActive() && (query.state.fetchStatus === 'fetching' || held?.entries.some((entry) => rewriteIsUnderWay(entry, now)))) {
+    const failedEmpty = held === undefined && query.state.status === 'error';
+    if (query.isActive() && (query.state.fetchStatus === 'fetching' || failedEmpty || held?.entries.some((entry) => rewriteIsUnderWay(entry, now)))) {
       void client.invalidateQueries({ queryKey: query.queryKey });
     }
   }

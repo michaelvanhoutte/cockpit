@@ -1,6 +1,6 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
-import { REWRITE_OPEN_FOR_MS, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
+import { REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeResultLink, claudeSessionLink, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
@@ -1811,15 +1811,17 @@ function descriptionBeforeTheRewrite(
   if (!Number.isFinite(mergedAt)) return undefined;
   const since = new Date(mergedAt - DAY_MS).toISOString();
   const ids = new Set(back.map((one) => one.id));
+  // The newest merge naming them is the one being undone: an older one's rewrite, of a merge undone since, is not its to put back.
   const merges = db.all<{ payload: string }>(
     sql`SELECT payload FROM commands
          WHERE tenant_id = ${tenantId} AND received_at >= ${since} AND name = 'merge_items'
-           AND json_extract(payload, '$.into') = ${into.id} AND json_extract(payload, '$.attemptId') IS NOT NULL
+           AND json_extract(payload, '$.into') = ${into.id}
          ORDER BY received_at DESC`,
   );
   for (const row of merges) {
     const logged = JSON.parse(row.payload) as CommandPayload<'merge_items'>;
-    if (!logged.attemptId || !logged.originalIds.some((id) => ids.has(id))) continue;
+    if (!logged.originalIds.some((id) => ids.has(id))) continue;
+    if (!logged.attemptId) break;
     const rewrite = rewriteAttemptOf(db, tenantId, into.id, logged.attemptId);
     return rewrite?.status === 'rewritten' && rewrite.after !== null && into.description === rewrite.after ? rewrite.before : undefined;
   }
@@ -2928,9 +2930,13 @@ export function runCommand<N extends CommandName>(
         // Opened even where a rewrite of it is under way, since that one was asked about words this merge has just changed.
         const rewriteRow = cmd.rewrite === true ? (cmd.attemptId ?? uuidv7()) : null;
         if (rewriteRow !== null) {
-          notRewritten = whyNotRewritten({ description: written.description, completedAt: target.completedAt }) ?? null;
-          // The row's id in the log, as a tab of the release before sends none: Undo finds the rewrite this merge asked for by it.
-          if (cmd.attemptId === undefined) commandRow.payload = JSON.stringify({ ...forTheLog(name, payload), attemptId: rewriteRow });
+          // None of the words fitted: nothing of the merge's to rewrite, and a row opened over the description as it was would
+          // still be written after an Undo, which changes nothing.
+          notRewritten = described ? (whyNotRewritten({ description: written.description, completedAt: target.completedAt }) ?? null) : MERGED_WORDS_DID_NOT_FIT;
+          // The row's id in the log only where this merge opened it, the Worker's where a tab of the release before named none:
+          // Undo finds the rewrite this merge asked for by it, and never a row of the Item's that this merge did not open.
+          const { attemptId: _named, ...logged } = cmd;
+          commandRow.payload = JSON.stringify(notRewritten === null ? { ...logged, attemptId: rewriteRow } : logged);
         }
         db.transaction((tx) => {
           // Its children first, so a child already inside it keeps its own link, unmarked.

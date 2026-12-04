@@ -80,9 +80,13 @@ function readAfterTheMerge(): WorkspaceSnapshot {
 
 /**
  * Merges Fix gutter into Plant hedge as the window does, keeping what was sent and the Undo offered. `ticked` is the
- * window's tickbox, and `ended` the row its rewrite settles as, once `settle` is called.
+ * window's tickbox, and the row its rewrite settles as is given once `settle` is called; `unreadable` makes that read fail.
  */
-function merged(held: WorkspaceSnapshot, answer: Record<string, unknown> = { ok: true, applied: true }, { ticked = false }: { ticked?: boolean } = {}) {
+function merged(
+  held: WorkspaceSnapshot,
+  answer: Record<string, unknown> = { ok: true, applied: true },
+  { ticked = false, unreadable = false }: { ticked?: boolean; unreadable?: boolean } = {},
+) {
   const sent: CommandArgs[] = [];
   const offered: Undoable[] = [];
   let settle: (row: RewriteHistoryEntry | undefined) => void = () => {};
@@ -100,6 +104,7 @@ function merged(held: WorkspaceSnapshot, answer: Record<string, unknown> = { ok:
       readEveryInboxAgain: () => undefined,
       rewriteEnded: (itemId, attemptId) => {
         asked.push({ itemId, attemptId });
+        if (unreadable) return Promise.reject(new Error('Failed to fetch dynamically imported module'));
         return new Promise((resolve) => (settle = resolve));
       },
     },
@@ -240,6 +245,32 @@ describe('Triage', () => {
       await undo();
 
       settle(aRow({ status: 'left-as-is', message: 'not rewritten: you changed the description since it was asked for' }));
+      await answered();
+
+      expect(offered).toHaveLength(1);
+    });
+
+    it('says the rewrite did not run as well where the description is full', async () => {
+      const { offered } = merged(garden(), { ok: true, applied: true, descriptionFull: true, notRewritten: TOO_LONG_TO_REWRITE }, { ticked: true });
+
+      expect(await offered[0]!.saidAfter).toEqual({
+        what: 'Merged into “Plant hedge”: its description is full, so what did not fit is on the Details tab only, and it was not rewritten',
+      });
+    });
+
+    it('still says why once the rewrite settles where the description is full but the rewrite was asked', async () => {
+      const { offered, asked, settle } = merged(garden(), { ok: true, applied: true, descriptionFull: true }, { ticked: true });
+      await answered();
+
+      settle(aRow({ id: asked[0]!.attemptId, status: 'left-as-is', message: 'not rewritten: there is no Claude key here' }));
+      await answered();
+
+      expect(offered.slice(1).map((one) => one.what)).toEqual(['The description of “Plant hedge” was not rewritten: there is no Claude key here. The words were added at the bottom']);
+    });
+
+    it('says nothing more, and leaves no rejection unhandled, where how the rewrite ended cannot be read', async () => {
+      const { offered } = merged(garden(), { ok: true, applied: true }, { ticked: true, unreadable: true });
+      await answered();
       await answered();
 
       expect(offered).toHaveLength(1);

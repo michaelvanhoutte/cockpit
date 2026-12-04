@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from 'cloudflare:test';
-import { TOO_LONG_TO_REWRITE, type CommandResult } from '@cockpit/shared';
+import { MERGED_WORDS_DID_NOT_FIT, TOO_LONG_TO_REWRITE, type CommandResult } from '@cockpit/shared';
 import { ACCOUNT_NAME, WORKSPACE_ID, inStoreAsItIs } from '../seed.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
@@ -344,6 +344,20 @@ describe('Triage', () => {
       expect(withTheWords!.startsWith(long) && withTheWords!.endsWith(STORY)).toBe(true);
     });
 
+    it('opens no row and says why where none of the merged words fitted in the description, which is full', async () => {
+      const [skyscrapers, huge] = [await aNote('Skyscrapers partnership'), await aNote('The whole archive')];
+      expect((await postChange('set_description', { ...envelope(), itemId: skyscrapers, description: SKYSCRAPERS })).status).toBe(200);
+      expect((await postChange('set_description', { ...envelope(), itemId: huge, description: 'The shipyard archive, box by box. '.repeat(1_800).slice(0, 59_000) })).status).toBe(200);
+
+      const answer = (await (await merge(skyscrapers, [huge], { rewrite: true, attemptId: nextId() })).json()) as CommandResult;
+      await settled();
+
+      expect(answer).toMatchObject({ applied: true, descriptionFull: true, notRewritten: MERGED_WORDS_DID_NOT_FIT });
+      expect(rewrites()).toEqual([]);
+      expect(await rewriteRows(skyscrapers)).toEqual([]);
+      expect(await descriptionOf(skyscrapers)).toBe(SKYSCRAPERS);
+    });
+
     it('asks for the same rewrite for a tab on the release before, which ticks the box and names no row', async () => {
       const { skyscrapers, story } = await skyscrapersAndStory();
 
@@ -434,6 +448,44 @@ describe('Triage', () => {
       expect((await undo(skyscrapers, tone)).status).toBe(200);
 
       expect(await descriptionOf(skyscrapers)).toBe('Skyscrapers partnership, rewritten once.');
+    });
+
+    it('never puts back a rewrite the merge did not open, where a merge that was not rewritten names an older row of the Item', async () => {
+      const [skyscrapers, story] = [await aNote('Skyscrapers partnership'), await aNote('How to tell my story')];
+      expect((await postChange('set_description', { ...envelope(), itemId: skyscrapers, description: 'The founder wants a warm tone.' })).status).toBe(200);
+      expect((await postChange('set_description', { ...envelope(), itemId: story, description: STORY })).status).toBe(200);
+      // Rewrite on the form, landed: just short enough to rewrite again, too long once the story is added.
+      const formRow = nextId();
+      expect((await postChange('ask_for_a_rewrite', { ...envelope(), itemId: skyscrapers, attemptId: formRow })).status).toBe(200);
+      await vi.waitFor(() => expect(rewrites()).toHaveLength(1), { timeout: 15_000, interval: 25 });
+      const rewritten = 'The founder wants a warm tone, and the shipyard archive opens in March. '.repeat(270).slice(0, 19_500).trim();
+      await delivered(rewritten);
+      expect(await descriptionOf(skyscrapers)).toBe(rewritten);
+      // A merge naming that row, which is not rewritten as too long.
+      const answer = (await (
+        await postChange('merge_items', { ...envelope(), itemId: skyscrapers, into: skyscrapers, originalIds: [skyscrapers, story], rewrite: true, attemptId: formRow })
+      ).json()) as CommandResult;
+      expect(answer).toMatchObject({ applied: true, notRewritten: TOO_LONG_TO_REWRITE });
+      // You take the words out by hand, leaving the form's rewrite.
+      expect((await postChange('set_description', { ...envelope(), itemId: skyscrapers, description: rewritten })).status).toBe(200);
+
+      expect((await undo(skyscrapers, story)).status).toBe(200);
+
+      expect(await descriptionOf(skyscrapers)).toBe(rewritten);
+    });
+
+    it("keeps your edit where an older ticked merge of the same note, undone since, left a rewrite that reads as it", async () => {
+      const { skyscrapers, story } = await mergedAndAsked();
+      await delivered('Skyscrapers partnership, rewritten.');
+      expect((await undo(skyscrapers, story)).status).toBe(200);
+      expect(await descriptionOf(skyscrapers)).toBe(SKYSCRAPERS);
+      // Merged again, unticked, and then you write the description that rewrite had.
+      expect((await postChange('merge_items', { ...envelope(), itemId: skyscrapers, into: skyscrapers, originalIds: [skyscrapers, story] })).status).toBe(200);
+      expect((await postChange('set_description', { ...envelope(), itemId: skyscrapers, description: 'Skyscrapers partnership, rewritten.' })).status).toBe(200);
+
+      expect((await undo(skyscrapers, story)).status).toBe(200);
+
+      expect(await descriptionOf(skyscrapers)).toBe('Skyscrapers partnership, rewritten.');
     });
 
     it('undoes a merge made and rewritten before this ships as it did, the rewrite answered by the job queued then', async () => {
