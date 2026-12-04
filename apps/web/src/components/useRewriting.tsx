@@ -114,7 +114,18 @@ export function useRewriting({
    * *Put back* on the row of a rewrite that is still the description: the words from before as an ordinary edit, with its own
    * Undo that writes the rewrite again. Said in the bar where the edit was refused, rather than thrown at the row.
    */
+  const puttingBack = useRef(false);
   const putBackRow = async (row: RewriteHistoryEntry) => {
+    // The row stays until the write is read back, so a second press meanwhile would write twice and say it twice.
+    if (puttingBack.current) return;
+    puttingBack.current = true;
+    try {
+      await putBackOnce(row);
+    } finally {
+      puttingBack.current = false;
+    }
+  };
+  const putBackOnce = async (row: RewriteHistoryEntry) => {
     const before = row.descriptionBefore ?? '';
     const after = row.descriptionAfter ?? '';
     try {

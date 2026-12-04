@@ -6237,6 +6237,7 @@ describe('Item editing', () => {
     });
 
     it('is on the row of a phone’s page, under the before and after, as it is at a desk', async () => {
+      const wasWide = window.innerWidth;
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
       try {
         held.history = [aLandedRewrite()];
@@ -6249,8 +6250,24 @@ describe('Item editing', () => {
         expect(lines).not.toBeNull();
         expect(lines!.compareDocumentPosition(put) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       } finally {
-        Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: wasWide });
       }
+    });
+
+    it('writes once for two presses made before the first has landed', async () => {
+      held.history = [aLandedRewrite()];
+      const user = await theForm(anItem({ description: REWRITTEN }), [], true);
+      await user.click(changesTab());
+      let land: (answer: { ok: true; applied: true }) => void = () => {};
+      held.send.mockImplementation(() => new Promise((resolve) => (land = resolve)));
+
+      const button = await screen.findByRole('button', { name: 'Put back' });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      land({ ok: true, applied: true });
+
+      expect(await screen.findByText('The description was put back')).toBeVisible();
+      expect(setDescriptions()).toEqual([WORDS]);
     });
   });
 
