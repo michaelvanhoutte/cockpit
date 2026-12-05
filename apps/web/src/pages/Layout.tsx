@@ -33,6 +33,7 @@ const TakeOffQuestion = lazy(() => import('../components/TakeOffQuestion'));
 import { useWhiteboardQuestion } from '../whiteboardQuestion';
 import { StageQuestionHost } from '../components/StageQuestionHost';
 import { DashboardBar } from '../components/DashboardBar';
+import { Tour } from '../components/Tour';
 import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
 import { goOnline, workOffline } from '../opening';
 import { useEndingTheSelection } from '../selection';
@@ -1285,6 +1286,7 @@ function TheShell() {
       />
 
       <GoOnlineOffer />
+      {params.workspaceId && roomForTheInbox && <Tour key={params.workspaceId} workspaceId={params.workspaceId} />}
 
       <DeleteQuestion
         question={whatSigningOutLoses(unsent, untranscribed)}
