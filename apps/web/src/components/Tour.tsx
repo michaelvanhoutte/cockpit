@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { filingsThatFile, itemsInTheInbox, uuidv7 } from '@cockpit/shared';
 import { useSnapshot } from '../api/useSnapshot';
 import { useSendCommand } from '../api/queries';
+import { forgetWhatJustHappened } from '../undo';
 
 type Snap = NonNullable<ReturnType<typeof useSnapshot>['data']>;
 
@@ -52,7 +53,7 @@ const CORE: Step[] = [
     at: (ctx) => (ctx.newItemId ? `li[data-item-row][data-item-id="${ctx.newItemId}"]` : '.well-inbox'),
     title: 'It landed in your Inbox',
     body: () =>
-      'Everything arrives here first: what you capture, and the mail you flag once you connect it. The Inbox is what you haven’t dealt with yet. Now give it a home: make a Panel for it with + Panel.',
+      'There it is. Everything arrives in your Inbox first: what you capture, and the mail you flag once you connect it. Close the Capture window (Esc), then give your item a home: make a Panel for it with + Panel, top right.',
     done: (snap, ctx) => snap.panels.some((panel) => !ctx.basePanels.has(panel.id) && panel.kind === 'items'),
   },
   {
@@ -135,6 +136,23 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
     ctx.current.basePanels = new Set(data.panels.map((panel) => panel.id));
   }, [tour, index, data]);
 
+  // The tour replaces the written guide: a new account no longer gets it (POC: cleared here instead).
+  const cleared = useRef(false);
+  useEffect(() => {
+    if (!data || tour !== 'core' || cleared.current) return;
+    cleared.current = true;
+    const guide = data.panels.find((panel) => panel.name === 'Getting started');
+    const guideItems = new Set(guide ? data.filings.filter((f) => f.panelId === guide.id).map((f) => f.itemId) : []);
+    const inboxNote = data.items.find((item) => item.title.startsWith('This is your Inbox'));
+    if (inboxNote) guideItems.add(inboxNote.id);
+    const stamp = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId });
+    for (const itemId of guideItems) {
+      void send({ name: 'set_dismissed', payload: { ...stamp(), itemId, dismissed: true } } as never);
+    }
+    if (guide) void send({ name: 'delete_panel', payload: { ...stamp(), panelId: guide.id } } as never);
+    window.setTimeout(forgetWhatJustHappened, 800);
+  }, [data, tour, send, workspaceId]);
+
   // Merge brings its practice items.
   useEffect(() => {
     if (tour !== 'merge' || ctx.current.practice.length) return;
@@ -181,6 +199,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
         }
       }
       ctx.current.practice = [];
+      window.setTimeout(forgetWhatJustHappened, 300);
     }
     setTour(null);
     setIndex(0);
