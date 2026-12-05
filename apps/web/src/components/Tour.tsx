@@ -420,7 +420,9 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
         <div
           key={`${tour}-${index}`}
           ref={bubble}
-          role="dialog"
+          // Not a dialog: Cockpit turns its single-key shortcuts off while one is open, and the tour asks for C.
+          role="region"
+          aria-live="polite"
           aria-label={step.title}
           className="fixed max-w-[calc(100vw-2rem)] rounded-xl bg-surface text-sm text-ink"
           style={{
