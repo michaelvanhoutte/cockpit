@@ -16,6 +16,8 @@ interface Step {
   body: (ctx: Ctx, snap: Snap | undefined) => string;
   /** What the person does now, shown on its own line. */
   action?: (ctx: Ctx) => string | null;
+  /** A second thing the step has you touch (where you drop, say): ringed too, and never covered by the bubble. */
+  also?: (ctx: Ctx) => string | null;
   /** Shown in the bottom-right corner above an open window, instead of beside what it points at. */
   corner?: boolean;
   /** True once the person has done it; absent means a Next button. */
@@ -180,6 +182,7 @@ const MERGE: Step[] = [
   },
   {
     at: (ctx) => rowOf(ctx.practice[1] ?? null) ?? '.well-inbox',
+    also: (ctx) => rowOf(ctx.practice[0] ?? null),
     title: 'Merge them', icon: '🔗',
     body: () => 'The one you drag is merged into the one you drop it on.',
     action: () => `Drag “${PRACTICE[1].title}” onto “${PRACTICE[0].title}”, hold it there a moment, let go, and choose Merge into.`,
@@ -359,7 +362,15 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
   });
 
   const selector = step ? step.at(ctx.current) : null;
-  const rect = useRect(selector);
+  const one = useRect(selector);
+  const other = useRect(step?.also?.(ctx.current) ?? null);
+  // The bubble keeps clear of everything the step has you touch.
+  const rect = useMemo(() => {
+    if (!one || !other) return one;
+    const left = Math.min(one.left, other.left);
+    const top = Math.min(one.top, other.top);
+    return new DOMRect(left, top, Math.max(one.right, other.right) - left, Math.max(one.bottom, other.bottom) - top);
+  }, [one, other]);
 
   const end = () => {
     if (tour === 'core') localStorage.setItem('poc-tour-core', 'done');
@@ -453,16 +464,30 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
         @keyframes poc-tour-tick { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
         @keyframes poc-tour-shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
       `}</style>
-      {step && rect && !step.corner && (
+      {step && other && !step.corner && (
+        <div
+          aria-hidden
+          className="pointer-events-none fixed rounded-lg"
+          style={{
+            zIndex: 30,
+            left: other.left - 4,
+            top: other.top - 4,
+            width: other.width + 8,
+            height: other.height + 8,
+            animation: 'poc-tour-glow 1.6s ease-in-out infinite',
+          }}
+        />
+      )}
+      {step && one && !step.corner && (
         <div
           aria-hidden
           className="pointer-events-none fixed rounded-lg"
           style={{
             zIndex: 30, // z-floating: menus share it and open later on the page, so they draw over the tour
-            left: rect.left - 4,
-            top: rect.top - 4,
-            width: rect.width + 8,
-            height: rect.height + 8,
+            left: one.left - 4,
+            top: one.top - 4,
+            width: one.width + 8,
+            height: one.height + 8,
             animation: 'poc-tour-glow 1.6s ease-in-out infinite',
           }}
         />
