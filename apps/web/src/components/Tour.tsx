@@ -150,6 +150,12 @@ const CORE: Step[] = [
 
 const MERGE: Step[] = [
   {
+    at: () => null,
+    title: 'Merge: when two items are one thing', icon: '🔗',
+    body: () =>
+      'It happens all the time: you capture “find a venue”, and a week later “book the venue near the station”. Or a mail arrives about something you already have.\n\nMerging turns them into one item that keeps the words of both, so nothing is lost and your list stops repeating itself. One minute, on two practice items I’ll remove afterwards.',
+  },
+  {
     at: (ctx) => rowOf(ctx.practice[1] ?? null) ?? '.well-inbox',
     title: 'Two items that say the same', icon: '🔗',
     body: () => 'I’ve put two practice items in your Inbox.',
@@ -357,8 +363,9 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
   }, [rect, height, width]);
 
   const action = step?.action?.(ctx.current) ?? null;
-  const counted = tour === 'core' ? steps.length - 2 : steps.length;
-  const number = tour === 'core' ? index : index + 1;
+  // Every tour opens on what it is for, which is not counted as a step.
+  const counted = tour === 'core' ? steps.length - 2 : steps.length - 1;
+  const number = index;
 
   return (
     <>
