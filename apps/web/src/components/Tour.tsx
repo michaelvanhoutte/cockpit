@@ -134,7 +134,7 @@ const CORE: Step[] = [
     title: 'Finish it', icon: '✅',
     body: (ctx) => `It’s on ${ctx.panelName} now. When it’s handled, you finish it.`,
     action: () =>
-      'Point at its row and press ✓. Waiting on someone? ⋮ › Wait for reply. Never needed doing? ⋮ › Dismiss.',
+      'Point at its row and press ✓. Waiting on someone? ⋮ › Status › Wait for reply. Never needed doing? ⋮ › Dismiss.',
     done: (snap, ctx) => {
       const item = snap.items.find((it) => it.id === ctx.secondItemId);
       return !item || Boolean(item.completedAt) || Boolean(item.waitingSince) || Boolean(item.deletedAt);
@@ -407,7 +407,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
           aria-hidden
           className="pointer-events-none fixed rounded-lg"
           style={{
-            zIndex: 1000,
+            zIndex: 30, // z-floating: menus share it and open later on the page, so they draw over the tour
             left: rect.left - 4,
             top: rect.top - 4,
             width: rect.width + 8,
@@ -428,7 +428,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
           style={{
             ...place.style,
             width,
-            zIndex: 1001,
+            zIndex: 30,
             border: '1px solid color-mix(in srgb, var(--color-accent) 55%, transparent)',
             boxShadow:
               '0 18px 50px -12px rgb(0 0 0 / .55), 0 0 0 4px color-mix(in srgb, var(--color-accent) 18%, transparent), 0 0 40px -8px color-mix(in srgb, var(--color-accent) 70%, transparent)',
