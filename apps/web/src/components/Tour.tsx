@@ -17,8 +17,8 @@ interface Step {
   /** What the person does now, shown on its own line. */
   action?: (ctx: Ctx) => string | null;
   /** Words on the ring around what it points at, where a step has you touch two things ("Drag this"). */
-  atLabel?: string;
-  alsoLabel?: string;
+  atLabel?: (ctx: Ctx) => string | undefined;
+  alsoLabel?: (ctx: Ctx) => string | undefined;
   /** A second thing the step has you touch (where you drop, say): ringed too, and never covered by the bubble. */
   also?: (ctx: Ctx) => string | null;
   /** Shown in the top-right corner above an open window, instead of beside what it points at. */
@@ -149,6 +149,11 @@ const CORE: Step[] = [
         : Date.now() - ctx.since > READ_WAIT_MS
           ? `Drag it onto ${ctx.panelName} yourself.`
           : null,
+    // Once you are told to drag it yourself, where it goes is marked too.
+    also: (ctx) =>
+      ctx.secondItemId && Date.now() - ctx.since > READ_WAIT_MS ? `[data-panel-cell="${ctx.newPanelId}"]` : null,
+    atLabel: (ctx) => (ctx.secondItemId && Date.now() - ctx.since > READ_WAIT_MS ? 'Drag this' : undefined),
+    alsoLabel: () => 'Drop it here',
     done: (snap, ctx) =>
       snap.filings.some(
         (filing) => filing.panelId === ctx.newPanelId && !ctx.baseItems.has(filing.itemId) && filing.itemId !== ctx.newItemId,
@@ -190,8 +195,8 @@ const MERGE: Step[] = [
   {
     at: (ctx) => rowOf(ctx.practice[1] ?? null) ?? '.well-inbox',
     also: (ctx) => rowOf(ctx.practice[0] ?? null),
-    atLabel: 'Drag this',
-    alsoLabel: 'Drop it here',
+    atLabel: () => 'Drag this',
+    alsoLabel: () => 'Drop it here',
     title: 'Merge them', icon: '🔗',
     body: () => 'The one you drag is merged into the one you drop it on.',
     action: () => `Drag “${PRACTICE[1].title}” onto “${PRACTICE[0].title}”, hold it there a moment, let go, and choose Merge into.`,
@@ -441,13 +446,16 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
     if (!rect) return { style: { left: '50%', top: '42%', transform: 'translate(-50%, -50%)' }, caret: null };
     const margin = 16;
     // Room for a ring's label, which sits to the right of what it marks.
-    const gap = step?.atLabel || step?.alsoLabel ? 120 : 16;
+    const gap = step?.atLabel?.(ctx.current) || step?.alsoLabel?.(ctx.current) ? 120 : 16;
     const onScreen = rect.bottom > 0 && rect.top < window.innerHeight;
     // A row in the Inbox column: beside the column, level with the row, so the list stays readable.
-    if (inInbox && rect.right + gap + width + margin < window.innerWidth) {
-      const top = Math.max(margin, Math.min(rect.top + rect.height / 2 - height / 2, window.innerHeight - height - UNDO_BAR));
-      const caretY = Math.min(Math.max(rect.top + rect.height / 2 - top - 8, 16), height - 32);
-      return { style: { left: rect.right + gap, top }, caret: { left: -8, top: caretY, borderRightColor: 'var(--color-surface)' } };
+    // Measured from the row alone, so a drop target far across the dashboard does not push it over the Inbox; kept only if it clears that target.
+    if (inInbox && one && one.right + gap + width + margin < window.innerWidth) {
+      const top = Math.max(margin, Math.min(one.top + one.height / 2 - height / 2, window.innerHeight - height - UNDO_BAR));
+      const left = one.right + gap;
+      const hits = other && !(left + width < other.left || left > other.right || top + height < other.top || top > other.bottom);
+      const caretY = Math.min(Math.max(one.top + one.height / 2 - top - 8, 16), height - 32);
+      if (!hits) return { style: { left, top }, caret: { left: -8, top: caretY, borderRightColor: 'var(--color-surface)' } };
     }
     const left = Math.min(Math.max(rect.left, margin), window.innerWidth - width - margin);
     const caretX = Math.min(Math.max(rect.left + Math.min(rect.width / 2, 40) - left - 8, 16), width - 32);
@@ -461,7 +469,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
     if (rect.right + gap + width + margin < window.innerWidth)
       return { style: { left: rect.right + gap, top }, caret: { left: -8, top: caretY, borderRightColor: 'var(--color-surface)' } };
     return { style: { left: Math.max(rect.left - gap - width, margin), top }, caret: { right: -8, top: caretY, borderLeftColor: 'var(--color-surface)' } };
-  }, [rect, height, width, step, inInbox]);
+  }, [rect, one, other, height, width, step, inInbox]);
 
   const action = step?.action?.(ctx.current) ?? null;
   // Every tour opens on what it is for, which is not counted as a step.
@@ -512,8 +520,8 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
         @keyframes poc-tour-shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
       `}</style>
       {/* While you drag, the tour steps back: Cockpit's own fade, ring and "Child or merge" label are what you read. */}
-      {step && other && !step.corner && !dragging && !menuOpen && <Ring rect={other} label={step.alsoLabel} />}
-      {step && one && !step.corner && !dragging && !menuOpen && <Ring rect={one} label={step.atLabel} />}
+      {step && other && !step.corner && !dragging && !menuOpen && <Ring rect={other} label={step.alsoLabel?.(ctx.current)} />}
+      {step && one && !step.corner && !dragging && !menuOpen && <Ring rect={one} label={step.atLabel?.(ctx.current)} />}
       {step && (
         <div
           key={`${tour}-${index}`}
@@ -652,12 +660,17 @@ function Ring({ rect, label }: { rect: DOMRect; label?: string | undefined }) {
         animation: 'poc-tour-breathe 1.6s ease-in-out infinite',
       }}
     >
+      {/* Beside what it marks; inside it where there is no room on the right (a Panel at the dashboard's edge). */}
       {label && (
         <span
           className="absolute top-1/2 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold text-white shadow"
-          style={{ left: 'calc(100% + 10px)', transform: 'translateY(-50%)', background: 'var(--color-accent)' }}
+          style={
+            rect.right + 150 < window.innerWidth
+              ? { left: 'calc(100% + 10px)', transform: 'translateY(-50%)', background: 'var(--color-accent)' }
+              : { left: '50%', transform: 'translate(-50%, -50%)', background: 'var(--color-accent)' }
+          }
         >
-          ← {label}
+          {rect.right + 150 < window.innerWidth ? `← ${label}` : label}
         </span>
       )}
     </div>
