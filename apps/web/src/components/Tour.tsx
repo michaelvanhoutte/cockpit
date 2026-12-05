@@ -16,6 +16,8 @@ interface Step {
   body: (ctx: Ctx, snap: Snap | undefined) => string;
   /** What the person does now, shown on its own line. */
   action?: (ctx: Ctx) => string | null;
+  /** Shown in the bottom-right corner above an open window, instead of beside what it points at. */
+  corner?: boolean;
   /** True once the person has done it; absent means a Next button. */
   done?: (snap: Snap, ctx: Ctx) => boolean;
 }
@@ -36,10 +38,25 @@ interface Ctx {
 
 const READ_WAIT_MS = 20_000;
 
+/** Two notes about one thing, each knowing something the other doesn't. */
 const PRACTICE = [
-  'Find a venue for the team day',
-  'Book the venue for the team day - somewhere near the station',
-];
+  {
+    title: 'Find a venue for the team day',
+    description: 'We’re 20 people, budget €500. It needs a projector.',
+  },
+  {
+    title: 'Book the venue near the station',
+    description: 'Thursday 14 March, from 9:00. Ask Sofie for the invoice address.',
+  },
+] as const;
+
+/** The opened Item form showing this title, docked or centred. */
+function formShowing(title: string): Element | null {
+  return (
+    [...document.querySelectorAll('[data-docked-form], [role="dialog"]')].find((el) => el.textContent?.includes(title)) ??
+    null
+  );
+}
 
 function inbox(snap: Snap) {
   return itemsInTheInbox(snap.items, filingsThatFile(snap.filings, snap.panels), snap.children);
@@ -153,13 +170,19 @@ const MERGE: Step[] = [
     at: () => null,
     title: 'Merge: when two items are one thing', icon: '🔗',
     body: () =>
-      'It happens all the time: you capture “find a venue”, and a week later “book the venue near the station”. Or a mail arrives about something you already have.\n\nMerging turns them into one item that keeps the words of both, so nothing is lost and your list stops repeating itself. One minute, on two practice items I’ll remove afterwards.',
+      'It happens all the time: you capture “find a venue” on Monday, and on Wednesday “book the venue near the station”. Or a mail arrives about something you already have.\n\nNow the facts are split over two items, and you have to remember to read both. Merging makes them one item that holds everything. One minute, on two practice items I’ll remove afterwards.',
+  },
+  {
+    at: (ctx) => rowOf(ctx.practice[0] ?? null) ?? '.well-inbox',
+    title: 'Two items, half the story each', icon: '🧩',
+    body: () =>
+      `I’ve put two practice items in your Inbox. Each knows something the other doesn’t:\n\n“${PRACTICE[0].title}”\n   ${PRACTICE[0].description}\n\n“${PRACTICE[1].title}”\n   ${PRACTICE[1].description}`,
   },
   {
     at: (ctx) => rowOf(ctx.practice[1] ?? null) ?? '.well-inbox',
-    title: 'Two items that say the same', icon: '🔗',
-    body: () => 'I’ve put two practice items in your Inbox.',
-    action: () => 'Drag “Book the venue…” onto “Find a venue…”, let go, and choose Merge into.',
+    title: 'Merge them', icon: '🔗',
+    body: () => 'The one you drag is merged into the one you drop it on.',
+    action: () => `Drag “${PRACTICE[1].title}” onto “${PRACTICE[0].title}”, hold it there a moment, let go, and choose Merge into.`,
     done: (snap, ctx) => {
       if (snap.items.some((item) => item.id === ctx.practice[1])) {
         ctx.seen = true;
@@ -170,13 +193,32 @@ const MERGE: Step[] = [
   },
   {
     at: (ctx) => rowOf(ctx.practice[0] ?? null),
-    title: 'Merged', icon: '✅',
-    body: () => 'One item now, holding the words of both. That’s the practice done: I’ll take it away when you close this.',
+    title: 'One item now', icon: '✅',
+    body: () => `“${PRACTICE[1].title}” is gone from your Inbox. Its words went into “${PRACTICE[0].title}”.`,
+    action: () => 'Double-click it to open it and see.',
+    done: () => formShowing(PRACTICE[0].title) !== null,
+  },
+  {
+    at: () => 'form:' + PRACTICE[0].title,
+    corner: true,
+    title: 'Everything in one place', icon: '📋',
+    body: () =>
+      'Its description now holds both: the 20 people, the budget and the projector, then, under a heading with the other item’s name, the date, the station and the invoice address.',
+    // An open item makes the rest of the page unclickable, this bubble included, so the step waits for it to close.
+    action: () => 'Close it (Esc) when you’ve had a look.',
+    done: () => formShowing(PRACTICE[0].title) === null,
+  },
+  {
+    at: () => null,
+    title: 'That’s merging', icon: '✅',
+    body: () =>
+      'Two notes became one item that knows everything. Files and child items move across too, and Undo puts both items back.\n\nYou can also merge from an item’s ⋮ › File… › Merge into an Item. I’ll take the practice item away when you close this.',
   },
 ];
 
 function find(selector: string | null): Element | null {
   if (!selector) return null;
+  if (selector.startsWith('form:')) return formShowing(selector.slice(5));
   if (selector.startsWith('text:')) {
     const label = selector.slice(5);
     return [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) ?? null;
@@ -264,9 +306,9 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
   // Merge brings its practice items.
   useEffect(() => {
     if (tour !== 'merge' || ctx.current.practice.length) return;
-    const ids = PRACTICE.map(() => uuidv7());
-    ctx.current.practice = ids;
-    ids.forEach((itemId, i) => {
+    const made = PRACTICE.map((note) => ({ note, itemId: uuidv7() }));
+    ctx.current.practice = made.map(({ itemId }) => itemId);
+    made.forEach(({ note, itemId }) => {
       void send({
         name: 'capture_item',
         payload: {
@@ -274,8 +316,9 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
           issuedAt: new Date().toISOString(),
           workspaceId,
           itemId,
-          message: PRACTICE[i],
-          title: PRACTICE[i],
+          // A kept title makes the message the Item's description.
+          message: note.description,
+          title: note.title,
           titleKept: true,
         },
       } as never);
@@ -346,6 +389,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
   const centred = !rect;
   const width = centred ? 440 : 360;
   const place = useMemo((): { style: CSSProperties; caret: CSSProperties | null } => {
+    if (step?.corner) return { style: { right: 16, bottom: 64 }, caret: null };
     if (!rect) return { style: { left: '50%', top: '42%', transform: 'translate(-50%, -50%)' }, caret: null };
     const margin = 16;
     const gap = 16;
@@ -360,7 +404,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
     if (rect.right + gap + width + margin < window.innerWidth)
       return { style: { left: rect.right + gap, top }, caret: { left: -8, top: caretY, borderRightColor: 'var(--color-surface)' } };
     return { style: { left: Math.max(rect.left - gap - width, margin), top }, caret: { right: -8, top: caretY, borderLeftColor: 'var(--color-surface)' } };
-  }, [rect, height, width]);
+  }, [rect, height, width, step]);
 
   const action = step?.action?.(ctx.current) ?? null;
   // Every tour opens on what it is for, which is not counted as a step.
@@ -409,7 +453,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
         @keyframes poc-tour-tick { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
         @keyframes poc-tour-shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
       `}</style>
-      {step && rect && (
+      {step && rect && !step.corner && (
         <div
           aria-hidden
           className="pointer-events-none fixed rounded-lg"
@@ -435,7 +479,8 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
           style={{
             ...place.style,
             width,
-            zIndex: 30,
+            // Above an open window for a corner step: what it explains is in that window.
+            zIndex: step.corner ? 60 : 30,
             border: '1px solid color-mix(in srgb, var(--color-accent) 55%, transparent)',
             boxShadow:
               '0 18px 50px -12px rgb(0 0 0 / .55), 0 0 0 4px color-mix(in srgb, var(--color-accent) 18%, transparent), 0 0 40px -8px color-mix(in srgb, var(--color-accent) 70%, transparent)',
@@ -521,7 +566,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
                   className={`rounded-lg bg-accent font-semibold text-white shadow-md hover:bg-accent-hover ${centred ? 'px-5 py-2 text-[15px]' : 'px-4 py-1.5'}`}
                   onClick={() => (index === steps.length - 1 ? end() : setIndex(index + 1))}
                 >
-                  {index === steps.length - 1 ? 'Let’s go' : index === 0 ? 'Show me →' : 'Next →'}
+                  {index === steps.length - 1 ? (tour === 'core' ? 'Let’s go' : 'Done') : index === 0 ? 'Show me →' : 'Next →'}
                 </button>
               )}
             </div>
