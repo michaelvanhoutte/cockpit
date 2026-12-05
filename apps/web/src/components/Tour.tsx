@@ -176,6 +176,7 @@ const MERGE: Step[] = [
   },
   {
     at: (ctx) => rowOf(ctx.practice[0] ?? null) ?? '.well-inbox',
+    also: (ctx) => rowOf(ctx.practice[1] ?? null),
     title: 'Two items, half the story each', icon: '🧩',
     body: () =>
       `I’ve put two practice items in your Inbox. Each knows something the other doesn’t:\n\n“${PRACTICE[0].title}”\n   ${PRACTICE[0].description}\n\n“${PRACTICE[1].title}”\n   ${PRACTICE[1].description}`,
@@ -390,6 +391,17 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
     setIndex(0);
   };
 
+  // Brings what a step points at into view when the step opens: a practice item lands at the foot of a long Inbox.
+  const also = step?.also?.(ctx.current) ?? null;
+  useEffect(() => {
+    if (!selector || step?.corner) return;
+    const id = window.setTimeout(() => {
+      const target = find(also) ?? find(selector);
+      target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 150);
+    return () => window.clearTimeout(id);
+  }, [selector, also, step]);
+
   // Keeps the whole bubble on screen: below what it points at, else above, else beside it.
   const bubble = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(200);
@@ -404,13 +416,15 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
     if (!rect) return { style: { left: '50%', top: '42%', transform: 'translate(-50%, -50%)' }, caret: null };
     const margin = 16;
     const gap = 16;
+    const onScreen = rect.bottom > 0 && rect.top < window.innerHeight;
     const left = Math.min(Math.max(rect.left, margin), window.innerWidth - width - margin);
     const caretX = Math.min(Math.max(rect.left + Math.min(rect.width / 2, 40) - left - 8, 16), width - 32);
-    if (rect.bottom + gap + height + margin < window.innerHeight)
+    if (onScreen && rect.bottom + gap + height + margin < window.innerHeight)
       return { style: { left, top: rect.bottom + gap }, caret: { top: -8, left: caretX, borderBottomColor: 'var(--color-accent)' } };
-    if (rect.top - gap - height > margin)
+    if (onScreen && rect.top - gap - height > margin && rect.top < window.innerHeight)
       return { style: { left, top: rect.top - gap - height }, caret: { bottom: -8, left: caretX, borderTopColor: 'var(--color-surface)' } };
-    const top = Math.min(Math.max(rect.top, margin), window.innerHeight - height - margin);
+    // Whatever it points at, the bubble itself stays inside the screen.
+    const top = Math.max(margin, Math.min(Math.max(rect.top, margin), window.innerHeight - height - margin));
     const caretY = Math.min(Math.max(rect.top + rect.height / 2 - top - 8, 16), height - 32);
     if (rect.right + gap + width + margin < window.innerWidth)
       return { style: { left: rect.right + gap, top }, caret: { left: -8, top: caretY, borderRightColor: 'var(--color-surface)' } };
@@ -551,6 +565,8 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
             </div>
           </div>
           <div className={centred ? 'px-5 pt-4 pb-4 text-[15px]' : 'px-4 pt-3 pb-3'}>
+            {/* The words scroll inside a bubble taller than the screen; its buttons below stay in view. */}
+            <div className="overflow-y-auto" style={{ maxHeight: 'calc(100vh - 190px)' }}>
             <p className="mb-3 whitespace-pre-line leading-relaxed">{step.body(ctx.current, data)}</p>
             {action && !celebrate && (
               <p
@@ -581,6 +597,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
                 }}
               />
             )}
+            </div>
             <div className="flex items-center justify-between">
               <button type="button" className="text-xs text-ink-soft hover:underline" onClick={end}>
                 {index === steps.length - 1 ? '' : 'Skip tour'}
