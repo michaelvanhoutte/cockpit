@@ -16,9 +16,12 @@ interface Step {
   body: (ctx: Ctx, snap: Snap | undefined) => string;
   /** What the person does now, shown on its own line. */
   action?: (ctx: Ctx) => string | null;
+  /** Words on the ring around what it points at, where a step has you touch two things ("Drag this"). */
+  atLabel?: string;
+  alsoLabel?: string;
   /** A second thing the step has you touch (where you drop, say): ringed too, and never covered by the bubble. */
   also?: (ctx: Ctx) => string | null;
-  /** Shown in the bottom-right corner above an open window, instead of beside what it points at. */
+  /** Shown in the top-right corner above an open window, instead of beside what it points at. */
   corner?: boolean;
   /** True once the person has done it; absent means a Next button. */
   done?: (snap: Snap, ctx: Ctx) => boolean;
@@ -39,6 +42,9 @@ interface Ctx {
 }
 
 const READ_WAIT_MS = 20_000;
+
+/** The strip at the foot of the screen where Cockpit shows its Undo bar, which a bubble keeps clear of. */
+const UNDO_BAR = 80;
 
 /** Two notes about one thing, each knowing something the other doesn't. */
 const PRACTICE = [
@@ -184,6 +190,8 @@ const MERGE: Step[] = [
   {
     at: (ctx) => rowOf(ctx.practice[1] ?? null) ?? '.well-inbox',
     also: (ctx) => rowOf(ctx.practice[0] ?? null),
+    atLabel: 'Drag this',
+    alsoLabel: 'Drop it here',
     title: 'Merge them', icon: '🔗',
     body: () => 'The one you drag is merged into the one you drop it on.',
     action: () => `Drag “${PRACTICE[1].title}” onto “${PRACTICE[0].title}”, hold it there a moment, let go, and choose Merge into.`,
@@ -267,6 +275,19 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
   const [menu, setMenu] = useState(false);
   const [, setTick] = useState(0);
   const [celebrate, setCelebrate] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    const start = () => setDragging(true);
+    const stop = () => setDragging(false);
+    document.addEventListener('dragstart', start);
+    document.addEventListener('dragend', stop);
+    document.addEventListener('drop', stop);
+    return () => {
+      document.removeEventListener('dragstart', start);
+      document.removeEventListener('dragend', stop);
+      document.removeEventListener('drop', stop);
+    };
+  }, []);
   const advancing = useRef(false);
   const ctx = useRef<Ctx>(fresh());
   const steps = tour === 'merge' ? MERGE : CORE;
@@ -409,27 +430,38 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
     const h = bubble.current?.offsetHeight;
     if (h && h !== height) setHeight(h);
   });
+  const inInbox = Boolean(find(selector)?.closest('.well-inbox'));
+  // A menu open on the page (Cockpit's Child or Merge choice, a row's ⋮) is what you read; the rings step back.
+  const menuOpen = typeof document !== 'undefined' && document.querySelector('[role="menu"]') !== null;
   const centred = !rect;
   const width = centred ? 440 : 360;
   const place = useMemo((): { style: CSSProperties; caret: CSSProperties | null } => {
-    if (step?.corner) return { style: { right: 16, bottom: 64 }, caret: null };
+    // Top right: the open window's Save and Cancel are at its foot.
+    if (step?.corner) return { style: { right: 16, top: 64 }, caret: null };
     if (!rect) return { style: { left: '50%', top: '42%', transform: 'translate(-50%, -50%)' }, caret: null };
     const margin = 16;
-    const gap = 16;
+    // Room for a ring's label, which sits to the right of what it marks.
+    const gap = step?.atLabel || step?.alsoLabel ? 120 : 16;
     const onScreen = rect.bottom > 0 && rect.top < window.innerHeight;
+    // A row in the Inbox column: beside the column, level with the row, so the list stays readable.
+    if (inInbox && rect.right + gap + width + margin < window.innerWidth) {
+      const top = Math.max(margin, Math.min(rect.top + rect.height / 2 - height / 2, window.innerHeight - height - UNDO_BAR));
+      const caretY = Math.min(Math.max(rect.top + rect.height / 2 - top - 8, 16), height - 32);
+      return { style: { left: rect.right + gap, top }, caret: { left: -8, top: caretY, borderRightColor: 'var(--color-surface)' } };
+    }
     const left = Math.min(Math.max(rect.left, margin), window.innerWidth - width - margin);
     const caretX = Math.min(Math.max(rect.left + Math.min(rect.width / 2, 40) - left - 8, 16), width - 32);
-    if (onScreen && rect.bottom + gap + height + margin < window.innerHeight)
+    if (onScreen && rect.bottom + gap + height + UNDO_BAR < window.innerHeight)
       return { style: { left, top: rect.bottom + gap }, caret: { top: -8, left: caretX, borderBottomColor: 'var(--color-accent)' } };
     if (onScreen && rect.top - gap - height > margin && rect.top < window.innerHeight)
       return { style: { left, top: rect.top - gap - height }, caret: { bottom: -8, left: caretX, borderTopColor: 'var(--color-surface)' } };
     // Whatever it points at, the bubble itself stays inside the screen.
-    const top = Math.max(margin, Math.min(Math.max(rect.top, margin), window.innerHeight - height - margin));
+    const top = Math.max(margin, Math.min(Math.max(rect.top, margin), window.innerHeight - height - UNDO_BAR));
     const caretY = Math.min(Math.max(rect.top + rect.height / 2 - top - 8, 16), height - 32);
     if (rect.right + gap + width + margin < window.innerWidth)
       return { style: { left: rect.right + gap, top }, caret: { left: -8, top: caretY, borderRightColor: 'var(--color-surface)' } };
     return { style: { left: Math.max(rect.left - gap - width, margin), top }, caret: { right: -8, top: caretY, borderLeftColor: 'var(--color-surface)' } };
-  }, [rect, height, width, step]);
+  }, [rect, height, width, step, inInbox]);
 
   const action = step?.action?.(ctx.current) ?? null;
   // Every tour opens on what it is for, which is not counted as a step.
@@ -475,37 +507,13 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
           0%, 100% { box-shadow: 0 0 0 3px var(--color-accent), 0 0 0 6px color-mix(in srgb, var(--color-accent) 35%, transparent), 0 0 24px 6px color-mix(in srgb, var(--color-accent-soft) 45%, transparent); }
           50% { box-shadow: 0 0 0 3px var(--color-accent-soft), 0 0 0 12px color-mix(in srgb, var(--color-accent) 0%, transparent), 0 0 36px 12px color-mix(in srgb, var(--color-accent-soft) 60%, transparent); }
         }
+        @keyframes poc-tour-breathe { 0%, 100% { border-color: var(--color-accent-soft); } 50% { border-color: color-mix(in srgb, var(--color-accent-soft) 35%, transparent); } }
         @keyframes poc-tour-tick { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
         @keyframes poc-tour-shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
       `}</style>
-      {step && other && !step.corner && (
-        <div
-          aria-hidden
-          className="pointer-events-none fixed rounded-lg"
-          style={{
-            zIndex: 30,
-            left: other.left - 4,
-            top: other.top - 4,
-            width: other.width + 8,
-            height: other.height + 8,
-            animation: 'poc-tour-glow 1.6s ease-in-out infinite',
-          }}
-        />
-      )}
-      {step && one && !step.corner && (
-        <div
-          aria-hidden
-          className="pointer-events-none fixed rounded-lg"
-          style={{
-            zIndex: 30, // z-floating: menus share it and open later on the page, so they draw over the tour
-            left: one.left - 4,
-            top: one.top - 4,
-            width: one.width + 8,
-            height: one.height + 8,
-            animation: 'poc-tour-glow 1.6s ease-in-out infinite',
-          }}
-        />
-      )}
+      {/* While you drag, the tour steps back: Cockpit's own fade, ring and "Child or merge" label are what you read. */}
+      {step && other && !step.corner && !dragging && !menuOpen && <Ring rect={other} label={step.alsoLabel} />}
+      {step && one && !step.corner && !dragging && !menuOpen && <Ring rect={one} label={step.atLabel} />}
       {step && (
         <div
           key={`${tour}-${index}`}
@@ -520,10 +528,15 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
             width,
             // Above an open window for a corner step: what it explains is in that window.
             zIndex: step.corner ? 60 : 30,
+            // Faded and let through while you drag, so it hides nothing you might drop on.
+            opacity: dragging ? 0.25 : 1,
+            pointerEvents: dragging ? 'none' : undefined,
+            transition: 'opacity .15s',
             border: '1px solid color-mix(in srgb, var(--color-accent) 55%, transparent)',
             boxShadow:
               '0 18px 50px -12px rgb(0 0 0 / .55), 0 0 0 4px color-mix(in srgb, var(--color-accent) 18%, transparent), 0 0 40px -8px color-mix(in srgb, var(--color-accent) 70%, transparent)',
-            animation: `${centred ? 'poc-tour-pop-centre' : 'poc-tour-pop'} .28s cubic-bezier(.2,.9,.3,1.2) both`,
+            // `backwards`, not `both`: a held end state would override the fade while you drag.
+            animation: `${centred ? 'poc-tour-pop-centre' : 'poc-tour-pop'} .28s cubic-bezier(.2,.9,.3,1.2) backwards`,
           }}
         >
           {place.caret && (
@@ -616,5 +629,37 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * The tour's mark on something a step has you touch: dashed and inside its edges, so two neighbouring rows stay two
+ * marks and it never reads as Cockpit's own solid drop ring. Its label sits to its right, off the rows around it.
+ */
+function Ring({ rect, label }: { rect: DOMRect; label?: string | undefined }) {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none fixed rounded-md"
+      style={{
+        zIndex: 30, // z-floating: menus share it and open later on the page, so they draw over the tour
+        left: rect.left + 2,
+        top: rect.top + 2,
+        width: rect.width - 4,
+        height: rect.height - 4,
+        border: '2px dashed var(--color-accent-soft)',
+        background: 'color-mix(in srgb, var(--color-accent) 10%, transparent)',
+        animation: 'poc-tour-breathe 1.6s ease-in-out infinite',
+      }}
+    >
+      {label && (
+        <span
+          className="absolute top-1/2 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold text-white shadow"
+          style={{ left: 'calc(100% + 10px)', transform: 'translateY(-50%)', background: 'var(--color-accent)' }}
+        >
+          ← {label}
+        </span>
+      )}
+    </div>
   );
 }
