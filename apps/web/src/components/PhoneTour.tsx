@@ -49,7 +49,7 @@ const STEPS: Step[] = [
     title: 'Welcome to Cockpit', icon: '👋',
     at: () => null,
     body: () =>
-      'Cockpit is one list for everything you have to do: the mail you mean to deal with and the things in your head. It tidies each one for you.\n\nTwo minutes: bring your mail in, write down one thing, and clear it.',
+      'Your mail, your chats, your head: what you have to do is everywhere, and something slips. Cockpit puts it in one list and sorts it for you.\n\nTwo minutes: bring your mail in, write down one thing, and clear it.',
   },
   {
     title: 'Bring your mail in', icon: '📬',

@@ -15,7 +15,8 @@ interface Step {
   icon: string;
   body: (ctx: Ctx, snap: Snap | undefined) => string;
   /** What the person does now, shown on its own line. */
-  action?: (ctx: Ctx) => string | null;
+  /** `open`: the window this step has you open is open, so the words say only what is left to do in it. */
+  action?: (ctx: Ctx, open?: boolean) => string | null;
   /** Words on the ring around what it points at, where a step has you touch two things ("Drag this"). */
   atLabel?: (ctx: Ctx) => string | undefined;
   alsoLabel?: (ctx: Ctx) => string | undefined;
@@ -96,20 +97,21 @@ const CORE: Step[] = [
     at: () => null,
     title: 'Welcome to Cockpit', icon: '👋',
     body: () =>
-      'Cockpit holds what you can’t deal with right now and don’t want to forget, and it does the tidying for you.\n\nIn two minutes you’ll type a note the way you’d text yourself, and watch Cockpit make sense of it.',
+      'A reply you owe is in your mail. Something you promised is in a chat. An idea is only in your head. Nothing shows them together, so something slips.\n\nCockpit puts them in one list and sorts each one for you. Let’s try it with one thing on your mind: two minutes.',
   },
   {
     at: () => 'text:+ Panel',
     title: 'Make a place for things', icon: '🗂️',
     body: () => 'A Panel is a box on your dashboard for one kind of thing: home, a project, what you’re waiting on.',
-    action: () => 'Press + Panel and call it Home.',
+    action: (_ctx, open) => (open ? 'Call it Home and press Add.' : 'Press + Panel and call it Home.'),
     done: (snap, ctx) => snap.panels.some((panel) => !ctx.basePanels.has(panel.id) && panel.kind === 'items'),
   },
   {
     at: () => '[data-shortcut-tip="capture"]',
     title: 'Capture a note', icon: '✍️',
     body: () => 'Write it the way you’d text yourself: short, abbreviated, with a day in it. Don’t tidy it up.',
-    action: () => 'Press C, type something like “dinner w steven fri, confirm, urgent” and press Ctrl+Enter.',
+    action: (_ctx, open) =>
+      `${open ? 'Type' : 'Press C, type'} something like “dinner w steven fri, confirm, urgent” and press Ctrl+Enter.`,
     done: (snap, ctx) => inbox(snap).some((item) => !ctx.baseItems.has(item.id)),
   },
   {
@@ -309,10 +311,10 @@ export function Tour({ workspaceId, account }: { workspaceId: string; account: s
     ctx.current.since = Date.now();
   }, [index, tour]);
 
-  // A clock, so a step that waits on time (the reading) moves on without new data.
+  // A clock, so a step that waits on time (the reading) moves on without new data, and the bubble follows a window opening.
   useEffect(() => {
     if (!step?.done) return;
-    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
+    const id = window.setInterval(() => setTick((t) => t + 1), 250);
     return () => window.clearInterval(id);
   }, [step]);
 
@@ -438,11 +440,36 @@ export function Tour({ workspaceId, account }: { workspaceId: string; account: s
   const inInbox = Boolean(find(selector)?.closest('.well-inbox'));
   // A menu open on the page (Cockpit's Child or Merge choice, a row's ⋮) is what you read; the rings step back.
   const menuOpen = typeof document !== 'undefined' && document.querySelector('[role="menu"]') !== null;
-  const centred = !rect;
+  // A window the step itself has you open (Capture, + Panel): the bubble moves clear of it and keeps only what to do,
+  // so the example you are asked to type stays readable while you type it.
+  const opened =
+    step && !step.corner && step.action?.(ctx.current)
+      ? ([...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((el) => !el.closest('[data-poc-tour]')) ?? null)
+      : null;
+  const openedRect = opened?.getBoundingClientRect() ?? null;
+  const centred = !rect && !openedRect;
   const width = centred ? 440 : 360;
   const place = useMemo((): { style: CSSProperties; caret: CSSProperties | null } => {
     // Top right: the open window's Save and Cancel are at its foot.
     if (step?.corner) return { style: { right: 16, top: 64 }, caret: null };
+    if (openedRect) {
+      const margin = 12;
+      const w = Math.min(width, window.innerWidth - 2 * margin);
+      const top = Math.max(margin, Math.min(openedRect.top, window.innerHeight - height - margin));
+      // Beside the window, narrowed to the wider side if need be: only the instruction is left in it.
+      const right = window.innerWidth - openedRect.right - 2 * margin;
+      const leftRoom = openedRect.left - 2 * margin;
+      const side = Math.min(w, Math.max(right, leftRoom));
+      if (side >= 240)
+        return right >= leftRoom
+          ? { style: { left: openedRect.right + margin, top, width: side }, caret: null }
+          : { style: { left: openedRect.left - margin - side, top, width: side }, caret: null };
+      const left = Math.min(Math.max(openedRect.left, margin), window.innerWidth - w - margin);
+      if (openedRect.top - margin - height >= margin) return { style: { left, top: openedRect.top - margin - height }, caret: null };
+      if (openedRect.bottom + margin + height <= window.innerHeight) return { style: { left, top: openedRect.bottom + margin }, caret: null };
+      // No room anywhere: over the window's top edge, where its title is, not its text box.
+      return { style: { left, top: margin }, caret: null };
+    }
     if (!rect) return { style: { left: '50%', top: '42%', transform: 'translate(-50%, -50%)' }, caret: null };
     const margin = 16;
     // Room for a ring's label, which sits to the right of what it marks.
@@ -469,9 +496,11 @@ export function Tour({ workspaceId, account }: { workspaceId: string; account: s
     if (rect.right + gap + width + margin < window.innerWidth)
       return { style: { left: rect.right + gap, top }, caret: { left: -8, top: caretY, borderRightColor: 'var(--color-surface)' } };
     return { style: { left: Math.max(rect.left - gap - width, margin), top }, caret: { right: -8, top: caretY, borderLeftColor: 'var(--color-surface)' } };
-  }, [rect, one, other, height, width, step, inInbox]);
+    // openedRect is read fresh each render; its edges are what matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rect, one, other, height, width, step, inInbox, openedRect?.left, openedRect?.top, openedRect?.right, openedRect?.bottom]);
 
-  const action = step?.action?.(ctx.current) ?? null;
+  const action = step?.action?.(ctx.current, Boolean(opened)) ?? null;
   // Every tour opens on what it is for, which is not counted as a step.
   const counted = tour === 'core' ? steps.length - 2 : steps.length - 1;
   const number = index;
@@ -520,22 +549,23 @@ export function Tour({ workspaceId, account }: { workspaceId: string; account: s
         @keyframes poc-tour-shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
       `}</style>
       {/* While you drag, the tour steps back: Cockpit's own fade, ring and "Child or merge" label are what you read. */}
-      {step && other && !step.corner && !dragging && !menuOpen && <Ring rect={other} label={step.alsoLabel?.(ctx.current)} />}
-      {step && one && !step.corner && !dragging && !menuOpen && <Ring rect={one} label={step.atLabel?.(ctx.current)} />}
+      {step && other && !step.corner && !dragging && !menuOpen && !opened && <Ring rect={other} label={step.alsoLabel?.(ctx.current)} />}
+      {step && one && !step.corner && !dragging && !menuOpen && !opened && <Ring rect={one} label={step.atLabel?.(ctx.current)} />}
       {step && (
         <div
           key={`${tour}-${index}`}
           ref={bubble}
+          data-poc-tour
           // Not a dialog: Cockpit turns its single-key shortcuts off while one is open, and the tour asks for C.
           role="region"
           aria-live="polite"
           aria-label={step.title}
           className="fixed max-w-[calc(100vw-2rem)] rounded-xl bg-surface text-sm text-ink"
           style={{
-            ...place.style,
             width,
+            ...place.style,
             // Above an open window for a corner step: what it explains is in that window.
-            zIndex: step.corner ? 60 : 30,
+            zIndex: step.corner || opened ? 60 : 30,
             // Faded and let through while you drag, so it hides nothing you might drop on.
             opacity: dragging ? 0.25 : 1,
             pointerEvents: dragging ? 'none' : undefined,
@@ -588,7 +618,7 @@ export function Tour({ workspaceId, account }: { workspaceId: string; account: s
           <div className={centred ? 'px-5 pt-4 pb-4 text-[15px]' : 'px-4 pt-3 pb-3'}>
             {/* The words scroll inside a bubble taller than the screen; its buttons below stay in view. */}
             <div className="overflow-y-auto" style={{ maxHeight: 'calc(100vh - 190px)' }}>
-            <p className="mb-3 whitespace-pre-line leading-relaxed">{step.body(ctx.current, data)}</p>
+            {!opened && <p className="mb-3 whitespace-pre-line leading-relaxed">{step.body(ctx.current, data)}</p>}
             {action && !celebrate && (
               <p
                 className="mb-3 flex gap-2.5 rounded-lg px-3 py-2 font-semibold"
