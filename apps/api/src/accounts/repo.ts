@@ -65,7 +65,7 @@ import {
 import { panelsItSat, placementAsOf } from './placement-then.js';
 import { NOTES_INSIDE_READ, addressesOfYourConnections, whereAddressesSit, type AddressSeen, type CompanySeen, type NoteCounted } from '../domain/addresses.js';
 import type { FilingRow, HeldFiling } from '../domain/filings.js';
-import type { ChildRow, ClaudeDestination, ClosedCount, FiledHow, FilingSuggestion } from '@cockpit/shared';
+import type { ChildRow, ClaudeDestination, ClosedCount, FiledHow, FilingSuggestion, SettledGuide } from '@cockpit/shared';
 import { isChatSource } from '@cockpit/shared';
 import type { JudgeableItem, TextCorrectionEntry } from '../domain/text-corrections.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
@@ -73,6 +73,7 @@ import {
   accountEmailAddress,
   accountFollowUps,
   accountItemFormPresentation,
+  accountGuides,
   agentRunActivity,
   agentRuns,
   claudeStarts,
@@ -2640,6 +2641,25 @@ export function getItemFormPresentation(db: AccountDb, tenantId: string): ItemFo
     .where(eq(accountItemFormPresentation.tenantId, tenantId))
     .get();
   return row?.presentation ?? DEFAULT_ITEM_FORM_PRESENTATION;
+}
+
+/**
+ * Every guide the account has settled ("Getting started: nothing remembers
+ * which tours an account has finished…", issue 2190), read through the primary
+ * key and bounded by the fixed list of guides (`GUIDE_NAMES`). Ordered by name, so two reads of
+ * the same rows answer the same list.
+ */
+export function listSettledGuides(db: AccountDb, tenantId: string): SettledGuide[] {
+  return settledGuidesQuery(db, tenantId).all();
+}
+
+/** The read `listSettledGuides` makes, for its plan to be asked of. */
+export function settledGuidesQuery(db: AccountDb, tenantId: string) {
+  return db
+    .select({ name: accountGuides.name, how: accountGuides.how, settledAt: accountGuides.settledAt })
+    .from(accountGuides)
+    .where(eq(accountGuides.tenantId, tenantId))
+    .orderBy(asc(accountGuides.name));
 }
 
 /**

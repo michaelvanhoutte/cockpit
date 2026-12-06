@@ -43,6 +43,7 @@ import { CLAUDE_START_LIMIT } from './domain/claude-start.js';
 import { dueInDaysSchema, ownAliasSchema } from './domain/source-account.js';
 import { emailLocalPartSchema } from './domain/email-address.js';
 import { itemFormPresentationSchema } from './domain/item-form-presentation.js';
+import { guideNameSchema, settledByAPersonSchema } from './domain/guides.js';
 import {
   filterConditionSchema,
   filterGroupingSchema,
@@ -56,7 +57,7 @@ import {
 } from './domain/panel.js';
 import { hexColorSchema } from './domain/workspace-themes.js';
 
-/** What a change to the whole account names instead of a workspace: the Item form's presentation, the Follow-ups number, the Email to Cockpit address. */
+/** What a change to the whole account names instead of a workspace: the Item form's presentation, the Follow-ups number, the Email to Cockpit address, the guides it has settled. */
 export const ACCOUNT_WIDE = 'account';
 
 /**
@@ -1313,6 +1314,20 @@ export const setEmailAddressSchema = commandEnvelopeSchema.extend({
   localPart: emailLocalPartSchema.nullable(),
 });
 export type SetEmailAddressCommand = z.infer<typeof setEmailAddressSchema>;
+
+/**
+ * settle_guide - the account has finished, skipped or seen a guide ("Getting
+ * started: nothing remembers which tours an account has finished…", issue
+ * 2190): one row, and the first settle of a guide stands, so the same guide
+ * settled again (a replay, a second tab) changes nothing and is still
+ * accepted. Refused for the shared guest account, whose guides are remembered
+ * per browser. Account-scoped: `workspaceId` on the envelope is `ACCOUNT_WIDE`.
+ */
+export const settleGuideSchema = commandEnvelopeSchema.extend({
+  name: guideNameSchema,
+  how: settledByAPersonSchema,
+});
+export type SettleGuideCommand = z.infer<typeof settleGuideSchema>;
 /**
  * propose_item_texts — one command for both texts, sent by the enrichment job
  * rather than a client ("Clean up a captured note into a clear title and a
@@ -1679,6 +1694,7 @@ export const commandSchemas = {
   set_follow_up_days: setFollowUpDaysSchema,
   set_reply_days: setReplyDaysSchema,
   set_email_address: setEmailAddressSchema,
+  settle_guide: settleGuideSchema,
   propose_item_texts: proposeItemTextsSchema,
   read_pasted_link: readPastedLinkSchema,
   propose_item_panel: proposeItemPanelSchema,

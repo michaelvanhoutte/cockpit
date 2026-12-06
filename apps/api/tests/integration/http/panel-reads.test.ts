@@ -382,11 +382,11 @@ describe('Panels', () => {
       });
       await anItem('Send the Q4 forecast to Sander', { priority: 'high', dueDate: '2026-10-21', on: [admin, falcon] });
       await anItem('Renew the domain', { on: [falcon] });
-      return { admin, falcon, gathers };
+      return { dashboardId, admin, falcon, gathers };
     }
 
     it('keeps every field the samples have, with the same names and kinds', async () => {
-      const { falcon, gathers } = await theScenario();
+      const { dashboardId, falcon, gathers } = await theScenario();
       const token = await aWidget();
 
       const filter = await readPanel(token, gathers, '2026-10-23');
@@ -395,7 +395,15 @@ describe('Panels', () => {
 
       expect(satisfiesSample(filterSample, await filter.json())).toEqual([]);
       expect(satisfiesSample(flatSample, await flat.json())).toEqual([]);
-      expect(satisfiesSample(listSample, await list.json())).toEqual([]);
+      // The scenario's own Dashboard, which the sample describes, rather than the one the account arrives with.
+      const listed = (await list.json()) as { workspaces: { dashboards: { id: string }[] }[] };
+      const ofTheScenario = {
+        workspaces: listed.workspaces.map((workspace) => ({
+          ...workspace,
+          dashboards: workspace.dashboards.filter((dashboard) => dashboard.id === dashboardId),
+        })),
+      };
+      expect(satisfiesSample(listSample, ofTheScenario)).toEqual([]);
     });
 
     it('still matches once a field is added to the answer, at any level', async () => {

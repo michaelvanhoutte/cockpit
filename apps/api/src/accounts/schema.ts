@@ -16,6 +16,7 @@ import {
   associationKindSchema,
   CLAUDE_DESTINATIONS,
   GRID_COLUMNS,
+  GUIDE_HOWS,
   ITEM_FORM_PRESENTATIONS,
   MAX_ROW_HEIGHT,
   MIN_ROW_HEIGHT,
@@ -30,6 +31,7 @@ import type {
   FiledHow,
   FilingSuggestion,
   AssociationKind,
+  GuideHow,
   ItemFormPresentation,
   ItemReading,
   PanelFit,
@@ -2141,6 +2143,30 @@ export const accountFollowUps = sqliteTable(
   (t) => [
     check('account_follow_ups_days_is_in_range', sql.raw('days BETWEEN 1 AND 365')),
     check('account_follow_ups_reply_days_is_in_range', sql.raw('reply_days IS NULL OR reply_days BETWEEN 0 AND 365')),
+  ],
+);
+
+/**
+ * The guides an account has settled ("Getting started: nothing remembers which
+ * tours an account has finished…", issue 2190): one row per guide, `core` for
+ * the core tour or a hint's own name, never changed once written, so the first
+ * settle stands. No row is an unsettled guide. Read whole by account through
+ * the primary key with every Workspace snapshot, and bounded by the fixed list
+ * of guides (`GUIDE_NAMES`, the only names *settle a guide* takes). `how` is `existing` only where the one-time change
+ * `0145-guides-settled-for-existing` found an account somebody had used.
+ */
+export const accountGuides = sqliteTable(
+  'account_guides',
+  {
+    tenantId: text('tenant_id').notNull(),
+    name: text('name').notNull(),
+    settledAt: text('settled_at').notNull(),
+    how: text('how').notNull().$type<GuideHow>(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.name] }),
+    check('account_guides_how_is_known', oneOf('how', GUIDE_HOWS)),
+    check('account_guides_settled_at_is_timestamp', isTimestamp('settled_at')),
   ],
 );
 

@@ -582,7 +582,7 @@ describe('Dashboards', () => {
    */
   describe('every dashboard arrives with a panel, so there is somewhere to file into', () => {
     it('gives the dashboard an account starts with one, named Panel 1', async () => {
-      // Beside *Getting started*, whose arrival is
+      // What else an account starts with, or no longer does, is
       // tests/integration/accounts/getting-started.test.ts's.
       expect(await panelsOn(WORKSPACE_ID, await theDashboardOf(WORKSPACE_ID))).toContain('Panel 1');
     });

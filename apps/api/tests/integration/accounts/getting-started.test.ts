@@ -1,13 +1,14 @@
-import { beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { SELF, abortAllDurableObjects, applyD1Migrations, env } from 'cloudflare:test';
 import type { SqlStorage } from '@cloudflare/workers-types';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
 import { runStep } from '../../../src/accounts/rebuild.js';
 import {
+  EARLIER_INBOX_TASKS,
+  EARLIER_STEPS,
   GETTING_STARTED_PANEL_NAME,
   GETTING_STARTED_TASKS,
-  INBOX_TASK,
 } from '../../../src/accounts/getting-started-data.js';
 import {
   ACCOUNT_NAME,
@@ -26,18 +27,23 @@ import {
  * signed in, the first read is what brings the account up to date.
  *
  * An account somebody has used is arranged by bringing its store up to the
- * point just before Getting started existed and writing what that use left
+ * point just before the change a case is about and writing what that use left
  * behind - nothing a request could reach, since the first request already
  * brings the account the rest of the way.
  *
- * Deleting *Getting started* is not asked: it is the delete every Panel takes.
- * Nor is a failure part way: every change commits with its record in one
- * transaction (tests/integration/accounts/store.test.ts).
+ * Two changes are asked about: `0056-getting-started`, which writes the guide
+ * into an account nobody has used ("Give a new account a Getting started panel
+ * and an Inbox item that explain Cockpit", issue 769), and
+ * `0145-guides-settled-for-existing`, which later marks it deleted again where
+ * still nobody has used the account, so the tour replaces it, and remembers
+ * every other account as one that has its guide ("Getting started: nothing
+ * remembers which tours an account has finished…", issue 2190).
  */
 
 const SECRET = 'test-operator-secret';
 const AT = '2026-09-20T10:00:00.000Z';
 const FIRST_PANEL_ID = '01920000-0000-7000-8000-000000000001';
+const SETTLED = '0145-guides-settled-for-existing';
 
 let seq = 0;
 function nextId(): string {
@@ -59,7 +65,7 @@ async function openTheAccount(): Promise<{ id: string }[]> {
   return ((await res.json()) as { workspaces: { id: string }[] }).workspaces;
 }
 
-/** What of Getting started the account holds: its Panels so named, and its Tasks by title. */
+/** What of Getting started the account holds, deleted or not: its Panels so named, and its Tasks by title. */
 async function guideHeld(): Promise<{ panels: number; tasks: number }> {
   return inStoreAsItIs(ACCOUNT_NAME, (sql) => {
     const panels = sql
@@ -71,14 +77,31 @@ async function guideHeld(): Promise<{ panels: number; tasks: number }> {
 }
 
 /**
- * The store as it stood before Getting started existed - every change before
- * `before` applied and recorded, exactly as the store records them - with what
+ * Where the guide stands after the one-time change: the guides the account
+ * has settled, whether the Panel is deleted, and how many of the account's
+ * Items are deleted and live.
+ */
+async function guideStands(): Promise<{ guides: unknown[]; panelDeleted: boolean | null; deleted: number; live: number }> {
+  return inStoreAsItIs(ACCOUNT_NAME, (sql) => {
+    const panel = sql
+      .exec<{ deleted_at: string | null }>('SELECT deleted_at FROM panels WHERE id <> ?', FIRST_PANEL_ID)
+      .toArray();
+    const count = (where: string) => sql.exec<{ n: number }>(`SELECT count(*) AS n FROM items WHERE ${where}`).one().n;
+    return {
+      guides: sql.exec('SELECT name, how FROM account_guides').toArray(),
+      panelDeleted: panel.length === 1 ? panel[0]!.deleted_at !== null : null,
+      deleted: count('deleted_at IS NOT NULL'),
+      live: count('deleted_at IS NULL'),
+    };
+  });
+}
+
+/**
+ * The store as it stood before `before` existed - every change before it
+ * applied and recorded, exactly as the store records them - with what
  * somebody's use of it left behind written over it.
  */
-async function usedBefore(
-  arrange: (sql: SqlStorage) => void,
-  before = '0056-getting-started',
-): Promise<void> {
+async function usedBefore(arrange: (sql: SqlStorage) => void, before = '0056-getting-started'): Promise<void> {
   const changes = accountChanges(ACCOUNT_NAME);
   const upTo = changes.findIndex((change) => change.name === before);
   expect(upTo, `no change called ${before}`).toBeGreaterThan(0);
@@ -97,21 +120,6 @@ async function usedBefore(
   });
 }
 
-function send(command: string, body: Record<string, unknown>): Promise<Response> {
-  return asUser(`http://cockpit.test/v1/commands/${command}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    // Issued now, as the app issues one: a change dated before the Item was
-    // last written is an older version of it, and is not applied.
-    body: JSON.stringify({
-      commandId: nextId(),
-      issuedAt: new Date().toISOString(),
-      workspaceId: WORKSPACE_ID,
-      ...body,
-    }),
-  });
-}
-
 function asOperator(path: string, init: RequestInit = {}): Promise<Response> {
   return SELF.fetch(`http://cockpit.test${path}`, {
     ...init,
@@ -119,18 +127,12 @@ function asOperator(path: string, init: RequestInit = {}): Promise<Response> {
   });
 }
 
-/** The panel called Getting started, which the account's first Dashboard has to hold. */
-function gettingStartedIn(snap: WorkspaceSnapshot) {
-  const panel = snap.panels.find((one) => one.name === GETTING_STARTED_PANEL_NAME);
-  expect(panel, 'the account arrived with no Getting started').toBeDefined();
-  return panel!;
-}
-
-/** The Items no Panel holds, which is what the Inbox shows. */
-function inboxOf(snap: WorkspaceSnapshot) {
-  const filed = new Set(snap.filings.map((filing) => filing.itemId));
-  return snap.items.filter((item) => !filed.has(item.id));
-}
+/** The guide's Task at `position` on its Panel, as the store holds it. */
+const STEP_AT = (position: number) =>
+  `SELECT item_id FROM panel_items WHERE position = ${position}
+     AND panel_id = (SELECT id FROM panels WHERE name = '${GETTING_STARTED_PANEL_NAME}')`;
+/** The guide's Task in the Inbox. */
+const INBOX_TASK_ID = 'SELECT id FROM items WHERE id NOT IN (SELECT item_id FROM panel_items)';
 
 beforeEach(async () => {
   await applyD1Migrations(env.DB, inject('migrations'));
@@ -138,70 +140,206 @@ beforeEach(async () => {
   await seedRegister();
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('Onboarding', () => {
-  describe('an account nobody has used arrives with Getting started before Panel 1, and one Task in its Inbox', () => {
-    it('holds the steps on Getting started in order, and nothing on Panel 1', async () => {
+  describe('an account made today arrives with no written guide, and nothing settled', () => {
+    it('shows only Panel 1 and an empty Inbox, and has settled no guide', async () => {
       const snap = await snapshot();
-      const guide = gettingStartedIn(snap);
 
-      expect(snap.dashboards.map((one) => one.name)).toEqual(['Dashboard 1']);
-      expect(snap.panels.map((one) => [one.name, one.dashboardId])).toEqual([
-        [GETTING_STARTED_PANEL_NAME, snap.dashboards[0]!.id],
-        ['Panel 1', snap.dashboards[0]!.id],
-      ]);
-      const onIt = snap.filings
-        .filter((filing) => filing.panelId === guide.id)
-        .sort((one, other) => one.position - other.position)
-        .map((filing) => snap.items.find((item) => item.id === filing.itemId)?.title);
-      expect(onIt).toEqual(GETTING_STARTED_TASKS.map((task) => task.title));
-      expect(snap.filings.filter((filing) => filing.panelId === FIRST_PANEL_ID)).toEqual([]);
-    });
-
-    it('teaches handing an item to Claude with Send to Claude…, and no Agent or dock', async () => {
-      const steps = (await snapshot()).items.filter((item) => item.title !== INBOX_TASK.title);
-      const handing = steps.find((item) => item.description?.includes('**Send to Claude…**'));
-
-      expect(handing?.title).toBe('Hand an item to Claude');
-      expect(steps.filter((item) => /agents?|dock|Agent settings/i.test(`${item.title} ${item.description}`))).toEqual([]);
-    });
-
-    it('holds exactly one Task in the Inbox, saying what the Inbox is', async () => {
-      expect(inboxOf(await snapshot()).map((item) => item.title)).toEqual([INBOX_TASK.title]);
-    });
-
-    it('makes every one an open Task, described as written, with nothing proposed for it', async () => {
-      const snap = await snapshot();
-      const written = [...GETTING_STARTED_TASKS, INBOX_TASK];
-
-      expect(
-        snap.items
-          .map((item) => ({
-            title: item.title,
-            description: item.description,
-            done: item.completedAt,
-            captured: item.capturedMessage,
-            proposed: [item.textsProposedAt, item.readings, item.proposedPanelId],
-          }))
-          .sort((one, other) => one.title.localeCompare(other.title)),
-      ).toEqual(
-        written
-          .map((task) => ({
-            title: task.title,
-            description: task.description,
-            done: null,
-            captured: null,
-            proposed: [null, null, null],
-          }))
-          .sort((one, other) => one.title.localeCompare(other.title)),
-      );
+      expect(snap.panels.map((one) => one.name)).toEqual(['Panel 1']);
+      expect(snap.items).toEqual([]);
+      expect(snap.guides).toEqual([]);
     });
   });
 
   /**
-   * Each row is one way somebody's use shows in the rows, written alone so that
-   * it is the only thing standing between the account and the guide - and the
-   * first row, the same store with nothing written over it, is what says the
-   * arrangement itself stops nothing.
+   * Each row is one way an account can stand when the one-time change meets it,
+   * written alone so that it is the only thing between the account and the
+   * tour - and the first row, the same store with nothing written over it, is
+   * what says the arrangement itself stops nothing.
+   */
+  describe('the tour goes to accounts nobody has used, and every other account keeps its written guide', () => {
+    const deletedAsByHand = { guides: [], panelDeleted: true, deleted: GETTING_STARTED_TASKS.length + 1, live: 0 };
+    const kept = { guides: [{ name: 'core', how: 'existing' }], panelDeleted: false, deleted: 0, live: GETTING_STARTED_TASKS.length + 1 };
+    const situations: { situation: string; arrange: (sql: SqlStorage) => void; expected: Awaited<ReturnType<typeof guideStands>> }[] = [
+      { situation: 'one exactly as it was made, its written guide as seeded', arrange: () => {}, expected: deletedAsByHand },
+      {
+        situation: 'one made under an earlier release, holding that release’s words',
+        arrange: (sql) => {
+          // The first release's words, every one of which a later release changed.
+          for (const step of [EARLIER_STEPS[0]!, EARLIER_STEPS[1]!]) {
+            sql.exec(`UPDATE items SET title = ?, description = ? WHERE id = (${STEP_AT(step.position)})`, step.title, step.description);
+          }
+          const [inbox] = EARLIER_INBOX_TASKS;
+          sql.exec(`UPDATE items SET title = ?, description = ? WHERE id = (${INBOX_TASK_ID})`, inbox!.title, inbox!.description);
+        },
+        expected: deletedAsByHand,
+      },
+      {
+        situation: 'one where any action was ever recorded',
+        arrange: (sql) =>
+          sql.exec(
+            `INSERT INTO commands (command_id, tenant_id, workspace_id, name, payload, issued_at, received_at)
+             VALUES (?, ?, ?, 'rename_panel', ?, ?, ?)`,
+            nextId(),
+            ACCOUNT_NAME,
+            WORKSPACE_ID,
+            JSON.stringify({ panelId: FIRST_PANEL_ID, name: 'Panel 1' }),
+            AT,
+            AT,
+          ),
+        expected: kept,
+      },
+      {
+        situation: 'its guide renamed',
+        arrange: (sql) => sql.exec("UPDATE panels SET name = 'Start here', folded_name = 'start here' WHERE name = ?", GETTING_STARTED_PANEL_NAME),
+        expected: kept,
+      },
+      {
+        situation: 'a step ticked off',
+        arrange: (sql) => sql.exec(`UPDATE items SET completed_at = ? WHERE id = (${STEP_AT(0)})`, AT),
+        expected: kept,
+      },
+      {
+        situation: 'its Inbox Task filed on Panel 1',
+        arrange: (sql) =>
+          sql.exec(
+            `INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) SELECT ?, ?, id, 0, ? FROM items WHERE id = (${INBOX_TASK_ID})`,
+            ACCOUNT_NAME,
+            FIRST_PANEL_ID,
+            AT,
+          ),
+        expected: kept,
+      },
+      {
+        situation: 'its guide deleted',
+        arrange: (sql) => sql.exec('UPDATE panels SET deleted_at = ? WHERE name = ?', AT, GETTING_STARTED_PANEL_NAME),
+        expected: { ...kept, panelDeleted: true },
+      },
+      {
+        situation: 'a step whose words differ from any the guide was written with',
+        arrange: (sql) => sql.exec(`UPDATE items SET description = description || ' ' WHERE id = (${STEP_AT(3)})`),
+        expected: kept,
+      },
+      {
+        situation: 'a step out of its place on the guide',
+        arrange: (sql) => {
+          sql.exec(`UPDATE panel_items SET position = 99 WHERE item_id = (${STEP_AT(0)})`);
+          sql.exec(`UPDATE panel_items SET position = 0 WHERE item_id = (${STEP_AT(1)})`);
+          sql.exec('UPDATE panel_items SET position = 1 WHERE position = 99');
+        },
+        expected: kept,
+      },
+      {
+        situation: 'an Item of its own beside the guide',
+        arrange: (sql) =>
+          sql.exec(
+            `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, created_at, updated_at)
+             VALUES (?, ?, ?, 'internal', 'Ring the plumber', 'to_process', ?, ?)`,
+            nextId(),
+            ACCOUNT_NAME,
+            WORKSPACE_ID,
+            AT,
+            AT,
+          ),
+        expected: { ...kept, live: GETTING_STARTED_TASKS.length + 2 },
+      },
+    ];
+
+    it.each(situations)('$situation', async ({ arrange, expected }) => {
+      await usedBefore(arrange, SETTLED);
+      const logged = vi.spyOn(console, 'info');
+
+      await openTheAccount();
+
+      expect(await guideStands()).toEqual(expected);
+      // A deploy's log counts the accounts whose guide was marked deleted, and only those.
+      const lines = logged.mock.calls.map(([line]) => String(line)).filter((line) => line.includes(SETTLED));
+      expect(lines.map((line) => JSON.parse(line).data)).toEqual(
+        expected === deletedAsByHand ? [{ change: SETTLED, guideMarkedDeleted: 1 }] : [],
+      );
+    });
+
+    it('keeps the written guide of one used before Getting started existed, which never had one', async () => {
+      await usedBefore((sql) => sql.exec("UPDATE panels SET name = 'Reading list', folded_name = 'reading list'"));
+
+      await openTheAccount();
+
+      expect(await guideHeld()).toEqual({ panels: 0, tasks: 0 });
+      expect((await guideStands()).guides).toEqual([{ name: 'core', how: 'existing' }]);
+    });
+
+    it('leaves the shared guest account its demonstration, and settles nothing for it', async () => {
+      const back = await SELF.fetch('http://cockpit.test/v1/sign-in/guest', { redirect: 'manual' });
+      const cookie = back.headers
+        .getSetCookie()
+        .map((one) => one.split(';')[0]!)
+        .find((one) => one.startsWith('cockpit_session='))!;
+      const res = await SELF.fetch('http://cockpit.test/v1/workspaces', { headers: { cookie } });
+      expect(res.status).toBe(200);
+
+      const held = await inStoreAsItIs('tenant-guest', (sql) => ({
+        guides: sql.exec('SELECT * FROM account_guides').toArray(),
+        applied: sql.exec<{ n: number }>('SELECT count(*) AS n FROM account_changes WHERE name = ?', SETTLED).one().n,
+        panels: sql.exec<{ name: string }>('SELECT name FROM panels').toArray().map((one) => one.name),
+        titles: sql.exec<{ title: string }>('SELECT title FROM items').toArray().map((one) => one.title),
+      }));
+      expect(held.guides).toEqual([]);
+      expect(held.applied).toBe(1);
+      // The starter's Panel 1 is still a row, under a Workspace the demonstration takes away, and no guide is beside it.
+      expect(held.panels).toContain('Panel 1');
+      expect(held.panels).not.toContain(GETTING_STARTED_PANEL_NAME);
+      expect(held.titles.length).toBeGreaterThan(0);
+      expect(held.titles.filter((title) => GUIDE_TITLES.has(title))).toEqual([]);
+    });
+  });
+
+  describe('who counts as new is decided once', () => {
+    it('does not decide again when the account is opened again', async () => {
+      await usedBefore(() => {}, SETTLED);
+      await openTheAccount();
+      const first = await guideStands();
+      // Forgotten in memory, so the next request asks the store again what it has been brought up to date with.
+      await abortAllDurableObjects();
+
+      await openTheAccount();
+
+      expect(await guideStands()).toEqual(first);
+      const applied = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec<{ n: number }>('SELECT count(*) AS n FROM account_changes WHERE name = ?', SETTLED).one().n,
+      );
+      expect(applied).toBe(1);
+    });
+
+    it('leaves the account as it was when a statement fails part way, and decides whole on the next open', async () => {
+      // The Panel is marked last, after the Tasks: refusing it is a failure inside the change, not before it.
+      await usedBefore(
+        (sql) => sql.exec("CREATE TRIGGER refuse_panels BEFORE UPDATE ON panels BEGIN SELECT RAISE(ABORT, 'refused'); END"),
+        SETTLED,
+      );
+      const before = await guideStands();
+
+      const failed = await asUser('http://cockpit.test/v1/workspaces');
+
+      expect(failed.status).toBe(500);
+      expect(await guideStands()).toEqual(before);
+      expect(before).toEqual({ guides: [], panelDeleted: false, deleted: 0, live: GETTING_STARTED_TASKS.length + 1 });
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec('DROP TRIGGER refuse_panels'));
+      await abortAllDurableObjects();
+
+      await openTheAccount();
+
+      expect(await guideStands()).toEqual({ guides: [], panelDeleted: true, deleted: GETTING_STARTED_TASKS.length + 1, live: 0 });
+    });
+  });
+
+  /**
+   * `0056-getting-started`'s own guard, which still decides which accounts were
+   * given a guide to keep or lose. Counted deleted or not: what the later
+   * change does with it is the rule above.
    */
   describe('an account is given Getting started only while nobody has used it', () => {
     const situations: { situation: string; before?: string; arrange: (sql: SqlStorage) => void; given: boolean }[] = [
@@ -330,27 +468,6 @@ describe('Onboarding', () => {
 
       expect(await openTheAccount()).toEqual([]);
     });
-
-    it('gives the shared guest account none, and its demonstration as before', async () => {
-      const back = await SELF.fetch('http://cockpit.test/v1/sign-in/guest', { redirect: 'manual' });
-      const cookie = back.headers
-        .getSetCookie()
-        .map((one) => one.split(';')[0]!)
-        .find((one) => one.startsWith('cockpit_session='))!;
-      // The first read brings the account up to date and writes the demonstration.
-      const res = await SELF.fetch('http://cockpit.test/v1/workspaces', { headers: { cookie } });
-      expect(res.status).toBe(200);
-
-      // The starter's Panel 1 is still a row, under a Workspace the demonstration takes away, and no guide is beside it.
-      const panels = await inStoreAsItIs('tenant-guest', (sql) => sql.exec<{ name: string }>('SELECT name FROM panels').toArray());
-      expect(panels.map((one) => one.name)).toContain('Panel 1');
-      expect(panels.map((one) => one.name)).not.toContain('Getting started');
-      const held = await inStoreAsItIs('tenant-guest', (sql) =>
-        sql.exec<{ title: string }>('SELECT title FROM items').toArray(),
-      );
-      expect(held.length).toBeGreaterThan(0);
-      expect(held.filter((row) => GUIDE_TITLES.has(row.title))).toEqual([]);
-    });
   });
 
   describe('Getting started arrives once', () => {
@@ -365,7 +482,7 @@ describe('Onboarding', () => {
       expect(await guideHeld()).toEqual({ panels: 1, tasks: GUIDE_TITLES.size });
     });
 
-    it('is still one when an untouched account is restored from its backup', async () => {
+    it('is still one, and still deleted, when an untouched account is restored from its backup', async () => {
       await openTheAccount();
       const taken = await asOperator(`/v1/operator/backup/accounts/${ACCOUNT_NAME}`);
       expect(taken.status).toBe(200);
@@ -379,44 +496,7 @@ describe('Onboarding', () => {
       await openTheAccount();
 
       expect(await guideHeld()).toEqual({ panels: 1, tasks: GUIDE_TITLES.size });
-    });
-  });
-
-  describe('Getting started and its Tasks change like anything else', () => {
-    it('takes a new name, a step ticked off, and the Inbox Task filed onto Panel 1', async () => {
-      const before = await snapshot();
-      const guide = gettingStartedIn(before);
-      const firstStep = before.items.find((item) => item.title === GETTING_STARTED_TASKS[0]!.title)!;
-      const [inboxTask] = inboxOf(before);
-
-      const answers = [
-        await send('rename_panel', { panelId: guide.id, name: 'Start here' }),
-        await send('set_done', { itemId: firstStep.id, done: true }),
-        await send('move_item_to_panel', { itemId: inboxTask!.id, panelId: FIRST_PANEL_ID, order: [inboxTask!.id] }),
-      ];
-
-      expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200]);
-      const after = await snapshot();
-      expect(after.panels.find((one) => one.id === guide.id)?.name).toBe('Start here');
-      expect(after.items.find((item) => item.id === firstStep.id)?.completedAt).toEqual(expect.any(String));
-      expect(
-        after.filings.filter((filing) => filing.panelId === FIRST_PANEL_ID).map((filing) => filing.itemId),
-      ).toEqual([inboxTask!.id]);
-    });
-
-    it('takes a step ticked off from a device whose clock runs a few minutes behind', async () => {
-      const before = await snapshot();
-      const firstStep = before.items.find((item) => item.title === GETTING_STARTED_TASKS[0]!.title)!;
-
-      const answer = await send('set_done', {
-        itemId: firstStep.id,
-        done: true,
-        issuedAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-      });
-
-      expect(answer.status).toBe(200);
-      const after = await snapshot();
-      expect(after.items.find((item) => item.id === firstStep.id)?.completedAt).toEqual(expect.any(String));
+      expect(await guideStands()).toEqual({ guides: [], panelDeleted: true, deleted: GUIDE_TITLES.size, live: 0 });
     });
   });
 });

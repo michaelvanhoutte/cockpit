@@ -582,7 +582,8 @@
       "sourcePatterns": [
         "apps/web/src/whatThingsAre.ts",
         "apps/web/src/components/NameQuestion.tsx",
-        "apps/api/src/accounts/getting-started-data.ts"
+        "apps/api/src/accounts/getting-started-data.ts",
+        "packages/shared/src/domain/guides.ts"
       ]
     },
     {

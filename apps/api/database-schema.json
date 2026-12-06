@@ -1242,6 +1242,50 @@
           "indexes": []
         },
         {
+          "name": "account_guides",
+          "strict": true,
+          "queriedAs": "accountGuides",
+          "columns": [
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "name",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 2,
+              "references": null,
+              "queriedAs": "name"
+            },
+            {
+              "name": "settled_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "settledAt"
+            },
+            {
+              "name": "how",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "how"
+            }
+          ],
+          "indexes": []
+        },
+        {
           "name": "account_item_form_presentation",
           "strict": true,
           "queriedAs": "accountItemFormPresentation",

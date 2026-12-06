@@ -133,6 +133,7 @@ import {
   LastDashboardError,
   RepeatRefusedError,
   WaitRefusedError,
+  GuideRefusedError,
   DraftRefusedError,
   LayoutNotFoundError,
   PanelAlreadyOnDashboardError,
@@ -167,6 +168,7 @@ import {
   getItemFormPresentation,
   getFollowUpDays,
   getReplyDays,
+  listSettledGuides,
   getEmailLocalPart,
   getWorkspace,
   isInTheInbox,
@@ -377,6 +379,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         itemFormPresentation: getItemFormPresentation(db, accountName),
         followUpDays: getFollowUpDays(db, accountName),
         replyDays: getReplyDays(db, accountName),
+        guides: listSettledGuides(db, accountName),
         // Where this environment receives no mail, none: no panel is drawn.
         emailToCockpit: this.env.EMAIL_DOMAIN
           ? { domain: this.env.EMAIL_DOMAIN, localPart: getEmailLocalPart(db, accountName) }
@@ -2300,6 +2303,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         // A 400 as well: the Item is there, and the rule asked for is one it cannot take.
         error instanceof RepeatRefusedError ||
         error instanceof WaitRefusedError ||
+        // A 400 as well: the request is well formed, and the shared guest account keeps no guide.
+        error instanceof GuideRefusedError ||
         error instanceof ThumbnailRefusedError ||
         error instanceof DraftRefusedError ||
         // A 400 rather than a 404 or a 409: the panel exists and nothing is in
