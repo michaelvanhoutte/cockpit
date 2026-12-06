@@ -1,81 +1,197 @@
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+
 /**
- * POC (throwaway): Workspace, Dashboard and Panel in one small picture of
- * Cockpit itself, shown in each `+` window with the level being made lit and
- * the other two dimmed, so the three are told apart at a glance instead of
- * from a paragraph. Each level's one line sits beside its own row.
+ * POC (throwaway): *Show me* in each `+` window lights up the real screen
+ * behind it, one level at a time (Workspaces, then Dashboards, then Panels),
+ * so what is explained is the app as the person sees it: their colours, their
+ * names, the current layout. Nothing is drawn but a spotlight and a bubble, so
+ * it never goes stale when the screen changes.
  */
 
 export type Level = 'workspace' | 'dashboard' | 'panel';
 
-/** One line per level, read beside its row of the picture. */
-const LEVEL_SAYS: Record<Level, { name: string; line: string }> = {
-  workspace: { name: 'Workspace', line: 'a separate world with its own mail' },
-  dashboard: { name: 'Dashboard', line: 'a page of it, one per project or customer' },
-  panel: { name: 'Panel', line: 'a box of Items; one Item can sit in two' },
-};
+const ORDER: Level[] = ['workspace', 'dashboard', 'panel'];
 
-/** When to make another, said under the picture for the level being made. */
+/** When to make another, the one line the `+` window keeps. */
 export const WHEN_TO_MAKE_ONE: Record<Level, string> = {
-  workspace: 'Most people need one. Make another only for a different life, like a second employer: nothing is shared between them.',
-  dashboard: 'Same mail, same Items: a Dashboard is another page of them.',
+  workspace: 'Most people need only one.',
+  dashboard: 'One per project or customer is a good start.',
   panel: 'Name it after what you would look for: a customer, Waiting on others, Next board meeting.',
 };
 
-function Item({ text, shared = false, show }: { text: string; shared?: boolean; show: boolean }) {
-  return (
-    <div
-      className={`truncate rounded-[3px] px-1.5 py-0.5 text-[11px] leading-tight ${
-        shared && show ? 'bg-accent text-on-accent' : 'bg-field text-ink-soft'
-      }`}
+const SAYS: Record<Level, { title: string; text: (shared: boolean) => string }> = {
+  workspace: {
+    title: 'Workspaces',
+    text: () =>
+      'Each Workspace is a separate world: its own mail, Dashboards and Items. Switching here switches everything. Make another only for a different life, like a second employer.',
+  },
+  dashboard: {
+    title: 'Dashboards',
+    text: () =>
+      'Pages inside this Workspace. They all draw on the same mail and Items, each arranged its own way. Make one per project or customer.',
+  },
+  panel: {
+    title: 'Panels',
+    text: (shared) =>
+      shared
+        ? 'Boxes on this page that hold Items. One Item can be in several Panels at once, like the one lit in two places here.'
+        : 'Boxes on this page that hold Items. One Item can be in several Panels at once and is still one Item.',
+  },
+};
+
+interface Box {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+const PAD = 6;
+
+function boxOf(rects: DOMRect[]): Box | null {
+  const seen = rects.filter((rect) => rect.width > 0 && rect.height > 0);
+  if (seen.length === 0) return null;
+  const top = Math.max(0, Math.min(...seen.map((r) => r.top)) - PAD);
+  const left = Math.max(0, Math.min(...seen.map((r) => r.left)) - PAD);
+  const bottom = Math.min(window.innerHeight, Math.max(...seen.map((r) => r.bottom)) + PAD);
+  const right = Math.min(window.innerWidth, Math.max(...seen.map((r) => r.right)) + PAD);
+  return { top, left, width: right - left, height: bottom - top };
+}
+
+/** Where each level is on screen now, and an Item drawn in two Panels, where there is one. */
+function measure(level: Level): { box: Box | null; each?: Box[]; shared: Box[] } {
+  if (level === 'workspace') {
+    const nav = document.querySelector('nav[aria-label="Workspaces"]');
+    return { box: nav ? boxOf([nav.getBoundingClientRect()]) : null, shared: [] };
+  }
+  if (level === 'dashboard') {
+    // The tabs and their +, not the + Panel and menu that share the bar.
+    const tabs = [...document.querySelectorAll('nav[aria-label="Dashboards"] a, button[aria-label="Add a dashboard"]')];
+    return { box: boxOf(tabs.map((tab) => tab.getBoundingClientRect())), shared: [] };
+  }
+  const cells = [...document.querySelectorAll<HTMLElement>('[data-panel-cell]')];
+  const box = boxOf(cells.map((cell) => cell.getBoundingClientRect()));
+  const each = cells.flatMap((cell) => boxOf([cell.getBoundingClientRect()]) ?? []);
+  const where = new Map<string, HTMLElement[]>();
+  for (const cell of cells) {
+    for (const row of cell.querySelectorAll<HTMLElement>('[data-item-id]')) {
+      const id = row.dataset.itemId!;
+      const rows = where.get(id) ?? [];
+      if (!rows.some((one) => one.closest('[data-panel-cell]') === cell)) rows.push(row);
+      where.set(id, rows);
+    }
+  }
+  const twice = [...where.values()].find((rows) => rows.length >= 2) ?? [];
+  return { box, each, shared: twice.flatMap((row) => boxOf([row.getBoundingClientRect()]) ?? []) };
+}
+
+function Spotlight({ making, onDone }: { making: Level; onDone: () => void }) {
+  const [step, setStep] = useState(0);
+  const level = ORDER[step]!;
+  const [seen, setSeen] = useState(() => measure(level));
+  const remeasure = useCallback(() => setSeen(measure(level)), [level]);
+  useLayoutEffect(remeasure, [remeasure]);
+  useEffect(() => {
+    window.addEventListener('resize', remeasure);
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onDone();
+      if (event.key === 'ArrowRight') setStep((now) => Math.min(now + 1, ORDER.length - 1));
+      if (event.key === 'ArrowLeft') setStep((now) => Math.max(now - 1, 0));
+    };
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('resize', remeasure);
+      window.removeEventListener('keydown', key);
+    };
+  }, [remeasure, onDone]);
+
+  const box = seen.box ?? { top: window.innerHeight / 2, left: window.innerWidth / 2, width: 0, height: 0 };
+  // Below what is lit, else above it, else in the bottom-left corner, over the dimmed Inbox.
+  const below = box.top + box.height + 16;
+  const roomBelow = window.innerHeight - below > 220;
+  const roomAbove = box.top > 236;
+  const bubbleTop = roomBelow ? below : roomAbove ? box.top - 236 : window.innerHeight - 216;
+  const bubbleLeft = roomBelow || roomAbove ? Math.min(Math.max(16, box.left), window.innerWidth - 16 - 352) : 16;
+  // In the corner it narrows to the room left of what is lit, where there is enough.
+  const bubbleWidth = roomBelow || roomAbove || box.left - 28 < 240 ? 352 : Math.min(352, box.left - 28);
+  const last = step === ORDER.length - 1;
+  const says = SAYS[level];
+
+  return createPortal(
+    <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-label={says.title}>
+      {/* The spotlight: the screen dimmed everywhere but here, moving from level to level. */}
+      <div
+        className="pointer-events-none absolute rounded-lg ring-2 ring-accent transition-all duration-500 ease-out"
+        style={{ ...box, boxShadow: '0 0 0 9999px rgb(0 0 0 / 0.6)' }}
+      />
+      {/* Each Panel ringed on its own, so they read as separate boxes. */}
+      {(seen.each ?? []).map((one, index) => (
+        <div key={`p${index}`} className="pointer-events-none absolute rounded-md ring-1 ring-accent/70" style={one} />
+      ))}
+      {seen.shared.map((one, index) => (
+        <div
+          key={index}
+          className="pointer-events-none absolute animate-pulse rounded-md ring-2 ring-accent"
+          style={one}
+        />
+      ))}
+      <div
+        className="absolute rounded-lg border border-shade/10 bg-surface p-4 text-sm text-ink shadow-lg transition-all duration-500 ease-out"
+        style={{ top: bubbleTop, left: bubbleLeft, width: bubbleWidth }}
+      >
+        <div className="flex items-baseline gap-2">
+          <div className="text-[15px] font-semibold">{says.title}</div>
+          {level === making && (
+            <span className="rounded-full bg-accent-tint px-2 py-0.5 text-[11px] text-accent-deep">
+              you are adding one
+            </span>
+          )}
+        </div>
+        <p className="pt-1.5 text-ink-soft">{says.text(seen.shared.length > 0)}</p>
+        <div className="flex items-center gap-2 pt-3">
+          <span className="flex gap-1" aria-label={`Step ${step + 1} of ${ORDER.length}`}>
+            {ORDER.map((one, index) => (
+              <span key={one} className={`size-1.5 rounded-full ${index === step ? 'bg-accent' : 'bg-shade/30'}`} />
+            ))}
+          </span>
+          <span className="flex-1" />
+          {step > 0 && (
+            <button
+              type="button"
+              onClick={() => setStep(step - 1)}
+              className="rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint"
+            >
+              Back
+            </button>
+          )}
+          <button
+            type="button"
+            autoFocus
+            onClick={() => (last ? onDone() : setStep(step + 1))}
+            className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover"
+          >
+            {last ? 'Back to naming' : 'Next'}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** The *Show me* link and the spotlight it opens; the window hides while it runs. */
+export function useShowMe(making: Level | undefined) {
+  const [showing, setShowing] = useState(false);
+  const link = making ? (
+    <button
+      type="button"
+      onClick={() => setShowing(true)}
+      className="pl-1 text-sm text-accent-deep underline-offset-2 hover:underline"
     >
-      {text}
-    </div>
-  );
-}
-
-function Label({ level, of }: { level: Level; of: Level }) {
-  const here = level === of;
-  return (
-    <div className={`text-xs leading-snug ${here ? 'text-ink' : 'text-ink-faint'}`}>
-      <span className={`font-semibold ${here ? 'text-accent-deep' : ''}`}>{LEVEL_SAYS[of].name}</span>
-      <br />
-      {LEVEL_SAYS[of].line}
-    </div>
-  );
-}
-
-export function ThreeLevels({ level }: { level: Level }) {
-  const row = (one: Level) =>
-    `rounded-[5px] p-1 transition-opacity ${level === one ? 'ring-2 ring-accent' : 'opacity-40'}`;
-  const showShared = level === 'panel';
-  return (
-    <div className="grid grid-cols-[1fr_9.5rem] items-center gap-x-3 gap-y-2 rounded-md bg-ground p-2.5 mt-3" aria-hidden="true">
-      <div className={`flex gap-1 bg-accent/60 ${row('workspace')}`}>
-        <span className="rounded-[3px] bg-white/25 px-2 py-0.5 text-[11px] font-semibold text-chrome-ink">Work ✉</span>
-        <span className="px-2 py-0.5 text-[11px] text-chrome-ink-soft">Freelance ✉</span>
-      </div>
-      <Label level={level} of="workspace" />
-
-      <div className={`flex gap-1 ${row('dashboard')}`}>
-        <span className="rounded-[3px] bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">Atlas</span>
-        <span className="px-2 py-0.5 text-[11px] text-ink-faint">Hiring</span>
-        <span className="px-1 py-0.5 text-[11px] text-ink-faint">+</span>
-      </div>
-      <Label level={level} of="dashboard" />
-
-      <div className={`grid grid-cols-2 gap-1.5 ${row('panel')}`}>
-        <div className="flex min-w-0 flex-col gap-1 rounded-[4px] bg-surface p-1.5">
-          <div className="text-[10px] font-semibold tracking-wide text-accent-deep uppercase">Contract</div>
-          <Item text="Send the quote" shared show={showShared} />
-          <Item text="Sign the NDA" show={showShared} />
-        </div>
-        <div className="flex min-w-0 flex-col gap-1 rounded-[4px] bg-surface p-1.5">
-          <div className="text-[10px] font-semibold tracking-wide text-accent-deep uppercase">Waiting on</div>
-          <Item text="Send the quote" shared show={showShared} />
-          <Item text="Legal's reply" show={showShared} />
-        </div>
-      </div>
-      <Label level={level} of="panel" />
-    </div>
-  );
+      Show me ›
+    </button>
+  ) : null;
+  const spotlight = making && showing ? <Spotlight making={making} onDone={() => setShowing(false)} /> : null;
+  return { showing, link, spotlight };
 }

@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { useShowMe, type Level } from './ThreeLevels';
 
 /**
  * What to call something, asked in a form of its own.
@@ -41,7 +42,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 export function NameQuestion({
   question,
   explains,
-  picture,
+  level,
   alsoAsks,
   fieldLabel,
   placeholder,
@@ -62,8 +63,8 @@ export function NameQuestion({
    * renaming something you have already made needs.
    */
   explains?: string;
-  /** POC: a picture of what it is, drawn above `explains`. */
-  picture?: React.ReactNode;
+  /** POC: which level this adds, which offers *Show me* beside `explains`. */
+  level?: Level | undefined;
   /**
    * Anything else the same question has to settle, drawn under the field. A new
    * panel needs what it holds decided here, because that is settled when the
@@ -88,9 +89,13 @@ export function NameQuestion({
 }) {
   /** One reading of "was this given something to say", for both uses below. */
   const describes = Boolean(explains);
+  // POC: the window steps aside while *Show me* lights up the real screen, keeping what was typed.
+  const showMe = useShowMe(level);
 
   return (
-    <Dialog.Root open={open} onOpenChange={(nowOpen) => !nowOpen && !busy && onCancel()}>
+    <>
+    {showMe.spotlight}
+    <Dialog.Root open={open && !showMe.showing} onOpenChange={(nowOpen) => !nowOpen && !busy && onCancel()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
@@ -114,10 +119,10 @@ export function NameQuestion({
           className="fixed z-floating left-1/2 top-[calc(1rem_+_var(--edge-top))] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-shade/10 bg-surface p-5 shadow-lg md:top-1/2 md:-translate-y-1/2"
         >
           <Dialog.Title className="text-base font-semibold">{question}</Dialog.Title>
-          {picture}
           {describes && (
             <Dialog.Description className="pt-2 text-sm text-ink-soft">
               {explains}
+              {showMe.link}
             </Dialog.Description>
           )}
 
@@ -168,5 +173,6 @@ export function NameQuestion({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+    </>
   );
 }

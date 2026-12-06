@@ -33,7 +33,7 @@ import { RowMenu, SurfaceMenu, opensOnPress, type MenuEntry } from './Menu';
 import { NameQuestion } from './NameQuestion';
 import { RowForm } from './RowForm';
 import { WHAT_A_PANEL_HOLDS, WHAT_A_SECTION_IS } from '../whatThingsAre';
-import { ThreeLevels, WHEN_TO_MAKE_ONE } from './ThreeLevels';
+import { WHEN_TO_MAKE_ONE } from './ThreeLevels';
 import { rowsToSave, withSectionAdded } from '../panels/arrangement';
 import { boardRowsOf } from '../panels/boardRows';
 
@@ -820,7 +820,7 @@ function AddDashboard({
       <NameQuestion
         open={naming}
         question="What is the new dashboard called?"
-        picture={<ThreeLevels level="dashboard" />}
+        level="dashboard"
         explains={WHEN_TO_MAKE_ONE.dashboard}
         fieldLabel="Name of the new dashboard"
         placeholder="Project Falcon, Research, Today…"
@@ -948,7 +948,7 @@ function AddPanel({
       <NameQuestion
         open={naming !== null}
         question={section ? 'What is the new section called?' : 'What is the new panel called?'}
-        picture={section ? undefined : <ThreeLevels level="panel" />}
+        level={section ? undefined : 'panel'}
         explains={section ? WHAT_A_SECTION_IS : WHEN_TO_MAKE_ONE.panel}
         alsoAsks={<WhatItHolds kind={kind} onKindChange={setKind} />}
         fieldLabel={section ? 'Title of the new section' : 'Name of the new panel'}
