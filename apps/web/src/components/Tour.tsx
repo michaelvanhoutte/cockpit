@@ -26,6 +26,10 @@ interface Step {
   corner?: boolean;
   /** True once the person has done it; absent means a Next button. */
   done?: (snap: Snap, ctx: Ctx) => boolean;
+  /** Passed over when true. */
+  skip?: (ctx: Ctx) => boolean;
+  /** A button that opens Settings › Connections, with Not now beside it. */
+  cta?: string;
 }
 
 interface Ctx {
@@ -40,6 +44,14 @@ interface Ctx {
   since: number;
   readTimedOut: boolean;
   seen?: boolean;
+  /** A Panel other than the one made in the tour, for Also show on…. */
+  otherPanelName: string;
+  /** Mail that arrived during the tour, and when the first did. */
+  mailIds: string[];
+  mailSince: number | null;
+  settingsSeen: boolean;
+  skipMail: boolean;
+  noMail?: boolean;
 }
 
 export const READ_WAIT_MS = 20_000;
@@ -97,7 +109,7 @@ const CORE: Step[] = [
     at: () => null,
     title: 'Welcome to Cockpit', icon: '👋',
     body: () =>
-      'A reply you owe is in your mail. Something you promised is in a chat. An idea is only in your head. Nothing shows them together, so something slips.\n\nCockpit puts them in one list and sorts each one for you. Let’s try it with one thing on your mind: two minutes.',
+      'A reply you owe is in your mail. Something you promised is in a chat. An idea is only in your head. Nothing shows them together, so something slips.\n\nCockpit puts them in one list and sorts each one for you. Let’s try it with one thing on your mind, then your mail: three minutes.',
   },
   {
     at: () => 'text:+ Panel',
@@ -163,22 +175,79 @@ const CORE: Step[] = [
   },
   {
     at: (ctx) => (ctx.secondItemId ? `[data-panel-cell="${ctx.newPanelId}"] ${rowOf(ctx.secondItemId)}` : null),
-    title: 'Finish it', icon: '✅',
-    body: (ctx) => `It’s on ${ctx.panelName} now. When it’s handled, you finish it.`,
-    action: () =>
-      'Point at its row and press ✓. Waiting on someone? ⋮ › Status › Wait for reply. Never needed doing? ⋮ › Dismiss.',
+    title: 'One thing, two places', icon: '🪞',
+    body: (ctx) =>
+      `A present for Anna belongs with ${ctx.panelName}, and maybe also with your birthday list. In Cockpit one item can sit on several Panels at once. It stays one item: finish it on one and it’s finished on all of them.`,
+    action: (ctx, open) =>
+      open ? `Pick ${ctx.otherPanelName}.` : `Open its ⋮ menu, choose Place › Also show on…, and pick ${ctx.otherPanelName}.`,
+    done: (snap, ctx) =>
+      snap.filings.some((filing) => filing.itemId === ctx.secondItemId && filing.panelId !== ctx.newPanelId),
+  },
+  {
+    at: () => null,
+    title: 'Now bring your mail in', icon: '📬',
+    body: () =>
+      'The mail you mean to deal with “later” is where things slip. Connect Gmail or Outlook, and every mail you star or label lands in this Inbox, read and sorted the same way as your notes.\n\nCockpit only sees the mail you mark. You can disconnect at any time.',
+    cta: 'Connect Gmail or Outlook',
+    done: (_snap, ctx) => ctx.skipMail || (ctx.settingsSeen && !settingsOpen()),
+  },
+  {
+    skip: (ctx) => ctx.skipMail,
+    at: (ctx) =>
+      groupHeader() ?? (ctx.mailIds.length ? rowOf(ctx.mailIds.find((id) => inInbox(id)) ?? null) : null) ?? '.well-inbox',
+    title: 'Sorted for you', icon: '🧭',
+    body: (ctx) =>
+      !ctx.mailIds.length
+        ? 'Waiting for your mail to arrive. Only mail you have starred or labelled comes in.'
+        : groupHeader()
+          ? 'Cockpit has read your mail and grouped it in the Inbox by the Panel each one belongs on. You check, and file a whole group at once.'
+          : Date.now() - (ctx.mailSince ?? Date.now()) > READ_WAIT_MS
+            ? 'Your mail is in. Cockpit is still working out where it goes, so file this one yourself.'
+            : 'Your mail is in. Cockpit is reading it to work out where each one goes.',
+    action: (ctx) =>
+      !ctx.mailIds.length
+        ? null
+        : groupHeader()
+          ? 'Press File all on a group.'
+          : Date.now() - (ctx.mailSince ?? Date.now()) > READ_WAIT_MS
+            ? 'Drag it onto the Panel it belongs on.'
+            : null,
+    atLabel: (ctx) => (!groupHeader() && ctx.mailIds.length && Date.now() - (ctx.mailSince ?? Date.now()) > READ_WAIT_MS ? 'Drag this' : undefined),
     done: (snap, ctx) => {
-      const item = snap.items.find((it) => it.id === ctx.secondItemId);
-      return !item || Boolean(item.completedAt) || Boolean(item.waitingSince) || Boolean(item.deletedAt);
+      if (snap.filings.some((filing) => ctx.mailIds.includes(filing.itemId))) return true;
+      // No mail after half a minute: the end says how it arrives, rather than holding the tour.
+      if (!ctx.mailIds.length && Date.now() - ctx.since > 30_000) {
+        ctx.noMail = true;
+        return true;
+      }
+      return false;
     },
   },
   {
     at: () => null,
     title: 'That’s Cockpit', icon: '🎉',
-    body: () =>
-      'You capture in your own words, Cockpit reads and files it, you finish it.\n\nConnect Gmail or Outlook from the circle at the top right, and the mail you flag lands here, read the same way. Short tours for whiteboards, boards, merging and splitting are under ?.',
+    body: (ctx) =>
+      `You write things down in your own words, and your mail comes in by itself. Cockpit reads both and puts each one where it belongs. When something is handled, point at its row and press ✓.${
+        ctx.skipMail || ctx.noMail
+          ? '\n\nYour mail isn’t in yet. Connect it from the circle at the top right, then star or label a mail and it lands here.'
+          : ''
+      }\n\nI’ll take away the notes you practised with. Press ? at the bottom right to walk this again.`,
   },
 ];
+
+function settingsOpen() {
+  return document.querySelector('nav[aria-label="Settings"]') !== null;
+}
+
+/** The Inbox's first group of mail Cockpit proposes for one Panel ("→ Dashboard ▸ Home · 2"). */
+function groupHeader(): string | null {
+  const header = [...document.querySelectorAll('.well-inbox li > h4')].find((h) => h.textContent?.trim().startsWith('→'));
+  return header ? 'group:' : null;
+}
+
+function inInbox(id: string) {
+  return document.querySelector(`.well-inbox ${rowOf(id)}`) !== null;
+}
 
 const MERGE: Step[] = [
   {
@@ -238,6 +307,8 @@ const MERGE: Step[] = [
 export function find(selector: string | null): Element | null {
   if (!selector) return null;
   if (selector.startsWith('form:')) return formShowing(selector.slice(5));
+  if (selector === 'group:')
+    return [...document.querySelectorAll('.well-inbox li > h4')].find((h) => h.textContent?.trim().startsWith('→')) ?? null;
   if (selector.startsWith('text:')) {
     const label = selector.slice(5);
     return [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) ?? null;
@@ -270,15 +341,44 @@ const fresh = (): Ctx => ({
   practice: [],
   since: Date.now(),
   readTimedOut: false,
+  otherPanelName: 'Panel 1',
+  mailIds: [],
+  mailSince: null,
+  settingsSeen: false,
+  skipMail: false,
 });
 
-export function Tour({ workspaceId, account }: { workspaceId: string; account: string }) {
+export function Tour({
+  workspaceId,
+  account,
+  openConnections,
+}: {
+  workspaceId: string;
+  account: string;
+  openConnections: () => void;
+}) {
   const { data } = useSnapshot(workspaceId);
   const send = useSendCommand();
+  // Where the tour is survives leaving the page: connecting mail goes to Google's or Microsoft's sign-in and back.
+  const saveKey = `poc-tour-state:${account}`;
+  const saved = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem(saveKey);
+      if (!raw) return null;
+      const s = JSON.parse(raw) as { tour: 'core' | 'merge'; index: number; ctx: Ctx & { baseItems: string[]; basePanels: string[] } };
+      return {
+        tour: s.tour,
+        index: s.index,
+        ctx: { ...fresh(), ...s.ctx, baseItems: new Set(s.ctx.baseItems), basePanels: new Set(s.ctx.basePanels), since: Date.now() } as Ctx,
+      };
+    } catch {
+      return null;
+    }
+  }, [saveKey]);
   const [tour, setTour] = useState<'core' | 'merge' | null>(() =>
-    localStorage.getItem(`poc-tour-core:${account}`) ? null : 'core',
+    saved ? saved.tour : localStorage.getItem(`poc-tour-core:${account}`) ? null : 'core',
   );
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(saved?.index ?? 0);
   const [menu, setMenu] = useState(false);
   const [, setTick] = useState(0);
   const [celebrate, setCelebrate] = useState(false);
@@ -296,7 +396,18 @@ export function Tour({ workspaceId, account }: { workspaceId: string; account: s
     };
   }, []);
   const advancing = useRef(false);
-  const ctx = useRef<Ctx>(fresh());
+  const ctx = useRef<Ctx>(saved?.ctx ?? fresh());
+  useEffect(() => {
+    if (!tour) {
+      sessionStorage.removeItem(saveKey);
+      return;
+    }
+    const c = ctx.current;
+    sessionStorage.setItem(
+      saveKey,
+      JSON.stringify({ tour, index, ctx: { ...c, baseItems: [...c.baseItems], basePanels: [...c.basePanels] } }),
+    );
+  });
   const steps = tour === 'merge' ? MERGE : CORE;
   const step = tour ? steps[index] : null;
 
@@ -366,7 +477,26 @@ export function Tour({ workspaceId, account }: { workspaceId: string; account: s
       c.newPanelId ??= panel.id;
       if (panel.id === c.newPanelId) c.panelName = panel.name;
     }
-    const made = data.items.filter((item) => !c.baseItems.has(item.id) && !c.practice.includes(item.id));
+    const other = data.panels.find((p) => p.kind === 'items' && p.id !== c.newPanelId && p.name !== 'Getting started');
+    if (other) c.otherPanelName = other.name;
+    // Mail is not a note the person wrote: it is told apart by where it came from.
+    const isNew = (item: ItemOf) => !c.baseItems.has(item.id) && !c.practice.includes(item.id);
+    for (const item of data.items) {
+      if (isNew(item) && item.source !== 'internal' && !c.mailIds.includes(item.id)) {
+        c.mailIds.push(item.id);
+        c.mailSince ??= Date.now();
+      }
+    }
+    if (settingsOpen()) c.settingsSeen = true;
+    if (step.skip?.(c) && !advancing.current) {
+      advancing.current = true;
+      window.setTimeout(() => {
+        advancing.current = false;
+        setIndex((i) => i + 1);
+      }, 0);
+      return;
+    }
+    const made = data.items.filter((item) => isNew(item) && item.source === 'internal');
     const first = made.find((item) => item.id !== c.secondItemId);
     if (first && !c.newItemId) {
       c.newItemId = first.id;
@@ -403,7 +533,11 @@ export function Tour({ workspaceId, account }: { workspaceId: string; account: s
 
   const end = () => {
     if (tour === 'core') localStorage.setItem(`poc-tour-core:${account}`, 'done');
-    if (tour === 'merge') {
+    // The core tour's notes were practice too: they go at the end or on Skip, with their Undo.
+    if (tour === 'core') {
+      ctx.current.practice = [ctx.current.newItemId, ctx.current.secondItemId].filter((id): id is string => Boolean(id));
+    }
+    {
       for (const itemId of ctx.current.practice) {
         if (data?.items.some((item) => item.id === itemId)) {
           void send({
@@ -519,7 +653,6 @@ export function Tour({ workspaceId, account }: { workspaceId: string; account: s
         <div className="fixed bottom-16 right-4 z-floating min-w-56 rounded-md border border-shade/10 bg-surface p-1 text-sm text-ink shadow-lg">
           {[
             ['core', 'Getting started · 2 min'],
-            ['merge', 'Merge two items · 1 min'],
           ].map(([id, label]) => (
             <button
               key={id}
@@ -653,6 +786,27 @@ export function Tour({ workspaceId, account }: { workspaceId: string; account: s
               <button type="button" className="text-xs text-ink-soft hover:underline" onClick={end}>
                 {index === steps.length - 1 ? '' : 'Skip tour'}
               </button>
+              {step.cta && !celebrate && (
+                <span className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    className="text-sm text-ink-soft hover:underline"
+                    onClick={() => {
+                      ctx.current.skipMail = true;
+                      setTick((t) => t + 1);
+                    }}
+                  >
+                    Not now
+                  </button>
+                  <button
+                    type="button"
+                    className={`rounded-lg bg-accent font-semibold text-white shadow-md hover:bg-accent-hover ${centred ? 'px-5 py-2 text-[15px]' : 'px-4 py-1.5'}`}
+                    onClick={openConnections}
+                  >
+                    {step.cta}
+                  </button>
+                </span>
+              )}
               {!step.done && (
                 <button
                   type="button"

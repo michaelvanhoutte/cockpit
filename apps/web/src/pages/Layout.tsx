@@ -1288,7 +1288,7 @@ function TheShell() {
       />
 
       <GoOnlineOffer />
-      {params.workspaceId && roomForTheInbox && me && <Tour key={`${me.user.id}:${params.workspaceId}`} account={me.user.id} workspaceId={params.workspaceId} />}
+      {params.workspaceId && roomForTheInbox && me && <Tour key={`${me.user.id}:${params.workspaceId}`} account={me.user.id} workspaceId={params.workspaceId} openConnections={() => openSettings('connections')} />}
       {!roomForTheInbox && me && <PhoneTour key={me.user.id} account={me.user.id} workspaceId={params.workspaceId} openConnections={() => openSettings('connections')} />}
 
       <DeleteQuestion
