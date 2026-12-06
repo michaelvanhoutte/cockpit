@@ -34,6 +34,7 @@ import { useWhiteboardQuestion } from '../whiteboardQuestion';
 import { StageQuestionHost } from '../components/StageQuestionHost';
 import { DashboardBar } from '../components/DashboardBar';
 import { Tour } from '../components/Tour';
+import { PhoneTour } from '../components/PhoneTour';
 import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
 import { goOnline, workOffline } from '../opening';
 import { useEndingTheSelection } from '../selection';
@@ -1239,7 +1240,8 @@ function TheShell() {
             guest={me?.user.id === GUEST_USER_ID}
             connection={settingsConnection}
             onConnectionShown={() => setSettingsConnection(undefined)}
-            onlyAppearance={!roomForTheInbox}
+            // POC (throwaway): every section on a phone too, so mail can be connected from the first device someone has.
+            onlyAppearance={false}
             onClose={() => setManaging(null)}
             returnFocusTo={profileControl.current}
           />
@@ -1287,6 +1289,7 @@ function TheShell() {
 
       <GoOnlineOffer />
       {params.workspaceId && roomForTheInbox && <Tour key={params.workspaceId} workspaceId={params.workspaceId} />}
+      {!roomForTheInbox && <PhoneTour workspaceId={params.workspaceId} openConnections={() => openSettings('connections')} />}
 
       <DeleteQuestion
         question={whatSigningOutLoses(unsent, untranscribed)}

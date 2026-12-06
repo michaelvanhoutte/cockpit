@@ -5,7 +5,7 @@ import { useSnapshot } from '../api/useSnapshot';
 import { useSendCommand } from '../api/queries';
 import { forgetWhatJustHappened } from '../undo';
 
-type Snap = NonNullable<ReturnType<typeof useSnapshot>['data']>;
+export type Snap = NonNullable<ReturnType<typeof useSnapshot>['data']>;
 type ItemOf = Snap['items'][number];
 
 interface Step {
@@ -41,7 +41,7 @@ interface Ctx {
   seen?: boolean;
 }
 
-const READ_WAIT_MS = 20_000;
+export const READ_WAIT_MS = 20_000;
 
 /** The strip at the foot of the screen where Cockpit shows its Undo bar, which a bubble keeps clear of. */
 const UNDO_BAR = 80;
@@ -66,7 +66,7 @@ function formShowing(title: string): Element | null {
   );
 }
 
-function inbox(snap: Snap) {
+export function inbox(snap: Snap) {
   return itemsInTheInbox(snap.items, filingsThatFile(snap.filings, snap.panels), snap.children);
 }
 
@@ -74,14 +74,14 @@ function closeCapture() {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 }
 
-function rowOf(id: string | null) {
+export function rowOf(id: string | null) {
   return id ? `li[data-item-row][data-item-id="${id}"]` : null;
 }
 
 const PRIORITY: Record<string, string> = { high: 'High', low: 'Low', medium: 'Medium' };
 
 /** What Cockpit's reading made of a note, in words. */
-function whatItRead(item: ItemOf | undefined): string {
+export function whatItRead(item: ItemOf | undefined): string {
   if (!item) return '';
   const lines = [`Title: “${item.title}”`];
   if (item.nextAction) lines.push(`Next action: “${item.nextAction}”`);
@@ -233,7 +233,7 @@ const MERGE: Step[] = [
   },
 ];
 
-function find(selector: string | null): Element | null {
+export function find(selector: string | null): Element | null {
   if (!selector) return null;
   if (selector.startsWith('form:')) return formShowing(selector.slice(5));
   if (selector.startsWith('text:')) {
@@ -243,7 +243,7 @@ function find(selector: string | null): Element | null {
   return document.querySelector(selector);
 }
 
-function useRect(selector: string | null) {
+export function useRect(selector: string | null) {
   const [rect, setRect] = useState<DOMRect | null>(null);
   useEffect(() => {
     if (!selector) {
@@ -644,7 +644,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
  * The tour's mark on something a step has you touch: dashed and inside its edges, so two neighbouring rows stay two
  * marks and it never reads as Cockpit's own solid drop ring. Its label sits to its right, off the rows around it.
  */
-function Ring({ rect, label }: { rect: DOMRect; label?: string | undefined }) {
+export function Ring({ rect, label }: { rect: DOMRect; label?: string | undefined }) {
   return (
     <div
       aria-hidden
