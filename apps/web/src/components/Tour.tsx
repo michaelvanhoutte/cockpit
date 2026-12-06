@@ -109,7 +109,7 @@ const CORE: Step[] = [
     at: () => null,
     title: 'Welcome to Cockpit', icon: '👋',
     body: () =>
-      'A reply you owe is in your mail. Something you promised is in a chat. An idea is only in your head. Nothing shows them together, so something slips.\n\nCockpit puts them in one list and sorts each one for you. Let’s try it with one thing on your mind, then your mail: three minutes.',
+      'A reply you owe is in your mail. Something you promised is in a chat. An idea is only in your head. Nothing shows them together, so something slips.\n\nCockpit puts them in one list and sorts each one for you. Let’s try it with a practice note, then your mail: three minutes.',
   },
   {
     at: () => 'text:+ Panel',
