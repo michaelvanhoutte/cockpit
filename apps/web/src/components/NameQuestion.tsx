@@ -41,6 +41,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 export function NameQuestion({
   question,
   explains,
+  picture,
   alsoAsks,
   fieldLabel,
   placeholder,
@@ -61,6 +62,8 @@ export function NameQuestion({
    * renaming something you have already made needs.
    */
   explains?: string;
+  /** POC: a picture of what it is, drawn above `explains`. */
+  picture?: React.ReactNode;
   /**
    * Anything else the same question has to settle, drawn under the field. A new
    * panel needs what it holds decided here, because that is settled when the
@@ -111,6 +114,7 @@ export function NameQuestion({
           className="fixed z-floating left-1/2 top-[calc(1rem_+_var(--edge-top))] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-shade/10 bg-surface p-5 shadow-lg md:top-1/2 md:-translate-y-1/2"
         >
           <Dialog.Title className="text-base font-semibold">{question}</Dialog.Title>
+          {picture}
           {describes && (
             <Dialog.Description className="pt-2 text-sm text-ink-soft">
               {explains}

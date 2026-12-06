@@ -32,12 +32,8 @@ import { DeleteQuestion } from './DeleteQuestion';
 import { RowMenu, SurfaceMenu, opensOnPress, type MenuEntry } from './Menu';
 import { NameQuestion } from './NameQuestion';
 import { RowForm } from './RowForm';
-import {
-  WHAT_A_DASHBOARD_IS,
-  WHAT_A_PANEL_HOLDS,
-  WHAT_A_PANEL_IS,
-  WHAT_A_SECTION_IS,
-} from '../whatThingsAre';
+import { WHAT_A_PANEL_HOLDS, WHAT_A_SECTION_IS } from '../whatThingsAre';
+import { ThreeLevels, WHEN_TO_MAKE_ONE } from './ThreeLevels';
 import { rowsToSave, withSectionAdded } from '../panels/arrangement';
 import { boardRowsOf } from '../panels/boardRows';
 
@@ -824,7 +820,8 @@ function AddDashboard({
       <NameQuestion
         open={naming}
         question="What is the new dashboard called?"
-        explains={WHAT_A_DASHBOARD_IS}
+        picture={<ThreeLevels level="dashboard" />}
+        explains={WHEN_TO_MAKE_ONE.dashboard}
         fieldLabel="Name of the new dashboard"
         placeholder="Project Falcon, Research, Today…"
         submitLabel="Add"
@@ -951,7 +948,8 @@ function AddPanel({
       <NameQuestion
         open={naming !== null}
         question={section ? 'What is the new section called?' : 'What is the new panel called?'}
-        explains={section ? WHAT_A_SECTION_IS : WHAT_A_PANEL_IS}
+        picture={section ? undefined : <ThreeLevels level="panel" />}
+        explains={section ? WHAT_A_SECTION_IS : WHEN_TO_MAKE_ONE.panel}
         alsoAsks={<WhatItHolds kind={kind} onKindChange={setKind} />}
         fieldLabel={section ? 'Title of the new section' : 'Name of the new panel'}
         placeholder="One-on-ones, Waiting on…"

@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { uuidv7 } from '@cockpit/shared';
 import { useSendCommand, whyNotDone as whyNot } from '../api/queries';
 import { useUndo } from '../undo';
-import { WHAT_A_WORKSPACE_IS } from '../whatThingsAre';
+import { ThreeLevels, WHEN_TO_MAKE_ONE } from './ThreeLevels';
 import { NameQuestion } from './NameQuestion';
 
 /**
@@ -105,7 +105,8 @@ export function AddWorkspace({ openWorkspaceId }: { openWorkspaceId: string | nu
       <NameQuestion
         open={naming !== null}
         question="What is the new workspace called?"
-        explains={WHAT_A_WORKSPACE_IS}
+        picture={<ThreeLevels level="workspace" />}
+        explains={WHEN_TO_MAKE_ONE.workspace}
         fieldLabel="Name of the new workspace"
         placeholder="Work, Personal, a customer…"
         submitLabel="Add"
