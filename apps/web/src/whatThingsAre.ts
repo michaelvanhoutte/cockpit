@@ -42,14 +42,14 @@ export const NOTHING_FILED_HERE = 'Nothing filed here yet.';
  * Note" (issue 194).
  */
 export const WHAT_A_PANEL_HOLDS = [
-  { kind: 'items' as const, label: 'Items', says: 'Holds whatever you file into it.' },
-  { kind: 'filter' as const, label: 'Filter', says: 'Gathers what matches a rule.' },
+  { kind: 'items' as const, label: 'Items', says: 'Whatever you file into it, such as everything for your one-on-ones.' },
+  { kind: 'filter' as const, label: 'Filter', says: 'Everything due this week, from every Panel.' },
   // Cards, boxes and lines, drawn on the Dashboard as a picture and opened to draw ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917).
-  { kind: 'whiteboard' as const, label: 'Whiteboard', says: 'Cards and boxes you open to draw.' },
+  { kind: 'whiteboard' as const, label: 'Whiteboard', says: 'Cards and boxes you draw on, such as how a launch fits together.' },
   // Not a Panel at all, but a titled row of the board ("Add, rename and delete
   // a titled Section on a Dashboard", issue 896), offered where a Panel is
   // added because that is where a board's structure is added.
-  { kind: 'section' as const, label: 'Section', says: 'A title across the board.' },
+  { kind: 'section' as const, label: 'Section', says: 'A title across the board, such as This week, over the Panels under it.' },
 ];
 
 /** What a Section is, said in the question that names one. */

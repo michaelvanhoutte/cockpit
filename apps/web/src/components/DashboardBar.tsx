@@ -25,6 +25,7 @@ import { useRoomForTheInbox } from '../roomForTheInbox';
 import { keepingTheOpenItem } from '../itemForm';
 import { useTabDrag } from '../tabDrag';
 import { useUndo } from '../undo';
+import { PanelKindPicture } from './PanelKindPicture';
 import { KeptOnTheWhiteboard } from '../whiteboardQuestion';
 import { dashboardToSwitchTo } from '../switchWhileDragging';
 import { FunnelGlyph } from './DashboardFilterBar';
@@ -952,6 +953,7 @@ function AddPanel({
         open={naming !== null}
         question={section ? 'What is the new section called?' : 'What is the new panel called?'}
         explains={section ? WHAT_A_SECTION_IS : WHAT_A_PANEL_IS}
+        wide
         alsoAsks={<WhatItHolds kind={kind} onKindChange={setKind} />}
         fieldLabel={section ? 'Title of the new section' : 'Name of the new panel'}
         placeholder="One-on-ones, Waiting on…"
@@ -996,11 +998,11 @@ function WhatItHolds({
       <legend className="mb-2 block text-xs font-semibold uppercase tracking-wide text-ink-faint">
         What it holds
       </legend>
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
         {WHAT_A_PANEL_HOLDS.map((choice) => (
           <label
             key={choice.kind}
-            className={`min-w-[7.5rem] flex-1 cursor-pointer rounded-md border px-3 py-2 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
+            className={`flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm md:flex-col md:items-stretch md:gap-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
               kind === choice.kind
                 ? 'border-accent bg-accent-tint text-accent-deep'
                 : 'border-shade/10 hover:bg-accent-tint/50'
@@ -1014,8 +1016,11 @@ function WhatItHolds({
               checked={kind === choice.kind}
               onChange={() => onKindChange(choice.kind)}
             />
-            <span className="block font-medium">{choice.label}</span>
-            <span className="block pt-0.5 text-xs text-ink-soft">{choice.says}</span>
+            <PanelKindPicture kind={choice.kind} className="h-auto w-20 shrink-0 md:w-full" />
+            <span className="min-w-0">
+              <span className="block font-medium">{choice.label}</span>
+              <span className="block pt-0.5 text-xs text-ink-soft">{choice.says}</span>
+            </span>
           </label>
         ))}
       </div>
