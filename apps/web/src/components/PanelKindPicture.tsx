@@ -1,7 +1,7 @@
 /**
  * A small picture of what each kind of Panel looks like once it is filled,
- * drawn in the + Panel window beside the kind's name and example ("Getting
- * started: a picture and an example for each kind of Panel", issue 2191).
+ * drawn in the + Panel window beside the kind's name and example ("Getting started: the + Panel window's one-line descriptions do not show what each kind of Panel is for…",
+ * issue 2191).
  *
  * **Drawn from the design system's names, never a colour of its own** (`One
  * token set`): fills and strokes are Tailwind classes over `styles.css`'s
@@ -71,7 +71,7 @@ export function PanelKindPicture({ kind, className }: { kind: PictureKind; class
 
       {kind === 'section' && (
         <>
-          <rect x="4" y="6" width="88" height="14" rx="2" className="fill-accent-tint" />
+          <rect x="4" y="6" width="88" height="14" rx="2" className="fill-accent-tint stroke-accent" />
           <rect x="4" y="18" width="88" height="3" className="fill-accent-deep" />
           <rect x="12" y="11" width="30" height="4" rx="2" className={HEADING} />
           <rect x="4" y="28" width="42" height="30" rx="4" className={FRAME} strokeDasharray="2 2" />

@@ -3028,7 +3028,7 @@ test.describe('Panels', () => {
 
 /**
  * F3: the + Panel window shows each kind of Panel with its picture and example
- * ("Getting started: a picture and an example for each kind of Panel", issue
+ * ("Getting started: the + Panel window's one-line descriptions do not show what each kind of Panel is for…", issue
  * 2191). What it shows is apps/web/tests/unit/components/DashboardBar.test.tsx;
  * that it fits the screen is a claim about where boxes land, which only a
  * browser answers. Run under both the desk and the phone project.

@@ -1253,7 +1253,7 @@ describe('Panels', () => {
       expect(screen.getAllByRole('radio').map((choice) => (choice as HTMLInputElement).value)).toEqual(['items', 'filter', 'whiteboard', 'section']);
     });
 
-    // "Getting started: a picture and an example for each kind of Panel" (issue 2191).
+    // "Getting started: the + Panel window's one-line descriptions do not show what each kind of Panel is for…" (issue 2191).
     it('shows each kind with a picture of it and one example, in that order', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
