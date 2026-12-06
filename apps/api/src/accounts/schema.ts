@@ -2152,7 +2152,7 @@ export const accountFollowUps = sqliteTable(
  * the core tour or a hint's own name, never changed once written, so the first
  * settle stands. No row is an unsettled guide. Read whole by account through
  * the primary key with every Workspace snapshot, and bounded by the fixed list
- * of guides. `how` is `existing` only where the one-time change
+ * of guides (`GUIDE_NAMES`, the only names *settle a guide* takes). `how` is `existing` only where the one-time change
  * `0145-guides-settled-for-existing` found an account somebody had used.
  */
 export const accountGuides = sqliteTable(

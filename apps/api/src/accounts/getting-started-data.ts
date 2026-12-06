@@ -1,11 +1,13 @@
 /**
- * What an account nobody has used arrives with to explain Cockpit ("Guide a new
- * account through Cockpit from a Getting started panel, instead of asking it to
- * name a workspace", issue 767): a Panel of steps, each an ordinary Task, and
- * one Task in the Inbox. `gettingStarted` in changes.ts turns this into rows,
- * and `guidesSettledForExisting` there reads it to recognise a guide nobody
- * touched, which it marks deleted so the tour replaces it ("Getting started:
- * nothing remembers which tours an account has finished…", issue 2190).
+ * The written guide an account nobody had used was given to explain Cockpit
+ * ("Guide a new account through Cockpit from a Getting started panel, instead
+ * of asking it to name a workspace", issue 767): a Panel of steps, each an
+ * ordinary Task, and one Task in the Inbox. `gettingStarted` in changes.ts
+ * turns this into rows, and `guidesSettledForExisting` there reads it to
+ * recognise a guide nobody touched, which it marks deleted so the tour replaces
+ * it ("Getting started: nothing remembers which tours an account has
+ * finished…", issue 2190). So an account made today holds the guide only
+ * inside its first bring-up, already deleted when anybody sees it.
  *
  * **Data, not schema**, for the reason guest-seed-data.ts gives: what a
  * reviewer checks here is the words, so the words are what is on the page.
@@ -14,9 +16,11 @@
  * drawn as Markdown, so the bold, the lists and the code span reach the person
  * as formatting.
  *
- * **Edited here reaches only accounts made afterwards.** An account's steps are
- * its own Tasks from the moment they are written, and this change never runs
- * twice, so rewording a step changes nothing anybody already holds.
+ * **Leave these words as they are.** No account sees them any more: one made
+ * today has them marked deleted in the same bring-up, and one that kept its
+ * guide holds its own Tasks. `guidesSettledForExisting` recognises an untouched
+ * guide by them, so rewording one reads an account opened and never used as
+ * used, unless the old words move to `EARLIER_STEPS` or `EARLIER_INBOX_TASKS`.
  */
 
 /** One Task of the guide: its title, and its description as Markdown. */
@@ -129,7 +133,7 @@ export interface EarlierStep extends GuideTask {
  * untouched account holding them is read as used and keeps its guide.
  */
 export const EARLIER_STEPS: readonly EarlierStep[] = [
-  // As first written (pull request 777); "Panels of text" removed (issue 1940) replaced it.
+  // As first written ("Give a new account a Getting started panel and an Inbox item that explain Cockpit", pull request 777); "Panels of text" removed (issue 1940) replaced it.
   {
     position: 1,
     title: 'See how Cockpit is organised',

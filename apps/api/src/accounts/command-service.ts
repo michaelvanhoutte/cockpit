@@ -3921,14 +3921,19 @@ export function runCommand<N extends CommandName>(
       if (tenantId === GUEST_ACCOUNT_NAME) throw new GuideRefusedError();
       // Every Workspace's snapshot carries the account's guides, so every one is announced as changed.
       everyWorkspaceSees(commandRow);
-      db.transaction((tx) => {
+      const settled = db.transaction((tx) => {
         // The first settle stands: a second, from a replay or another tab, writes nothing and is still accepted.
-        tx.insert(accountGuides)
+        const written = tx
+          .insert(accountGuides)
           .values({ tenantId, name: cmd.name, how: cmd.how, settledAt: cmd.issuedAt })
           .onConflictDoNothing({ target: [accountGuides.tenantId, accountGuides.name] })
-          .run();
+          .returning({ name: accountGuides.name })
+          .all();
         tx.insert(commands).values(commandRow).run();
+        return written.length > 0;
       });
+      // Answered as not applied, so a tab whose settle lost to an earlier one can tell.
+      if (!settled) applied = false;
       break;
     }
     case 'set_reply_days': {

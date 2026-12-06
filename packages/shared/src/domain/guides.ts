@@ -3,12 +3,12 @@ import { z } from 'zod';
 /**
  * A guide is a tour or a one-time hint Cockpit shows an account once ("Getting
  * started: nothing remembers which tours an account has finished…", issue
- * 2190, a child of issue 2189). The account remembers each guide it has
+ * 2190). The account remembers each guide it has
  * settled, and a settled guide never starts by itself again, on any device.
  * An unsettled guide has no row at all.
  */
 
-/** The core tour: one guide for the computer tour and the phone's first run (decision 5 of issue 2189). */
+/** The core tour: one guide for the computer tour and the phone's first run, so nobody is walked through capture and mail twice. */
 export const CORE_GUIDE = 'core';
 
 /**
@@ -25,12 +25,14 @@ export const SETTLED_BY_A_PERSON = ['finished', 'skipped', 'seen'] as const;
 export const settledByAPersonSchema = z.enum(SETTLED_BY_A_PERSON);
 
 /**
- * How long a guide's name may be. Names are the app's own (`core`, a hint's
- * name), never typed by a person, so this only bounds what a request can make
- * the store hold.
+ * Every guide there is, which *settle a guide* takes and nothing else, so an
+ * account holds at most one row per name here. A hint adds its name to this
+ * list in the change that shows it. The snapshot reads names as plain text,
+ * so a name later taken off this list still reads.
  */
-export const GUIDE_NAME_LENGTH = 64;
-export const guideNameSchema = z.string().min(1).max(GUIDE_NAME_LENGTH);
+export const GUIDE_NAMES = [CORE_GUIDE] as const;
+export const guideNameSchema = z.enum(GUIDE_NAMES);
+export type GuideName = z.infer<typeof guideNameSchema>;
 
 /** One guide the account has settled, as the Workspace snapshot carries it. */
 export const settledGuideSchema = z.object({

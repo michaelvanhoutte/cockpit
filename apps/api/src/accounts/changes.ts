@@ -3501,7 +3501,7 @@ const AGENT_RUNS_START_STARTED: Change = {
 
 /**
  * The guides an account has settled ("Getting started: nothing remembers which
- * tours an account has finished…", issue 2190, a child of issue 2189): the
+ * tours an account has finished…", issue 2190): the
  * `account_guides` table, keyed by account and guide, which the Workspace
  * snapshot reads whole by account and *settle a guide* writes one row of.
  * `schema.ts` says what each column carries. Expand only.
@@ -7485,7 +7485,9 @@ function firstWorkspace(accountId: string): Change {
  * account a Getting started panel and an Inbox item that explain Cockpit",
  * issue 769): a Panel called *Getting started* on *Dashboard 1*, before
  * *Panel 1*, holding the steps of getting-started-data.ts as open Tasks in
- * order, and one Task in the Inbox. The words are in that file.
+ * order, and one Task in the Inbox. The words are in that file. Since
+ * `0145-guides-settled-for-existing`, an account made later holds the guide
+ * only inside its first bring-up, marked deleted before anybody sees it.
  *
  * **Guarded on the account being exactly as `0015-first-workspace` made it**:
  * the store's only Workspace, Dashboard and Panel are *Workspace 1*,
@@ -7633,7 +7635,8 @@ const GUIDE_DATED_BEFORE_MS = 60 * 60 * 1000;
 
 /**
  * Who counts as new, decided once ("Getting started: nothing remembers which
- * tours an account has finished…", issue 2190; decision 3 of issue 2189). An
+ * tours an account has finished…", issue 2190), here rather than by editing
+ * `0056`, since a shipped change is never edited. An
  * account nobody has used has the written guide of `0056-getting-started`
  * marked deleted, its Panel and Tasks and the Inbox Task, the way deleting
  * them by hand marks them, and gets no row in `account_guides`, so the tour
@@ -7742,6 +7745,17 @@ function guidesSettledForExisting(accountId: string): Change {
 
   return {
     name,
+    // 1 where the account is read as unused and its guide is marked deleted, so a deploy's log says how many were.
+    // Every account made after the release logs it too, having been given the guide inside its own bring-up.
+    reports: {
+      message: 'marked the written Getting started guide deleted in an account nobody has used, so the tour starts there',
+      counts: {
+        guideMarkedDeleted: {
+          sql: `${seeded.sql} SELECT CASE WHEN (${unused.sql}) THEN 1 ELSE 0 END AS n`,
+          params: [...seeded.params, ...unused.params],
+        },
+      },
+    },
     statements: [
       {
         sql: `${seeded.sql}

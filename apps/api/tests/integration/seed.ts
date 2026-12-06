@@ -45,11 +45,12 @@ export const WORKSPACE_ID = 'ws-1';
 export const DASHBOARD_ID = `${WORKSPACE_ID}-dashboard-1`;
 
 /**
- * The titles of the Tasks every account nobody has used arrives with: the
- * steps on *Getting started* and the one in the Inbox (src/accounts/changes.ts,
- * `0056-getting-started`). Every account a case signs into is new, so it holds
- * them; a case about what *it* wrote leaves them out with `besidesTheGuide` or
- * `NOT_THE_GUIDE` rather than counting them as its own.
+ * The titles of the written guide's Tasks: the steps on *Getting started* and
+ * the one in the Inbox (src/accounts/changes.ts, `0056-getting-started`). Every
+ * account a case signs into is new, so its store holds them, marked deleted by
+ * `0145-guides-settled-for-existing` in the same bring-up; a case reading the
+ * store directly, or about what *it* wrote, leaves them out with
+ * `besidesTheGuide` or `NOT_THE_GUIDE` rather than counting them as its own.
  */
 export const GUIDE_TITLES: ReadonlySet<string> = new Set(
   [...GETTING_STARTED_TASKS, INBOX_TASK].map((task) => task.title),

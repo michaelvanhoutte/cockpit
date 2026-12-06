@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { SELF, applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
-import { ACCOUNT_WIDE, CORE_GUIDE, GUIDE_NAME_LENGTH, type WorkspaceSnapshot } from '@cockpit/shared';
+import { ACCOUNT_WIDE, CORE_GUIDE, type WorkspaceSnapshot } from '@cockpit/shared';
 import { createAccountDb } from '../../../src/accounts/client.js';
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import { settledGuidesQuery } from '../../../src/accounts/repo.js';
@@ -126,6 +126,8 @@ describe('Onboarding', () => {
       const answers = [await settle({ name: CORE_GUIDE, how: 'skipped' }), await settle({ name: CORE_GUIDE, how: 'finished', issuedAt: LATER })];
 
       expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
+      // The second answers that it changed nothing, so the tab that finished can tell its settle lost.
+      expect(await Promise.all(answers.map(async (answer) => ((await answer.json()) as { applied: boolean }).applied))).toEqual([true, false]);
       expect(await guidesOn()).toEqual([{ name: CORE_GUIDE, how: 'skipped', settledAt: AT }]);
     });
 
@@ -133,7 +135,7 @@ describe('Onboarding', () => {
       { situation: 'an unknown way of settling it', body: { name: CORE_GUIDE, how: 'abandoned' } },
       { situation: 'one marked as an existing account’s, which only Cockpit marks', body: { name: CORE_GUIDE, how: 'existing' } },
       { situation: 'an empty name', body: { name: '', how: 'finished' } },
-      { situation: 'a name longer than any guide’s', body: { name: 'g'.repeat(GUIDE_NAME_LENGTH + 1), how: 'finished' } },
+      { situation: 'a name no guide has', body: { name: 'whiteboard', how: 'finished' } },
     ];
 
     it.each(refusals)('refuses $situation, and writes nothing', async ({ body }) => {
@@ -141,13 +143,6 @@ describe('Onboarding', () => {
 
       expect(answer.status).toBe(400);
       expect(await storedFor(ACCOUNT_NAME)).toEqual({ rows: [], logged: 0 });
-    });
-
-    it('takes a name as long as any guide’s may be', async () => {
-      const name = 'g'.repeat(GUIDE_NAME_LENGTH);
-
-      expect((await settle({ name, how: 'seen' })).status).toBe(200);
-      expect(await guidesOn()).toEqual([{ name, how: 'seen', settledAt: AT }]);
     });
   });
 
@@ -170,8 +165,11 @@ describe('Onboarding', () => {
     // The primary key of a table with rowids is kept as its own index, `sqlite_autoindex_account_guides_1`.
     it('reads them through the primary key, never the whole table', async () => {
       await settle({ name: CORE_GUIDE, how: 'finished' });
-      await settle({ name: 'whiteboard', how: 'seen' });
       await storedFor(ACCOUNT_NAME);
+      // A second row, of a hint no release has yet, so the plan is asked of more than one; only the store can hold it.
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec("INSERT INTO account_guides (tenant_id, name, settled_at, how) VALUES (?, 'whiteboard', ?, 'seen')", ACCOUNT_NAME, AT),
+      );
 
       const plan = await runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => {
         const { sql, params } = settledGuidesQuery(createAccountDb(state.storage), ACCOUNT_NAME).toSQL();

@@ -2646,7 +2646,7 @@ export function getItemFormPresentation(db: AccountDb, tenantId: string): ItemFo
 /**
  * Every guide the account has settled ("Getting started: nothing remembers
  * which tours an account has finished…", issue 2190), read through the primary
- * key and bounded by the fixed list of guides. Ordered by name, so two reads of
+ * key and bounded by the fixed list of guides (`GUIDE_NAMES`). Ordered by name, so two reads of
  * the same rows answer the same list.
  */
 export function listSettledGuides(db: AccountDb, tenantId: string): SettledGuide[] {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { SELF, abortAllDurableObjects, applyD1Migrations, env } from 'cloudflare:test';
 import type { SqlStorage } from '@cloudflare/workers-types';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
@@ -140,6 +140,10 @@ beforeEach(async () => {
   await seedRegister();
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('Onboarding', () => {
   describe('an account made today arrives with no written guide, and nothing settled', () => {
     it('shows only Panel 1 and an empty Inbox, and has settled no guide', async () => {
@@ -247,10 +251,16 @@ describe('Onboarding', () => {
 
     it.each(situations)('$situation', async ({ arrange, expected }) => {
       await usedBefore(arrange, SETTLED);
+      const logged = vi.spyOn(console, 'info');
 
       await openTheAccount();
 
       expect(await guideStands()).toEqual(expected);
+      // A deploy's log counts the accounts whose guide was marked deleted, and only those.
+      const lines = logged.mock.calls.map(([line]) => String(line)).filter((line) => line.includes(SETTLED));
+      expect(lines.map((line) => JSON.parse(line).data)).toEqual(
+        expected === deletedAsByHand ? [{ change: SETTLED, guideMarkedDeleted: 1 }] : [],
+      );
     });
 
     it('keeps the written guide of one used before Getting started existed, which never had one', async () => {
