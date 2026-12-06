@@ -57,7 +57,7 @@ import {
 } from './domain/panel.js';
 import { hexColorSchema } from './domain/workspace-themes.js';
 
-/** What a change to the whole account names instead of a workspace: the Item form's presentation, the Follow-ups number, the Email to Cockpit address. */
+/** What a change to the whole account names instead of a workspace: the Item form's presentation, the Follow-ups number, the Email to Cockpit address, the guides it has settled. */
 export const ACCOUNT_WIDE = 'account';
 
 /**

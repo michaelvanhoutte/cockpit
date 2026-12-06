@@ -20,7 +20,9 @@
  * today has them marked deleted in the same bring-up, and one that kept its
  * guide holds its own Tasks. `guidesSettledForExisting` recognises an untouched
  * guide by them, so rewording one reads an account opened and never used as
- * used, unless the old words move to `EARLIER_STEPS` or `EARLIER_INBOX_TASKS`.
+ * used. Nor grow `EARLIER_STEPS` or `EARLIER_INBOX_TASKS`: each wording is two
+ * of the at most 100 values one statement of that change may bind, and every
+ * new account runs it.
  */
 
 /** One Task of the guide: its title, and its description as Markdown. */

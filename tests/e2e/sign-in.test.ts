@@ -114,16 +114,10 @@ test.describe('Sign-in', () => {
       await expect(page.getByText(`Signed in as ${name}`)).toBeVisible();
       await page.keyboard.press('Escape');
 
-      // And it arrives without the written guide, which the tour replaces
-      // ("Getting started: nothing remembers which tours an account has
-      // finished…", issue 2190): Panel 1 alone and an empty Inbox. Which
-      // accounts keep their guide is
+      // And its own account opens, on Panel 1. That it holds nothing else,
+      // no written guide and an empty Inbox, is
       // apps/api/tests/integration/accounts/getting-started.test.ts's.
       await expect(page.getByRole('region', { name: 'Panel 1' })).toBeVisible();
-      await expect(page.getByRole('region', { name: 'Getting started' })).toHaveCount(0);
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
-      await expect(inbox(page)).toBeVisible();
-      await expect(inbox(page).getByRole('listitem')).toHaveCount(0);
     });
   });
 
