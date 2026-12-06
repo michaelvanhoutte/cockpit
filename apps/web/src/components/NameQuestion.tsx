@@ -122,9 +122,9 @@ export function NameQuestion({
           {describes && (
             <Dialog.Description className="pt-2 text-sm text-ink-soft">
               {explains}
-              {showMe.link}
             </Dialog.Description>
           )}
+          {showMe.link}
 
           <form
             onSubmit={(event) => {

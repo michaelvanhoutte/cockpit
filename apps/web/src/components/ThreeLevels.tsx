@@ -183,13 +183,27 @@ function Spotlight({ making, onDone }: { making: Level; onDone: () => void }) {
 /** The *Show me* link and the spotlight it opens; the window hides while it runs. */
 export function useShowMe(making: Level | undefined) {
   const [showing, setShowing] = useState(false);
+  // A button of its own, not a link at the end of a sentence: it is the way to understand what is being made.
   const link = making ? (
     <button
       type="button"
       onClick={() => setShowing(true)}
-      className="pl-1 text-sm text-accent-deep underline-offset-2 hover:underline"
+      className="mt-3 flex w-full items-center gap-3 rounded-md border border-accent/40 bg-accent-tint px-3 py-2.5 text-left hover:border-accent hover:bg-accent/15 focus-visible:outline-2 focus-visible:outline-accent"
     >
-      Show me ›
+      <span
+        aria-hidden="true"
+        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent"
+      >
+        <svg viewBox="0 0 16 16" className="ml-0.5 size-3.5" fill="currentColor">
+          <path d="M4 2.5v11l9-5.5z" />
+        </svg>
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold text-accent-deep">
+          Show me what a {SAYS[making].title.slice(0, -1)} is
+        </span>
+        <span className="block text-xs text-ink-soft">A 20-second look at your own screen</span>
+      </span>
     </button>
   ) : null;
   const spotlight = making && showing ? <Spotlight making={making} onDone={() => setShowing(false)} /> : null;
