@@ -26,7 +26,7 @@ import { A_DESK, A_PHONE, onAScreen } from '../onAScreen';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { setPanelsCollapsed, usePanelsCollapsed } from '../../../src/panelsCollapsed';
 import { DWELL_MS } from '../../../src/switchWhileDragging';
-import { WHAT_A_DASHBOARD_IS, WHAT_A_PANEL_IS } from '../../../src/whatThingsAre';
+import { WHAT_A_DASHBOARD_IS, WHAT_A_PANEL_HOLDS, WHAT_A_PANEL_IS } from '../../../src/whatThingsAre';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import { publishBoardRows, withdrawBoardRows } from '../../../src/panels/boardRows';
 import { NO_DASHBOARD_FILTER } from '@cockpit/shared';
@@ -1251,6 +1251,22 @@ describe('Panels', () => {
       await user.click(await screen.findByRole('button', { name: '+ Panel' }));
 
       expect(screen.getAllByRole('radio').map((choice) => (choice as HTMLInputElement).value)).toEqual(['items', 'filter', 'whiteboard', 'section']);
+    });
+
+    // "Getting started: the + Panel window's one-line descriptions do not show what each kind of Panel is for…" (issue 2191).
+    it('shows each kind with a picture of it and one example, in that order', async () => {
+      const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
+
+      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+
+      const cards = screen.getAllByRole('radio').map((radio) => radio.closest('label')!);
+      expect(cards.map((card) => card.querySelector('svg')?.getAttribute('data-picture'))).toEqual(['items', 'filter', 'whiteboard', 'section']);
+      WHAT_A_PANEL_HOLDS.forEach((choice, at) => {
+        expect(choice.says).not.toBe('');
+        expect(cards[at]).toHaveTextContent(choice.label);
+        expect(cards[at]).toHaveTextContent(choice.says);
+      });
+      expect(new Set(WHAT_A_PANEL_HOLDS.map((choice) => choice.says)).size).toBe(4);
     });
 
     it.each([

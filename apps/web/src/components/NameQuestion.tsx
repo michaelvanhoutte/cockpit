@@ -53,6 +53,7 @@ export function NameQuestion({
   refusal,
   busy = false,
   returnFocusTo,
+  wide = false,
 }: {
   question: string;
   /**
@@ -82,6 +83,12 @@ export function NameQuestion({
   busy?: boolean;
   /** The control it was opened from, which gets the focus back. */
   returnFocusTo?: HTMLElement | null;
+  /**
+   * Wide enough on a desk for what `alsoAsks` draws to sit side by side (the
+   * four kinds of Panel). It is a fixed size either way: on a short screen the
+   * `alsoAsks` part scrolls inside, so the name box and the answer stay on it.
+   */
+  wide?: boolean;
 }) {
   /** One reading of "was this given something to say", for both uses below. */
   const describes = Boolean(explains);
@@ -108,7 +115,9 @@ export function NameQuestion({
           // Near the top of a phone is where the status bar is, so the 16px is
           // measured from below it (styles.css, `--edge-top`). Nothing to
           // allow for at the desktop width, where it is centred anyway.
-          className="fixed z-floating left-1/2 top-[calc(1rem_+_var(--edge-top))] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-shade/10 bg-surface p-5 shadow-lg md:top-1/2 md:-translate-y-1/2"
+          className={`fixed z-floating left-1/2 top-[calc(1rem_+_var(--edge-top))] flex max-h-[calc(100dvh-2rem-var(--edge-top)-var(--edge-bottom))] -translate-x-1/2 flex-col rounded-lg border border-shade/10 bg-surface p-5 shadow-lg md:top-1/2 md:-translate-y-1/2 ${
+            wide ? 'w-[min(52rem,calc(100vw-2rem))]' : 'w-[min(28rem,calc(100vw-2rem))]'
+          }`}
         >
           <Dialog.Title className="text-base font-semibold">{question}</Dialog.Title>
           {describes && (
@@ -122,7 +131,7 @@ export function NameQuestion({
               event.preventDefault();
               if (name.trim()) onSubmit();
             }}
-            className="pt-4"
+            className="flex min-h-0 flex-col pt-4"
           >
             <input
               value={name}
@@ -131,10 +140,10 @@ export function NameQuestion({
               placeholder={placeholder}
               maxLength={60}
               autoFocus
-              className="w-full rounded-md border border-shade/10 bg-surface px-3 py-2 text-base outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
+              className="w-full shrink-0 rounded-md border border-shade/10 bg-surface px-3 py-2 text-base outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
             />
 
-            {alsoAsks}
+            {alsoAsks && <div className="-mx-1 min-h-0 overflow-y-auto px-1 pb-1">{alsoAsks}</div>}
 
             {refusal && (
               <p role="alert" className="pt-3 text-sm text-over-ink">

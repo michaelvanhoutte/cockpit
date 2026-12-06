@@ -3026,6 +3026,49 @@ test.describe('Panels', () => {
 
 });
 
+/**
+ * F3: the + Panel window shows each kind of Panel with its picture and example
+ * ("Getting started: the + Panel window's one-line descriptions do not show what each kind of Panel is for…", issue
+ * 2191). What it shows is apps/web/tests/unit/components/DashboardBar.test.tsx;
+ * that it fits the screen is a claim about where boxes land, which only a
+ * browser answers. Run under both the desk and the phone project.
+ */
+test.describe('Panels', () => {
+  test.describe('the + Panel window fits its four kinds', () => {
+    test('puts them side by side on a desk and stacked on a phone, with the name box and Add on screen', async ({ page, isMobile }) => {
+      await ownDashboard(page, isMobile);
+      await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
+      const dialog = page.getByRole('dialog', { name: 'What is the new panel called?' });
+      const cards = ['Items', 'Filter', 'Whiteboard', 'Section'].map((kind) =>
+        dialog.locator('label').filter({ has: page.getByRole('radio', { name: new RegExp(kind) }) }),
+      );
+      const boxes = await Promise.all(cards.map(async (card) => (await card.boundingBox())!));
+      const view = page.viewportSize()!;
+      const window = (await dialog.boundingBox())!;
+
+      // Inside the screen, whichever it is.
+      expect(window.x).toBeGreaterThanOrEqual(0);
+      expect(window.x + window.width).toBeLessThanOrEqual(view.width);
+      expect(window.y + window.height).toBeLessThanOrEqual(view.height);
+      // The name box and Add are never scrolled out of the window.
+      await expect(page.getByLabel('Name of the new panel')).toBeInViewport();
+      await expect(dialog.getByRole('button', { name: 'Add' })).toBeInViewport();
+
+      if (isMobile) {
+        // Stacked: each below the one before.
+        boxes.slice(1).forEach((box, at) => expect(box.y).toBeGreaterThan(boxes[at]!.y));
+      } else {
+        // Side by side on one line, and all four, with their examples, in view without scrolling.
+        boxes.slice(1).forEach((box, at) => expect(box.x).toBeGreaterThan(boxes[at]!.x));
+        expect(new Set(boxes.map((box) => Math.round(box.y))).size).toBe(1);
+        for (const card of cards) await expect(card).toBeInViewport({ ratio: 1 });
+        expect(await dialog.evaluate((box) => box.scrollHeight <= box.clientHeight + 1)).toBe(true);
+      }
+      await expectNoSidewaysScroll(page);
+    });
+  });
+});
+
 test.describe('Ordering', () => {
   /**
    * "Drag to nest: drag children to reorder them" (issue 1858): the drag exists
