@@ -41,8 +41,6 @@ interface Step {
   skip?: (ctx: Ctx) => boolean;
 }
 
-const KEY = 'poc-phone-tour';
-const STATE = 'poc-phone-tour-state';
 
 const settingsOpen = () => document.querySelector('nav[aria-label="Settings"]') !== null;
 
@@ -121,7 +119,7 @@ const STEPS: Step[] = [
 
 const fresh = (): Ctx => ({ baseItems: [], newItemId: null, mailIds: [], since: Date.now(), readTimedOut: false, settingsSeen: false });
 
-function restore(): { index: number; ctx: Ctx } {
+function restore(STATE: string): { index: number; ctx: Ctx } {
   try {
     const saved = JSON.parse(sessionStorage.getItem(STATE) ?? 'null') as { index: number; ctx: Ctx } | null;
     // Over a fresh one, so a copy saved by an older version still has every field.
@@ -132,7 +130,10 @@ function restore(): { index: number; ctx: Ctx } {
   return { index: 0, ctx: fresh() };
 }
 
-export function PhoneTour({ workspaceId, openConnections }: { workspaceId: string | undefined; openConnections: () => void }) {
+export function PhoneTour({ workspaceId, account, openConnections }: { workspaceId: string | undefined; account: string; openConnections: () => void }) {
+  // Remembered per account, as the real thing would be on the account itself.
+  const KEY = `poc-phone-tour:${account}`;
+  const STATE = `poc-phone-tour-state:${account}`;
   const { data: workspaces } = useWorkspaces();
   const ws = workspaceId ?? workspaces?.workspaces[0]?.id;
   const { data } = useSnapshot(ws ?? '');
@@ -140,7 +141,7 @@ export function PhoneTour({ workspaceId, openConnections }: { workspaceId: strin
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [on, setOn] = useState(() => !localStorage.getItem(KEY));
   // Kept across the trip out to Google or Microsoft, which reloads the page.
-  const start = useRef(restore());
+  const start = useRef(restore(STATE));
   const [index, setIndex] = useState(start.current.index);
   const ctx = useRef<Ctx>(start.current.ctx);
   const [, setTick] = useState(0);

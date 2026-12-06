@@ -270,11 +270,11 @@ const fresh = (): Ctx => ({
   readTimedOut: false,
 });
 
-export function Tour({ workspaceId }: { workspaceId: string }) {
+export function Tour({ workspaceId, account }: { workspaceId: string; account: string }) {
   const { data } = useSnapshot(workspaceId);
   const send = useSendCommand();
   const [tour, setTour] = useState<'core' | 'merge' | null>(() =>
-    localStorage.getItem('poc-tour-core') ? null : 'core',
+    localStorage.getItem(`poc-tour-core:${account}`) ? null : 'core',
   );
   const [index, setIndex] = useState(0);
   const [menu, setMenu] = useState(false);
@@ -400,7 +400,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
   }, [one, other]);
 
   const end = () => {
-    if (tour === 'core') localStorage.setItem('poc-tour-core', 'done');
+    if (tour === 'core') localStorage.setItem(`poc-tour-core:${account}`, 'done');
     if (tour === 'merge') {
       for (const itemId of ctx.current.practice) {
         if (data?.items.some((item) => item.id === itemId)) {

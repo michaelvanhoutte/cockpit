@@ -1288,8 +1288,8 @@ function TheShell() {
       />
 
       <GoOnlineOffer />
-      {params.workspaceId && roomForTheInbox && <Tour key={params.workspaceId} workspaceId={params.workspaceId} />}
-      {!roomForTheInbox && <PhoneTour workspaceId={params.workspaceId} openConnections={() => openSettings('connections')} />}
+      {params.workspaceId && roomForTheInbox && me && <Tour key={`${me.user.id}:${params.workspaceId}`} account={me.user.id} workspaceId={params.workspaceId} />}
+      {!roomForTheInbox && me && <PhoneTour key={me.user.id} account={me.user.id} workspaceId={params.workspaceId} openConnections={() => openSettings('connections')} />}
 
       <DeleteQuestion
         question={whatSigningOutLoses(unsent, untranscribed)}
