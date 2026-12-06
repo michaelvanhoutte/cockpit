@@ -7,11 +7,58 @@ import { LoadFailure } from '../components/LoadFailure';
 import { BoardColumn } from '../components/BoardColumn';
 import { WhateverTheQuestionDoes } from '../components/WhateverTheQuestionDoes';
 import { useRoomForTheInbox } from '../roomForTheInbox';
+import { useFirstTime } from '../pocHints';
 
 /** The board itself, with `@xyflow/react`: the whiteboard's chunk, fetched once a board is opened or drawn. */
 const Whiteboard = lazy(() => import('../whiteboard/Whiteboard'));
 
 const barLink = 'flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5 text-sm text-ink hover:bg-row-hover focus-visible:outline-2 focus-visible:outline-accent';
+
+/**
+ * POC (issue 2195): the first whiteboard an account opens says what it is for
+ * and the three things to try, once, beside the column the rows come from.
+ * Closed by *Got it*; never shown again for this account.
+ */
+function FirstWhiteboard() {
+  const firstTime = useFirstTime('whiteboard');
+  const [open, setOpen] = useState(true);
+  if (!firstTime.fresh || !open) return null;
+  return (
+    <div
+      role="note"
+      aria-label="Your first whiteboard"
+      className="absolute top-3 left-3 z-30 w-[22rem] max-w-[calc(100%-1.5rem)] rounded-lg border border-shade/10 bg-surface p-4 text-sm text-ink shadow-lg"
+    >
+      <div className="text-[15px] font-semibold">A whiteboard is for thinking it through</div>
+      <p className="pt-1 text-ink-soft">Lay your Items out, group them and show how they connect.</p>
+      <ol className="list-decimal space-y-1.5 pt-2.5 pl-5">
+        <li>
+          <b>Drag a row</b> from the column on the left onto the board. It becomes a card, and the Item stays filed where
+          it was.
+        </li>
+        <li>
+          <b>Draw box</b> above, then drag on the board, to group cards.
+        </li>
+        <li>
+          <b>Link two Items</b>: drag from the dot on a card&rsquo;s side to another card. The link shows on every
+          board holding both.
+        </li>
+      </ol>
+      <div className="flex justify-end pt-3">
+        <button
+          type="button"
+          onClick={() => {
+            firstTime.seen();
+            setOpen(false);
+          }}
+          className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover"
+        >
+          Got it
+        </button>
+      </div>
+    </div>
+  );
+}
 
 /**
  * A whiteboard Panel opened to draw ("Whiteboard Panels: the whiteboard is a
@@ -77,7 +124,8 @@ export function WhiteboardPage() {
             <BoardColumn workspaceId={workspaceId} dashboard={dashboard} data={data} />
           </div>
         )}
-        <div className="min-h-0 min-w-0 flex-1">
+        <div className="relative min-h-0 min-w-0 flex-1">
+          {atADesk && <FirstWhiteboard />}
           <WhateverTheQuestionDoes fallback={<p className="text-sm text-ink-faint">The whiteboard could not be drawn. Reload to try again.</p>}>
             <Suspense fallback={<p className="text-sm text-ink-faint">Loading the whiteboard…</p>}>
               <Whiteboard

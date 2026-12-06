@@ -8,7 +8,7 @@ import {
   type SourceAccount,
 } from '@cockpit/shared';
 import { api, refusal } from '../api/client';
-import { snapshotQuery, useCheckConnectionNow, whyNotDone } from '../api/queries';
+import { snapshotQuery, useCheckConnectionNow, useSendCommand, whyNotDone } from '../api/queries';
 import { useChangeConnection, useSourceAccounts } from '../api/sourceAccounts';
 import { checkWaitingNote, type CheckAsked } from '../connectionHistory';
 import type { ConnectOutcome, RefusedBecause } from '../connections';
@@ -295,6 +295,7 @@ export default function ManageConnections({
     enabled: open,
   });
   const { data, error, refetch, isFetching } = useSourceAccounts(workspaceId, open, registry.data?.connectors);
+  const sendCommand = useSendCommand();
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
   /**
    * The card whose connector's question is being asked before Connect leaves
@@ -435,6 +436,18 @@ export default function ManageConnections({
    * rather than a popup nothing else in this app uses.
    */
   const connectRegistered = (connectorId: string, answer?: ConnectAnswer) => {
+    // POC (issue 2195): into a new Workspace, made first and then connected into.
+    if (answer?.newWorkspace) {
+      const newId = uuidv7();
+      void sendCommand({
+        name: 'create_workspace',
+        payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: newId, panelId: uuidv7(), name: answer.newWorkspace },
+      }).then(
+        () => window.location.assign(connectPath(newId, connectorId, answer)),
+        (failure: unknown) => offerToUndo({ what: `“${answer.newWorkspace}” was not added. ${whyNotDone(failure)}` }),
+      );
+      return;
+    }
     window.location.assign(connectPath(workspaceId, connectorId, answer));
   };
   /** What a connected row's connector asks, where it asks anything - and so whether the row offers *Change…*. */
@@ -449,6 +462,8 @@ export default function ManageConnections({
   /** How a connected row's connector speaks of names, where it reports any - which also offers *Change…* (issue 1146). */
   const namesOf = (connectorId: string): ConnectorNames | undefined =>
     registry.data?.connectors.find((connector) => connector.id === connectorId)?.names;
+  /** POC (issue 2195): the mailbox this Workspace already holds, which makes connecting another one ask where it goes. */
+  const mailboxHeld = connected.find((account) => namesOf(account.connectorId) !== undefined);
   /** Whether a connected row's connector asks for your Cockpit alias - which also offers *Change…* (issue 1760). */
   const asksOwnAliasOf = (connectorId: string): boolean =>
     registry.data?.connectors.find((connector) => connector.id === connectorId)?.asksOwnAlias === true;
@@ -832,6 +847,10 @@ export default function ManageConnections({
                 startDueInDays: asking.startDueInDays,
                 asksOwnAlias: asking.asksOwnAlias,
                 startOwnAlias: asking.startOwnAlias,
+                intoWorkspace:
+                  asking.names && mailboxHeld && asking.startAt === undefined && asking.startFilesByName === undefined
+                    ? { name: workspaceName, mailbox: mailboxHeld.displayName }
+                    : undefined,
               }
             : null
         }

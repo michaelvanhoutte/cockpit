@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import type { StageGroup } from '@cockpit/shared';
+import { useFirstTime } from '../pocHints';
 
 /**
  * *How did it end?* ("Endings: closing an Item records nothing about how it
@@ -32,12 +33,23 @@ export interface EndingChoice {
 
 /** The question itself: the endings. */
 export function EndingChoices({ subtitle, groups, onChoose }: EndingChoice) {
+  // POC (issue 2195): said the first time this is asked, then never again.
+  const firstTime = useFirstTime('endings');
+  useEffect(() => {
+    if (firstTime.fresh) firstTime.seen();
+  }, [firstTime]);
   return (
     <>
       <div>
         <div className="text-[15px] font-semibold text-ink">How did it end?</div>
         <div className="mt-0.5 truncate text-xs text-ink-soft">{subtitle}</div>
       </div>
+      {firstTime.fresh && (
+        <p className="rounded-md bg-accent-tint px-2.5 py-2 text-xs text-ink">
+          These are the Panel&rsquo;s endings: kinds of Done, so you can see later how things ended. Add, rename or
+          remove them in the Panel&rsquo;s settings, under Stages.
+        </p>
+      )}
       {groups.map((group) => (
         <div key={group.panel ?? 'endings'} className="flex flex-col gap-1.5">
           {group.panel && (
