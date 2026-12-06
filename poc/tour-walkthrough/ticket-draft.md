@@ -24,7 +24,7 @@ Three layers, each kept where its upkeep is lowest. The POC on branch `poc/tour-
 
 **Help at the moment of choice.**
 - The **+ Panel** window shows each kind (Items, Filter, Whiteboard, Section) with a small picture and a real example, e.g. "Filter: everything due this week, from every Panel".
-- **The first time a Panel becomes a board**, it offers examples to start from instead of questions: *Simple* (To do → Doing → Done), *Hiring* (Applied → Interview → Offer, ending as Hired or Rejected), *Waiting on others*, or empty. On the board, a fixed column says why ("Your steps go between To do and Done") and offers + Add step in place. *Same as* and endings stay out of sight unless the chosen example uses them.
+- **The first time a Panel becomes a board**, it offers examples to start from instead of questions: *Simple* (To do → Doing → Done), *Hiring* (Applied → Interview → Offer, ending as Hired or Rejected), *Waiting on others*, or empty. On the board, a fixed column says why ("Your steps go between To do and Done") and offers + Add step in place. *Same as* and endings stay out of sight unless the chosen example uses them. This picker gets a POC before it is built, to answer one doubt: does picking *Hiring* teach what an ending is without a word of explanation? The + Panel pictures need none, being an existing window.
 - **A second Workspace** is offered when you connect a second mailbox; **a new Dashboard** when one gets crowded.
 
 **One-time hints**: the first whiteboard opened, the first "How did it end?", the first crowded Dashboard. Each shows once per account.
