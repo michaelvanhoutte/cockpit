@@ -88,7 +88,7 @@ test.describe('Sign-in', () => {
      * however concurrently they sign in - is settled at
      * apps/api/tests/integration/http/sign-in.test.ts and not re-proved here.
      */
-    test('lets in a Google account nobody added, into an account of its own that arrives with Getting started', async ({
+    test('lets in a Google account nobody added, into an account of its own that arrives with only Panel 1', async ({
       page,
       isMobile,
     }) => {
@@ -114,25 +114,16 @@ test.describe('Sign-in', () => {
       await expect(page.getByText(`Signed in as ${name}`)).toBeVisible();
       await page.keyboard.press('Escape');
 
-      // And it arrives with its guide ("Give a new account a Getting started
-      // panel and an Inbox item that explain Cockpit", issue 769): Getting
-      // started drawn first - left of Panel 1 at a desk, above it on a phone,
-      // where Panels stand one across - and one Task in the Inbox. What the
-      // account holds, and which accounts are skipped, is
+      // And it arrives without the written guide, which the tour replaces
+      // ("Getting started: nothing remembers which tours an account has
+      // finished…", issue 2190): Panel 1 alone and an empty Inbox. Which
+      // accounts keep their guide is
       // apps/api/tests/integration/accounts/getting-started.test.ts's.
-      const guide = page.getByRole('region', { name: 'Getting started' });
-      const panelOne = page.getByRole('region', { name: 'Panel 1' });
-      await expect(guide.getByRole('listitem')).toHaveCount(9);
-      await expect(panelOne).toBeVisible();
-      const [drawn, beside] = [(await guide.boundingBox())!, (await panelOne.boundingBox())!];
-      if (isMobile) {
-        expect(drawn.y).toBeLessThan(beside.y);
-        await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
-      } else {
-        expect([drawn.x < beside.x, drawn.y]).toEqual([true, beside.y]);
-      }
-      await expect(inbox(page).getByRole('listitem')).toHaveCount(1);
-      await expect(itemRow(page, 'This is your Inbox — start here')).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Panel 1' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Getting started' })).toHaveCount(0);
+      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      await expect(inbox(page)).toBeVisible();
+      await expect(inbox(page).getByRole('listitem')).toHaveCount(0);
     });
   });
 

@@ -20,6 +20,7 @@ import {
   DEFAULT_ITEM_FORM_PRESENTATION,
   itemFormPresentationSchema,
 } from '../domain/item-form-presentation.js';
+import { settledGuideSchema } from '../domain/guides.js';
 import { filingSchema, layoutSchema, panelSchema } from '../domain/panel.js';
 import { childRowSchema } from '../domain/item-children.js';
 import { seriesSchema } from '../domain/series.js';
@@ -162,6 +163,17 @@ export const workspaceSnapshotSchema = z.object({
    * not send it draws no panel until it is read again.
    */
   emailToCockpit: emailToCockpitSchema.nullable().optional(),
+  /**
+   * Every guide the account has settled ("Getting started: nothing remembers
+   * which tours an account has finished…", issue 2190): at most one row per
+   * guide, the same on every Workspace of the account, so a tour finished on
+   * one device starts nowhere else. Account-wide, carried as `followUpDays`
+   * is. **Optional rather than defaulted**, as `emailToCockpit` is: a copy saved
+   * by a release that did not send it knows nothing either way, and must not
+   * read as an account that has settled nothing, which would start a tour on
+   * an account that already had one.
+   */
+  guides: z.array(settledGuideSchema).optional(),
   /**
    * Which of the Items above say the same thing as which ("Flag a captured
    * note that says what another one already said", issue 407) - the pairs

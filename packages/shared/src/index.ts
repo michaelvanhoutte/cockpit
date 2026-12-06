@@ -25,6 +25,7 @@ export * from './domain/combine.js';
 export * from './domain/merged-words.js';
 export * from './domain/split.js';
 export * from './domain/item-form-presentation.js';
+export * from './domain/guides.js';
 export * from './domain/message-link.js';
 export * from './domain/phone-link.js';
 export * from './domain/plain-words.js';

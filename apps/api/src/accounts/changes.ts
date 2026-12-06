@@ -1,4 +1,5 @@
 import {
+  CORE_GUIDE,
   FIRST_DASHBOARD_NAME,
   FIRST_PANEL_NAME,
   FIRST_WORKSPACE_NAME,
@@ -49,6 +50,8 @@ import {
   GETTING_STARTED_PANEL_NAME,
   GETTING_STARTED_TASKS,
   INBOX_TASK,
+  EARLIER_INBOX_TASKS,
+  EARLIER_STEPS,
   type GuideTask,
 } from './getting-started-data.js';
 import { DEAD_STATUS_VALUE } from './schema.js';
@@ -251,6 +254,8 @@ export function accountChanges(accountId: string): readonly Change[] {
     AGENT_RUNS_CONVERSATION,
     CLAUDE_STARTS,
     AGENT_RUNS_START_STARTED,
+    ACCOUNT_GUIDES,
+    guidesSettledForExisting(accountId),
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3490,6 +3495,41 @@ const AGENT_RUNS_START_STARTED: Change = {
   statements: [
     {
       sql: 'CREATE INDEX IF NOT EXISTS `agent_runs_tenant_start_started` ON `agent_runs` (`tenant_id`,`start_id`,`started_at`) WHERE `start_id` IS NOT NULL',
+    },
+  ],
+};
+
+/**
+ * The guides an account has settled ("Getting started: nothing remembers which
+ * tours an account has finished…", issue 2190, a child of issue 2189): the
+ * `account_guides` table, keyed by account and guide, which the Workspace
+ * snapshot reads whole by account and *settle a guide* writes one row of.
+ * `schema.ts` says what each column carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `CREATE TABLE`; no
+ *   statement reads or writes a row.
+ * - **Rows the new rules reject:** none; the table is new.
+ * - **If it stops halfway, or runs twice:** the statement and the record that it
+ *   ran commit in one transaction, so a failure leaves neither and the change is
+ *   retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release never names the table; the
+ *   rows stay, unread, for when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ACCOUNT_GUIDES: Change = {
+  name: '0144-account-guides',
+  statements: [
+    {
+      sql: `CREATE TABLE \`account_guides\` (
+	\`tenant_id\` text NOT NULL,
+	\`name\` text NOT NULL,
+	\`settled_at\` text NOT NULL,
+	\`how\` text NOT NULL,
+	PRIMARY KEY(\`tenant_id\`, \`name\`),
+	CONSTRAINT "account_guides_how_is_known" CHECK(how IN ('finished', 'skipped', 'seen', 'existing')),
+	${timestampCheck('account_guides', 'settled_at')}
+) STRICT`,
     },
   ],
 };
@@ -7590,6 +7630,142 @@ function gettingStarted(accountId: string): Change {
 
 /** How long before it is written the guide is dated, for the reason `gettingStarted` gives. */
 const GUIDE_DATED_BEFORE_MS = 60 * 60 * 1000;
+
+/**
+ * Who counts as new, decided once ("Getting started: nothing remembers which
+ * tours an account has finished…", issue 2190; decision 3 of issue 2189). An
+ * account nobody has used has the written guide of `0056-getting-started`
+ * marked deleted, its Panel and Tasks and the Inbox Task, the way deleting
+ * them by hand marks them, and gets no row in `account_guides`, so the tour
+ * starts there. Every other account gets a *core, existing* row, so nothing
+ * starts, and keeps its guide, used or not. **The guest account is skipped by
+ * name**, as `gettingStarted` skips it: it applies this with no statements, so
+ * its demonstration is exactly as before. An account made after this release
+ * applies `0056` and then this, in one bring-up, so it holds the guide only
+ * inside those transactions, where nobody sees it.
+ *
+ * **Unused means both**: no action ever recorded (`commands` is empty, and
+ * every change a person makes, connecting a source included, records one), and
+ * the guide exactly as some release seeded it: one live *Getting started*
+ * Panel on *Dashboard 1* dated as `0056` dates it beside *Panel 1* and no other
+ * Panel; its nine Tasks filed there in order and nowhere else, and one Task in
+ * the Inbox, each open, never deleted, never captured, worded as that release
+ * wrote it (`GETTING_STARTED_TASKS` and `INBOX_TASK`, or an earlier wording in
+ * `EARLIER_STEPS` and `EARLIER_INBOX_TASKS`), and no other Item. Counted over
+ * every row rather than this account's alone, as `0056` counts, so a store
+ * holding anything unexpected is read as used.
+ *
+ * **Decided by the first statement, read by the rest.** The first writes the
+ * *existing* row unless the account is unused; the two after it mark the guide
+ * deleted only where that row is absent, since the question cannot be asked
+ * again once a Task is marked. The Tasks go before their Panel, which is how
+ * they are found.
+ *
+ * **Dated an hour back**, for the reason `gettingStarted` gives: a Task put
+ * back by a browser whose clock runs behind would otherwise be refused as
+ * older than the deletion.
+ *
+ * Its failure modes, per the `engineering-plan` skill:
+ *
+ * - **If it stops halfway:** it cannot. Its statements and the record that it
+ *   ran commit in one transaction, so a failure leaves the guide as it was and
+ *   no row written, and the whole change runs again on the next open.
+ * - **The second time it runs:** it does not, having been recorded; a retry
+ *   after a failure starts from the account as it was.
+ * - **Rows that already break the rule:** an account whose guide was renamed,
+ *   ticked, filed or deleted, or that recorded any command, is used: it gets
+ *   the *existing* row and its guide is never touched. An untouched account
+ *   whose seeded rows do not match what the seed wrote exactly is treated as
+ *   used too, rather than having part of a guide marked deleted.
+ * - **What is in each environment:** staging and production hold used
+ *   accounts, all left with their guides; only accounts opened and never used
+ *   change, and only by marking rows deleted. Run
+ *   `pnpm backup:export --env production` before it reaches production.
+ * - **Where it can be interrupted:** before its transaction (nothing changed,
+ *   retried on the next open) and inside it (rolled back whole); nothing runs
+ *   outside it, and the store applies changes before answering anything.
+ */
+function guidesSettledForExisting(accountId: string): Change {
+  const name = '0145-guides-settled-for-existing';
+  if (accountId === GUEST_ACCOUNT_NAME) return { name, statements: [] };
+
+  const now = new Date(Date.now() - GUIDE_DATED_BEFORE_MS).toISOString();
+  const taskType = taskTypeId(accountId);
+
+  // Every wording ever seeded, by where it stood: a step's place on the Panel, or -1 for the Inbox Task.
+  const wordings: { position: number; title: string; description: string }[] = [
+    ...GETTING_STARTED_TASKS.map((task, position) => ({ position, ...task })),
+    ...EARLIER_STEPS,
+    ...[INBOX_TASK, ...EARLIER_INBOX_TASKS].map((task) => ({ position: -1, ...task })),
+  ];
+  const seeded = {
+    sql: `WITH seeded(position, title, description) AS (VALUES ${wordings
+      .map((wording) => `(${wording.position}, ?, ?)`)
+      .join(', ')})`,
+    params: wordings.flatMap((wording) => [wording.title, wording.description]),
+  };
+  // The guide's Panel, as `0056` wrote it, on `panels` aliased `alias`.
+  const guidePanel = (alias: string) => ({
+    sql: `${alias}.tenant_id = ? AND ${alias}.dashboard_id = '${FIRST_DASHBOARD_ID}' AND ${alias}.name = ?
+          AND ${alias}.folded_name = ? AND ${alias}.created_at = '2026-09-06T23:59:59.000Z' AND ${alias}.deleted_at IS NULL`,
+    params: [accountId, GETTING_STARTED_PANEL_NAME, foldName(GETTING_STARTED_PANEL_NAME)],
+  });
+  // One of the guide's Tasks as `0056` wrote it, on `items` aliased `alias`, its words left to `seeded`.
+  const guideTask = (alias: string) => ({
+    sql: `${alias}.tenant_id = ? AND ${alias}.workspace_id = '${FIRST_WORKSPACE_ID}' AND ${alias}.workspace_decided = 1
+          AND ${alias}.captured_message IS NULL AND ${alias}.source = 'internal' AND ${alias}.source_connector IS NULL
+          AND ${alias}.type_id = ? AND ${alias}.completed_at IS NULL AND ${alias}.deleted_at IS NULL`,
+    params: [accountId, taskType],
+  });
+  const panel = guidePanel('p');
+  const filed = guideTask('i');
+  const inInbox = guideTask('i');
+  const unused = {
+    sql: `NOT EXISTS (SELECT 1 FROM commands)
+          AND (SELECT count(*) FROM panels) = 2
+          AND (SELECT count(*) FROM panels p WHERE ${panel.sql}) = 1
+          AND (SELECT count(*) FROM items) = ${GETTING_STARTED_TASKS.length + 1}
+          AND (SELECT count(*) FROM panel_items) = ${GETTING_STARTED_TASKS.length}
+          AND (SELECT count(DISTINCT pi.position) FROM panel_items pi
+                 JOIN panels p ON p.id = pi.panel_id AND ${panel.sql}
+                 JOIN items i ON i.id = pi.item_id AND ${filed.sql}
+                 JOIN seeded s ON s.position = pi.position AND s.title = i.title AND s.description = i.description
+              ) = ${GETTING_STARTED_TASKS.length}
+          AND (SELECT count(*) FROM items i
+                 JOIN seeded s ON s.position = -1 AND s.title = i.title AND s.description = i.description
+                WHERE ${inInbox.sql} AND NOT EXISTS (SELECT 1 FROM panel_items pi WHERE pi.item_id = i.id)) = 1`,
+    params: [...panel.params, ...panel.params, ...filed.params, ...inInbox.params],
+  };
+  const noRowYet = `NOT EXISTS (SELECT 1 FROM account_guides WHERE tenant_id = ? AND name = '${CORE_GUIDE}')`;
+  const markedPanel = guidePanel('p');
+  const markedTask = guideTask('i');
+
+  return {
+    name,
+    statements: [
+      {
+        sql: `${seeded.sql}
+              INSERT INTO account_guides (tenant_id, name, settled_at, how)
+              SELECT ?, '${CORE_GUIDE}', ?, 'existing' WHERE NOT (${unused.sql})`,
+        params: [...seeded.params, accountId, now, ...unused.params],
+      },
+      {
+        // The Tasks: the nine on the guide's Panel and the one Task in the Inbox, which is then every Item there is.
+        sql: `UPDATE items SET deleted_at = ?, updated_at = ?
+               WHERE tenant_id = ? AND deleted_at IS NULL AND ${noRowYet}
+                 AND (id IN (SELECT pi.item_id FROM panel_items pi JOIN panels p ON p.id = pi.panel_id AND ${markedPanel.sql})
+                      OR id IN (SELECT i.id FROM items i
+                                 WHERE ${markedTask.sql} AND NOT EXISTS (SELECT 1 FROM panel_items pi WHERE pi.item_id = i.id)))`,
+        params: [now, now, accountId, accountId, ...markedPanel.params, ...markedTask.params],
+      },
+      {
+        sql: `UPDATE panels SET deleted_at = ?
+               WHERE id IN (SELECT p.id FROM panels p WHERE ${markedPanel.sql}) AND ${noRowYet}`,
+        params: [now, ...markedPanel.params, accountId],
+      },
+    ],
+  };
+}
 
 /**
  * The ids the demonstration's Layouts, Panels, Items and Associations carry.

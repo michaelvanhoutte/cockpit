@@ -6,6 +6,7 @@ import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
+import { GUEST_ACCOUNT_NAME } from './new-user.js';
 import { isStageCommand, listStageLists, offeredEndingsOf, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
 import { refuseASecondList, refuseUnlessStageFollowsOneFlow, reopenedAt, secondListReason, settleOneFlow } from './one-flow.js';
 import {
@@ -25,6 +26,7 @@ import {
 import {
   accountEmailAddress,
   accountFollowUps,
+  accountGuides,
   accountItemFormPresentation,
   agentRuns,
   claudeStarts,
@@ -376,6 +378,19 @@ export class WaitRefusedError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'WaitRefusedError';
+  }
+}
+
+/**
+ * A guide settled on the shared guest account, refused ("Getting started:
+ * nothing remembers which tours an account has finished…", issue 2190): one
+ * guest's settle would end the tour for every guest after, so the guest's
+ * guides are remembered per browser and never reach the store.
+ */
+export class GuideRefusedError extends Error {
+  constructor() {
+    super('the guest account remembers its guides in the browser, not here');
+    this.name = 'GuideRefusedError';
   }
 }
 
@@ -3895,6 +3910,22 @@ export function runCommand<N extends CommandName>(
         tx.insert(accountFollowUps)
           .values({ tenantId, days: cmd.days })
           .onConflictDoUpdate({ target: accountFollowUps.tenantId, set: { days: cmd.days } })
+          .run();
+        tx.insert(commands).values(commandRow).run();
+      });
+      break;
+    }
+    case 'settle_guide': {
+      const cmd = payload as CommandPayload<'settle_guide'>;
+      // Refused before anything is written, the command log included.
+      if (tenantId === GUEST_ACCOUNT_NAME) throw new GuideRefusedError();
+      // Every Workspace's snapshot carries the account's guides, so every one is announced as changed.
+      everyWorkspaceSees(commandRow);
+      db.transaction((tx) => {
+        // The first settle stands: a second, from a replay or another tab, writes nothing and is still accepted.
+        tx.insert(accountGuides)
+          .values({ tenantId, name: cmd.name, how: cmd.how, settledAt: cmd.issuedAt })
+          .onConflictDoNothing({ target: [accountGuides.tenantId, accountGuides.name] })
           .run();
         tx.insert(commands).values(commandRow).run();
       });
