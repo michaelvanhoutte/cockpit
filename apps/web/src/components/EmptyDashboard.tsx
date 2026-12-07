@@ -31,7 +31,7 @@ export function EmptyDashboard({ workspaceId, filtered = false }: { workspaceId:
         onClick={addPanel}
         disabled={filtered}
         title={filtered ? 'Clear the dashboard filter to add a panel' : undefined}
-        className="mx-auto mt-4 rounded-md bg-accent px-3.5 py-2 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+        className="mx-auto mt-4 rounded-md bg-accent px-3.5 py-2 text-sm font-medium text-on-accent enabled:hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
       >
         + Add a Panel
       </button>
