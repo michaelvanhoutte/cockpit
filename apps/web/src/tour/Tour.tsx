@@ -19,10 +19,12 @@ import {
  * server was not told of. The tour itself (`TourWindow.tsx`, its steps in
  * `whatTheTourAsks.ts`) is a chunk, fetched only when it is about to start, was
  * left half-walked in this tab, or is asked for from ?, so an account that never
- * sees it pays nothing for it. A phone is not drawn one here (`Layout.tsx` mounts
- * this only where there is room for the Inbox).
+ * sees it pays nothing for it. A phone is given the same guide in its own chunk
+ * (`PhoneTourWindow.tsx`): one start rule, one settle, one place saved.
  */
 const TourWindow = lazy(() => import('./TourWindow').then((module) => ({ default: module.TourWindow })));
+/** The same guide for a phone ("Getting started on a phone…", issue 2193), a chunk of its own: the card and its steps differ, the rule does not. */
+const PhoneTourWindow = lazy(() => import('./PhoneTourWindow').then((module) => ({ default: module.PhoneTourWindow })));
 
 /** A chunk that cannot be fetched (a deploy took it away from a tab left open) leaves no tour, not a broken page. */
 class WithoutTheTour extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -42,12 +44,21 @@ export function Tour({
   workspaceId,
   account,
   guest,
+  phone,
+  askedFor,
   openConnections,
 }: {
   workspaceId: string;
   account: string;
   /** The shared guest account, whose tours are remembered in this browser and never settled on the server. */
   guest: boolean;
+  /** No room for the Inbox beside the Dashboards: the first run on a phone is drawn, not the tour. */
+  phone?: boolean;
+  /**
+   * How many times the profile menu has asked for the guide to be offered again. A phone has no floating ? (it would sit over
+   * the last row's actions), so its menu asks by raising this.
+   */
+  askedFor?: number;
   openConnections: () => void;
 }) {
   const { data } = useSnapshot(workspaceId);
@@ -101,27 +112,41 @@ export function Tour({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guides, isOff, guest, account]);
 
+  const ask = () => {
+    setEndedHere(false);
+    setAsked(true);
+    setPresses((n) => n + 1);
+    setMenu(false);
+  };
+  // A count already raised when this mounted (the page moved to another Workspace, which remounts this) was answered then.
+  const answered = useRef(askedFor);
+  useEffect(() => {
+    if (!askedFor || askedFor === answered.current) return;
+    answered.current = askedFor;
+    ask();
+    // ask only writes this component's own state; what moves this is the menu's count.
+  }, [askedFor]);
+
+  const Window = phone ? PhoneTourWindow : TourWindow;
+
   return (
     <>
-      <button
-        type="button"
-        aria-label="Tours"
-        onClick={() => setMenu((m) => !m)}
-        className="pointer-events-auto fixed bottom-4 right-4 z-floating h-9 w-9 rounded-full bg-accent text-sm font-semibold text-white shadow-lg"
-      >
-        ?
-      </button>
-      {menu && (
+      {!phone && (
+        <button
+          type="button"
+          aria-label="Tours"
+          onClick={() => setMenu((m) => !m)}
+          className="pointer-events-auto fixed bottom-4 right-4 z-floating h-9 w-9 rounded-full bg-accent text-sm font-semibold text-white shadow-lg"
+        >
+          ?
+        </button>
+      )}
+      {menu && !phone && (
         <div className="pointer-events-auto fixed bottom-16 right-4 z-floating min-w-56 rounded-md border border-shade/10 bg-surface p-1 text-sm text-ink shadow-lg">
           <button
             type="button"
             className="block w-full rounded px-3 py-2 text-left hover:bg-shade/5"
-            onClick={() => {
-              setEndedHere(false);
-              setAsked(true);
-              setPresses((n) => n + 1);
-              setMenu(false);
-            }}
+            onClick={ask}
           >
             Getting started · 2 min
           </button>
@@ -130,7 +155,7 @@ export function Tour({
       {fetched && (
         <WithoutTheTour>
           <Suspense fallback={null}>
-            <TourWindow
+            <Window
               key={presses}
               workspaceId={workspaceId}
               account={account}

@@ -156,6 +156,13 @@ function TheShell() {
   useEndingTheSelection();
   const roomForTheInbox = useRoomForTheInbox();
   const shortcutTip = useShortcutTip(roomForTheInbox);
+  /**
+   * The Workspace the tour is walked on: at a desk the open one; on a phone always the first, since its Capture page is in no
+   * Workspace and a tour whose Workspace changed on the way there would lose its saved place and start again at Welcome.
+   */
+  const tourWorkspace = roomForTheInbox ? params.workspaceId : data?.workspaces[0]?.id;
+  /** Raised by the phone's profile menu to offer the guide again: a phone has no floating ? beside it. */
+  const [tourAsked, setTourAsked] = useState(0);
 
   /**
    * Whether Capture is open as a window over the screen ("Capture over the
@@ -559,14 +566,14 @@ function TheShell() {
    * Connections, for the workspace it was started from, saying how it went.
    * The redirect keeps its address (`/w/<workspace>?connections=...`,
    * `connections.ts`); this reads it once and clears it, so Back does not
-   * open Settings again. Connections is not offered on a phone, and a workspace
+   * open Settings again. A workspace
    * this person cannot see gets no window - the parameter is cleared either way.
    */
   const { outcome: backFromTheSource, because: refusedBecause, forget: forgetTheTrip } = useConnections();
   useEffect(() => {
     if (!backFromTheSource || !data) return;
     const workspaceId = params.workspaceId;
-    if (roomForTheInbox && workspaceId && data.workspaces.some((ws) => ws.id === workspaceId)) {
+    if (workspaceId && data.workspaces.some((ws) => ws.id === workspaceId)) {
       openSettings('connections', {
         workspaceId,
         outcome: backFromTheSource,
@@ -575,7 +582,7 @@ function TheShell() {
     }
     forgetTheTrip();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backFromTheSource, data, params.workspaceId, roomForTheInbox]);
+  }, [backFromTheSource, data, params.workspaceId]);
 
   /**
    * The capture outbox is sent for as long as somebody is signed in, and its
@@ -976,10 +983,15 @@ function TheShell() {
                 <DropdownMenu.Label className="px-2 py-1 text-xs text-ink-faint">
                   {me ? `Signed in as ${me.user.name}` : 'Signed in'}
                 </DropdownMenu.Label>
-                {/* On a phone it holds Appearance alone: the rest is for a desk, by decision (the room the Inbox column asks for). */}
+                {/* On a phone it opens on Appearance, and holds Connections beside it: the rest is for a desk (the room the Inbox column asks for). */}
                 <DropdownMenu.Item onSelect={() => openSettings(roomForTheInbox ? 'connections' : 'appearance')} className={menuItemClass}>
                   Settings…
                 </DropdownMenu.Item>
+                {!roomForTheInbox && tourWorkspace && me && (
+                  <DropdownMenu.Item onSelect={() => setTourAsked((n) => n + 1)} className={menuItemClass}>
+                    Getting started
+                  </DropdownMenu.Item>
+                )}
                 {/* An admin only, which is a courtesy: the server is what refuses everybody else (auth/admin.ts). */}
                 {roomForTheInbox && me?.user.role === ADMIN && (
                   <DropdownMenu.Item onSelect={() => setManaging('platform')} className={menuItemClass}>
@@ -1239,7 +1251,7 @@ function TheShell() {
             guest={me?.user.id === GUEST_USER_ID}
             connection={settingsConnection}
             onConnectionShown={() => setSettingsConnection(undefined)}
-            onlyAppearance={!roomForTheInbox}
+            onAPhone={!roomForTheInbox}
             onClose={() => setManaging(null)}
             returnFocusTo={profileControl.current}
           />
@@ -1287,15 +1299,17 @@ function TheShell() {
 
       <GoOnlineOffer />
 
-      {/* The core tour, at a desk ("Getting started: a new account on a computer is left to read the written guide…", issue 2192).
-          The phone's first run is its own piece of work and mounts here beside it, on `!roomForTheInbox`: nothing is drawn
-          there until it exists. */}
-      {params.workspaceId && roomForTheInbox && me && (
+      {/* The core tour, at a desk and on a phone ("Getting started: a new account on a computer is left to read the written guide…",
+          issue 2192, and "Getting started on a phone…", issue 2193): one guide, drawn by the room the page has. A phone's page
+          may be one with no Workspace in its address (Capture), so it is given the first. */}
+      {tourWorkspace && me && (
         <Tour
-          key={`${me.user.id}:${params.workspaceId}`}
+          key={`${me.user.id}:${tourWorkspace}`}
           account={me.user.id}
           guest={me.user.id === GUEST_USER_ID}
-          workspaceId={params.workspaceId}
+          workspaceId={tourWorkspace}
+          phone={!roomForTheInbox}
+          askedFor={tourAsked}
           openConnections={() => openSettings('connections')}
         />
       )}

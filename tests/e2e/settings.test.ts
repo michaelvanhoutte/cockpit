@@ -10,7 +10,7 @@ import { expect, press, signIn, test, MICHAEL, dashboardBar } from './support/ap
 test.describe('Settings', () => {
   test.describe('the sections are listed in order and each name fits inside its highlight', () => {
     test('lists Appearance, Connections, Connected apps and Follow-ups, and the longest name stays inside its highlight', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone holds Appearance alone');
+      test.skip(isMobile, 'a phone lists Appearance and Connections only, and opens on Appearance (Layout.test.tsx)');
       await signIn(page, MICHAEL, isMobile);
       await expect(dashboardBar(page)).toBeVisible();
 

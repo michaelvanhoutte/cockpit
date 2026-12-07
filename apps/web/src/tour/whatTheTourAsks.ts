@@ -374,7 +374,7 @@ export function whatTheEndSends(ctx: Ctx, snap: Snap | undefined, how: Extract<G
  * offered again from ? never closes: the account has settled it, which is why
  * it is offered.
  */
-export function closesAtWelcome(input: { step: StepName; replayed: boolean; guides: SettledGuide[] | undefined }): boolean {
+export function closesAtWelcome(input: { step: string; replayed: boolean; guides: SettledGuide[] | undefined }): boolean {
   return (
     input.step === 'welcome' && !input.replayed && Boolean(input.guides?.some((guide) => guide.name === CORE_GUIDE))
   );
@@ -389,23 +389,30 @@ interface Saved {
   ctx: Omit<Ctx, 'baseItems' | 'basePanels'> & { baseItems: string[]; basePanels: string[] };
 }
 
-export interface Position {
-  step: StepName;
+export interface Position<S extends string = StepName> {
+  step: S;
   replayed: boolean;
   ctx: Ctx;
 }
 
 /**
  * Where this tab left the tour on this Workspace, or null: nothing saved, or saved on another Workspace, whose items and
- * Panels this one does not hold. A step that no longer exists starts again at Welcome.
+ * Panels this one does not hold. A step that no longer exists starts again at Welcome. The first run on a phone names its own
+ * steps (`names`) and saves under the same key, so one tab holds one place whichever tour it is on.
  */
-export function savedPosition(session: Memory, account: string, workspaceId: string, now: number): Position | null {
+export function savedPosition<S extends string = StepName>(
+  session: Memory,
+  account: string,
+  workspaceId: string,
+  now: number,
+  names: readonly S[] = STEP_NAMES as unknown as readonly S[],
+): Position<S> | null {
   try {
     const raw = session.getItem(sessionKey(account));
     if (!raw) return null;
     const saved = JSON.parse(raw) as Saved;
     if (saved.workspaceId !== workspaceId) return null;
-    const step = STEP_NAMES.find((name) => name === saved.step);
+    const step = names.find((name) => name === saved.step);
     const ctx: Ctx = {
       ...freshCtx(now),
       ...saved.ctx,
@@ -413,13 +420,13 @@ export function savedPosition(session: Memory, account: string, workspaceId: str
       basePanels: new Set(saved.ctx.basePanels),
       since: now,
     };
-    return step ? { step, replayed: Boolean(saved.replayed), ctx } : { step: 'welcome', replayed: Boolean(saved.replayed), ctx: freshCtx(now) };
+    return step ? { step, replayed: Boolean(saved.replayed), ctx } : { step: names[0]!, replayed: Boolean(saved.replayed), ctx: freshCtx(now) };
   } catch {
     return null;
   }
 }
 
-export function savePosition(session: Memory, account: string, workspaceId: string, position: Position): void {
+export function savePosition(session: Memory, account: string, workspaceId: string, position: Position<string>): void {
   const { ctx } = position;
   const saved: Saved = {
     workspaceId,

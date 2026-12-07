@@ -54,7 +54,7 @@ function filesIn(report) {
   return new Set((report?.suites ?? []).map((file) => file.file ?? file.title ?? ''));
 }
 
-/** How many walks the report holds, those a walk skips itself (a phone has no Connections) included, so the shards' counts add up to the suite's; `null` where the process left no report. */
+/** How many walks the report holds, those a walk skips itself (a walk only one device has) included, so the shards' counts add up to the suite's; `null` where the process left no report. */
 function walksDealt(report) {
   const stats = report?.stats;
   return stats ? stats.expected + stats.unexpected + stats.flaky + (stats.skipped ?? 0) : null;

@@ -6,10 +6,12 @@ import {
   dashboardBar,
   expect,
   openCapture,
+  panelInPicker,
   press,
   pressInPlace,
   signInWith,
   somebodyNew,
+  swipeRow,
   test,
 } from './support/app';
 
@@ -25,7 +27,10 @@ import {
  * of it is re-proved here. The reading of a note is not run here, so the tour
  * waits its twenty seconds and asks for the drag itself.
  *
- * A phone is not given the tour (issue 2193), so these walks are the desk's.
+ * A phone is given a first run of its own, the same guide ("Getting started on a phone: mail
+ * cannot be connected there and nothing explains Capture or the Inbox…", issue 2193): its steps are
+ * apps/web/tests/unit/tour/thePhoneTour.test.ts's, and its walk is the last one here, which is the
+ * phone project's alone. The walks before it are the desk's.
  */
 test.describe('Onboarding', () => {
   test.describe('a new account on a computer walks the whole tour, and a second sign-in starts nothing', () => {
@@ -158,5 +163,79 @@ test.describe('Onboarding', () => {
         await clearOf('Capture a note', captureBox(page));
       });
     }
+  });
+
+  test.describe('a new account on a phone walks the first run, with its mail, a note and a swipe, and a computer then starts nothing', () => {
+    test('reaches the end with the card clear of the keyboard, the File window and the Undo bar', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'the first run on a phone is the phone project’s: a swipe is a touch gesture');
+      test.setTimeout(240_000);
+      const { name, address } = somebodyNew('Phoner');
+      await signInWith(page, address, isMobile, name);
+      const card = (title: string) => page.getByRole('region', { name: title });
+
+      await expect(card('Welcome to Cockpit')).toBeVisible();
+      await press(page.getByRole('button', { name: 'Show me →' }), isMobile);
+
+      // The mail comes in through the trip out to Gmail and back, with the stack's stand-in mailbox. Settings is a window
+      // over the card, which waits out of sight.
+      await expect(card('Bring your mail in')).toBeVisible();
+      await press(page.getByRole('button', { name: 'Connect Gmail or Outlook' }), isMobile);
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      await expect(card('Bring your mail in')).toHaveCount(0);
+      await press(settings.getByRole('button', { name: 'Connect Gmail' }), isMobile);
+      await press(page.getByRole('dialog', { name: 'Connect Gmail' }).getByRole('button', { name: 'Connect' }), isMobile);
+      await page.getByPlaceholder('somebody@example.com').fill(address);
+      await page.getByPlaceholder('Their name at Google').fill(name);
+      await press(page.getByRole('button', { name: 'Continue' }), isMobile);
+      await expect(settings.getByText('Connected.')).toBeVisible();
+      await closeSettings(page, isMobile);
+
+      // Back on the page, with the mail in the Inbox and a Next once it has arrived.
+      await expect(card('Your mail, in Cockpit')).toBeVisible();
+      await expect(page.getByText('Quarterly figures for the board')).toBeVisible();
+      await press(page.getByRole('button', { name: 'Next →' }), isMobile);
+
+      // One note of its own, on Capture. Once text is typed the card keeps to what is left to do.
+      await expect(card('Write down one thing')).toBeVisible();
+      await expect(card('Write down one thing')).toContainText('This is where anything in your head goes');
+      await captureBox(page).fill('dinner w steven fri, confirm, urgent');
+      await expect(card('Write down one thing')).not.toContainText('This is where anything in your head goes');
+      await expect(card('Write down one thing')).toContainText('Your turn:');
+      await captureBox(page).press('ControlOrMeta+Enter');
+
+      // Twenty seconds with no reading, then the slow wording.
+      await expect(card('It makes sense of it')).toBeVisible({ timeout: 40_000 });
+      await press(page.getByRole('button', { name: 'Next →' }), isMobile);
+      await expect(card('Clear it')).toBeVisible();
+
+      // A swipe right opens the File window, and the card steps out of its way. Filing there ends the step.
+      await swipeRow(page, 'dinner w steven', 160);
+      const picker = page.getByRole('dialog');
+      await expect(picker).toBeVisible();
+      await expect(card('Clear it')).toHaveCount(0);
+      // After a finger's touch a tap no longer lands (support/app.ts, `touchARowAcross`), so what follows is clicked.
+      await panelInPicker(picker, 'Dashboard 1', 'Panel 1').click();
+
+      // The Undo bar is up, and the card sits above it with its button free to press.
+      await expect(card('More on a computer')).toBeVisible();
+      const undo = page.getByRole('status').filter({ hasText: 'dinner w steven' });
+      await expect(undo).toBeVisible();
+      // Polled: the card slides up as it arrives, so the first measure is of one part way there.
+      await expect
+        .poll(async () => {
+          const [above, bar] = [(await card('More on a computer').boundingBox())!, (await undo.boundingBox())!];
+          return above.y + above.height <= bar.y;
+        }, { message: 'the card sits above the Undo bar' })
+        .toBe(true);
+      await page.getByRole('button', { name: 'Let’s go' }).click();
+      await expect(card('More on a computer')).toHaveCount(0);
+
+      // The guide is settled for every device: the same account at a computer's width starts nothing.
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.reload();
+      await dashboardBar(page).waitFor({ state: 'visible' });
+      await expect(page.getByRole('button', { name: 'Tours' })).toBeVisible();
+      await expect(card('Welcome to Cockpit')).toHaveCount(0);
+    });
   });
 });

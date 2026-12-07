@@ -167,7 +167,7 @@ async function connectedByStar(page: Page, isMobile: boolean): Promise<void> {
 
 /**
  * Connect on the Gmail card choosing the star, by the address its button goes
- * to rather than the button: a phone has no Settings to press it in. Waits until
+ * to rather than the button. Waits until
  * the first check has read where the mailbox stands.
  */
 async function connectedByStarFromTheAddress(
@@ -183,13 +183,13 @@ async function connectedByStarFromTheAddress(
   await expect
     .poll(async () => (await askedOfGmail()).slice(askedBefore))
     .toContain("profile");
-  // Coming back from Google opens Settings on its Connections at a desk, and nothing on a phone.
-  if (!isMobile) await closeSettings(page, isMobile);
+  // Coming back from Google opens Settings on its Connections, on a phone as at a desk.
+  await closeSettings(page, isMobile);
 }
 
 /**
  * A Gmail connection and an Outlook connection of the open Workspace, by the
- * address each connect goes to (a phone has no Settings to press them in): the
+ * address each connect goes to: the
  * Gmail one is the stub's own `MAILBOX`, the Outlook one signs in as `address`.
  * Waits until both are listed, then reloads so the Workspace holds both.
  */
@@ -216,7 +216,7 @@ async function gmailAndOutlookConnected(
       (await listedNow()).some((one) => one.connectorId === "gmail"),
     )
     .toBe(true);
-  if (!isMobile) await closeSettings(page, isMobile);
+  await closeSettings(page, isMobile);
   await page.goto(
     `/v1/workspaces/${workspaceId}/connections/outlook/connect?choice=flag`,
   );
@@ -227,7 +227,7 @@ async function gmailAndOutlookConnected(
       (await listedNow()).some((one) => one.connectorId === "outlook"),
     )
     .toBe(true);
-  if (!isMobile) await closeSettings(page, isMobile);
+  await closeSettings(page, isMobile);
   await page.reload();
   return (await listedNow()).map((one) => one.id);
 }
@@ -444,7 +444,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "a phone has no Connections, only Appearance");
+      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Followed");
       await makeWorkspace(page, workspace, isMobile);
@@ -529,7 +529,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "a phone has no Connections, only Appearance");
+      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Emailed");
       await makeWorkspace(page, workspace, isMobile);
@@ -655,7 +655,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "a phone has no Connections, only Appearance");
+      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Rewritten");
       await makeWorkspace(page, workspace, isMobile);
@@ -728,7 +728,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "a phone has no Connections, only Appearance");
+      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("LinkedIn");
       await makeWorkspace(page, workspace, isMobile);
@@ -839,7 +839,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "a phone has no Connections, only Appearance");
+      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Followed in Outlook");
       await makeWorkspace(page, workspace, isMobile);
@@ -938,7 +938,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "a phone has no Connections, only Appearance");
+      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Emailed in Outlook");
       await makeWorkspace(page, workspace, isMobile);

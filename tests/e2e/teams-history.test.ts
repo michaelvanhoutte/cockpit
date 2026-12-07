@@ -28,7 +28,7 @@ test.describe('Connector management', () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, 'a phone has no Connections, only Appearance');
+      test.skip(isMobile, 'the connection walks are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle('Pushed');
       await makeWorkspace(page, workspace, isMobile);
