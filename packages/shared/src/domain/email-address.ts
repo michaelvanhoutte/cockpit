@@ -34,7 +34,7 @@ export function newEmailLocalPart(fill: (bytes: Uint8Array) => Uint8Array = (byt
  * What every Workspace's snapshot says of the account's Email to Cockpit
  * address: where this environment receives mail, and the random part the
  * account holds there, or null where it holds none. The whole is null where
- * the environment receives no mail, which draws no *Your account* panel.
+ * the environment receives no mail, which lists no Email to Cockpit section in Settings.
  *
  * Read back permissively, as every read-back shape is (architecture,
  * "`packages/shared`: schema and command rationale"): a random part stored

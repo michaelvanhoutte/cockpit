@@ -58,7 +58,6 @@ import { GUEST_ACCOUNT_NAME } from './new-user.js';
 import {
   APP_CAPTURES_PER_MINUTE,
   TRANSCRIPTIONS_PER_MINUTE,
-  CODE_WINDOW_MS,
   admittedCalls,
   admittedFind,
   admittedGuestCall,
@@ -319,8 +318,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   #appFinds = new Map<string, FindCalls>();
   /** The transcriptions this account was sent, refused ones included, newest last - see `transcriptionArrived`. */
   #transcriptions: number[] = [];
-  /** The codes this account was admitted to ask a source to text, by connector, newest last - see `textedCodeAsked`. */
-  #textedCodes = new Map<string, number[]>();
 
   /** All workspaces of the account. */
   workspaces(accountName: string): Answer<Workspace[]> {
@@ -1253,26 +1250,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     if (!calls) return 'nothing to give back';
     this.ctx.storage.kv.put(GUEST_MODEL_CALLS, calls);
     return 'refunded';
-  }
-
-  /**
-   * A code being asked for a source to text ("Connect a phone in Settings by
-   * confirming a code texted to it", issue 1335): admitted, or refused as one
-   * more than `limit` in the last hour from this account, whatever Workspace it
-   * is asked from.
-   *
-   * **Only admitted codes are counted**, unlike the per-minute counts here: a
-   * refused one sends nothing, so asking again costs nothing and the hour runs
-   * from the codes that were actually texted. **Counted in memory** for the
-   * reason `transcriptionArrived` is: a count lost to the object being evicted
-   * starts the hour over, and the source's own geographic limits still bound
-   * where a text can go. Answers before the account is brought up to date.
-   */
-  textedCodeAsked(connectorId: string, limit: number, at: string): 'admitted' | 'too-many' {
-    const calls = admittedCalls(this.#textedCodes.get(connectorId) ?? [], Date.parse(at), limit, CODE_WINDOW_MS);
-    if (!calls) return 'too-many';
-    this.#textedCodes.set(connectorId, calls);
-    return 'admitted';
   }
 
   /**

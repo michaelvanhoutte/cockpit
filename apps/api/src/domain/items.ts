@@ -94,7 +94,7 @@ export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
     /**
      * Decided unless the capture says otherwise ("Capture something before you
      * know which workspace it belongs to", issue 165), so a front door with no
-     * opinion - an SMS, a connector, the Inbox's own row - captures into the
+     * opinion - a connector, the Inbox's own row - captures into the
      * Workspace it named, as it always did.
      */
     workspaceDecided: cmd.workspaceDecided ?? true,

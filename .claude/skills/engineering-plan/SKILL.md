@@ -38,7 +38,7 @@ Design stops at what an engineer would draw on a whiteboard to explain the chang
 | "The activity feed lives in D1, with a status column the panel filter reads through an index" | the query that reads it |
 | "Teams messages arrive by webhook, with a cron sweep for gaps" | the parsing code |
 | "The core knows the connector framework and the registry, never a provider" | the file that imports it |
-| "Capture is one command, reached by the form, MCP, SMS and every pushed source" | the route that calls it |
+| "Capture is one command, reached by the form, MCP, mail and every pushed source" | the route that calls it |
 | "A stale feed is acceptable for a minute; a lost message is not" | the retry loop |
 | "A new service worker installs and waits; open pages keep the old one until told to activate" | the module that sends the message |
 

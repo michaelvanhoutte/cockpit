@@ -471,7 +471,8 @@
         "packages/shared/src/domain/email-address.ts",
         "apps/api/src/email/register.ts",
         "apps/api/src/email/receive.ts",
-        "apps/web/src/components/EmailToCockpit.tsx"
+        "apps/web/src/components/EmailToCockpit.tsx",
+        "apps/web/src/components/ManageEmailToCockpit.tsx"
       ]
     },
     {
@@ -518,10 +519,6 @@
         "packages/connectors/outlook/src/credential.ts",
         "packages/connectors/outlook/src/graph.ts",
         "packages/connectors/outlook/src/mirroring.ts",
-        "packages/connectors/twilio/src/number.ts",
-        "packages/connectors/twilio/src/verify.ts",
-        "apps/api/src/connectors/texted-code.ts",
-        "apps/web/src/components/ConnectPhone.tsx",
         "apps/api/src/connectors/registry.ts",
         "apps/api/src/connectors/directory.ts",
         "packages/connector-sdk/src/index.ts",

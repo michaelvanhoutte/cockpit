@@ -6,8 +6,9 @@ import { expect, openFirstWorkspace, openSettings, press, test } from './support
 /**
  * F3, because each joins the panel to what the account keeps ("Get an Email to
  * Cockpit address, and receive mail at it", issue 1466): the address Settings ›
- * Connections shows after a reload is the one the press made, renewed or
- * turned off. At a desk only, since a phone's Settings holds Appearance alone.
+ * Email to Cockpit shows after a reload is the one the press made, renewed or
+ * turned off. At a desk only; that a phone lists the section is
+ * SettingsWindow.test.tsx's.
  * What the panel draws and asks is EmailToCockpit.test.tsx, and which mail an
  * address then receives is email-to-cockpit.test.ts under apps/api.
  */
@@ -22,10 +23,10 @@ function answerTo(page: Page, change: string): Promise<Response> {
   );
 }
 
-/** The account's address as Settings › Connections draws it once the page is read afresh. */
+/** The account's address as Settings › Email to Cockpit draws it once the page is read afresh. */
 async function addressAfterAReload(page: Page, isMobile: boolean) {
   await page.reload();
-  const settings = await openSettings(page, 'Connections', isMobile);
+  const settings = await openSettings(page, 'Email to Cockpit', isMobile);
   return settings.getByRole('group', { name: 'Your account' });
 }
 
@@ -34,12 +35,12 @@ const turnOff = (page: Page) =>
   arrange(page, 'set_email_address', { workspaceId: ACCOUNT_WIDE, localPart: null }).catch(() => {});
 
 test.describe('Email to Cockpit', () => {
-  test.describe('the Your account panel gets, renews and turns off the account’s address', () => {
+  test.describe('Settings › Email to Cockpit gets, renews and turns off the account’s address', () => {
     test('Get an address shows an address at once, and the account still holds it after a reload', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone holds Appearance alone');
+      test.skip(isMobile, 'the address walks are the desk’s, and the sections a phone lists are SettingsWindow.test.tsx’s');
       await openFirstWorkspace(page, isMobile);
       try {
-        const settings = await openSettings(page, 'Connections', isMobile);
+        const settings = await openSettings(page, 'Email to Cockpit', isMobile);
         const account = settings.getByRole('group', { name: 'Your account' });
         const kept = answerTo(page, 'set_email_address');
         await press(account.getByRole('button', { name: 'Get an address' }), isMobile);
@@ -56,7 +57,7 @@ test.describe('Email to Cockpit', () => {
     });
 
     test('Make a new address asks first, then holds a different address after a reload', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone holds Appearance alone');
+      test.skip(isMobile, 'the address walks are the desk’s, and the sections a phone lists are SettingsWindow.test.tsx’s');
       await openFirstWorkspace(page, isMobile);
       await arrange(page, 'set_email_address', { workspaceId: ACCOUNT_WIDE, localPart: ARRANGED });
       try {
@@ -77,7 +78,7 @@ test.describe('Email to Cockpit', () => {
     });
 
     test('Turn off asks first, then offers Get an address again after a reload', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone holds Appearance alone');
+      test.skip(isMobile, 'the address walks are the desk’s, and the sections a phone lists are SettingsWindow.test.tsx’s');
       await openFirstWorkspace(page, isMobile);
       await arrange(page, 'set_email_address', { workspaceId: ACCOUNT_WIDE, localPart: ARRANGED });
       try {

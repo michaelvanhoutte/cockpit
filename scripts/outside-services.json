@@ -48,11 +48,6 @@
       ]
     },
     {
-      "name": "Twilio Verify",
-      "hosts": ["verify.twilio.com"],
-      "gap": "Each check sends a real, paid text to a phone, so a contract suite needs a number and a budget decided first."
-    },
-    {
       "name": "GitHub API",
       "hosts": ["api.github.com", "raw.githubusercontent.com"],
       "gap": "No contract suite yet. One would read the Harness Monitor's GraphQL query for a repository's pull requests and check runs against the live API, and the LiteLLM price file against what readLiteLlm expects."
