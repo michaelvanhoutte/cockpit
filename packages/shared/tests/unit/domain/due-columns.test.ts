@@ -192,6 +192,14 @@ describe('Panels', () => {
       expect(five.find((column) => column.name === 'Tomorrow')!.days).toEqual([daysAfterOf(today)]);
     });
 
+    it('on a Sunday with Next week folded away, Monday stays in Tomorrow and Tuesday to the next Sunday and later go to Later', () => {
+      const cards = [task('monday', '2026-12-14'), task('tuesday', '2026-12-15'), task('sunday', '2026-12-20'), task('february', '2027-02-15')];
+      const five = dueColumns(cards, '2026-12-13', 5);
+      const held = (name: string) => five.find((column) => column.name === name)!.cards.map((card) => card.id);
+      expect(held('Tomorrow')).toEqual(['monday']);
+      expect(held('Later')).toEqual(['tuesday', 'sunday', 'february']);
+    });
+
     it('folds nothing that need not be: a weekend that draws six columns holds six', () => {
       expect(dueColumns([], '2026-12-13', 6)).toHaveLength(6);
     });

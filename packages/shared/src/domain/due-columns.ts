@@ -31,10 +31,14 @@ import type { Day } from './filters.js';
  * | 5 | *Tomorrow* into *This week* |
  * | 4 | *Overdue* into *Today*, which is then named *Overdue and today* |
  *
- * A folded column takes the days of both. At a weekend there is no *This week*, so Tomorrow stays and the fold after it
- * runs; *Later* then starts after the days still drawn (Tuesday on a Sunday). Under four the board is drawn one
+ * A folded column takes the days of both. Under four the board is drawn one
  * column at a time and the caller asks for every column (`fit` left at its
  * default). Worked out from the width each time, stored nowhere.
+ *
+ * **At a weekend the *Tomorrow* fold does not apply**, since there is no *This
+ * week* to fold into: *Tomorrow* stays, and the next fold runs in its place.
+ * *Later*, once *Next week* is folded into it, starts after the days still
+ * drawn: Monday on a Saturday, Tuesday on a Sunday (Monday is *Tomorrow*).
  */
 
 /** The least a column is drawn at, in pixels, so a title stays readable. */
