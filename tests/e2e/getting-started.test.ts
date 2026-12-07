@@ -221,32 +221,55 @@ test.describe('Onboarding', () => {
       await expect(card('Welcome to Cockpit')).toBeVisible();
       await press(page.getByRole('button', { name: 'Show me →' }), isMobile);
 
-      // The mail comes in through the trip out to Gmail and back, with the stack's stand-in mailbox. Settings is a window
-      // over the card, which waits out of sight.
+      // The mail comes in through the trip out to Gmail and back, with the stack's stand-in mailbox. The card is the form:
+      // Connect Gmail, Connect Outlook and Not now, and Settings is never opened.
       await expect(card('Bring your mail in')).toBeVisible();
-      await press(page.getByRole('button', { name: 'Connect Gmail or Outlook' }), isMobile);
-      const settings = page.getByRole('dialog', { name: 'Settings' });
-      await expect(card('Bring your mail in')).toHaveCount(0);
-      await press(settings.getByRole('button', { name: 'Connect Gmail' }), isMobile);
-      await press(page.getByRole('dialog', { name: 'Connect Gmail' }).getByRole('button', { name: 'Connect' }), isMobile);
+      await expect(card('Bring your mail in').getByRole('button')).toHaveText(['Skip', 'Connect Gmail', 'Connect Outlook', 'Not now']);
+      await press(card('Bring your mail in').getByRole('button', { name: 'Connect Gmail' }), isMobile);
       await page.getByPlaceholder('somebody@example.com').fill(address);
       await page.getByPlaceholder('Their name at Google').fill(name);
       await press(page.getByRole('button', { name: 'Continue' }), isMobile);
-      await expect(settings.getByText('Connected.')).toBeVisible();
-      await closeSettings(page, isMobile);
 
-      // Back on the page, with the mail in the Inbox and a Next once it has arrived.
+      // Back in the first run, not in Settings, with what to do and a Next at once.
       await expect(card('Your mail, in Cockpit')).toBeVisible();
-      await expect(page.getByText('Quarterly figures for the board')).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+      await expect(card('Your mail, in Cockpit')).toContainText('Gmail is connected. Star a mail in Gmail and it turns up here within a few minutes.');
+      await expect(page.getByRole('button', { name: 'Next →' })).toBeVisible();
+
+      // Gmail follows the star, and the stand-in mailbox holds no starred mail, so none comes in: the person is not made to
+      // wait for it. The card changing when mail does arrive is apps/web/tests/unit/components/Tour.test.tsx's.
       await press(page.getByRole('button', { name: 'Next →' }), isMobile);
 
-      // One note of its own, on Capture. Once text is typed the card keeps to what is left to do.
+      // One note of its own, on Capture, on a screen 640 high: the whole card at the foot reaches up over Capture's button
+      // there. The card keeps to its instruction, at the top, as soon as the box has the keyboard, typed or not, and clear of
+      // the box and its button.
+      const tall = page.viewportSize()!;
+      await page.setViewportSize({ width: 360, height: 640 });
       await expect(card('Write down one thing')).toBeVisible();
       await expect(card('Write down one thing')).toContainText('This is where anything in your head goes');
-      await captureBox(page).fill('dinner w steven fri, confirm, urgent');
+      await captureBox(page).tap();
       await expect(card('Write down one thing')).not.toContainText('This is where anything in your head goes');
       await expect(card('Write down one thing')).toContainText('Your turn:');
-      await captureBox(page).press('ControlOrMeta+Enter');
+      const capture = page.locator('form').filter({ has: captureBox(page) }).getByRole('button', { name: 'Capture', exact: true });
+      await captureBox(page).fill('dinner w steven fri, confirm, urgent');
+      await expect(card('Write down one thing')).not.toContainText('This is where anything in your head goes');
+      const clearOfTheForm = async () => {
+        const [above, box, button] = [(await card('Write down one thing').boundingBox())!, (await captureBox(page).boundingBox())!, (await capture.boundingBox())!];
+        return above.y + above.height <= box.y && above.y + above.height <= button.y;
+      };
+      await expect.poll(clearOfTheForm, { message: 'the card is above the box and its button' }).toBe(true);
+
+      // Pressing Capture takes the keyboard from the box, and a card that came back whole on that would be under the finger
+      // before it lifts: nothing was captured and the text stayed. So down, a moment, up, which a press with no gap between
+      // them would hide by landing before the card was drawn again.
+      const button = (await capture.boundingBox())!;
+      await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(300);
+      expect(await clearOfTheForm(), 'the card is still above the box and its button with the finger down').toBe(true);
+      await page.mouse.up();
+      await expect(card('Cockpit is reading it')).toBeVisible();
+      await page.setViewportSize(tall);
 
       // Twenty seconds with no reading, then the slow wording.
       await expect(card('It makes sense of it')).toBeVisible({ timeout: 40_000 });

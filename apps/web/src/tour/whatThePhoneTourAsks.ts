@@ -21,9 +21,6 @@ import {
  * on a copy and a clock (`tests/unit/tour/thePhoneTour.test.ts`).
  */
 
-/** How long mail is given to arrive before the step moves on. */
-export const PHONE_MAIL_WAIT_MS = 15_000;
-
 export const PHONE_STEP_NAMES = ['welcome', 'mail', 'arriving', 'capture', 'reading', 'sense', 'swipe', 'end'] as const;
 export type PhoneStepName = (typeof PHONE_STEP_NAMES)[number];
 
@@ -31,8 +28,31 @@ export interface PhoneStep extends Omit<Step, 'name'> {
   name: PhoneStepName;
   /** The page the step happens on, gone to when it opens. */
   page?: (workspaceId: string) => string;
-  /** Once done, wait for Next rather than moving on: there is something to look at. */
-  then?: boolean;
+  /** The step is a form of its own (`PhoneMailCard.tsx`): its buttons, in place of Next. */
+  form?: boolean;
+}
+
+/** The mail connectors the card offers, and what each follows without being asked: the star in Gmail, the flag in Outlook, as the card's own words say. */
+export const MAIL_FOLLOWS: Record<string, string> = { gmail: 'star', outlook: 'flag' };
+
+const MAILBOX: Record<string, string> = { gmail: 'Gmail', outlook: 'Outlook' };
+/** What to do in the mailbox for a mail to turn up, and what that does to the mail, by what the connection follows. */
+const MARKS: Record<string, { how: string; mark: string }> = {
+  'gmail:star': { how: 'Star a mail in Gmail', mark: 'star' },
+  'gmail:label': { how: 'Label a mail Cockpit in Gmail', mark: 'label' },
+  'outlook:flag': { how: 'Flag a mail in Outlook', mark: 'flag' },
+  'outlook:category': { how: 'Give a mail the category Cockpit in Outlook', mark: 'category' },
+};
+
+/** The name a mail connector goes by on the card. */
+export const mailboxName = (connectorId: string): string => MAILBOX[connectorId] ?? connectorId;
+
+/** What the step after connecting says: the connection, what to mark, and that finishing it here takes the mark off. */
+export function whatToMark(connectorId: string | null, follows: string | null): string {
+  if (!connectorId) return '';
+  const name = mailboxName(connectorId);
+  const { how, mark } = MARKS[`${connectorId}:${follows}`] ?? { how: `Mark a mail in ${name}`, mark: 'mark' };
+  return `${name} is connected. ${how} and it turns up here within a few minutes. Finish it here and the ${mark} comes off there.`;
 }
 
 export const stepNumber = (name: PhoneStepName): number => PHONE_STEP_NAMES.indexOf(name);
@@ -52,25 +72,24 @@ export const PHONE: PhoneStep[] = [
     title: 'Bring your mail in',
     icon: '📬',
     body: () =>
-      'Star a mail in Gmail, or flag it in Outlook, and it turns up in Cockpit as something to do. Finish it here and the star comes off there.\n\nYou only do this once.',
-    cta: 'Connect Gmail or Outlook',
-    // Counted as seen only once Settings is on screen, which is fetched the first time it opens.
-    done: ({ ctx, screen }) => ctx.settingsSeen && !screen.settingsOpen,
+      'Connect Gmail or Outlook. Every mail you star in Gmail or flag in Outlook turns up here as something to do, and no other mail does. Finish it here and the star or flag comes off there.',
+    form: true,
+    // Connected here, or found connected and carried on with Next.
+    done: ({ ctx }) => ctx.mailConnector !== null,
   },
   {
     name: 'arriving',
     at: ({ ctx }) => rowOf(ctx.mailIds[0] ?? null),
     page: (ws) => `/w/${ws}/inbox`,
-    // Left out where there is nothing to show: no mail was asked for.
-    skip: ({ ctx }) => ctx.skipMail || !ctx.settingsSeen,
+    // Left out where there is no connection to say anything of.
+    skip: ({ ctx }) => ctx.mailConnector === null,
     title: 'Your mail, in Cockpit',
     icon: '📥',
+    // Next is there at once: mail that has not come is not waited for, and the text changes if it does.
     body: ({ ctx }) =>
       ctx.mailIds.length
         ? `${ctx.mailIds.length === 1 ? 'This came' : `These ${ctx.mailIds.length} came`} from your mail. From now on, every mail you mark turns up here by itself. Finish one here and the mark comes off in your mailbox.`
-        : 'Your marked mail is on its way. It turns up here within a few minutes, by itself, from now on.',
-    done: ({ ctx, now }) => ctx.mailIds.length > 0 || now - ctx.since > PHONE_MAIL_WAIT_MS,
-    then: true,
+        : whatToMark(ctx.mailConnector, ctx.mailMark),
   },
   {
     name: 'capture',
@@ -137,11 +156,13 @@ export function stepAfter(from: PhoneStepName, look: Look): PhoneStepName {
 }
 
 /**
- * Whether the card shows only its instruction: text typed in the box the step asks for. The keyboard takes the lower half of
- * a phone's screen, so the card keeps to what is left to do, at the top.
+ * Whether the card shows only its instruction: the box the step asks for has the keyboard, or holds text not yet captured. The
+ * keyboard takes the lower half of a phone's screen, so the card keeps to what is left to do, at the top. **Held through a
+ * blur while text is in the box**: a finger going down on Capture ends the focus, and a card that changed then would move
+ * under the finger.
  */
 export function showsOnlyItsInstruction(input: { focused: boolean; at: string | null; typed: string }): boolean {
-  return input.focused && input.at === 'textarea' && input.typed !== '';
+  return input.at === 'textarea' && (input.focused || input.typed !== '');
 }
 
 /**
