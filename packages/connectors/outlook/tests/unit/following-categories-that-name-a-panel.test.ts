@@ -371,6 +371,30 @@ describe('Connector management', () => {
       expect(host.state).toMatchObject({ took: { 'conversation:c-1': { 'm-3': ['Bills'], 'm-2': ['Bills'] } } });
     });
 
+    it('puts back every category it took off when the category list cannot be read at reopen', async () => {
+      const world = aBillsConversation();
+      const host = following('Bills');
+      await world.connector().mirrorOpenState!(host, [{ sourceId: 'conversation:c-1', open: false }]);
+      world.categoryListRefused = true;
+
+      await world.connector().mirrorOpenState!(host.next(), [{ sourceId: 'conversation:c-1', open: true }]);
+
+      expect(world.categoriesOf('m-2')).toEqual(['Bills']);
+    });
+
+    it('keeps what Done took off a conversation when one of its messages meets a newly watched name', async () => {
+      const world = aBillsConversation();
+      const host = following('Bills');
+      await world.connector().mirrorOpenState!(host, [{ sourceId: 'conversation:c-1', open: false }]);
+      world.arrives('m-4', { conversation: 'c-1', categories: ['Home'] });
+      const next = host.next();
+      next.panels.add('Home');
+
+      await world.connector().sync(next);
+
+      expect(next.state).toMatchObject({ took: { 'conversation:c-1': { 'm-2': ['Bills'] } } });
+    });
+
     it('reads again and retries a write refused 412 because a message changed, as for one message', async () => {
       const world = aBillsConversation();
       let changed = false;

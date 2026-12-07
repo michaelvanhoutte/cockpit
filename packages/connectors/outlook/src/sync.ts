@@ -258,6 +258,10 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
   const baselined = new Set(byCategory ? (state.watched ?? [...COCKPIT_ONLY]) : []);
   const runStart = now();
   const done = new Set<string>();
+  // The messages `done` holds only because they carry a newly watched name: nothing was brought in or joined for them.
+  const baselinedOnly = new Set<string>();
+  // Whether the bringing in ran to its end, which is what makes a newly watched name baselined.
+  let broughtInAll = false;
   // What each message's names were last reported as, this run's reports added.
   const reported: Record<string, string[]> = { ...state.names };
   // The day last reported as due for each Item, this run's reports added.
@@ -393,6 +397,7 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
         if (byCategory && !watchedAmong(listing.categories[messageId] ?? [], watchedKeys).some((name) => baselined.has(nameKey(name)))) {
           if (exact) {
             done.add(messageId);
+            baselinedOnly.add(messageId);
             // Its names are what its conversation's Item was last told, so a later run reports only a change.
             const key = conversationKey(listing.conversations[messageId]!);
             if (!followed.has(listing.conversations[messageId]!) && reported[key] === undefined) reported[key] = [...(namesOfConversation.get(listing.conversations[messageId]!) ?? [])];
@@ -416,6 +421,7 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
         }
         done.add(messageId);
       }
+      broughtInAll = true;
     }
   } catch (error) {
     // What was emitted stands and is kept; a failed emit is not caught here,
@@ -446,7 +452,7 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
   const read = exact ? listing.messageIds.filter((id) => readBefore.has(id) || done.has(id)) : [...new Set([...(state.read ?? []), ...done])];
   // A conversation marked again has nothing left to put back.
   const took = { ...(state.took ?? {}) };
-  for (const messageId of done) delete took[conversationKey(listing.conversations[messageId]!)];
+  for (const messageId of done) if (!baselinedOnly.has(messageId)) delete took[conversationKey(listing.conversations[messageId]!)];
   const kept = new Set([...seen, ...read].map(keyOf));
   await host.setState({
     choice: mark,
@@ -460,7 +466,7 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
       : {}),
     read,
     ...(turnsSince ? { turnsSince } : {}),
-    ...(byCategory ? { watched: exact ? [...watchedKeys] : (state.watched ?? [...COCKPIT_ONLY]) } : {}),
+    ...(byCategory ? { watched: exact && broughtInAll ? [...watchedKeys] : (state.watched ?? [...COCKPIT_ONLY]) } : {}),
     ...(Object.keys(took).length > 0 ? { took } : {}),
     ...(sendsFrom.size > 0 ? { sendsFrom: sendsFromKept(sendsFrom) } : {}),
   } satisfies OutlookState);

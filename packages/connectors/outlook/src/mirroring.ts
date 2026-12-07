@@ -64,11 +64,11 @@ export async function mirrorOpenStates(
     return took;
   };
   /** The names a connection following the category watches, once asked this run. */
-  let watched: Promise<{ keys: Set<string>; names: string[] }> | null = null;
+  let watched: Promise<{ keys: Set<string>; names: string[]; listed: boolean }> | null = null;
   const watchedNow = () =>
     (watched ??= watchingOf(host, mailbox).then((watching) => {
       const names = watchedNames(watching);
-      return { keys: new Set(names.map(nameKey)), names };
+      return { keys: new Set(names.map(nameKey)), names, listed: watching.listed };
     }));
   try {
     for (const one of wanted) {
@@ -276,7 +276,7 @@ async function pushedToCategoryConversation(
   mailbox: Mailbox,
   conversationId: string,
   one: OpenStateWanted,
-  watched: { keys: ReadonlySet<string>; names: readonly string[] },
+  watched: { keys: ReadonlySet<string>; names: readonly string[]; listed: boolean },
   took: Record<string, TookOff>,
 ): Promise<'confirmed' | 'waiting' | 'gave up'> {
   if (!one.open) {
@@ -300,7 +300,8 @@ async function pushedToCategoryConversation(
     return waiting ? 'waiting' : 'confirmed';
   }
   const kept = Object.entries(took[one.sourceId] ?? {}).flatMap(([messageId, names]) => {
-    const still = names.filter((name) => watched.keys.has(nameKey(name)));
+    // A category list that could not be read says nothing of what is no longer watched: all that was taken off goes back.
+    const still = watched.listed ? names.filter((name) => watched.keys.has(nameKey(name))) : names;
     return still.length > 0 ? [[messageId, still] as const] : [];
   });
   if (kept.length > 0) {

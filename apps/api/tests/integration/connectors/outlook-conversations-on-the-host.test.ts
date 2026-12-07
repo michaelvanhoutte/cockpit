@@ -238,7 +238,7 @@ describe('Capture', () => {
 
       expect(JSON.parse(stored!)).toEqual(['pieter@example.com', 'lien@example.com']);
       const snapshot = await opened();
-      const made = snapshot.items.find((item) => item.sourceId.startsWith('conversation:'))!;
+      const made = snapshot.items.find((item) => item.sourceId?.startsWith('conversation:'))!;
       expect(made).not.toHaveProperty('addresses');
       expect((snapshot.conversations ?? []).filter((one) => one.itemId === made.id)).toHaveLength(1);
     });
