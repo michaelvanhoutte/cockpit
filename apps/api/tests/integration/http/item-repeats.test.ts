@@ -389,6 +389,31 @@ describe('Item editing', () => {
       expect((await rowOf(third)).deleted_at).toBeNull();
     });
 
+    it('a next Item the reopening dismissed comes back even when its own next exists, a chain reopened one by one', async () => {
+      const { itemId, nextId: first } = await finished();
+      await send('set_done', { itemId: first, done: true });
+      const second = (await othersThan(itemId, first))[0]!.id;
+      await send('set_done', { itemId: first, done: false });
+      await send('set_done', { itemId, done: false });
+      expect((await rowOf(first)).deleted_at).not.toBeNull();
+
+      await send('set_done', { itemId, done: true });
+
+      expect((await rowOf(first)).deleted_at).toBeNull();
+      expect((await rowOf(second)).deleted_at).not.toBeNull();
+    });
+
+    it('a next Item the person dismissed after stopping its repeat is not brought back', async () => {
+      const { itemId, nextId: first } = await finished();
+      await send('set_repeat', { itemId: first, repeat: null });
+      await send('set_dismissed', { itemId: first, dismissed: true });
+      await send('set_done', { itemId, done: false });
+
+      await send('set_done', { itemId, done: true });
+
+      expect((await rowOf(first)).deleted_at).not.toBeNull();
+    });
+
     it('a repeating Item inside an open Item has its next one made inside it too', async () => {
       const parent = await anItem({ message: 'Weekly admin' });
       const itemId = await anItem({ dueDate: MONDAY });

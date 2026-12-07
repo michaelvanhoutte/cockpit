@@ -43,9 +43,9 @@ export const isClosed = (item: Pick<Item, 'completedAt' | 'deletedAt'>): boolean
  * a retry and two tabs name the one Item and never two, and finishing again
  * finds the one a reopening took away. A 128-bit multiply and add, then the
  * version and variant bits set: two Items naming the same next is a chance of
- * about one in 2^122, not a guarantee; written out rather than
- * hashed because the store's changes are synchronous and a digest is not. The
- * version and variant are set so it is a uuid, as every id is.
+ * about one in 2^122, not a guarantee; written out rather than hashed because
+ * the store's changes are synchronous and a digest is not. It is a uuid, as
+ * every id is.
  */
 export function followingId(id: string): string {
   const MODULUS = 1n << 128n;

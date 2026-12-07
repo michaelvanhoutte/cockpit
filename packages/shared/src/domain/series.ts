@@ -196,7 +196,8 @@ export function repeatOf(item: {
   repeatFrequency?: RepeatFrequency | null | undefined;
   repeatAnchorOn?: string | null | undefined;
 }): { frequency: RepeatFrequency; anchorOn: string } | null {
-  return item.repeatFrequency && item.repeatAnchorOn ? { frequency: item.repeatFrequency, anchorOn: item.repeatAnchorOn } : null;
+  // A frequency outside the five (written by a later release, then rolled back) is an Item that does not repeat.
+  return item.repeatFrequency && REPEAT_FREQUENCIES.includes(item.repeatFrequency) && item.repeatAnchorOn ? { frequency: item.repeatFrequency, anchorOn: item.repeatAnchorOn } : null;
 }
 
 /**

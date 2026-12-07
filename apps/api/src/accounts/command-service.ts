@@ -963,10 +963,12 @@ function storeItem(tx: InATransaction, tenantId: string, item: Item): void {
  * the next Item are both written or neither is.
  *
  * - **Closed** (finished or dismissed, from open): a repeating Item gets its next
- *   Item at once, filed at the top of every Panel it is on. Where that Item is
+ *   Item at once, filed at the top of the Panels it is on that follow one stage
+ *   list, and inside the same parents. Where that Item is
  *   already there - the finish sent twice, two tabs, or finishing again after a
- *   reopening took it away - nothing is made: one a reopening dismissed comes
- *   back as it was, and one finished since is left alone.
+ *   reopening took it away - nothing is made: one the reopening dismissed comes
+ *   back as it was, and one finished since, dismissed by a person or merged away is
+ *   left alone.
  * - **Reopened** (open again, from closed): the next Item is taken away as a
  *   dismissal, changed or not, so nothing is erased and finishing again brings
  *   it back. One already finished is left alone.
@@ -975,8 +977,8 @@ function storeItem(tx: InATransaction, tenantId: string, item: Item): void {
  */
 type Following =
   | { kind: 'makes'; item: Item; panels: { panelId: string; rows: FilingRow[] }[]; parents: string[]; skipped: string[] }
-  | { kind: 'brings back'; item: Item; dismissedAt: string }
-  | { kind: 'takes away'; item: Item };
+  | { kind: 'brings back'; item: Item; dismissedAt: string; held: string[] }
+  | { kind: 'takes away'; item: Item; held: string[] };
 
 function followingOf(db: AccountDb, tenantId: string, was: Item, now: Item, at: string): Following | null {
   const closes = !isClosed(was) && isClosed(now);
@@ -985,19 +987,21 @@ function followingOf(db: AccountDb, tenantId: string, was: Item, now: Item, at: 
   const next = getItem(db, tenantId, followingId(now.id));
   if (reopens) {
     if (next === null || isClosed(next)) return null;
-    return { kind: 'takes away', item: { ...next, deletedAt: at, updatedAt: at > next.updatedAt ? at : next.updatedAt } };
+    return { kind: 'takes away', held: [next.id, ...itemChildrenHeldBy(db, tenantId, [next.id])], item: { ...next, deletedAt: at, updatedAt: at > next.updatedAt ? at : next.updatedAt } };
   }
   // A schedule stopped since makes and brings back nothing.
   if (now.repeatFrequency == null) return null;
   if (next !== null) {
-    // Only one the reopening dismissed comes back: one the person dismissed has a next of its own by now, and one merged away is not theirs to bring back.
+    // Only one the reopening dismissed comes back: the dismissal is stamped with the reopening's own moment, and that change is in the log on this
+    // Item. One a person dismissed or merged away carries another stamp, so it stays as it is.
     const dismissedByAReopening =
       next.deletedAt !== null &&
       next.completedAt === null &&
-      getItem(db, tenantId, followingId(next.id)) === null &&
-      db.select({ into: items.mergedIntoId }).from(items).where(and(eq(items.tenantId, tenantId), eq(items.id, next.id))).get()?.into == null;
+      db.all<{ found: number }>(
+        sql`SELECT 1 AS found FROM commands WHERE tenant_id = ${tenantId} AND issued_at = ${next.deletedAt} AND json_extract(payload, '$.itemId') = ${now.id} LIMIT 1`,
+      ).length > 0;
     return dismissedByAReopening
-      ? { kind: 'brings back', dismissedAt: next.deletedAt!, item: { ...next, deletedAt: null, updatedAt: at > next.updatedAt ? at : next.updatedAt } }
+      ? { kind: 'brings back', dismissedAt: next.deletedAt!, held: [next.id, ...itemChildrenHeldBy(db, tenantId, [next.id])], item: { ...next, deletedAt: null, updatedAt: at > next.updatedAt ? at : next.updatedAt } }
       : null;
   }
   const made = nextItemAfter(now, { at });
@@ -1013,7 +1017,7 @@ function followingOf(db: AccountDb, tenantId: string, was: Item, now: Item, at: 
     const order = [made.id, ...panel.held.map((filing) => filing.itemId)];
     return { panelId: panel.id, rows: filingRows(tenantId, { itemId: made.id, panelId: panel.id, order, issuedAt: at }, panel.held, null) };
   });
-  // Inside an open Item, the next one goes inside it too: a child has no Panel row to follow.
+  // Inside a parent, the next one goes inside it too: a child has no Panel row to follow.
   return { kind: 'makes', item: made, panels, parents: itemParentsHolding(db, tenantId, [now.id]), skipped: skipped.map((panel) => panel.name) };
 }
 
@@ -1030,9 +1034,9 @@ function writeFollowing(tx: InATransaction, tenantId: string, following: Followi
   if (following.kind === 'takes away') {
     // As any dismissal ends the Item's run and takes its whiteboard cards off, so none is left on a dismissed Item.
     endTheOpenRun(tx, tenantId, following.item.id, at);
-    keepNoCardInTheInbox(tx, tenantId, [following.item.id], false, at);
+    keepNoCardInTheInbox(tx, tenantId, following.held, true, at);
   } else {
-    putBack(tx, tenantId, { itemIds: [following.item.id], stampedAt: following.dismissedAt });
+    putBack(tx, tenantId, { itemIds: following.held, stampedAt: following.dismissedAt });
   }
 }
 

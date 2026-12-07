@@ -251,7 +251,7 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       return withItem(snapshot, change.payload.itemId, { colour: change.payload.colour });
     case 'set_repeat': {
       // The Item's own schedule, drawn on its row and chip at once; the next Item is not predicted: it comes with the read after the finish
-      // ("Recurring items", issue 2234). It counts from the due date, or the day it was made to repeat, and keeps the day it had.
+      // ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234). It counts from the due date, or the day it was made to repeat, and keeps the day it had.
       const { itemId, repeat, issuedAt } = change.payload;
       const held = snapshot.items.find((item) => item.id === itemId);
       if (!held) return snapshot;

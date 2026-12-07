@@ -157,7 +157,7 @@ export function ItemFormLine({
       {colour && <ColourChip disabled={disabled} {...colour} />}
       <PriorityFlags priority={priority} onPriority={onPriority} disabled={disabled} />
       <DueChips due={dueDate} onDue={onDueDate} disabled={disabled} />
-      {/* Repeats, right after the due date it counts from ("Recurring items", issue 2234). */}
+      {/* Repeats, right after the due date it counts from ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234). */}
       {repeats && <RepeatsChip disabled={disabled} {...repeats} />}
       {wait?.waitingSince && onStopWaiting ? (
         // The pill takes the chip's place while the Item waits, and is the wait's control (issue 1953).

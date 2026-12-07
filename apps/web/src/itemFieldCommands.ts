@@ -41,7 +41,7 @@ export interface Draft extends StatusState {
   category: string | null;
   /** The colour chosen in its chip, or `null` for none ("Item colour", issue 2152). */
   colour: Swatch | null;
-  /** How often the Item repeats as its chip holds it, or `null` for not at all ("Recurring items", issue 2234). */
+  /** How often the Item repeats as its chip holds it, or `null` for not at all ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234). */
   repeat: RepeatFrequency | null;
 }
 
