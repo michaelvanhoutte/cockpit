@@ -28,8 +28,8 @@ for (const person of [MICHAEL, ADA]) {
     // Each seeded person has used Cockpit before, so the core tour is settled for them and no walk about something
     // else meets it ("Getting started: a new account on a computer is left to read the written guide…", issue 2192).
     // The walk about the tour itself signs in somebody new.
-    // The same for the one-time hints on a first whiteboard and a first "How did it end?" (issue 2204) and the offer to connect mail on an empty Inbox (issue 2205).
-    for (const [name, how] of [['core', 'finished'], ['whiteboard', 'seen'], ['endings', 'seen'], ['connect-mail', 'seen']] as const) {
+    // The same for the one-time hints on a first whiteboard and a first "How did it end?" (issue 2204).
+    for (const [name, how] of [['core', 'finished'], ['whiteboard', 'seen'], ['endings', 'seen']] as const) {
       const settled = await page.request.post('/v1/commands/settle_guide', {
         data: { commandId: randomUUID(), issuedAt: new Date().toISOString(), workspaceId: 'account', name, how }, // clock-ok: a command's own stamp, as the browser sends it
       });

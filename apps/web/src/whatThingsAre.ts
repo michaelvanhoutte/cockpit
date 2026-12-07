@@ -17,7 +17,7 @@ export const WHEN_TO_MAKE_ONE = {
 } as const;
 
 /** What an empty panel of items says. */
-export const NOTHING_FILED_HERE = 'Nothing filed here yet.';
+export const NOTHING_FILED_HERE = 'Nothing here yet. A Panel holds one kind of thing, like Home or a project. Drag something from the Inbox onto it.';
 
 /**
  * What a panel is made of, asked when it is made because it is settled then and

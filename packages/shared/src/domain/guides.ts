@@ -28,8 +28,10 @@ export const settledByAPersonSchema = z.enum(SETTLED_BY_A_PERSON);
 export const WHITEBOARD_GUIDE = 'whiteboard';
 /** The one-time line on the first *How did it end?* an account is asked (issue 2204). */
 export const ENDINGS_GUIDE = 'endings';
-/** The one-time offer to connect mail, on an Inbox that is empty with nothing connected (issue 2205). */
+/** The one-time offer to connect mail (issue 2205). No longer written (issue 2239); the name stays accepted and a stored row still reads. */
 export const CONNECT_MAIL_GUIDE = 'connect-mail';
+/** The one-time "Filed" on an empty Inbox right after a new account's first filing (issue 2239). */
+export const FIRST_FILED_GUIDE = 'first-filed';
 
 /**
  * Every guide there is, which *settle a guide* takes and nothing else, so an
@@ -37,7 +39,7 @@ export const CONNECT_MAIL_GUIDE = 'connect-mail';
  * list in the change that shows it. The snapshot reads names as plain text,
  * so a name later taken off this list still reads.
  */
-export const GUIDE_NAMES = [CORE_GUIDE, WHITEBOARD_GUIDE, ENDINGS_GUIDE, CONNECT_MAIL_GUIDE] as const;
+export const GUIDE_NAMES = [CORE_GUIDE, WHITEBOARD_GUIDE, ENDINGS_GUIDE, CONNECT_MAIL_GUIDE, FIRST_FILED_GUIDE] as const;
 export const guideNameSchema = z.enum(GUIDE_NAMES);
 export type GuideName = z.infer<typeof guideNameSchema>;
 

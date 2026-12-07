@@ -1,4 +1,4 @@
-import { CORE_GUIDE, type GuideName, type SettledGuide } from '@cockpit/shared';
+import { CORE_GUIDE, FIRST_FILED_GUIDE, type GuideName, type SettledGuide } from '@cockpit/shared';
 import type { Memory } from './theStart';
 
 // Kept out of `theStart.ts`, which the first paint loads: only the hints' own chunks read these.
@@ -39,4 +39,22 @@ export function guestRememberHint(local: Memory, name: GuideName): void {
   } catch {
     // Not kept: the hint shows again in this browser, which costs a hint.
   }
+}
+
+/**
+ * Whether "Filed" (the `first-filed` hint, issue 2239) is still ahead of this account: it has filed something that files, and
+ * has neither a core guide of any kind (an account that took the tour, or was in use before there were guides, is past its
+ * first steps) nor a `first-filed` row. Whether the Inbox is empty is asked apart: empty, "Filed" is drawn; holding something,
+ * it is settled. The shared guest account settles nothing on the server, so it is asked what this browser remembers.
+ */
+export function firstFiledIsAhead(input: {
+  filedSomething: boolean;
+  guides: SettledGuide[] | undefined;
+  guest: boolean;
+  rememberedHere: boolean;
+}): boolean {
+  if (!input.filedSomething) return false;
+  if (input.guest) return !input.rememberedHere;
+  if (!input.guides) return false;
+  return !input.guides.some((guide) => guide.name === CORE_GUIDE || guide.name === FIRST_FILED_GUIDE);
 }

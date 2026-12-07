@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Filing, Item, WorkspaceSnapshot } from '@cockpit/shared';
@@ -7,6 +7,7 @@ import { InboxHeading, InboxPanel } from '../../../src/components/InboxPanel';
 import { DockedItemContext, type DockedItem } from '../../../src/itemForm';
 import { askToLand, forgetLanding } from '../../../src/landOnItem';
 import { ConnectionHistoryOpener } from '../../../src/settingsOpener';
+import { forgetHintsSettledInThisTab } from '../../../src/tour/useHint';
 import { taskOn } from '../support/suggestions';
 
 /**
@@ -35,15 +36,19 @@ const held = vi.hoisted(() => ({
   // Only the grouped Inbox reads these: a group needs a Panel to be proposed.
   dashboards: [] as unknown[],
   panels: [] as unknown[],
-  // What the Workspace read lists as connected, and the guides the account has settled (the offer to connect mail, issue 2205).
+  // What the Workspace read lists as connected, and the guides the account has settled (the empty Inbox's steps, issue 2239).
   checkable: [] as { sourceAccountId: string; name: string }[],
-  guides: [{ name: 'core', how: 'skipped', settledAt: '2026-12-01T09:00:00.000Z' }] as { name: string; how: string; settledAt: string }[],
+  guides: [] as { name: string; how: string; settledAt: string }[],
+  mailboxes: [] as unknown[],
+  userId: 'u-1',
+  send: vi.fn((..._args: unknown[]) => Promise.resolve()),
+  opened: vi.fn(),
 }));
 
 vi.mock('../../../src/api/queries', () => ({
-  meQuery: { queryKey: ['me'], queryFn: () => Promise.resolve({ user: { id: 'u-1' } }) },
+  meQuery: { queryKey: ['me'], queryFn: () => Promise.resolve({ user: { id: held.userId } }) },
   useCommand: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null }),
-  useSendCommand: () => vi.fn(() => Promise.resolve()),
+  useSendCommand: () => held.send,
   // An Inbox row takes no agent, so nothing here starts one.
   useStartAgent: () => ({ mutateAsync: () => Promise.resolve() }),
   // Read by the picker inside the list, for the Inboxes it offers an item
@@ -72,7 +77,7 @@ vi.mock('../../../src/api/queries', () => ({
     duplicates: [],
         filings: held.filings,
         checkable: held.checkable,
-        mailboxes: [],
+        mailboxes: held.mailboxes,
         guides: held.guides,
         agentRuns: [],
         generatedAt: '2026-08-31T09:00:00.000Z',
@@ -106,6 +111,7 @@ vi.mock('../../../src/api/queries', () => ({
 }));
 
 let nextItem = 0;
+let queries: QueryClient;
 
 function anItem(title: string, completedAt: string | null = null): Item {
   return {
@@ -159,9 +165,9 @@ async function showWorkspace(
   held.items = items;
   held.filings = filings;
   const { container } = render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={(queries = new QueryClient({ defaultOptions: { queries: { retry: false } } }))}>
       <DockedItemContext.Provider value={dock}>
-        <ConnectionHistoryOpener.Provider value={() => {}}>
+        <ConnectionHistoryOpener.Provider value={held.opened}>
           <InboxHeading workspaceId="ws-work" />
           <InboxPanel workspaceId="ws-work" />
         </ConnectionHistoryOpener.Provider>
@@ -428,29 +434,210 @@ describe('Triage', () => {
 });
 
 describe('Onboarding', () => {
-  describe('an empty Inbox offers connecting mail only at a desk, with nothing connected', () => {
-    const atADesk = (desk: boolean) =>
-      vi.stubGlobal('matchMedia', (query: string) => ({ matches: desk, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
-    afterEach(() => {
-      vi.unstubAllGlobals();
-      held.checkable = [];
+  const PANEL = { id: 'p-home', tenantId: 'tenant', dashboardId: 'd-today', name: 'Home', kind: 'items', neverPropose: false, filter: null, sort: null, columns: null };
+  const guide = (name: string, how = 'seen') => ({ name, how, settledAt: '2026-12-01T09:00:00.000Z' });
+  /** One Item filed on a Panel of Items, which is a filing that files. */
+  const filedOnHome = (item: Item): Filing => ({ panelId: 'p-home', itemId: item.id, position: 0 }) as Filing;
+  const settles = () => held.send.mock.calls.map(([command]) => command as { name: string; payload: { name: string; how: string } });
+  /** The held Workspace changes under the Inbox, as a capture or a filing does, and is read again. */
+  const theWorkspaceChanges = (items: Item[], filings: Filing[] = held.filings) =>
+    act(async () => {
+      held.items = items;
+      held.filings = filings;
+      await queries.invalidateQueries();
+    });
+  const capturePressed = () => {
+    const pressed = vi.fn();
+    window.addEventListener('keydown', pressed);
+    return { pressed, stop: () => window.removeEventListener('keydown', pressed) };
+  };
+
+  beforeEach(() => {
+    forgetHintsSettledInThisTab();
+    localStorage.clear();
+    held.send.mockClear();
+    held.opened.mockClear();
+    held.dashboards = [{ id: 'd-today', tenantId: 'tenant', workspaceId: 'ws-work', name: 'Today' }];
+    held.panels = [PANEL];
+  });
+  afterEach(() => {
+    held.checkable = [];
+    held.mailboxes = [];
+    held.guides = [];
+    held.userId = 'u-1';
+    held.dashboards = [];
+    held.panels = [];
+    held.filings = [];
+    held.send.mockImplementation(() => Promise.resolve());
+  });
+
+  describe('an empty Inbox explains itself every time it is empty, and offers capturing and connecting', () => {
+    it('says what lands here and offers both ways to fill it, to a new account', async () => {
+      await showWorkspace([]);
+
+      expect(screen.getByText('Everything that needs you lands here')).toBeVisible();
+      expect(screen.getByText('Mail, chats and notes, in one list. Cockpit reads each one and suggests where it goes.')).toBeVisible();
+      expect(screen.getByRole('button', { name: /Capture a note/ })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Connect mail or Teams' })).toBeVisible();
+    });
+
+    it('presses C for Capture, which the shell answers by opening it', async () => {
+      const user = userEvent.setup();
+      const { pressed, stop } = capturePressed();
+      await showWorkspace([]);
+
+      await user.click(screen.getByRole('button', { name: /Capture a note/ }));
+
+      expect(pressed).toHaveBeenCalledTimes(1);
+      expect(pressed.mock.calls[0]![0]).toMatchObject({ key: 'c' });
+      stop();
+    });
+
+    it('opens Settings, and the explanation is still there once Settings is closed without connecting', async () => {
+      const user = userEvent.setup();
+      await showWorkspace([]);
+
+      await user.click(screen.getByRole('button', { name: 'Connect mail or Teams' }));
+
+      expect(held.opened).toHaveBeenCalledWith('ws-work');
+      expect(screen.getByText('Everything that needs you lands here')).toBeVisible();
+    });
+
+    it('offers the guest no way to connect, since the guest connects nothing', async () => {
+      held.userId = 'user-guest';
+      await showWorkspace([]);
+
+      expect(await screen.findByRole('button', { name: /Capture a note/ })).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Connect mail or Teams/ })).toBeNull();
+    });
+
+    it('explains itself again when the Inbox empties after holding Items, on an account past Filed', async () => {
+      held.guides = [guide('core', 'finished')];
+      await showWorkspace([anItem('Buy milk')]);
+      expect(screen.queryByText('Everything that needs you lands here')).toBeNull();
+
+      await theWorkspaceChanges([]);
+
+      expect(await screen.findByText('Everything that needs you lands here')).toBeVisible();
+    });
+  });
+
+  describe('while the Workspace has no connection, an Inbox that holds something shows the connect line at its foot', () => {
+    const line = () => screen.queryByRole('button', { name: '+ Connect mail or Teams' });
+
+    it.each([
+      { situation: 'one note, nothing connected', items: ['Buy milk'], checkable: [], mailboxes: [], shown: true },
+      { situation: 'one note, a mailbox connected', items: ['Buy milk'], checkable: [{ sourceAccountId: 'sa-1', name: 'Gmail · me@example.com' }], mailboxes: [{ sourceAccountId: 'sa-1' }], shown: false },
+      { situation: 'one note, only Teams connected (checked, no mailbox to draft in)', items: ['Buy milk'], checkable: [{ sourceAccountId: 'sa-2', name: 'Teams · me' }], mailboxes: [], shown: false },
+      { situation: 'an empty Inbox, which has the explanation instead', items: [], checkable: [], mailboxes: [], shown: false },
+    ])('$situation: line shown $shown', async ({ items, checkable, mailboxes, shown }) => {
+      held.checkable = checkable;
+      held.mailboxes = mailboxes;
+      await showWorkspace(items.map((title) => anItem(title)));
+
+      if (shown) expect(await screen.findByRole('button', { name: '+ Connect mail or Teams' })).toBeVisible();
+      else {
+        await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
+        expect(line()).toBeNull();
+      }
+    });
+  });
+
+  describe('Filed shows once, on an empty Inbox right after a new account’s first filing, on a new account only', () => {
+    const FILED = 'Next time, Cockpit suggests where a note goes, from where you filed similar ones. You check it and accept.';
+    const filedAndEmpty = async () => {
+      const note = anItem('Buy milk');
+      return showWorkspace([], [filedOnHome(note)]);
+    };
+
+    it('says Filed, with Capture another, when nothing has been settled and the Inbox is empty after a filing', async () => {
+      await filedAndEmpty();
+
+      expect(screen.getByText('Filed')).toBeVisible();
+      expect(screen.getByText(FILED)).toBeVisible();
+      expect(screen.getByRole('button', { name: /Capture another/ })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Connect mail or Teams' })).toBeVisible();
+      expect(settles()).toEqual([]);
     });
 
     it.each([
-      { situation: 'empty, nothing connected, at a desk', items: [] as string[], connected: false, desk: true, offered: true },
-      { situation: 'a connection exists', items: [], connected: true, desk: true, offered: false },
-      { situation: 'the Inbox holds an Item', items: ['Buy milk'], connected: false, desk: true, offered: false },
-      { situation: 'a phone, which connects mail in its tour', items: [], connected: false, desk: false, offered: false },
-    ])('$situation: offered $offered', async ({ items, connected, desk, offered }) => {
-      atADesk(desk);
-      held.checkable = connected ? [{ sourceAccountId: 'sa-1', name: 'Gmail · me@example.com' }] : [];
-      await showWorkspace(items.map((title) => anItem(title)));
+      { situation: 'an account that took the tour, or was in use before there were guides', guides: [guide('core', 'existing')] },
+      { situation: 'an account that finished the tour', guides: [guide('core', 'finished')] },
+      { situation: 'an account that skipped the tour', guides: [guide('core', 'skipped')] },
+      { situation: 'an account that has seen Filed', guides: [guide('first-filed')] },
+    ])('is the ordinary empty Inbox for $situation', async ({ guides }) => {
+      held.guides = guides;
+      await filedAndEmpty();
 
-      if (offered) expect(await screen.findByRole('note', { name: 'Connect mail' })).toBeVisible();
-      else {
-        await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
-        expect(screen.queryByRole('note', { name: 'Connect mail' })).toBeNull();
-      }
+      expect(screen.getByText('Everything that needs you lands here')).toBeVisible();
+      expect(screen.queryByText('Filed')).toBeNull();
+    });
+
+    it('is the ordinary empty Inbox where nothing has been filed on this Workspace', async () => {
+      await showWorkspace([]);
+
+      expect(screen.getByText('Everything that needs you lands here')).toBeVisible();
+      expect(screen.queryByText('Filed')).toBeNull();
+    });
+
+    it('is the ordinary empty Inbox where the only filing is onto a Filter, which files nothing', async () => {
+      held.panels = [{ ...PANEL, kind: 'filter' }];
+      await filedAndEmpty();
+
+      expect(screen.queryByText('Filed')).toBeNull();
+    });
+
+    it('settles first-filed seen, once, when a note is captured after Filed was shown, and draws the line at the foot', async () => {
+      await filedAndEmpty();
+      expect(screen.getByText('Filed')).toBeVisible();
+
+      await theWorkspaceChanges([anItem('Call Ann')]);
+      await theWorkspaceChanges([anItem('Call Ann'), anItem('Call Bob')]);
+
+      await waitFor(() => expect(settles()).toHaveLength(1));
+      expect(settles()[0]).toMatchObject({ name: 'settle_guide', payload: { name: 'first-filed', how: 'seen' } });
+      expect(screen.queryByText('Filed')).toBeNull();
+      expect(await screen.findByRole('button', { name: '+ Connect mail or Teams' })).toBeVisible();
+    });
+
+    it('settles it unseen when two notes are captured and one is filed, and never shows Filed', async () => {
+      const [first, second] = [anItem('First'), anItem('Second')];
+      await showWorkspace([first, second]);
+      await theWorkspaceChanges([second], [filedOnHome(first)]);
+
+      await waitFor(() => expect(settles()).toHaveLength(1));
+      expect(settles()[0]).toMatchObject({ payload: { name: 'first-filed', how: 'seen' } });
+      expect(screen.queryByText('Filed')).toBeNull();
+
+      await theWorkspaceChanges([], [filedOnHome(first), filedOnHome(second)]);
+      expect(await screen.findByText('Everything that needs you lands here')).toBeVisible();
+    });
+
+    it('remembers it in this browser for the guest, and sends nothing', async () => {
+      held.userId = 'user-guest';
+      await filedAndEmpty();
+      expect(await screen.findByText('Filed')).toBeVisible();
+
+      await theWorkspaceChanges([anItem('Call Ann')]);
+
+      await waitFor(() => expect(localStorage.getItem('cockpit-hint-guest:first-filed')).not.toBeNull());
+      expect(settles()).toEqual([]);
+    });
+
+    it('is not shown again in this tab where the settle was refused, and is shown again on the next load', async () => {
+      held.send.mockImplementation(() => Promise.reject(new Error('refused')));
+      await filedAndEmpty();
+      await theWorkspaceChanges([anItem('Call Ann')]);
+      await waitFor(() => expect(settles()).toHaveLength(1));
+
+      await theWorkspaceChanges([]);
+      expect(await screen.findByText('Everything that needs you lands here')).toBeVisible();
+      expect(screen.queryByText('Filed')).toBeNull();
+
+      cleanup();
+      forgetHintsSettledInThisTab();
+      await filedAndEmpty();
+      expect(await screen.findByText('Filed')).toBeVisible();
     });
   });
 });
