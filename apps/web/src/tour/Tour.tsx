@@ -171,7 +171,7 @@ export function Tour({
                 account={account}
                 guest={guest}
                 back={back}
-                onBackTaken={() => onBackTaken?.()}
+                onBackTaken={onBackTaken}
                 replay={asked}
                 settle={sendSettle}
                 onEnd={ended}

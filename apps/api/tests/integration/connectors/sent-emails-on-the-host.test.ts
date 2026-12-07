@@ -4,7 +4,7 @@ import type { WorkspaceSnapshot } from '@cockpit/shared';
 import type { Emails, SentEmails } from '@cockpit/shared/sent-emails';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { handleQueue } from '../../../src/jobs/index.js';
-import { ACCOUNT_NAME, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, seedRegister, signInAs, startFromEmpty } from '../seed.js';
+import { ACCOUNT_NAME, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, keepingPanelOne, seedRegister, signInAs, startFromEmpty } from '../seed.js';
 import { gmailAnswersWith, gmailCalls, gmailHolds, issuerIsForgotten, issuerIsReachable, issuerWillIdentify } from '../issuer.js';
 import { graphCalls, graphHolds } from '../graph.js';
 import { labelsAnswer, message, threadAnswer } from '../../../../../packages/connectors/gmail/tests/gmail-payloads.js';
@@ -552,6 +552,7 @@ describe('Triage', () => {
       gmailSent(SENT_TWELVE.slice(0, 3));
       await connect('gmail');
       const [first] = (await listed()).body.emails;
+      await keepingPanelOne();
       const panel = (await opened()).panels.find((one) => one.kind === 'items')!;
 
       const { itemId } = (await (await picked(first!, { panelIds: [panel.id] })).json()) as { itemId: string };

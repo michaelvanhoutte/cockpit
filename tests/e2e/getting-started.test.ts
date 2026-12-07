@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { Locator } from '@playwright/test';
 
 import {
@@ -23,7 +25,7 @@ import {
 /**
  * F3, because the claim is about a whole browser: that a person new to Cockpit
  * is walked through it on a computer, step by step, with what they really do
- * (a Panel, a note, a second note filed by hand, a mail brought in through the
+ * (two Panels on an account that starts with none, a note, a second note filed by hand, a mail brought in through the
  * trip out to Gmail and back), and that a second sign-in is left alone
  * ("Getting started: a new account on a computer is left to read the written
  * guide…", issue 2192). Each step's own check is
@@ -39,7 +41,7 @@ import {
  */
 test.describe('Onboarding', () => {
   test.describe('a new account on a computer walks the whole tour, and a second sign-in starts nothing', () => {
-    test('reaches the end after a Panel, two notes, a second place and the mail', async ({ page, isMobile }) => {
+    test('reaches the end after two Panels, two notes, a second place and the mail', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone is not given the tour');
       test.setTimeout(240_000);
       const { name, address } = somebodyNew('Tourist');
@@ -48,6 +50,8 @@ test.describe('Onboarding', () => {
       const bubble = (title: string) => page.getByRole('region', { name: title });
 
       await expect(bubble('Welcome to Cockpit')).toBeVisible();
+      // A new account starts with no Panel ("Getting started: a new account opens on an empty Panel 1 it did not make…", issue 2206).
+      await expect(page.locator('[data-panel-cell]')).toHaveCount(0);
       await press(page.getByRole('button', { name: 'Show me →' }), isMobile);
 
       // A Panel called Home.
@@ -55,6 +59,13 @@ test.describe('Onboarding', () => {
       await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
       await expect(bubble('Make a place for things')).toContainText('Call it Home and press Add.');
       await page.getByRole('textbox', { name: 'Name' }).fill('Home');
+      await press(page.getByRole('button', { name: 'Add', exact: true }), isMobile);
+
+      // And a second, called Birthdays, which Also show on… names later.
+      await expect(bubble('Make a second place')).toBeVisible();
+      await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
+      await expect(bubble('Make a second place')).toContainText('Call it Birthdays and press Add.');
+      await page.getByRole('textbox', { name: 'Name' }).fill('Birthdays');
       await press(page.getByRole('button', { name: 'Add', exact: true }), isMobile);
 
       // A note of its own. The tour closes Capture once it has the note, as the proof of concept does.
@@ -83,8 +94,9 @@ test.describe('Onboarding', () => {
       await expect(bubble('One thing, two places')).toBeVisible();
       await press(note.getByRole('button', { name: 'Item actions' }), isMobile);
       await pressInPlace(page, 'Also show on…', isMobile);
-      await expect(bubble('One thing, two places')).toContainText('Pick Panel 1.');
-      await press(page.getByRole('button', { name: 'Panel 1', exact: true }), isMobile);
+      await expect(bubble('One thing, two places')).toContainText('Pick Birthdays.');
+      await press(page.getByRole('button', { name: 'Birthdays', exact: true }), isMobile);
+      await expect(page.getByRole('region', { name: 'Birthdays', exact: true }).getByText('buy present for anna')).toBeVisible();
 
       // The mail comes in through the trip out to Gmail and back, with the stack's stand-in mailbox.
       await expect(bubble('Now bring your mail in')).toBeVisible();
@@ -159,6 +171,10 @@ test.describe('Onboarding', () => {
         await expect(bubble('Make a place for things')).toContainText('Call it Home and press Add.');
         await clearOf('Make a place for things', adding);
         await page.getByRole('textbox', { name: 'Name' }).fill('Home');
+        await press(page.getByRole('button', { name: 'Add', exact: true }), isMobile);
+        await expect(bubble('Make a second place')).toBeVisible();
+        await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
+        await page.getByRole('textbox', { name: 'Name' }).fill('Birthdays');
         await press(page.getByRole('button', { name: 'Add', exact: true }), isMobile);
 
         await expect(bubble('Capture a note')).toBeVisible();
@@ -275,6 +291,13 @@ test.describe('Onboarding', () => {
       await expect(card('It makes sense of it')).toBeVisible({ timeout: 40_000 });
       await press(page.getByRole('button', { name: 'Next →' }), isMobile);
       await expect(card('Clear it')).toBeVisible();
+      // A new account has no Panel to file on, so the card asks only for the swipe left; given one, it asks for either.
+      await expect(card('Clear it')).toContainText('Swipe the row left if it’s not for you. Swiping right puts it on a Panel, once you have one.');
+      const made = await page.request.post('/v1/commands/add_panel', {
+        data: { commandId: randomUUID(), issuedAt: new Date().toISOString(), workspaceId: 'ws-1', dashboardId: 'ws-1-dashboard-1', panelId: randomUUID(), name: 'Home', kind: 'items' }, // clock-ok: a command's own stamp, as the browser sends it
+      });
+      expect(made.ok()).toBe(true);
+      await expect(card('Clear it')).toContainText('Swipe the row right to put it somewhere');
 
       // A swipe right opens the File window, and the card steps out of its way. Filing there ends the step.
       await swipeRow(page, 'dinner w steven', 160);
@@ -282,7 +305,7 @@ test.describe('Onboarding', () => {
       await expect(picker).toBeVisible();
       await expect(card('Clear it')).toHaveCount(0);
       // After a finger's touch a tap no longer lands (support/app.ts, `touchARowAcross`), so what follows is clicked.
-      await panelInPicker(picker, 'Dashboard 1', 'Panel 1').click();
+      await panelInPicker(picker, 'Dashboard 1', 'Home').click();
 
       // The Undo bar is up, and the card sits above it with its button free to press.
       await expect(card('More on a computer')).toBeVisible();

@@ -36,6 +36,14 @@ for (const person of [MICHAEL, ADA]) {
       if (!settled.ok()) throw new Error(`settling the ${name} guide for ${person} failed: ${settled.status()} ${await settled.text()}`);
     }
 
+    // And holds the Panel 1 an account used before a new one started with no Panel keeps ("Getting started: a new account
+    // opens on an empty Panel 1 it did not make…", issue 2206), which the walks file onto. Their store is new to the run, so
+    // its first open took it: made again under the same name, once, since the second project finds it there (409).
+    const panel = await page.request.post('/v1/commands/add_panel', {
+      data: { commandId: randomUUID(), issuedAt: new Date().toISOString(), workspaceId: 'ws-1', dashboardId: 'ws-1-dashboard-1', panelId: randomUUID(), name: 'Panel 1', kind: 'items' }, // clock-ok: a command's own stamp, as the browser sends it
+    });
+    if (!panel.ok() && panel.status() !== 409) throw new Error(`giving ${person} Panel 1 failed: ${panel.status()} ${await panel.text()}`);
+
     const file = signedInStateFile(info, walksProjectOf(info.project.name), person);
     const saved: SavedSignIn = { cookies: (await page.context().storageState()).cookies };
     mkdirSync(dirname(file), { recursive: true });

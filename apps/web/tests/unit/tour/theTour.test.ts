@@ -48,7 +48,7 @@ function held(parts: { items?: unknown[]; panels?: unknown[]; filings?: unknown[
   return { items: [], panels: [], filings: [], children: [], ...parts } as unknown as WorkspaceSnapshot;
 }
 
-/** A tour begun on an account holding Panel 1, with `Home` made by the person. */
+/** A tour begun on an account holding what `base` holds: Panel 1 where it is `BEFORE`, an account offered the tour again from ?. */
 function startedOn(base: WorkspaceSnapshot): Ctx {
   const ctx = freshCtx(T0);
   ctx.baseItems = new Set(base.items.map((item) => item.id));
@@ -240,6 +240,52 @@ describe('Onboarding', () => {
       expect(asks('sorted', none, BEFORE, SINCE_THE_START(MAIL_WAIT_MS + 1))).toBe(true);
       expect(none.noMail).toBe(true);
       expect(step('end').body(look(none, BEFORE))).toContain('Your mail isn’t in yet');
+    });
+  });
+
+  /**
+   * A new account starts with no Panel ("Getting started: a new account opens on an empty Panel 1 it did not make…",
+   * issue 2206), so the tour asks for two, and the account that still holds Panel 1 is the replay from ?.
+   */
+  describe('the tour makes the first Panel, then a second, and Also show on… names the second', () => {
+    const BIRTHDAYS = aPanel('birthdays', 'Birthdays');
+    const NOTHING = held({});
+
+    it('asks for Home where there is no Panel at all, and goes on once it exists', () => {
+      const ctx = startedOn(NOTHING);
+      expect(asks('panel', ctx, NOTHING)).toBe(false);
+      expect(step('panel').action!(look(ctx, NOTHING))).toBe('Press + Panel and call it Home.');
+      expect(asks('panel', ctx, held({ panels: [HOME] }))).toBe(true);
+      expect(stepAfter('panel', look(ctx, held({ panels: [HOME] })))).toBe('second');
+    });
+
+    it('then asks for Birthdays, and goes on once a second Panel of items exists', () => {
+      const ctx = startedOn(NOTHING);
+      notice(held({ panels: [HOME] }), ctx, 'panel', T0, quiet);
+      expect(asks('second', ctx, held({ panels: [HOME] }))).toBe(false);
+      expect(step('second').action!(look(ctx, held({ panels: [HOME] })))).toBe('Press + Panel and call it Birthdays.');
+      expect(step('second').action!(look(ctx, held({ panels: [HOME] })), true)).toBe('Call it Birthdays and press Add.');
+      expect(asks('second', ctx, held({ panels: [HOME, aPanel('f', 'Due', 'filter')] }))).toBe(false);
+      expect(asks('second', ctx, held({ panels: [HOME, BIRTHDAYS] }))).toBe(true);
+      expect(stepAfter('second', look(ctx, held({ panels: [HOME, BIRTHDAYS] })))).toBe('capture');
+    });
+
+    it('names the second Panel at Also show on…, never Panel 1', () => {
+      const ctx = startedOn(NOTHING);
+      expect(ctx.otherPanelName).toBe('Birthdays');
+      notice(held({ panels: [HOME] }), ctx, 'panel', T0, quiet);
+      ctx.secondItemId = 'n2';
+      const both = held({ panels: [HOME, aPanel('mine', 'Gifts')], items: [anItem('n2')], filings: [aFiling('n2', 'home')] });
+      expect(asks('also', ctx, both)).toBe(false);
+      expect(step('also').action!(look(ctx, both))).toBe('Open its ⋮ menu, choose Place › Also show on…, and pick Gifts.');
+      expect(asks('also', ctx, held({ ...both, filings: [aFiling('n2', 'home'), aFiling('n2', 'mine')] }))).toBe(true);
+    });
+
+    it('has the second Panel step done by Panel 1 on an account that still holds it, offered the tour again from ?', () => {
+      const ctx = startedOn(BEFORE);
+      notice(held({ panels: [PANEL_1, HOME] }), ctx, 'panel', T0, quiet);
+      expect(asks('second', ctx, held({ panels: [PANEL_1, HOME] }))).toBe(true);
+      expect(ctx.otherPanelName).toBe('Panel 1');
     });
   });
 
