@@ -7802,6 +7802,8 @@ function guidesSettledForExisting(accountId: string): Change {
  * **Logs one line per account whose *Panel 1* is still there**: 1 under
  * `panelOneMarkedDeleted` where it went, or 1 under each reason it was kept, so
  * a deploy's log counts both. An account with no live *Panel 1* logs nothing.
+ * Every account made after the release logs `panelOneMarkedDeleted` too, having
+ * been given *Panel 1* inside its own bring-up, as `0145` logs for its guide.
  *
  * Its failure modes, per the `engineering-plan` skill:
  *
@@ -7822,6 +7824,10 @@ function guidesSettledForExisting(accountId: string): Change {
  *   serves the request that opened it, so no command lands in between, and a
  *   tab still drawing *Panel 1* has a filing onto it refused like any filing
  *   onto a deleted Panel.
+ * - **If the previous release is promoted back:** nothing puts *Panel 1* back.
+ *   Its tour has no second-Panel step, so a new account part-way through it
+ *   is asked at *One thing, two places* to pick a *Panel 1* it does not hold,
+ *   and leaves by *Skip tour*.
  */
 function firstPanelGoneWhereUnused(accountId: string): Change {
   const name = '0146-first-panel-gone-where-unused';

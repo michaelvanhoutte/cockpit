@@ -297,11 +297,16 @@ describe('Capture', () => {
     });
 
     it('proposes nothing where the model names no panel - the common, right answer', async () => {
+      // A Panel to offer, without which the model is never asked.
+      await keepingPanelOne();
       theModelIs({ says: A_READING });
 
       const itemId = await captureANote();
       await untilTheNoteHasBeenRead(itemId);
+      await untilTheChangeIsRecorded(itemId);
+      await handleQueue(batchOf({ kind: 'suggest-filings', accountName: ACCOUNT_NAME, itemId }), env);
 
+      expect(asked.filter(isASuggestion).length).toBeGreaterThan(0);
       const routing = await routingOf(itemId);
       expect(routing?.proposed_panel_id).toBeNull();
       expect(routing?.proposed_panel_reason).toBeNull();
