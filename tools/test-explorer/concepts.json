@@ -578,8 +578,10 @@
     {
       "key": "Onboarding",
       "label": "Onboarding",
+      "browserWalks": 3,
       "parent": "Across the app",
       "sourcePatterns": [
+        "apps/web/src/tour/**",
         "apps/web/src/whatThingsAre.ts",
         "apps/web/src/components/NameQuestion.tsx",
         "apps/api/src/accounts/getting-started-data.ts",

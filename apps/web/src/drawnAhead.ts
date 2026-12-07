@@ -209,6 +209,13 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       return { ...snapshot, followUpDays: change.payload.days };
     case 'set_reply_days':
       return { ...snapshot, replyDays: change.payload.days };
+    // A tour finished or skipped: the account's guides carry its row at once, so nothing starts again on this device while the
+    // change is in flight. The first settle of a guide stands, as the store keeps it.
+    case 'settle_guide': {
+      const { name, how, issuedAt } = change.payload;
+      if (snapshot.guides?.some((guide) => guide.name === name)) return snapshot;
+      return { ...snapshot, guides: [...(snapshot.guides ?? []), { name, how, settledAt: issuedAt }] };
+    }
     case 'stop_waiting': {
       // Due the reply delay after the day it was made on, where the change carries one (issue 1952); else the date
       // stays. Nothing moves on an Item not waiting, as the server writes nothing for one.
@@ -856,6 +863,7 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'follow_email',
   'set_follow_up_days',
   'set_reply_days',
+  'settle_guide',
   'set_priority',
   'set_due_date',
   'set_item_category',

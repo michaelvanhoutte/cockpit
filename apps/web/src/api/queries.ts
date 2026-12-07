@@ -260,7 +260,9 @@ function everyWorkspaceCanSee(args: CommandArgs): boolean {
     // (`set_duplicate_settled`, packages/shared/src/commands.ts), unlike a
     // capture naming its own - so this follows the move/add above rather
     // than trying to be precise about it.
-    args.name === 'set_duplicate_settled'
+    args.name === 'set_duplicate_settled' ||
+    // A settled guide is on every Workspace's snapshot, so the one read after the tour's burst is of every one ("Getting started: a new account on a computer…", issue 2192).
+    args.name === 'settle_guide'
   );
 }
 

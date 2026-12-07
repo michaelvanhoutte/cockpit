@@ -1,0 +1,253 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { SettledGuide, WorkspaceSnapshot } from '@cockpit/shared';
+import { Tour } from '../../../src/tour/Tour';
+
+/**
+ * F1: when the core tour is drawn, what finishing or skipping it sends, and what two tabs do
+ * ("Getting started: a new account on a computer is left to read the written guide…", issue
+ * 2192). The checks behind each step are `tests/unit/tour/theTour.test.ts`; the walk through
+ * every step against a real store, a real sign-in trip and the mail stub is
+ * `tests/e2e/getting-started.test.ts`.
+ */
+const held = vi.hoisted(() => ({
+  data: undefined as unknown,
+  send: null as unknown as ReturnType<typeof vi.fn>,
+  forget: null as unknown as ReturnType<typeof vi.fn<() => void>>,
+}));
+
+vi.mock('../../../src/api/useSnapshot', () => ({ useSnapshot: () => ({ data: held.data }) }));
+vi.mock('../../../src/api/queries', () => ({ useSendCommand: () => held.send }));
+vi.mock('../../../src/undo', () => ({ forgetWhatJustHappened: () => held.forget() }));
+
+const ACCOUNT = 'user-1';
+const SETTLED: SettledGuide = { name: 'core', how: 'finished', settledAt: '2026-12-01T09:00:00.000Z' };
+
+function workspace(guides: SettledGuide[] | undefined, extra: { items?: unknown[] } = {}): WorkspaceSnapshot {
+  return {
+    items: extra.items ?? [],
+    panels: [{ id: 'p1', name: 'Panel 1', kind: 'items' }],
+    filings: [],
+    children: [],
+    ...(guides ? { guides } : {}),
+  } as unknown as WorkspaceSnapshot;
+}
+
+function open(guides: SettledGuide[] | undefined, over: { guest?: boolean } = {}) {
+  held.data = workspace(guides);
+  const view = render(<Tour workspaceId="ws" account={ACCOUNT} guest={over.guest ?? false} openConnections={() => {}} />);
+  return {
+    /** What this tab holds once another tab's settle has been read. */
+    readBack: (now: SettledGuide[]) => {
+      held.data = workspace(now);
+      view.rerender(<Tour workspaceId="ws" account={ACCOUNT} guest={over.guest ?? false} openConnections={() => {}} />);
+    },
+    unmount: view.unmount,
+  };
+}
+
+/** The tab's own session storage, as a reload keeps it. */
+function leftAt(step: string, ctx: Record<string, unknown> = {}, replayed = false) {
+  sessionStorage.setItem(
+    `cockpit-tour:${ACCOUNT}`,
+    JSON.stringify({
+      step,
+      replayed,
+      ctx: {
+        baseItems: [],
+        basePanels: ['p1'],
+        newItemId: null,
+        secondItemId: null,
+        ignored: [],
+        newPanelId: null,
+        panelName: 'Home',
+        since: 0,
+        readTimedOut: false,
+        otherPanelName: 'Panel 1',
+        mailIds: [],
+        mailSince: null,
+        settingsSeen: false,
+        skipMail: false,
+        noMail: false,
+        ...ctx,
+      },
+    }),
+  );
+}
+
+const sent = () => held.send.mock.calls.map(([change]) => change as { name: string; payload: Record<string, unknown> });
+const tour = () => screen.queryByRole('region', { name: /./ });
+
+beforeEach(() => {
+  held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
+  held.forget = vi.fn();
+  sessionStorage.clear();
+  localStorage.clear();
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('Onboarding', () => {
+  describe('the core tour starts by itself exactly where its account has not settled it', () => {
+    it('opens on the welcome for an account with no core guide settled', () => {
+      open([]);
+
+      expect(screen.getByRole('region', { name: 'Welcome to Cockpit' })).toBeVisible();
+      expect(screen.getByText(/A reply you owe is in your mail/)).toBeVisible();
+      expect(screen.getByText(/then your mail: three minutes\./)).toBeVisible();
+    });
+
+    it('starts nothing for an account that settled it, and ? offers it again', async () => {
+      const user = userEvent.setup();
+      open([SETTLED]);
+
+      expect(tour()).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Tours' }));
+      await user.click(screen.getByRole('button', { name: /Getting started/ }));
+      expect(screen.getByRole('region', { name: 'Welcome to Cockpit' })).toBeVisible();
+    });
+
+    it('starts nothing from a copy that says nothing about guides', () => {
+      open(undefined);
+
+      expect(tour()).toBeNull();
+    });
+  });
+
+  describe('the tour keeps its place across leaving the page', () => {
+    it('is back on the mail step after the page reloads there', () => {
+      leftAt('mail');
+      open([]);
+
+      expect(screen.getByRole('region', { name: 'Now bring your mail in' })).toBeVisible();
+    });
+
+    it('starts again at Welcome when the step it was left on no longer exists', () => {
+      leftAt('a-step-a-deploy-removed');
+      open([]);
+
+      expect(screen.getByRole('region', { name: 'Welcome to Cockpit' })).toBeVisible();
+    });
+  });
+
+  describe('finishing or skipping settles the guide once, takes away the practice notes and their Undo, and leaves filed mail alone', () => {
+    it('settles finished, dismisses both practice notes, and clears the Undo, as one burst', async () => {
+      const user = userEvent.setup();
+      leftAt('end', { newItemId: 'note-1', secondItemId: 'note-2', mailIds: ['mail-1'] });
+      held.data = workspace([], {
+        items: [
+          { id: 'note-1', source: 'internal' },
+          { id: 'note-2', source: 'internal' },
+          { id: 'mail-1', source: 'gmail' },
+        ],
+      });
+      render(<Tour workspaceId="ws" account={ACCOUNT} guest={false} openConnections={() => {}} />);
+
+      await user.click(screen.getByRole('button', { name: 'Let’s go' }));
+
+      const changes = sent();
+      expect(changes.map((change) => change.name)).toEqual(['settle_guide', 'set_dismissed', 'set_dismissed']);
+      expect(changes[0]!.payload).toMatchObject({ name: 'core', how: 'finished', workspaceId: 'account' });
+      expect(changes.slice(1).map((change) => change.payload.itemId)).toEqual(['note-1', 'note-2']);
+      expect(held.forget).toHaveBeenCalled();
+      expect(tour()).toBeNull();
+      expect(sessionStorage.getItem(`cockpit-tour:${ACCOUNT}`)).toBeNull();
+    });
+
+    it('settles skipped after the first note, and dismisses only that note', async () => {
+      const user = userEvent.setup();
+      leftAt('reading', { newItemId: 'note-1' });
+      held.data = workspace([], { items: [{ id: 'note-1', source: 'internal' }] });
+      render(<Tour workspaceId="ws" account={ACCOUNT} guest={false} openConnections={() => {}} />);
+
+      await user.click(screen.getByRole('button', { name: 'Skip tour' }));
+
+      expect(sent().map((change) => [change.name, change.payload.how ?? change.payload.itemId])).toEqual([
+        ['settle_guide', 'skipped'],
+        ['set_dismissed', 'note-1'],
+      ]);
+    });
+
+    it('sends nothing to settle for the guest, and remembers the tour in this browser', async () => {
+      const user = userEvent.setup();
+      const view = open([], { guest: true });
+
+      await user.click(screen.getByRole('button', { name: 'Skip tour' }));
+
+      expect(sent().filter((change) => change.name === 'settle_guide')).toEqual([]);
+      view.unmount();
+      open([], { guest: true });
+      expect(tour()).toBeNull();
+    });
+
+    it('settles nothing again when the tour was offered from ? on an account that has settled it, and still takes the notes away', async () => {
+      const user = userEvent.setup();
+      leftAt('end', { newItemId: 'note-1' }, true);
+      held.data = workspace([SETTLED], { items: [{ id: 'note-1', source: 'internal' }] });
+      render(<Tour workspaceId="ws" account={ACCOUNT} guest={false} openConnections={() => {}} />);
+
+      await user.click(screen.getByRole('button', { name: 'Let’s go' }));
+
+      expect(sent().map((change) => change.name)).toEqual(['set_dismissed']);
+    });
+  });
+
+  describe('the tour steps back while a row is dragged, and is whole again when the drag ends however it ends', () => {
+    it('is faded while dragging and back when the drop was stopped by the list it landed on', () => {
+      open([]);
+      const row = document.createElement('div');
+      const list = document.createElement('div');
+      list.addEventListener('drop', (event) => event.stopPropagation());
+      list.append(row);
+      document.body.append(list);
+      const bubble = screen.getByRole('region', { name: 'Welcome to Cockpit' });
+
+      act(() => void row.dispatchEvent(new Event('dragstart', { bubbles: true })));
+      expect(bubble.style.opacity).toBe('0.25');
+      act(() => void row.dispatchEvent(new Event('drop', { bubbles: true })));
+
+      expect(bubble.style.opacity).toBe('1');
+      list.remove();
+    });
+
+    it('is back when the dragged row has left the page and its drag end reached nobody', () => {
+      open([]);
+      const row = document.createElement('div');
+      document.body.append(row);
+      const bubble = screen.getByRole('region', { name: 'Welcome to Cockpit' });
+
+      act(() => void row.dispatchEvent(new Event('dragstart', { bubbles: true })));
+      row.remove();
+      act(() => void row.dispatchEvent(new Event('dragend', { bubbles: true })));
+      expect(bubble.style.opacity).toBe('0.25');
+      act(() => void document.body.dispatchEvent(new Event('pointermove', { bubbles: true })));
+
+      expect(bubble.style.opacity).toBe('1');
+    });
+  });
+
+  describe('two tabs of one new account', () => {
+    it('closes this tour when the other tab finishes while this one is at Welcome', () => {
+      const view = open([]);
+      expect(screen.getByRole('region', { name: 'Welcome to Cockpit' })).toBeVisible();
+
+      act(() => view.readBack([SETTLED]));
+
+      expect(tour()).toBeNull();
+      expect(sent()).toEqual([]);
+    });
+
+    it('carries on to its end when the other tab finishes while this one is past Welcome', () => {
+      leftAt('capture');
+      const view = open([]);
+
+      act(() => view.readBack([SETTLED]));
+
+      expect(screen.getByRole('region', { name: 'Capture a note' })).toBeVisible();
+    });
+  });
+});
