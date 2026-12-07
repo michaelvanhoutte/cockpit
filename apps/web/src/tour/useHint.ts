@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ACCOUNT_WIDE, GUEST_USER_ID, uuidv7, type GuideName } from '@cockpit/shared';
 import { meQuery, useSendCommand } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
-import { guestRememberHint, guestRemembersHint, hintIsDue } from './theStart';
+import { guestRememberHint, guestRemembersHint, hintIsDue } from './hints';
 
 /**
  * Hints (`account:name`) this tab has settled and the server may not have: a refused or lost send leaves the hint to show again on the next

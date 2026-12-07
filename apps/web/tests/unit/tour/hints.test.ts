@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SettledGuide } from '@cockpit/shared';
-import { guestRememberHint, guestRemembersHint, hintIsDue, type Memory } from '../../../src/tour/theStart';
+import { guestRememberHint, guestRemembersHint, hintIsDue } from '../../../src/tour/hints';
+import type { Memory } from '../../../src/tour/theStart';
 
 /**
  * F1: the one rule every one-time hint asks ("Getting started: a first whiteboard and a first "How did it
