@@ -32,7 +32,6 @@ test.describe('Panels', () => {
       await page.reload();
       await openDashboard(page, board.name, isMobile);
       const region = page.getByRole('region', { name: panel.name });
-      const row = region.locator('[data-item-row]', { hasText: title });
 
       const saved = answerToSettings(page);
       await press(region.getByRole('button', { name: `Show ${panel.name} as a board by due date`, exact: true }), isMobile);
@@ -45,7 +44,7 @@ test.describe('Panels', () => {
       await expect(region.getByRole('button', { name: `Show ${panel.name} as a board by due date`, exact: true })).toHaveAttribute('aria-pressed', 'true');
       // Seven columns of 220 px do not fit a Panel beside the Inbox at 1280 px, nor on a phone: the columns are tabs, opened on Overdue.
       await press(region.getByRole('tab', { name: /^Today/ }), isMobile);
-      await expect(region.locator('[data-column="today"]').locator(row)).toBeVisible();
+      await expect(region.locator('[data-column="today"]').locator('[data-item-row]', { hasText: title })).toBeVisible();
     });
   });
 });
