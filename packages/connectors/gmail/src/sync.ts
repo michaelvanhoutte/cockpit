@@ -409,6 +409,15 @@ class Reading {
           listing.listed = true;
           continue;
         }
+        if (!marks.has(label)) {
+          // No longer watched (deleted, or no longer naming a Panel) since the listing began: skipped.
+          listing.at = listing.at! + 1;
+          listing.pageToken = null;
+          listing.done = 0;
+          listing.listed = listing.at >= listing.marks!.length;
+          this.#unsaved = true;
+          continue;
+        }
         const page = conversationPage(await this.mailbox.get(this.#listQuery(label, listing.pageToken)));
         for (let index = listing.done; index < page.threadIds.length; index++) {
           if (label === this.#cockpit) await this.#follow(page.threadIds[index]!, marks, true);
@@ -435,14 +444,17 @@ class Reading {
     } else {
       const front = (listing.front ??= { at: 0, ids: [] });
       while (front.at < listing.marks!.length) {
-        front.ids.push(...conversationPage(await this.mailbox.get(this.#listQuery(listing.marks![front.at]!, null))).threadIds);
+        const label = listing.marks![front.at]!;
+        if (marks.has(label)) front.ids.push(...conversationPage(await this.mailbox.get(this.#listQuery(label, null))).threadIds);
         front.at++;
         this.#unsaved = true;
       }
       frontIds.push(...front.ids);
     }
     const sourceIds = [...new Set([...listing.seen, ...frontIds])];
-    await this.host.reportCompleteListing({
+    // Without the label called Cockpit nothing it brought in is listed, so
+    // a listing would close every such Item: it closes none.
+    if (byStar || this.#cockpit !== null) await this.host.reportCompleteListing({
       choice: this.choice,
       sourceIds,
       // By star the ids name each email's Item and its conversation's: what is
@@ -944,11 +956,16 @@ export async function mirrorOpenStates(
     if (!(error instanceof OutOfCalls) && !(error instanceof NotAnswering)) throw error;
   } finally {
     if (took && tookChanged) {
-      const saved = (await host.getState()) as Record<string, unknown> | null;
-      if (saved && typeof saved === 'object') {
-        const { took: _before, ...rest } = saved;
-        const kept = tookIn(took);
-        await host.setState(kept ? { ...rest, took: kept } : rest);
+      // A failure here must not hide what stopped the run.
+      try {
+        const saved = (await host.getState()) as Record<string, unknown> | null;
+        if (saved && typeof saved === 'object') {
+          const { took: _before, ...rest } = saved;
+          const kept = tookIn(took);
+          await host.setState(kept ? { ...rest, took: kept } : rest);
+        }
+      } catch {
+        host.log('warn', 'the labels Done took off could not be kept', {});
       }
     }
   }

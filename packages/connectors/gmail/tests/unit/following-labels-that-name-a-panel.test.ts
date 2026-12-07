@@ -213,6 +213,80 @@ describe('Connector management', () => {
     });
   });
 
+  describe('a connection saved under the version before keeps what it had and brings in nothing old', () => {
+    const olderState = (state: unknown, change: Partial<GmailState> | Record<string, unknown>) => ({
+      ...(state as Record<string, unknown>),
+      version: 3,
+      ...change,
+    });
+
+    it('a finished listing with a history place saved: reads the place again, closes nothing and brings in no old Panel mail', async () => {
+      const world = new GmailWorld();
+      world.arrives('t-1', 'Invoice March');
+      world.arrives('t-2', 'Old bill', undefined, []);
+      world.label('t-2', 'Bills');
+      const first = signedInHost();
+      first.panels.add('Bills');
+      await world.connector().sync(first);
+      expect(first.filed.has('t-1')).toBe(true);
+      expect(first.filed.has('t-2')).toBe(false);
+
+      const next = first.next();
+      next.state = olderState(first.state, { history: { pageToken: 'a-token-of-the-filtered-query', done: 1 } });
+      await world.connector().sync(next);
+
+      expect(next.filed.has('t-2')).toBe(false);
+      expect(next.saidOf('t-1')).not.toContain('resolved');
+      expect(next.listings).toEqual([]);
+      expect((next.state as GmailState).version).toBe(4);
+    });
+
+    it('a first listing that never finished: carries on, brings in what Cockpit labels, and no old Panel mail', async () => {
+      const world = new GmailWorld();
+      world.arrives('t-1', 'Invoice March');
+      world.arrives('t-2', 'Old bill', undefined, []);
+      world.label('t-2', 'Bills');
+      const first = signedInHost();
+      first.panels.add('Bills');
+      // The position was saved before the listing finished, after all the mail here.
+      await world.connector().sync(first);
+      const position = (first.state as GmailState).historyId;
+      const old = signedInHost();
+      old.panels.add('Bills');
+      old.state = {
+        version: 3,
+        choice: 'label',
+        address: null,
+        historyId: position,
+        history: { pageToken: null, done: 0, turns: [], read: [] },
+        listing: { pageToken: null, done: 0, seen: [], listed: false },
+      };
+      await world.connector().sync(old);
+
+      expect([...old.filed.keys()]).toEqual(['t-1']);
+      expect(old.listings.length).toBe(1);
+      expect(old.listings[0]!.sourceIds).toContain('t-2');
+    });
+  });
+
+  describe('a mailbox that loses its Cockpit label closes nothing at a listing', () => {
+    it('reports no complete listing while the label is missing', async () => {
+      const world = new GmailWorld();
+      world.arrives('t-1', 'Invoice March');
+      world.hasUserLabel('Bills');
+      const first = signedInHost();
+      first.panels.add('Bills');
+      await world.connector().sync(first);
+      world.hasLabel = false;
+      world.forgetHistory();
+
+      const next = first.next();
+      await world.connector().sync(next);
+
+      expect(next.listings).toEqual([]);
+    });
+  });
+
   describe('Done takes the labels that brought a Gmail conversation in off it, and a reopen puts them back', () => {
     async function broughtIn(labels: readonly string[], panels: readonly string[] = ['Bills', 'Home']) {
       const world = new GmailWorld();
