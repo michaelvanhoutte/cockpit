@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SignInReply } from '@cockpit/connector-sdk';
-import { MAIL_READ_WRITE, OUTLOOK_REFUSALS, createOutlookConnector } from '../../src/index.js';
+import { MAILBOX_SETTINGS_READ, MAIL_READ_WRITE, OUTLOOK_REFUSALS, createOutlookConnector } from '../../src/index.js';
 import { CONSUMER_TENANT } from '../../src/sign-in.js';
 import { GraphWorld } from './outlook-world.js';
 
@@ -32,7 +32,7 @@ describe('Connector management', () => {
         endpoints: { issuer: 'https://login.microsoftonline.com/common/v2.0' },
         clientSettings: { id: 'MS_CLIENT_ID', secret: 'MS_CLIENT_SECRET' },
       });
-      expect(auth.kind === 'oauth2' && auth.scopes).toEqual(expect.arrayContaining(['offline_access', MAIL_READ_WRITE]));
+      expect(auth.kind === 'oauth2' && auth.scopes).toEqual(expect.arrayContaining(['offline_access', MAIL_READ_WRITE, MAILBOX_SETTINGS_READ]));
     });
 
     it('signs in at the issuer it was told to, where one overrides Microsoft', () => {
@@ -71,6 +71,12 @@ describe('Connector management', () => {
         situation: 'a work account that gives no name',
         claims: { ...WORK, name: undefined },
         tokens: { refresh_token: 'r', scope: GRANTED },
+        becomes: { key: 'contoso-tenant:anna-object', displayName: 'anna@contoso.example' },
+      },
+      {
+        situation: 'a grant of the mail permission without the category list one, which only costs the Panel names',
+        claims: WORK,
+        tokens: { refresh_token: 'r', scope: `openid profile email ${MAIL_READ_WRITE}` },
         becomes: { key: 'contoso-tenant:anna-object', displayName: 'anna@contoso.example' },
       },
       {

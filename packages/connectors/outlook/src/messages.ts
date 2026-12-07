@@ -37,7 +37,32 @@ export const READ_FIELDS = `${LIST_FIELDS},subject,from,toRecipients,ccRecipient
 
 /** The filter that asks Graph for messages carrying the mark - narrowing the listing, never trusted alone (`isMarked` decides). */
 export function markFilter(mark: Mark): string {
-  return mark === 'flag' ? `flag/flagStatus eq 'flagged'` : `categories/any(c:c eq '${COCKPIT_CATEGORY}')`;
+  return mark === 'flag' ? `flag/flagStatus eq 'flagged'` : categoryFilter(COCKPIT_CATEGORY);
+}
+
+/** The filter that asks Graph for messages carrying one category, whatever its case (a quote in the name doubled, as OData writes one). */
+export function categoryFilter(name: string): string {
+  return `categories/any(c:c eq '${name.replace(/'/g, "''")}')`;
+}
+
+/** A category name as compared: Outlook compares them without regard to case. */
+export function nameKey(name: string): string {
+  return name.toLowerCase();
+}
+
+/** The names a connection following the category watches when nothing else is known: `Cockpit` alone. */
+export const COCKPIT_ONLY: ReadonlySet<string> = new Set([nameKey(COCKPIT_CATEGORY)]);
+
+/**
+ * The names in the mailbox's category list, `GET /me/outlook/masterCategories`
+ * - or null where the answer holds no list. Each as Outlook spells it.
+ */
+export function masterCategoriesIn(answer: unknown): string[] | null {
+  const { value } = (answer ?? {}) as { value?: unknown };
+  if (!Array.isArray(value)) return null;
+  return value.flatMap((one: { displayName?: unknown } | null) =>
+    typeof one?.displayName === 'string' && one.displayName.trim() ? [one.displayName] : [],
+  );
 }
 
 interface GraphMessage {
@@ -60,16 +85,19 @@ interface GraphMessage {
 
 /**
  * Whether a message, as Graph describes it, carries the mark: the flag set and
- * not complete, or the category called Cockpit - in any case, since Outlook
- * compares category names without regard to it.
+ * not complete, or one of the categories watched (`watched`, by `nameKey`:
+ * `Cockpit` unless the run says more) - in any case, since Outlook compares
+ * category names without regard to it.
  */
-export function isMarked(message: unknown, mark: Mark): boolean {
+export function isMarked(message: unknown, mark: Mark, watched: ReadonlySet<string> = COCKPIT_ONLY): boolean {
   const { flag, categories } = (message ?? {}) as GraphMessage;
   if (mark === 'flag') return flag?.flagStatus === 'flagged';
-  return (
-    Array.isArray(categories) &&
-    categories.some((one) => typeof one === 'string' && one.toLowerCase() === COCKPIT_CATEGORY.toLowerCase())
-  );
+  return Array.isArray(categories) && categories.some((one) => typeof one === 'string' && watched.has(nameKey(one)));
+}
+
+/** The names among a message's categories that are watched, as the message spells them. */
+export function watchedAmong(categories: readonly string[], watched: ReadonlySet<string>): string[] {
+  return categories.filter((one) => watched.has(nameKey(one)));
 }
 
 /**
@@ -124,6 +152,31 @@ export function categoryChange(categories: readonly string[], open: boolean): st
   return open ? [...categories, COCKPIT_CATEGORY] : categories.filter((one) => !isCockpit(one));
 }
 
+/**
+ * The category list a message should carry once `names` are taken off it (every
+ * other category kept in its order) - or null where it carries none of them.
+ */
+export function categoriesWithout(categories: readonly string[], names: ReadonlySet<string>): string[] | null {
+  const kept = categories.filter((one) => !names.has(nameKey(one)));
+  return kept.length === categories.length ? null : kept;
+}
+
+/**
+ * The category list a message should carry once `names` are put on it (each
+ * added at the end, as it is spelt here, unless the message holds it) - or null
+ * where it carries them all.
+ */
+export function categoriesWith(categories: readonly string[], names: readonly string[]): string[] | null {
+  const held = new Set(categories.map(nameKey));
+  const missing: string[] = [];
+  for (const one of names) {
+    if (held.has(nameKey(one))) continue;
+    held.add(nameKey(one));
+    missing.push(one);
+  }
+  return missing.length === 0 ? null : [...categories, ...missing];
+}
+
 /** The id of the mailbox's Deleted Items folder, from `mailFolders/deleteditems` - or null where there is none. */
 export function deletedItemsIn(answer: unknown): string | null {
   const { id } = (answer ?? {}) as { id?: unknown };
@@ -139,6 +192,7 @@ export function messagePage(
   answer: unknown,
   mark: Mark,
   deletedItems: string,
+  watched: ReadonlySet<string> = COCKPIT_ONLY,
 ): {
   messageIds: string[];
   categories: Record<string, string[]>;
@@ -149,7 +203,7 @@ export function messagePage(
 } {
   const { value, '@odata.nextLink': nextLink } = (answer ?? {}) as Record<string, unknown>;
   const marked = (Array.isArray(value) ? (value as GraphMessage[]) : []).filter(
-    (one) => typeof one?.id === 'string' && one.id && one.parentFolderId !== deletedItems && isMarked(one, mark),
+    (one) => typeof one?.id === 'string' && one.id && one.parentFolderId !== deletedItems && isMarked(one, mark, watched),
   );
   return {
     messageIds: marked.map((one) => one.id as string),
@@ -217,10 +271,15 @@ export interface OutlookMessage {
  * null for one that is not marked any more (it was unmarked or moved to
  * Deleted Items between the listing and this read), or has no id.
  */
-export function messageFrom(answer: unknown, mark: Mark, deletedItems: string): OutlookMessage | null {
+export function messageFrom(
+  answer: unknown,
+  mark: Mark,
+  deletedItems: string,
+  watched: ReadonlySet<string> = COCKPIT_ONLY,
+): OutlookMessage | null {
   const message = (answer ?? {}) as GraphMessage;
   if (typeof message.id !== 'string' || !message.id) return null;
-  if (message.parentFolderId === deletedItems || !isMarked(message, mark)) return null;
+  if (message.parentFolderId === deletedItems || !isMarked(message, mark, watched)) return null;
 
   const title = cutTo(oneLine(typeof message.subject === 'string' ? message.subject : ''), TITLE_LENGTH) || NO_SUBJECT;
   // The mail app's own lines go before the cut, so one past the limit never survives it.

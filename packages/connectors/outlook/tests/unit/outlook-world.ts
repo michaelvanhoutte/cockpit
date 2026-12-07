@@ -9,6 +9,7 @@ import {
   VERSION_CHANGED,
   categoriesAnswer,
   deletedItemsAnswer,
+  masterCategoriesAnswer,
   message,
   messagesPage,
   refreshAnswer,
@@ -47,6 +48,10 @@ export class GraphWorld {
    * Items) is shown by the connector and not by this fake.
    */
   listsEverything = false;
+  /** The names in the mailbox's category list (`GET /me/outlook/masterCategories`), as a person made them. */
+  readonly categoryList: string[] = [];
+  /** The category list answering as Microsoft would to an app that was never allowed to read it. */
+  categoryListRefused = false;
   /** The origin the next-page link of a listing names instead of Graph's own. */
   nextLinkOrigin: string | null = null;
   /** Something that happens to the mailbox between a listing and the read of a message in it. */
@@ -97,6 +102,9 @@ export class GraphWorld {
     const path = url.pathname.replace('/v1.0/me/', '');
     if (path === 'mailFolders/deleteditems') return json(deletedItemsAnswer());
     if (path === 'mailFolders/sentitems') return json(sentItemsAnswer());
+    if (path === 'outlook/masterCategories') {
+      return this.categoryListRefused ? json({ error: { code: 'ErrorAccessDenied' } }, 403) : json(masterCategoriesAnswer(this.categoryList));
+    }
     if (path === 'mailFolders/sentitems/messages') return this.#listSent(url);
     if (path === 'messages' && method === 'POST') return this.#makeDraft(null, init?.body);
     if (path === 'messages') return this.#list(url, headers.get('prefer')?.includes('ImmutableId') ?? false);
@@ -263,6 +271,18 @@ export class GraphWorld {
   categorise(id: string, ...categories: string[]): void {
     const one = this.#get(id);
     one.categories = [...(one.categories ?? []), ...categories];
+    this.#changed(one);
+  }
+
+  /** A category made in the mailbox's list, as a person makes one in Outlook. */
+  makeCategory(...names: string[]): void {
+    this.categoryList.push(...names);
+  }
+
+  /** A category taken off one message, the others kept. */
+  removeCategory(id: string, name: string): void {
+    const one = this.#get(id);
+    one.categories = (one.categories ?? []).filter((each) => each.toLowerCase() !== name.toLowerCase());
     this.#changed(one);
   }
 

@@ -252,6 +252,11 @@ export class Mailbox {
     return refreshed.accessToken!;
   }
 
+  /** How many calls this run may still make. */
+  get callsLeft(): number {
+    return this.calls.left;
+  }
+
   #spend(): void {
     if (this.calls.left <= 0) throw new OutOfCalls();
     this.calls.left -= 1;

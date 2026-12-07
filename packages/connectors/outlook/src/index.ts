@@ -45,7 +45,7 @@ export function createOutlookConnector(config: OutlookConnectorConfig): Connecto
       },
       // A message's categories, the followed Cockpit one left out, are its
       // Item's names (issue 1146).
-      names: { noun: 'category', example: 'a message with the category', byDashboard: true },
+      names: { noun: 'category', example: 'a message with the category', byDashboard: true, filesAlways: true },
       // Email… makes a draft whose conversation a check then reads turns for,
       // which only a connection following the flag does (issue 1709).
       startsConversations: { underChoices: ['flag'] },
@@ -76,5 +76,5 @@ export function createOutlookConnector(config: OutlookConnectorConfig): Connecto
   };
 }
 
-export { MAIL_READ_WRITE, OUTLOOK_REFUSALS } from './sign-in.js';
+export { MAILBOX_SETTINGS_READ, MAIL_READ_WRITE, OUTLOOK_REFUSALS } from './sign-in.js';
 export type { OutlookConnectorConfig } from './graph.js';

@@ -17,7 +17,7 @@ describe('Connector management', () => {
         choice: 'category',
         categories: ['Customer Atlas', 'Cockpit'],
         flag: undefined,
-        itemId: 'm-1',
+        itemId: itemOf('m-1'),
         reports: ['Customer Atlas'],
       },
       {
@@ -55,7 +55,7 @@ describe('Connector management', () => {
     });
 
     it.each([
-      { situation: 'following the category, says the mark it left out of the names', choice: 'category', flag: undefined, itemId: 'm-1', followed: 'Cockpit' },
+      { situation: 'following the category, says the mark it left out of the names', choice: 'category', flag: undefined, itemId: itemOf('m-1'), followed: 'Cockpit' },
       { situation: 'following the flag, says no mark was left out', choice: 'flag', flag: 'flagged' as const, itemId: itemOf('m-1'), followed: undefined },
     ])('$situation, on arrival and at a re-read (issue 1197)', async ({ choice, flag, itemId, followed }) => {
       const world = new GraphWorld();

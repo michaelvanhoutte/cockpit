@@ -287,9 +287,9 @@ describe('Triage', () => {
       for (let n = 2; n <= 7; n++) world.arrives(`m-${n}`, { conversation: 'c-1', receivedAt: `2026-10-09T12:0${n}:00Z` });
       world.forget();
 
-      // Deleted Items, the listing and Sent Items, then two pages of two.
+      // Deleted Items, the listing, the category list and Sent Items, then two pages of two.
       const first = host.next();
-      const answer = await world.connector({ callsPerRun: 5 }).sync(first);
+      const answer = await world.connector({ callsPerRun: 6 }).sync(first);
       expect(answer).toEqual({ moreToDo: true });
       expect(first.turns.map((turn) => turn.messageId)).toEqual(['m-2', 'm-3', 'm-4', 'm-5']);
       world.forget();

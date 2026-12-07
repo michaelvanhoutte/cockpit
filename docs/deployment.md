@@ -734,11 +734,16 @@ in the Microsoft Entra admin centre:
    Teams asks for no read permission", issue 1754); **and delegated
    `Mail.ReadWrite` for Outlook**, which reads and changes the signed-in
    person's own mail and is where a tenant may ask an administrator to approve
-   Cockpit first. `ChannelMessage.Read.All` always needs an administrator's
+   Cockpit first, **and delegated `MailboxSettings.Read` for Outlook**, which
+   reads the category list that says which categories name a Panel. **Add it
+   to the Entra app registration** (API permissions, Microsoft Graph, delegated)
+   before this release reaches an environment: Outlook asks for it beside
+   `Mail.ReadWrite`, wanted and not required, so a connection made without it
+   follows `Cockpit` alone until it is connected again. `ChannelMessage.Read.All` always needs an administrator's
    approval, and `Chat.Read` may. Teams asks for all three, then `Chat.Read`
    and `offline_access`, then none, each time Microsoft says an administrator
    must approve, so a tenant that approves nothing still connects. Teams never
-   asks for `Mail.ReadWrite`, and Outlook asks for it alongside the identity
+   asks for `Mail.ReadWrite` or `MailboxSettings.Read`, and Outlook asks for them alongside the identity
    scopes and `offline_access`, so the grants are asked separately. Outlook is only offered where this client is set.
 4. **A client secret**, and both values into the platform:
 
