@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SettledGuide, WorkspaceSnapshot } from '@cockpit/shared';
@@ -81,6 +81,16 @@ function leftAt(step: string, ctx: Record<string, unknown> = {}, replayed = fals
 const sent = () => held.send.mock.calls.map(([change]) => change as { name: string; payload: Record<string, unknown> });
 const tour = () => screen.queryByRole('region', { name: /./ });
 
+// The tour is a chunk the page fetches when it is about to start (`Tour.tsx`): fetched once here, so the walks below read it as the
+// page does once it has it.
+beforeAll(async () => {
+  held.data = workspace([]);
+  const warm = render(<Tour workspaceId="ws" account="warm-up" guest={false} openConnections={() => {}} />);
+  await screen.findByRole('region', { name: 'Welcome to Cockpit' });
+  warm.unmount();
+  sessionStorage.clear();
+});
+
 beforeEach(() => {
   held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
   held.forget = vi.fn();
@@ -96,10 +106,10 @@ afterEach(() => {
 
 describe('Onboarding', () => {
   describe('the core tour starts by itself exactly where its account has not settled it', () => {
-    it('opens on the welcome for an account with no core guide settled', () => {
+    it('opens on the welcome for an account with no core guide settled', async () => {
       open([]);
 
-      expect(screen.getByRole('region', { name: 'Welcome to Cockpit' })).toBeVisible();
+      expect(await screen.findByRole('region', { name: 'Welcome to Cockpit' })).toBeVisible();
       expect(screen.getByText(/A reply you owe is in your mail/)).toBeVisible();
       expect(screen.getByText(/then your mail: three minutes\./)).toBeVisible();
     });
@@ -127,6 +137,18 @@ describe('Onboarding', () => {
       open([]);
 
       expect(screen.getByRole('region', { name: 'Now bring your mail in' })).toBeVisible();
+    });
+
+    it('starts again at Welcome when ? is pressed mid-way, not at the step it had saved', async () => {
+      const user = userEvent.setup();
+      leftAt('capture');
+      open([]);
+      expect(await screen.findByRole('region', { name: 'Capture a note' })).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: 'Tours' }));
+      await user.click(screen.getByRole('button', { name: /Getting started/ }));
+
+      expect(await screen.findByRole('region', { name: 'Welcome to Cockpit' })).toBeVisible();
     });
 
     it('does not carry what it noticed on one Workspace over to another', () => {

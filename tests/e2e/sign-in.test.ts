@@ -259,8 +259,12 @@ test.describe('Accounts', () => {
       if (isMobile) {
         await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
       }
+      // The note is drawn the moment it is captured and sent a moment later; signing out before the server has it asks
+      // "1 capture hasn't been sent and will be lost" (Layout.tsx), which is right for a person and not what this walk is about.
+      const sent = page.waitForResponse((response) => response.url().includes('/v1/commands/capture_item') && response.ok());
       await capture(page, thought, isMobile);
       await expect(itemRow(page, thought)).toBeVisible();
+      await sent;
 
       await press(page.getByRole('button', { name: 'Profile' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Sign out' }), isMobile);
