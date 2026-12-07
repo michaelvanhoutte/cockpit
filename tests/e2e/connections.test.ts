@@ -319,6 +319,7 @@ test.describe('Connector management', () => {
             method: 'POST',
           })
         ).json()) as { id: string };
+      const askedBefore = ((await (await fetch(`${issuer}/graph-stub/asked?email=michael%40example.com`)).json()) as string[]).length;
       await inOutlook('flag', { subject: 'Supplier contract to review', text: 'Can you send me the Q3 figures before Friday?' });
       const lunch = await inOutlook('flag', { subject: 'Offsite dates for November', text: 'Which November dates suit you for the offsite?' });
       await closeSettings(page, isMobile);
@@ -333,6 +334,14 @@ test.describe('Connector management', () => {
           return ((await pressed.json()) as { status: string }).status;
         })
         .not.toBe('running');
+      // The check that reads the flags lists Deleted Items too, so one that did has run since the flags.
+      await expect
+        .poll(async () => {
+          const asked = (await (await fetch(`${issuer}/graph-stub/asked?email=michael%40example.com`)).json()) as string[];
+          return asked.slice(askedBefore).includes('GET mailFolders/deleteditems');
+        })
+        .toBe(true);
+      await expect(page.getByText('Supplier contract to review')).toBeVisible();
       // Each flagged message is the Item of its conversation (issue 1707), so the row says who wrote last.
       await expect(page.getByText(/Outlook · Anna wrote/).first()).toBeVisible();
       await expect(page.getByRole('link', { name: 'Open the latest email in Outlook' }).first()).toBeVisible();
