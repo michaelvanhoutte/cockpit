@@ -43,7 +43,7 @@ export function guestRememberHint(local: Memory, name: GuideName): void {
 
 /**
  * Whether "Filed" (the `first-filed` hint, issue 2239) is still ahead of this account: it has filed something that files, and
- * has neither a core guide of any kind (an account that took the tour, or was in use before there were guides, is past its
+ * has neither a core guide of any kind (an account in use before there were guides, or holding a row from the removed tour, is past its
  * first steps) nor a `first-filed` row. Whether the Inbox is empty is asked apart: empty, "Filed" is drawn; holding something,
  * it is settled. The shared guest account settles nothing on the server, so it is asked what this browser remembers.
  */
