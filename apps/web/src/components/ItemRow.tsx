@@ -2078,6 +2078,7 @@ export function ItemRow({
             <Suspense fallback={null}>
               <EndingQuestion
                 anchor={rowElement}
+                workspaceId={workspaceId}
                 subtitle={stages.named && item.startedAt ? `${label} · from ${stages.named}` : label}
                 groups={endings.choices}
                 onCancel={() => setEndingAsked(false)}

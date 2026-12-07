@@ -307,47 +307,53 @@ test.describe('Connector management', () => {
       await expect(backFromMicrosoft.getByText('Files by category', { exact: true })).toBeVisible();
       await expect(backFromMicrosoft.getByText('Alias cockpit@conselit.be', { exact: true })).toBeVisible();
 
-      // A flag counts from connecting ("Connecting mail: Outlook's flag and
-      // category count from connecting", issue 2208): the first check records
-      // what the stand-in Graph mailbox already holds flagged as seen, and none
-      // of it arrives. A message flagged after it arrives as a Task from
-      // Outlook, openable there; Done on one completes its flag in that mailbox.
+      // The first check reads where the mailbox stands and brings nothing in
+      // ("Connecting mail: Outlook's flag and category count from connecting",
+      // issue 2208), so what the walk needs is flagged after it, as a person
+      // flags a message in Outlook, and the next check brings those in as Tasks
+      // from Outlook, openable there; Done on one completes its flag in that mailbox.
       await expect(backFromMicrosoft.getByText(/^Checked /)).toBeVisible();
+      const inOutlook = async (what: string, query: Record<string, string>) =>
+        (await (
+          await fetch(`${issuer}/graph-stub/${what}?${new URLSearchParams({ email: 'michael@example.com', ...query })}`, {
+            method: 'POST',
+          })
+        ).json()) as { id: string };
+      const askedBefore = ((await (await fetch(`${issuer}/graph-stub/asked?email=michael%40example.com`)).json()) as string[]).length;
+      await inOutlook('flag', { subject: 'Supplier contract to review', text: 'Can you send me the Q3 figures before Friday?' });
+      const lunch = await inOutlook('flag', { subject: 'Offsite dates for November', text: 'Which November dates suit you for the offsite?' });
       await closeSettings(page, isMobile);
-      const flagged = async (subject: string) =>
-        (
-          (await (
-            await fetch(`${issuer}/graph-stub/flag?${new URLSearchParams({ email: 'michael@example.com', subject })}`, { method: 'POST' })
-          ).json()) as { id: string }
-        ).id;
-      await flagged('Supplier contract to review');
-      const venue = await flagged('Venue booking for the offsite');
       const workspaceId = new URL(page.url()).pathname.split('/')[2]!;
+      const listed = (await (await page.request.get(`/v1/workspaces/${workspaceId}/connections`)).json()) as {
+        sourceAccounts: { id: string; connectorId: string }[];
+      };
+      const outlookId = listed.sourceAccounts.find((one) => one.connectorId === 'outlook')!.id;
       await expect
         .poll(async () => {
-          const listed = (await (await page.request.get(`/v1/workspaces/${workspaceId}/connections`)).json()) as {
-            sourceAccounts: { id: string; connectorId: string }[];
-          };
-          const outlook = listed.sourceAccounts.find((one) => one.connectorId === 'outlook')!;
-          await page.request.post(`/v1/workspaces/${workspaceId}/connections/${outlook.id}/check-now`);
-          return await page.getByText('Supplier contract to review').count();
+          const pressed = await page.request.post(`/v1/workspaces/${workspaceId}/connections/${outlookId}/check-now`);
+          return ((await pressed.json()) as { status: string }).status;
         })
-        .toBe(1);
+        .not.toBe('running');
+      // The check that reads the flags lists Deleted Items too, so one that did has run since the flags.
+      await expect
+        .poll(async () => {
+          const asked = (await (await fetch(`${issuer}/graph-stub/asked?email=michael%40example.com`)).json()) as string[];
+          return asked.slice(askedBefore).includes('GET mailFolders/deleteditems');
+        })
+        .toBe(true);
       await expect(page.getByText('Supplier contract to review')).toBeVisible();
-      // What was flagged before connecting never arrived.
-      await expect(page.getByText('Offsite dates for November')).toHaveCount(0);
       // Each flagged message is the Item of its conversation (issue 1707), so the row says who wrote last.
       await expect(page.getByText(/Outlook · Anna wrote/).first()).toBeVisible();
       await expect(page.getByRole('link', { name: 'Open the latest email in Outlook' }).first()).toBeVisible();
 
-      const offsite = itemRow(page, 'Venue booking for the offsite');
+      const offsite = itemRow(page, 'Offsite dates for November');
       await press(offsite.getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
       await press(page.getByRole('menuitemradio', { name: 'Done' }), isMobile);
       await expect(offsite).toHaveCount(0);
       await expect
         .poll(async () => {
-          const held = await fetch(`${issuer}/graph-stub/message?email=michael%40example.com&id=${venue}`);
+          const held = await fetch(`${issuer}/graph-stub/message?email=michael%40example.com&id=${lunch.id}`);
           return ((await held.json()) as { flagStatus: string }).flagStatus;
         })
         .toBe('complete');

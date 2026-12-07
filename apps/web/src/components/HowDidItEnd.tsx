@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import type { StageGroup } from '@cockpit/shared';
+import { ENDINGS_GUIDE, type StageGroup } from '@cockpit/shared';
+import { useHint } from '../tour/useHint';
 
 /**
  * *How did it end?* ("Endings: closing an Item records nothing about how it
@@ -22,6 +23,8 @@ const ENDING_BUTTON =
   'min-h-10 rounded-md border border-shade/20 bg-field px-2.5 py-2 text-left text-[13px] text-ink hover:border-accent hover:bg-accent-tint focus-visible:outline-2 focus-visible:outline-accent';
 
 export interface EndingChoice {
+  /** The Workspace the Item is in, whose read holds the account's settled guides. */
+  workspaceId: string;
   /** What is being closed and, after a dot, where it left from: *Northwind Labs · from Interviewing*, or *3 items*. */
   subtitle: string;
   /** The endings to offer, `endingChoicesOf`'s or what the picked Items share. */
@@ -31,13 +34,25 @@ export interface EndingChoice {
 }
 
 /** The question itself: the endings. */
-export function EndingChoices({ subtitle, groups, onChoose }: EndingChoice) {
+export function EndingChoices({ workspaceId, subtitle, groups, onChoose }: EndingChoice) {
+  // The first time it is asked, one line says what the endings are; asking settles it, and the line stays while this is open.
+  const hint = useHint(ENDINGS_GUIDE, workspaceId);
+  const { shown, settle } = hint;
+  useEffect(() => {
+    if (shown) settle();
+  }, [shown, settle]);
   return (
     <>
       <div>
         <div className="text-[15px] font-semibold text-ink">How did it end?</div>
         <div className="mt-0.5 truncate text-xs text-ink-soft">{subtitle}</div>
       </div>
+      {shown && (
+        <p className="rounded-md bg-accent-tint px-2.5 py-2 text-xs text-ink">
+          These are the Panel&rsquo;s endings: kinds of Done, so you can see later how things ended. Add, rename or remove
+          them in the Panel&rsquo;s settings, under Stages.
+        </p>
+      )}
       {groups.map((group) => (
         <div key={group.panel ?? 'endings'} className="flex flex-col gap-1.5">
           {group.panel && (

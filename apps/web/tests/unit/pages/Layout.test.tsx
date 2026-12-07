@@ -347,6 +347,34 @@ describe('Across the app', () => {
       await waitFor(() => expect(navigations).toHaveLength(1));
       expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
     });
+
+    describe('a trip the first run on a phone started', () => {
+      const A_TOUR_TRIP = JSON.stringify({ connectorId: 'gmail', choice: 'star', at: 8_640_000_000_000_000 });
+      afterEach(() => sessionStorage.clear());
+
+      it('leaves Settings shut on a phone, where the first run takes the return, and clears the address', async () => {
+        onADesk(false);
+        openWorkspaceId = 'ws-markup';
+        searchParams = { connections: 'connected' };
+        sessionStorage.setItem('cockpit-tour-trip', A_TOUR_TRIP);
+        shell();
+
+        await waitFor(() => expect(navigations).toHaveLength(1));
+        expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+        expect(sessionStorage.getItem('cockpit-tour-trip')).toBeNull();
+      });
+
+      it('opens Settings at a desk’s width, where no first run is there to take it', async () => {
+        onADesk(true);
+        openWorkspaceId = 'ws-markup';
+        searchParams = { connections: 'connected' };
+        sessionStorage.setItem('cockpit-tour-trip', A_TOUR_TRIP);
+        shell();
+
+        const settings = await screen.findByRole('dialog', { name: 'Settings' });
+        expect(await within(settings).findByText('Connected.')).toBeVisible();
+      });
+    });
   });
 
   describe('the header splits its menu into the account’s settings and who you are', () => {

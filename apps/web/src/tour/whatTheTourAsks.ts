@@ -64,6 +64,13 @@ export interface Ctx {
   mailIds: string[];
   mailSince: number | null;
   settingsSeen: boolean;
+  /** The mail connection the first run on a phone made or found (`gmail`, `outlook`), and the mark it follows, which say what to mark. */
+  mailConnector: string | null;
+  mailMark: string | null;
+  /** The first run's own trip to a mail sign-in came back without connecting. */
+  mailNotConnected: boolean;
+  /** Which connector refused that trip and its code for why, where it gave one: the card says the connector's own sentence for it. */
+  mailRefused: { connectorId: string; code: string } | null;
   skipMail: boolean;
   noMail: boolean;
 }
@@ -82,6 +89,10 @@ export const freshCtx = (now: number): Ctx => ({
   mailIds: [],
   mailSince: null,
   settingsSeen: false,
+  mailConnector: null,
+  mailMark: null,
+  mailNotConnected: false,
+  mailRefused: null,
   skipMail: false,
   noMail: false,
 });
@@ -115,7 +126,7 @@ export interface Step {
   done?: (look: Look) => boolean;
   /** Passed over when true. */
   skip?: (look: Look) => boolean;
-  /** A button that opens Settings › Connections, with *Not now* beside it. */
+  /** A button that opens Settings › Connections, with *Not now* beside it (the tour on a computer). */
   cta?: string;
 }
 

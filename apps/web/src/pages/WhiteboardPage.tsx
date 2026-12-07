@@ -11,6 +11,9 @@ import { useRoomForTheInbox } from '../roomForTheInbox';
 /** The board itself, with `@xyflow/react`: the whiteboard's chunk, fetched once a board is opened or drawn. */
 const Whiteboard = lazy(() => import('../whiteboard/Whiteboard'));
 
+/** The first-whiteboard card, fetched only at a desk: it is a hint, so it stays out of the first paint. */
+const FirstWhiteboard = lazy(() => import('../components/FirstWhiteboard'));
+
 const barLink = 'flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5 text-sm text-ink hover:bg-row-hover focus-visible:outline-2 focus-visible:outline-accent';
 
 /**
@@ -77,7 +80,12 @@ export function WhiteboardPage() {
             <BoardColumn workspaceId={workspaceId} dashboard={dashboard} data={data} />
           </div>
         )}
-        <div className="min-h-0 min-w-0 flex-1">
+        <div className="relative min-h-0 min-w-0 flex-1">
+          {atADesk && (
+            <Suspense fallback={null}>
+              <FirstWhiteboard workspaceId={workspaceId} />
+            </Suspense>
+          )}
           <WhateverTheQuestionDoes fallback={<p className="text-sm text-ink-faint">The whiteboard could not be drawn. Reload to try again.</p>}>
             <Suspense fallback={<p className="text-sm text-ink-faint">Loading the whiteboard…</p>}>
               <Whiteboard

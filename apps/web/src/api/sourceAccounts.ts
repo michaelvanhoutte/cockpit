@@ -9,8 +9,9 @@ import type { CommandArgs } from './queries';
 /**
  * The connections a Workspace has, and the changes made to them ("Show a
  * connection change the moment you make it", issue 1369). Kept apart from
- * `queries.ts` because only the Connections window uses any of it, which makes
- * it that window's chunk's weight rather than the initial bundle's
+ * `queries.ts` because only the Connections window and the first run's mail card on a
+ * phone (`tour/PhoneMailCard.tsx`) use any of it, which makes it their chunks'
+ * weight rather than the initial bundle's
  * (`bundle:budget`). Drawn and read as `ownList.ts` does for every window's list.
  */
 
