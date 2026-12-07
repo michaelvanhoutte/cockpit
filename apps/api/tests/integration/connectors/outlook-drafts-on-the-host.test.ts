@@ -4,7 +4,7 @@ import type { Conversation, WorkspaceSnapshot } from '@cockpit/shared';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import { mailboxesOf } from '../../../src/connectors/drafts.js';
-import { ACCOUNT_NAME, WORKSPACE_ID, asUser, inTheStore, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
+import { ACCOUNT_NAME, WORKSPACE_ID, asUser, inTheStore, seedRegister, signInAs, startFromEmpty, storeNamed, theFirstListingIsRecorded } from '../seed.js';
 import { claudeAsked, claudeWrites, issuerIsForgotten, issuerIsReachable, issuerWillIdentify } from '../issuer.js';
 import {
   graphBodyChanges,
@@ -102,6 +102,7 @@ async function connected(choice: 'flag' | 'category' = 'flag'): Promise<string> 
     { redirect: 'manual', headers: { cookie: `${session}; ${attempt}` } },
   );
   expect(back.headers.get('location')).toBe(`/w/${WORKSPACE_ID}?connections=connected`);
+  await theFirstListingIsRecorded(choice);
   await firstCheckRuns();
   const res = await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/connections`);
   return ((await res.json()) as { sourceAccounts: { id: string }[] }).sourceAccounts[0]!.id;

@@ -1,6 +1,6 @@
 import type { Connector } from '@cockpit/connector-sdk';
 import { createOutlookConnector } from '../../src/index.js';
-import { conversationKey } from '../../src/messages.js';
+import { conversationKey, markOf } from '../../src/messages.js';
 import {
   ARCHIVE_ID,
   DELETED_ITEMS_ID,
@@ -405,10 +405,10 @@ function idTokenFor(address: string): string {
 
 /** A host holding an Outlook credential the way the generic sign-in seals it, with an access token that has hours left. */
 export function signedInHost(
-  options: { choice?: string | null; ownAlias?: string | null; expiresAt?: string | null; accessToken?: string; mailbox?: string } = {},
+  options: { choice?: string | null; ownAlias?: string | null; expiresAt?: string | null; accessToken?: string; mailbox?: string; baselined?: boolean } = {},
 ): FakeHost {
   const expiresAt = options.expiresAt === undefined ? '2026-10-09T13:00:00.000Z' : options.expiresAt;
-  return new FakeHost({
+  const host = new FakeHost({
     ...(options.choice === undefined ? {} : { choice: options.choice }),
     ...(options.ownAlias === undefined ? {} : { ownAlias: options.ownAlias }),
     credential: {
@@ -422,6 +422,9 @@ export function signedInHost(
       }),
     },
   });
+  // A connection that has recorded its first complete listing (issue 2208): `baselined: false` is a new one, which brings nothing in until it has.
+  if (options.baselined !== false) host.state = { choice: markOf(host.choice), baselined: true, seen: [] };
+  return host;
 }
 
 export { ARCHIVE_ID, DELETED_ITEMS_ID, DRAFTS_ID, SENT_ITEMS_ID };

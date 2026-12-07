@@ -62,9 +62,13 @@ flag or category off in Outlook when its task is done in Cockpit", issue 1047).
   Each report is a round trip to the host, so a run makes at most
   `NAMES_REPORTED_PER_RUN` and leaves the rest to the next, which it asks for
   soon.
-- **A changed choice starts the diff over.** `seen` is kept with the choice it
-  was made under; a run whose choice differs lists under the new mark, reads
-  everything carrying it and keeps the new choice.
+- **A changed choice starts the diff over, and the first listing is a baseline.**
+  `seen` is kept with the choice it was made under; a run whose choice differs
+  (or with no state) lists under the new mark and records everything carrying it
+  as seen (`baselined`), bringing nothing in, as Gmail's star counts from
+  connecting. A listing cut short saves nothing, so the next run starts the
+  baseline again. A state kept before `baselined` existed holds a listing and
+  counts as baselined.
 - **A run has a call budget, and it is a parameter** (`callsPerRun`): the
   generic host's limit on calls out is measured when the connector is registered
   and the number given then. The refresh of an access token, the Deleted Items

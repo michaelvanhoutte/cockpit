@@ -340,6 +340,19 @@ export async function inTheStore<T>(work: (sql: SqlStorage) => T): Promise<T> {
 }
 
 /**
+ * Outlook's first complete listing, already recorded for every connection that
+ * has none ("Connecting mail: Outlook brings in every old flag on connecting",
+ * issue 2208): without it a new connection's first check only records what is
+ * marked and brings nothing in. For a case that is about what a check does with
+ * the marks it finds, not about connecting.
+ */
+export async function theFirstListingIsRecorded(mark: 'flag' | 'category' = 'flag'): Promise<void> {
+  await inTheStore((sql) => {
+    sql.exec('UPDATE pulled_connections SET state = ? WHERE state IS NULL', JSON.stringify({ choice: mark, baselined: true, seen: [] }));
+  });
+}
+
+/**
  * The store *without* bringing it up to date - the one case that needs to
  * arrange storage before the first change has run.
  */

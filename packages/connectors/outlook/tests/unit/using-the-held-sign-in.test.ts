@@ -57,7 +57,7 @@ describe('Connector management', () => {
       });
       // Handed back after the one request to the token endpoint, before any to Graph.
       expect(host.seenAt).toEqual([1]);
-      expect(host.filed.size).toBe(1);
+      expect(world.listPages()).toBe(1);
     });
 
     it('keeps the refresh token it had where the answer carries none', async () => {
@@ -92,7 +92,7 @@ describe('Connector management', () => {
       const world = new GraphWorld();
       world.refresh = { status, body };
       world.arrives('m-1', { flag: 'flagged' });
-      const host = signedInHost({ expiresAt: null });
+      const host = signedInHost({ expiresAt: null, baselined: false });
 
       await expect(world.connector().sync(host)).rejects.toThrow(says);
 
