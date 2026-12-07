@@ -257,6 +257,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ACCOUNT_GUIDES,
     guidesSettledForExisting(accountId),
     firstPanelGoneWhereUnused(accountId),
+    ITEM_REPEAT,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -7867,6 +7868,38 @@ function firstPanelGoneWhereUnused(accountId: string): Change {
     ],
   };
 }
+
+/**
+ * An Item's own schedule ("Recurring items: there is no way to make an Item
+ * repeat from the Item itself", issue 2234): `items.repeat_frequency`,
+ * `repeat_anchor_on` and `repeat_time_zone`; `schema.ts` says what each
+ * carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: three `ADD COLUMN`s,
+ *   each nullable with no default, and no statement that reads or writes a row.
+ *   Every Item reads as not repeating, which is what each did. The recurring
+ *   items made in the Recurring items window are carried onto their Items by a
+ *   later change, not this one.
+ * - **Rows the new rules reject:** none; every row holds NULL.
+ * - **If it stops halfway, or runs twice:** the statements and the record that
+ *   they ran commit in one transaction, so a failure leaves no column and the
+ *   change is retried whole; once recorded it never runs again.
+ * - **Each environment:** staging and production keep every Item as it is.
+ * - **Rolled back after it has run:** an older release never names the columns,
+ *   so a schedule set is not read, no next Item is made for it, and the Items
+ *   already made stay as ordinary Items; the columns wait for the release to
+ *   return.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const ITEM_REPEAT: Change = {
+  name: '0147-item-repeat',
+  statements: [
+    { sql: 'ALTER TABLE `items` ADD COLUMN `repeat_frequency` text' },
+    { sql: 'ALTER TABLE `items` ADD COLUMN `repeat_anchor_on` text' },
+    { sql: 'ALTER TABLE `items` ADD COLUMN `repeat_time_zone` text' },
+  ],
+};
 
 /**
  * The ids the demonstration's Layouts, Panels, Items and Associations carry.

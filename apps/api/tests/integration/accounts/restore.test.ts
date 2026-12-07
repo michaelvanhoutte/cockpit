@@ -506,8 +506,8 @@ describe('Backup', () => {
    * Keep it in step when a change is added to the end of `accountChanges`.
    */
   const COLUMNS_THE_LAST_TWO_CHANGES_ADD: Record<string, string[]> = {
-    // `0140-item-addresses` adds one column to Items; the guest's demonstration adds rows only, and only to the guest.
-    items: ['addresses'],
+    // `0147-item-repeat` adds three columns to Items; the guest's demonstration adds rows only, and only to the guest.
+    items: ['repeat_frequency', 'repeat_anchor_on', 'repeat_time_zone'],
   };
 
   /** The tables the last two changes create: a backup from before them carries no rows for one, as it could not have had the table. */
@@ -515,7 +515,7 @@ describe('Backup', () => {
 
   /** The columns, with the value every row held, that the last two changes drop: put back so the rows match the changes the backup names. */
   const COLUMNS_THE_LAST_TWO_CHANGES_DROP: Record<string, Record<string, unknown>> = {
-    // `0140-item-addresses` drops none; the guest's demonstration adds rows only.
+    // `0147-item-repeat` drops none; the guest's demonstration adds rows only.
   };
 
   /** That backup as it would really have been taken, both halves agreeing. */

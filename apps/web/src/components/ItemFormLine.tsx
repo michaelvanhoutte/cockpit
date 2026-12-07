@@ -9,6 +9,7 @@ import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { DueChips, PriorityFlags, QUIET_BUTTON, STRIP_BUTTON, categoryChipClass } from './StripChoices';
 import type { CategoryChoice } from './CategoryPicker';
 import { ColourChip } from './ItemColourChip';
+import { RepeatsChip, type RepeatsChoice } from './RepeatsChip';
 import type { Swatch } from '@cockpit/shared/board';
 
 /** The *Wait for reply…* chip and its popover, fetched behind the line so the entry does not carry them ("Set an Item Waiting for reply", issue 1463). */
@@ -56,7 +57,10 @@ export function ItemFormLine({
   split,
   category,
   colour,
+  repeats,
 }: {
+  /** The Repeats chip right after the due date, and what its box reports ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234); absent where the Item takes no schedule. */
+  repeats?: RepeatsChoice | undefined;
   /** The Category chip right after Status, and what its picker reports ("Item categories", issue 1997); absent where the form has no Item to suggest from. */
   category?: CategoryChoice | undefined;
   /** The Colour chip right after Category, and what it reports ("Item colour", issue 2152). */
@@ -153,6 +157,8 @@ export function ItemFormLine({
       {colour && <ColourChip disabled={disabled} {...colour} />}
       <PriorityFlags priority={priority} onPriority={onPriority} disabled={disabled} />
       <DueChips due={dueDate} onDue={onDueDate} disabled={disabled} />
+      {/* Repeats, right after the due date it counts from ("Recurring items", issue 2234). */}
+      {repeats && <RepeatsChip disabled={disabled} {...repeats} />}
       {wait?.waitingSince && onStopWaiting ? (
         // The pill takes the chip's place while the Item waits, and is the wait's control (issue 1953).
         <>

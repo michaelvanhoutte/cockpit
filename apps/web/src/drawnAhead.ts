@@ -245,6 +245,24 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       return withItem(snapshot, change.payload.itemId, { category: change.payload.category });
     case 'set_item_colour':
       return withItem(snapshot, change.payload.itemId, { colour: change.payload.colour });
+    case 'set_repeat': {
+      // The Item's own schedule, drawn on its row and chip at once; the next Item is not predicted: it comes with the read after the finish
+      // ("Recurring items", issue 2234). It counts from the due date, or the day it was made to repeat, and keeps the day it had.
+      const { itemId, repeat, issuedAt } = change.payload;
+      const held = snapshot.items.find((item) => item.id === itemId);
+      if (!held) return snapshot;
+      return withItem(
+        snapshot,
+        itemId,
+        repeat === null
+          ? { repeatFrequency: null, repeatAnchorOn: null, repeatTimeZone: null }
+          : {
+              repeatFrequency: repeat.frequency,
+              repeatAnchorOn: held.repeatFrequency ? (held.repeatAnchorOn ?? null) : (held.dueDate ?? dayOf(new Date(issuedAt))),
+              repeatTimeZone: repeat.timeZone,
+            },
+      );
+    }
     case 'write_recurring_item':
     case 'delete_recurring_item':
       return recurringItemDrawn(snapshot, change);
@@ -868,6 +886,7 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_due_date',
   'set_item_category',
   'set_item_colour',
+  'set_repeat',
   'write_recurring_item',
   'delete_recurring_item',
   'set_title',

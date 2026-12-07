@@ -388,23 +388,22 @@ describe('Workspace management', () => {
     });
   });
 
-  describe('the old Repeats chip\'s change is refused, and writes nothing', () => {
+  describe('an Item a running recurring item made takes no schedule of its own, and nothing is written', () => {
     it.each([
-      { situation: 'a rule set', repeat: WEEKLY },
+      { situation: 'a schedule set', repeat: { frequency: 'weekly', timeZone: 'UTC' } },
       { situation: 'Never', repeat: null },
-    ])('refuses $situation from a tab still on the previous app, whatever it names', async ({ repeat }) => {
-      const itemId = nextId();
-      await post('capture_item', { commandId: nextId(), issuedAt: '2082-10-20T10:00:00.000Z', workspaceId: WORKSPACE_ID, itemId, message: 'Weekly review' });
-      const made = await aMade();
+    ])('refuses $situation with the old sentence', async ({ repeat }) => {
+      const seriesId = await aMade({ repeat: { ...WEEKLY, nextOn: '2090-01-09', dueAfterDays: null } });
+      await alarmRunsAt('2090-01-09T08:00:00.000Z');
+      const [itemId] = await copiesOf(seriesId);
 
-      const response = await post('set_repeat', { commandId: nextId(), issuedAt: ISSUED, workspaceId: WORKSPACE_ID, itemId, seriesId: nextId(), repeat });
+      const response = await post('set_repeat', { commandId: nextId(), issuedAt: '2090-01-09T09:00:00.000Z', workspaceId: WORKSPACE_ID, itemId, repeat });
 
       expect(response.status).toBe(400);
       expect(((await response.json()) as { error: string }).error).toBe('Make recurring items from the Workspace menu');
       expect(await seriesRows()).toHaveLength(1);
-      expect(await recurringItemsOf()).toEqual([expect.objectContaining({ id: made, title: 'Weekly review' })]);
       const snapshot = (await (await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/snapshot`)).json()) as { items: Item[] };
-      expect(snapshot.items.find((item) => item.id === itemId)?.seriesId).toBeNull();
+      expect(snapshot.items.find((item) => item.id === itemId)?.repeatFrequency ?? null).toBeNull();
     });
   });
 

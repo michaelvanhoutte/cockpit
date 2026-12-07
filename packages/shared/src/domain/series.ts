@@ -173,6 +173,45 @@ export function firstDayAfter(anchor: string, frequency: RepeatFrequency, after:
   return periodsAfter(anchor, frequency, count);
 }
 
+/**
+ * The day the Item that follows a finished or dismissed repeating Item is due
+ * ("Recurring items: there is no way to make an Item repeat from the Item
+ * itself", issue 2234): the first day the schedule comes round after the Item's
+ * own due date, and never before `today`. **Every day is counted from `anchorOn`
+ * itself**, so a monthly 31st falls on a shorter month's last day and is the
+ * 31st again the month after; an Item with no due date counts from `anchorOn`.
+ */
+export function nextRepeatDay(
+  schedule: { frequency: RepeatFrequency; anchorOn: string },
+  dueDate: string | null,
+  today: string,
+): string {
+  const after = dueDate !== null && dueDate > schedule.anchorOn ? dueDate : schedule.anchorOn;
+  const yesterday = daysOnFrom(today, -1);
+  return firstDayAfter(schedule.anchorOn, schedule.frequency, after > yesterday ? after : yesterday);
+}
+
+/** An Item's own schedule as the row's mark and the form's chip read it, or null for one that does not repeat. */
+export function repeatOf(item: {
+  repeatFrequency?: RepeatFrequency | null | undefined;
+  repeatAnchorOn?: string | null | undefined;
+}): { frequency: RepeatFrequency; anchorOn: string } | null {
+  return item.repeatFrequency && item.repeatAnchorOn ? { frequency: item.repeatFrequency, anchorOn: item.repeatAnchorOn } : null;
+}
+
+/**
+ * The rule a row's ↻ and its hover say: the Item's own schedule where it has one, counted from the day the schedule counts from,
+ * else that of the running recurring item of the old kind it is a copy of, else none.
+ */
+export function rowRuleOf(
+  item: { seriesId: string | null; repeatFrequency?: RepeatFrequency | null | undefined; repeatAnchorOn?: string | null | undefined },
+  series: readonly Series[] | undefined,
+): RepeatRule | null {
+  const own = repeatOf(item);
+  if (own) return { frequency: own.frequency, nextOn: own.anchorOn, dueAfterDays: null };
+  return recurringOriginOf(item, series)?.rule ?? null;
+}
+
 /** Where *Next on* starts when a frequency is first picked: one period from today. */
 export const firstNextOn = onePeriodAfter;
 

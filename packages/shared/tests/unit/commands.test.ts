@@ -18,6 +18,7 @@ import {
   setPanelSortSchema,
   setItemCategorySchema,
   setItemColourSchema,
+  setRepeatSchema,
   setReplyDaysSchema,
 } from '../../src/commands.js';
 import { mergeItemsSchema } from '../../src/commands-combine.js';
@@ -701,6 +702,33 @@ describe('Item editing', () => {
         expect(setItemColourSchema.safeParse({ ...base, colour: given }).success).toBe(false);
       },
     );
+  });
+});
+
+/**
+ * L1: what an Item's schedule takes is the contract's schema alone ("Recurring items: there is no way to make an Item
+ * repeat from the Item itself", issue 2234); that it is written and followed is the store's:
+ * apps/api/tests/integration/http/item-repeats.test.ts.
+ */
+describe('Item editing', () => {
+  describe('an Item repeats daily, weekly, monthly, quarterly or yearly, or stops repeating', () => {
+    const base = { commandId: uuidv7(), issuedAt: '2026-12-21T10:00:00.000Z', workspaceId: 'ws-work', itemId: uuidv7() };
+
+    it.each(['daily', 'weekly', 'monthly', 'quarterly', 'yearly'])('takes %s', (frequency) => {
+      expect(setRepeatSchema.safeParse({ ...base, repeat: { frequency, timeZone: 'Europe/Brussels' } }).success).toBe(true);
+    });
+
+    it('takes none, which stops it', () => {
+      expect(setRepeatSchema.safeParse({ ...base, repeat: null }).success).toBe(true);
+    });
+
+    it.each([
+      { situation: 'a frequency outside the five', repeat: { frequency: 'fortnightly', timeZone: 'UTC' } },
+      { situation: 'no time zone', repeat: { frequency: 'weekly' } },
+      { situation: 'no repeat at all', repeat: undefined },
+    ])('refuses $situation', ({ repeat }) => {
+      expect(setRepeatSchema.safeParse({ ...base, repeat }).success).toBe(false);
+    });
   });
 });
 

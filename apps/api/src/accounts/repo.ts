@@ -815,6 +815,9 @@ const itemColumns = {
   dueDateSetAt: items.dueDateSetAt,
   dueDateChosenAt: items.dueDateChosenAt,
   seriesId: items.seriesId,
+  repeatFrequency: items.repeatFrequency,
+  repeatAnchorOn: items.repeatAnchorOn,
+  repeatTimeZone: items.repeatTimeZone,
   thumbnailAttachmentId: items.thumbnailAttachmentId,
   unseen: items.unseen,
   deletedAt: items.deletedAt,
@@ -3472,6 +3475,24 @@ export function isItemFiled(db: AccountDb, tenantId: string, itemId: string): bo
       .limit(1)
       .all().length > 0
   );
+}
+
+/**
+ * The Panels an Item is filed on, in the order they hold it: the ones a person
+ * can still see, as `isItemFiled` counts them ("Recurring items: there is no way
+ * to make an Item repeat from the Item itself", issue 2234), which the Item that
+ * follows it is filed on too.
+ */
+export function livePanelIdsOf(db: AccountDb, tenantId: string, itemId: string): string[] {
+  return db
+    .select({ panelId: panelItems.panelId })
+    .from(panelItems)
+    .innerJoin(panels, eq(panelItems.panelId, panels.id))
+    .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
+    .where(and(eq(panelItems.tenantId, tenantId), eq(panelItems.itemId, itemId), panelIsLive(), isNull(dashboards.deletedAt)))
+    .orderBy(asc(panelItems.panelId))
+    .all()
+    .map((row) => row.panelId);
 }
 
 /** Where an Item came from as the row names it: the connector that brought it where there is one, and otherwise the kind of source (`Item.source`). */
