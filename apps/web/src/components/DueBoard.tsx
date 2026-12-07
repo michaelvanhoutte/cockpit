@@ -5,10 +5,15 @@ import {
   dueColumns,
   filingsThatFile,
   parentIdsOf,
+  itemLabel,
   stillOpen,
+  uuidv7,
 } from '@cockpit/shared';
 import type { DueColumn, Item, Panel } from '@cockpit/shared';
+import { useSendCommand, whyNotDone } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
+import { weekdayDayLabel } from '../dateFormat';
+import { useUndo } from '../undo';
 import { readBoardTab, writeBoardTab } from '../boardTab';
 import { browserStore } from '../lastVisited';
 import { filedOrderOnPanel } from '../filing';
@@ -20,6 +25,7 @@ import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { endSelection, pickedNow, scopeHolding } from '../selection';
 import { addGreyedFor } from '../stageLoss';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
+import { Floating, entryClass } from './DropMenu';
 import { ItemList, type ArrangedDrops } from './ItemList';
 
 /**
@@ -36,8 +42,13 @@ import { ItemList, type ArrangedDrops } from './ItemList';
  * ones a list hides as due more than 30 days out**, which are *Later*'s.
  *
  * **A column takes a row from the Inbox or another Panel**, filed on the Panel as a list files it (the move-or-add
- * question, Shift and Ctrl) and placed in the column its date puts it in; its date is not changed. It takes no card of
- * this board's own: a card's day is changed on the Item.
+ * question, Shift and Ctrl) and placed in the column its date puts it in; its date is not changed.
+ *
+ * **A card of this board let go on a column sets its due date** ("Due-date board: a task's due date can't be changed by
+ * dragging it…", issue 2222), the whole selection if it is one of the picked: *Today* and *Tomorrow* set that day, *No
+ * date* clears it, *Overdue* takes no drop, and neither does a column that would change nothing. A column covering
+ * several days asks which day, in the menu a drop on an Item asks *Child of* / *Merge into* in, where the card was let
+ * go; nothing is sent until one is picked. Each card sends the existing *set due date*, drawn at once, with one Undo.
  *
  * **Where seven columns of `COLUMN_MIN_WIDTH` do not fit, and on a phone, it is drawn one column at a time** with the
  * columns as tabs and their counts, as `StageBoard` is. The tab chosen is remembered for the Panel on this device
@@ -55,6 +66,9 @@ function carriedNow(): string[] {
   const selection = selectionCarried();
   return one === null ? [] : selection?.ids.includes(one) ? [...selection.ids] : [one];
 }
+
+/** The day a pick names, as the menu and the bar say it (*Wed 9 Dec*). */
+const dayName = (day: string) => weekdayDayLabel(day).replace(',', '');
 
 /** That a drag is of rows, which is what a card is. */
 const isRows = (event: React.DragEvent<HTMLElement>) => event.dataTransfer.types.includes(ITEM_BEING_DRAGGED);
@@ -79,7 +93,12 @@ export default function DueBoard({
   hidden?: boolean;
 }) {
   const { data } = useSnapshot(workspaceId);
+  const send = useSendCommand();
+  const offerToUndo = useUndo();
   const [measure, width] = useMeasuredWidth();
+  /** The column asking which day, where the card was let go, and the cards waiting on the answer; nothing is sent until a day is picked. */
+  const [asking, setAsking] = useState<{ key: string; at: { x: number; y: number }; items: Item[] } | null>(null);
+  const [typed, setTyped] = useState('');
   /** The column a row from elsewhere is over, outlined while it is. */
   const [over, setOver] = useState<string | null>(null);
   /** What the list hands its board to take a drop with (`arranged`), read by the drops below. */
@@ -137,6 +156,48 @@ export default function DueBoard({
     return ids.filter((id) => !onBoard(id)).flatMap((id) => open.get(id) ?? []);
   };
 
+  /** The cards of this board in the air: the one grabbed, or the picked ones it is part of. */
+  const onThisBoard = (ids: readonly string[]): Item[] => ids.flatMap((id) => rows.find((row) => row.id === id) ?? []);
+
+  /** Whether a column takes these cards: *Overdue* never, and no column where every card already holds what it gives. A several-day column can still give another day. */
+  const takesCards = (column: DueColumn<Item>, cards: readonly Item[]): boolean => {
+    if (cards.length === 0 || column.key === 'overdue') return false;
+    if (column.key === 'none') return cards.some((card) => card.dueDate !== null);
+    if (column.key === 'later' || column.days.length > 1) return true;
+    return cards.some((card) => card.dueDate !== column.days[0]);
+  };
+
+  /** The cards given a day, one change each, drawn at once and sent one after another; one Undo puts every one back. */
+  const setDue = (cards: readonly Item[], dueDate: string | null, name: string) => {
+    const changing = cards.filter((card) => card.dueDate !== dueDate);
+    if (changing.length === 0) return;
+    const write = (card: Item, to: string | null) =>
+      send({ name: 'set_due_date', payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: card.id, dueDate: to } });
+    const settled = Promise.allSettled(changing.map((card) => write(card, dueDate)));
+    const what = changing.length === 1 ? `“${itemLabel(changing[0]!)}”` : `${changing.length} items`;
+    const failed = (results: PromiseSettledResult<unknown>[]) => results.filter((one): one is PromiseRejectedResult => one.status === 'rejected');
+    // Refused for every card: nothing moved, and nothing to put back.
+    const allRefused = settled.then((results) => {
+      if (failed(results).length === results.length) throw failed(results)[0]!.reason;
+    });
+    allRefused.catch((failure: unknown) => offerToUndo({ what: `${what} not moved to ${name}. ${whyNotDone(failure)}` }));
+    offerToUndo({
+      what: dueDate === null ? `${what}: due date cleared` : `${what} due ${dayName(dueDate)}`,
+      unlessRefused: allRefused,
+      // Some refused: the others stay, and the bar says how many moved.
+      saidAfter: settled.then((results) => {
+        const refused = failed(results);
+        if (refused.length === 0 || refused.length === results.length) return undefined;
+        return { what: `${results.length - refused.length} of ${results.length} items moved to ${name}. ${refused.length} not moved. ${whyNotDone(refused[0]!.reason)}` };
+      }),
+      // Only the cards that took the day go back.
+      undo: async () => {
+        const results = await settled;
+        return Promise.all(changing.flatMap((card, at) => (results[at]!.status === 'fulfilled' ? [write(card, card.dueDate)] : [])));
+      },
+    });
+  };
+
   /**
    * The parents each of these is taken out of when let go on a column ("One flow per Item", issue 1995): the one a child
    * was dragged out of, and for the rest of a selection the parents it is inside here, in a card or deeper.
@@ -171,8 +232,8 @@ export default function DueBoard({
   const overColumn = (column: DueColumn<Item>, event: React.DragEvent<HTMLElement>) => {
     if (!isRows(event)) return;
     const coming = arriving(carriedNow());
-    // A card of this board takes no drop in a column of its own board, and nothing else is on offer.
-    if (coming.length === 0) {
+    // Cards of this board take the column's day where it would change one; nothing else is on offer.
+    if (coming.length === 0 && !takesCards(column, onThisBoard(carriedNow()))) {
       if (over === column.key) setOver(null);
       return;
     }
@@ -180,12 +241,12 @@ export default function DueBoard({
     // Not on to the Panel underneath, which would take a row as a Panel reordered.
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
-    sayWhatLettingGoDoesOn(coming, event);
+    if (coming.length > 0) sayWhatLettingGoDoesOn(coming, event);
     if (over !== column.key) setOver(column.key);
   };
 
   /** A row from the Inbox or another Panel let go on a column: filed on the Panel as a list files it, and it lands where its date puts it. */
-  const dropOn = (event: React.DragEvent<HTMLElement>) => {
+  const dropOn = (column: DueColumn<Item>, event: React.DragEvent<HTMLElement>) => {
     setOver(null);
     if (!isRows(event)) return;
     const itemId = event.dataTransfer.getData(ITEM_BEING_DRAGGED);
@@ -201,8 +262,19 @@ export default function DueBoard({
     // Where the row dragged is picked, read before anything is filed: it is picked where it lands.
     const wasIn = scopeHolding(itemId);
     const coming = arriving(ids);
-    // Nothing of another list is here: a card of this board let go on a column changes nothing in this view.
-    if (coming.length === 0) return;
+    if (coming.length === 0) {
+      // Cards of this board: the column's day, or the question of which where it covers several.
+      const cards = onThisBoard(ids);
+      if (!takesCards(column, cards)) return;
+      landItem();
+      event.preventDefault();
+      event.stopPropagation();
+      if (column.key === 'none') return setDue(cards, null, column.name);
+      if (column.days.length === 1) return setDue(cards, column.days[0]!, column.name);
+      setTyped('');
+      setAsking({ key: column.key, at: { x: event.clientX, y: event.clientY }, items: cards });
+      return;
+    }
     landItem();
     event.preventDefault();
     event.stopPropagation();
@@ -242,8 +314,63 @@ export default function DueBoard({
     </ul>
   );
 
+  /** A day picked: the cards waiting on it take it. */
+  const answer = (column: DueColumn<Item>, day: string) => {
+    const waiting = asking;
+    setAsking(null);
+    if (waiting) setDue(waiting.items, day, column.name);
+  };
+
+  /**
+   * Which day, asked in a menu where the card was let go, as a drop on an Item asks *Child of* or *Merge into*: it is
+   * answered or dismissed (Escape, or a press outside) before anything else is done, and nothing changes until then.
+   * *Later* has a field that takes only days from its first on, instead of a line per day.
+   */
+  const question = () => {
+    const column = asking && columns.find((one) => one.key === asking.key);
+    if (!asking || !column) return null;
+    const from = column.from;
+    return (
+      <Floating at={{ x: asking.at.x + 4, y: asking.at.y + 4 }} label={`Due which day in ${column.name}`} onClose={() => setAsking(null)}>
+        <p className="px-3 pb-1 pt-1.5 text-xs text-ink-soft">Due which day?</p>
+        {from ? (
+          <div className="flex items-center gap-1.5 px-3 pb-2">
+            <input
+              type="date"
+              aria-label="Due date"
+              autoFocus
+              min={from}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && typed >= from) answer(column, typed);
+                if (event.key === 'Escape') setAsking(null);
+              }}
+              className="rounded-md border border-shade/10 bg-field px-2 py-1 text-sm text-ink outline-none focus:border-accent"
+            />
+            <button
+              type="button"
+              disabled={!typed || typed < from}
+              onClick={() => answer(column, typed)}
+              className="rounded-sm border border-accent/40 bg-surface px-2 py-1 text-sm hover:border-accent disabled:opacity-50"
+            >
+              Set
+            </button>
+          </div>
+        ) : (
+          column.days.map((day) => (
+            <button key={day} type="button" role="menuitem" onClick={() => answer(column, day)} className={entryClass}>
+              {dayName(day)}
+            </button>
+          ))
+        )}
+      </Floating>
+    );
+  };
+
   return (
     <div ref={measure} className="h-full min-h-0 [&_[data-due]]:hidden">
+      {question()}
       <ItemList
         workspaceId={workspaceId}
         items={columns.flatMap((one) => one.cards)}
@@ -296,7 +423,7 @@ export default function DueBoard({
                       onKeyDown={tabKey}
                       onDragOver={(event) => overColumn(column, event)}
                       onDragLeave={(event) => leaveColumn(column, event)}
-                      onDrop={(event) => dropOn(event)}
+                      onDrop={(event) => dropOn(column, event)}
                       className={`-mb-px shrink-0 whitespace-nowrap border-b-2 font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
                         onAPhone ? 'min-h-11 px-2.5 py-2.5 text-sm' : 'px-2 py-1.5 text-xs'
                       } ${
@@ -320,7 +447,7 @@ export default function DueBoard({
                 data-column={active.key}
                 onDragOver={(event) => overColumn(active, event)}
                 onDragLeave={(event) => leaveColumn(active, event)}
-                onDrop={(event) => dropOn(event)}
+                onDrop={(event) => dropOn(active, event)}
                 className={`relative flex min-h-0 flex-1 flex-col gap-2 ${onAPhone ? 'px-3 py-3.5' : 'p-3'} ${over === active.key ? 'outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
               >
                 {cardsOf(active, rowFor)}
@@ -343,7 +470,7 @@ export default function DueBoard({
                   data-column={column.key}
                   onDragOver={(event) => overColumn(column, event)}
                   onDragLeave={(event) => leaveColumn(column, event)}
-                  onDrop={(event) => dropOn(event)}
+                  onDrop={(event) => dropOn(column, event)}
                   className={`relative flex min-h-0 min-w-0 flex-col gap-2 rounded-sm ${over === column.key ? 'outline-2 outline-dashed outline-accent' : ''}`}
                 >
                   <div className={column.key === 'overdue' && column.cards.length > 0 ? `${COLUMN_HEAD} !border-over/40 !text-over-ink` : COLUMN_HEAD}>
