@@ -38,7 +38,7 @@ export default function SettingsWindow({
   guest,
   connection,
   onConnectionShown,
-  onlyAppearance,
+  onAPhone,
   onClose,
   returnFocusTo,
 }: {
@@ -54,25 +54,26 @@ export default function SettingsWindow({
   connection?: { workspaceId: string; sourceAccountId: string } | undefined;
   /** Told once that connection's history is drawn, which uses the request up. */
   onConnectionShown?: (() => void) | undefined;
-  /** On a phone, which holds Appearance and nothing else: the rest of Settings is for a desk. */
-  onlyAppearance?: boolean | undefined;
+  /** On a phone, which holds Appearance and Connections (a phone can be the only device someone has): the rest of Settings is for a desk. */
+  onAPhone?: boolean | undefined;
   onClose: () => void;
   returnFocusTo?: HTMLElement | null | undefined;
 }) {
   const appearance = { key: 'appearance', label: 'Appearance', content: <ManageAppearance /> };
+  const connections = {
+    key: 'connections',
+    label: 'Connections',
+    content: <ConnectionsOf startsIn={startsIn} outcome={outcome} guest={guest} connection={connection} onConnectionShown={onConnectionShown} onClose={onClose} />,
+  };
   return (
     <SettingsModal
       title="Settings"
       initial={on}
       onClose={onClose}
       returnFocusTo={returnFocusTo}
-      sections={onlyAppearance ? [appearance] : [
+      sections={onAPhone ? [appearance, connections] : [
         appearance,
-        {
-          key: 'connections',
-          label: 'Connections',
-          content: <ConnectionsOf startsIn={startsIn} outcome={outcome} guest={guest} connection={connection} onConnectionShown={onConnectionShown} onClose={onClose} />,
-        },
+        connections,
         { key: 'mcp', label: 'Connected apps', content: <ManageConnectedApps open onClose={onClose} /> },
         { key: 'followups', label: 'Follow-ups', content: <FollowUpsOf startsIn={startsIn} /> },
       ]}

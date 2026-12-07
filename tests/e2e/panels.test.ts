@@ -1746,8 +1746,8 @@ test.describe('Panels', () => {
       await page.goto('/signin');
       await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
       await skipTheTour(page, isMobile);
+      await pastCapture(page, isMobile);
       await switchTo(page, 'Personal', isMobile);
       if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
       await expect(inbox(page).getByRole('listitem').filter({ hasText: row })).toContainText(suggestion);

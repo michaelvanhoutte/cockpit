@@ -219,7 +219,7 @@ describe('Across the app', () => {
       expect(await screen.findByRole('menuitem', { name: 'Settings…' })).toBeVisible();
     });
 
-    it('opens on Appearance alone on a phone-width screen, and on Connections with Appearance first at a desk', async () => {
+    it('opens on Appearance with Connections beside it on a phone-width screen, and on Connections with Appearance first and two more sections at a desk', async () => {
       const user = userEvent.setup();
       const sections = async (desk: boolean) => {
         onADesk(desk);
@@ -236,11 +236,27 @@ describe('Across the app', () => {
         return { listed, current };
       };
 
-      expect(await sections(false)).toEqual({ listed: ['Appearance'], current: 'Appearance' });
+      expect(await sections(false)).toEqual({ listed: ['Appearance', 'Connections'], current: 'Appearance' });
       expect(await sections(true)).toEqual({
         listed: ['Appearance', 'Connections', 'Connected apps', 'Follow-ups'],
         current: 'Connections',
       });
+    });
+
+    it('offers Getting started on the profile menu on a phone-width screen, where a desk has its ? button instead', async () => {
+      const user = userEvent.setup();
+      const entries = async (desk: boolean) => {
+        onADesk(desk);
+        const { unmount } = shell();
+        await user.click(await screen.findByRole('button', { name: 'Profile' }));
+        await screen.findByRole('menuitem', { name: 'Settings…' });
+        const listed = screen.getAllByRole('menuitem').map((entry) => entry.textContent);
+        unmount();
+        return listed;
+      };
+
+      expect(await entries(false)).toContain('Getting started');
+      expect(await entries(true)).not.toContain('Getting started');
     });
 
     it('puts Settings… between who you are and Sign out', async () => {

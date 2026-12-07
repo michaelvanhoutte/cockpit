@@ -45,7 +45,7 @@ export default function CheckConnections({
               <p>{note.text}</p>
               {note.failed.map((one) => (
                 <p key={one.sourceAccountId}>
-                  {/* A desk opens the connection's history in Settings; a phone has no Connections to open it in. */}
+                  {/* A desk opens the connection's history in Settings; a phone, whose Settings lists Connections only since "Getting started on a phone…" (issue 2193), still shows the name alone. */}
                   {room && openHistory ? (
                     <button
                       type="button"

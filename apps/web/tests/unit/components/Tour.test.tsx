@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SettledGuide, WorkspaceSnapshot } from '@cockpit/shared';
 import { Tour } from '../../../src/tour/Tour';
@@ -16,11 +16,18 @@ const held = vi.hoisted(() => ({
   data: undefined as unknown,
   send: null as unknown as ReturnType<typeof vi.fn>,
   forget: null as unknown as ReturnType<typeof vi.fn<() => void>>,
+  navigate: null as unknown as ReturnType<typeof vi.fn>,
+  path: '/w/ws',
 }));
 
 vi.mock('../../../src/api/useSnapshot', () => ({ useSnapshot: () => ({ data: held.data }) }));
 vi.mock('../../../src/api/queries', () => ({ useSendCommand: () => held.send }));
 vi.mock('../../../src/undo', () => ({ forgetWhatJustHappened: () => held.forget() }));
+// Only the phone's first run goes from page to page; the router itself is the shell's.
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => held.navigate,
+  useRouterState: ({ select }: { select: (state: unknown) => unknown }) => select({ location: { pathname: held.path } }),
+}));
 
 const ACCOUNT = 'user-1';
 const SETTLED: SettledGuide = { name: 'core', how: 'finished', settledAt: '2026-12-01T09:00:00.000Z' };
@@ -35,14 +42,14 @@ function workspace(guides: SettledGuide[] | undefined, extra: { items?: unknown[
   } as unknown as WorkspaceSnapshot;
 }
 
-function open(guides: SettledGuide[] | undefined, over: { guest?: boolean } = {}) {
+function open(guides: SettledGuide[] | undefined, over: { guest?: boolean; phone?: boolean } = {}) {
   held.data = workspace(guides);
-  const view = render(<Tour workspaceId="ws" account={ACCOUNT} guest={over.guest ?? false} openConnections={() => {}} />);
+  const view = render(<Tour workspaceId="ws" account={ACCOUNT} guest={over.guest ?? false} phone={over.phone ?? false} openConnections={() => {}} />);
   return {
     /** What this tab holds once another tab's settle has been read. */
     readBack: (now: SettledGuide[]) => {
       held.data = workspace(now);
-      view.rerender(<Tour workspaceId="ws" account={ACCOUNT} guest={over.guest ?? false} openConnections={() => {}} />);
+      view.rerender(<Tour workspaceId="ws" account={ACCOUNT} guest={over.guest ?? false} phone={over.phone ?? false} openConnections={() => {}} />);
     },
     unmount: view.unmount,
   };
@@ -88,10 +95,15 @@ beforeAll(async () => {
   const warm = render(<Tour workspaceId="ws" account="warm-up" guest={false} openConnections={() => {}} />);
   await screen.findByRole('region', { name: 'Welcome to Cockpit' });
   warm.unmount();
+  const warmPhone = render(<Tour workspaceId="ws" account="warm-up" guest={false} phone openConnections={() => {}} />);
+  await screen.findByRole('region', { name: 'Welcome to Cockpit' });
+  warmPhone.unmount();
   sessionStorage.clear();
 });
 
 beforeEach(() => {
+  held.navigate = vi.fn();
+  held.path = '/w/ws';
   held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
   held.forget = vi.fn();
   sessionStorage.clear();
@@ -385,6 +397,109 @@ describe('Onboarding', () => {
 
       expect(settles()).toEqual([]);
       expect(marker()).toBeNull();
+    });
+  });
+
+  describe('the first run on a phone is the same guide, so one device settling it settles every device', () => {
+    it('starts on a phone for an account with no core guide settled, and a card offers the first step', async () => {
+      open([], { phone: true });
+
+      const card = await screen.findByRole('region', { name: 'Welcome to Cockpit' });
+      expect(card).toBeVisible();
+      expect(screen.getByText(/Your mail, your chats, your head/)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Show me →' })).toBeVisible();
+    });
+
+    it('starts nothing on a phone for an account that settled it on a computer, and the profile menu offers it again', async () => {
+      held.data = workspace([SETTLED]);
+      const phoneTour = (askedFor: number) => <Tour workspaceId="ws" account={ACCOUNT} guest={false} phone askedFor={askedFor} openConnections={() => {}} />;
+      const view = render(phoneTour(0));
+      expect(tour()).toBeNull();
+
+      view.rerender(phoneTour(1));
+
+      expect(await screen.findByRole('region', { name: 'Welcome to Cockpit' })).toBeVisible();
+    });
+
+    it('does not offer it again when a Workspace change remounts it with the menu’s count already raised', () => {
+      held.data = workspace([SETTLED]);
+
+      render(<Tour workspaceId="ws" account={ACCOUNT} guest={false} phone askedFor={3} openConnections={() => {}} />);
+
+      expect(tour()).toBeNull();
+    });
+
+    it('settles the same core guide on a phone, finished or skipped, and sends no dismissal', async () => {
+      const user = userEvent.setup();
+      leftAt('end');
+      open([], { phone: true });
+
+      await user.click(screen.getByRole('button', { name: 'Let’s go' }));
+
+      expect(sent().map((change) => [change.name, change.payload.name, change.payload.how])).toEqual([['settle_guide', 'core', 'finished']]);
+      expect(tour()).toBeNull();
+      expect(sessionStorage.getItem(`cockpit-tour:${ACCOUNT}`)).toBeNull();
+    });
+
+    it('settles skipped from the first card', async () => {
+      const user = userEvent.setup();
+      open([], { phone: true });
+
+      await user.click(await screen.findByRole('button', { name: 'Skip' }));
+
+      expect(sent().map((change) => [change.name, change.payload.how])).toEqual([['settle_guide', 'skipped']]);
+    });
+
+    it('is back on the mail step after the page reloads there, as after the trip out to Google', () => {
+      leftAt('mail', { settingsSeen: true });
+      open([], { phone: true });
+
+      expect(screen.getByRole('region', { name: 'Bring your mail in' })).toBeVisible();
+    });
+
+    it('goes to the page a step happens on when the step opens, and nowhere on a computer', () => {
+      leftAt('capture');
+      open([], { phone: true });
+      expect(held.navigate).toHaveBeenCalledWith({ to: '/capture' });
+
+      held.navigate = vi.fn();
+      cleanup();
+      leftAt('capture');
+      open([]);
+      expect(held.navigate).not.toHaveBeenCalled();
+    });
+
+    it('keeps the guest’s first run in this browser, and sends nothing', async () => {
+      const user = userEvent.setup();
+      const view = open([], { guest: true, phone: true });
+
+      await user.click(await screen.findByRole('button', { name: 'Skip' }));
+
+      expect(sent()).toEqual([]);
+      view.unmount();
+      open([], { guest: true, phone: true });
+      expect(tour()).toBeNull();
+    });
+
+    it('keeps a finish made offline on the device and sends it once back, as on a computer', async () => {
+      const user = userEvent.setup();
+      held.send = vi.fn(() => Promise.reject(new Error('offline')));
+      stand({ found: true });
+      leftAt('end');
+      open([], { phone: true });
+      await user.click(screen.getByRole('button', { name: 'Let’s go' }));
+      expect(localStorage.getItem(`cockpit-tour-settle:${ACCOUNT}`)).not.toBeNull();
+      held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
+
+      act(() => stand({ found: false }));
+
+      expect(sent().filter((change) => change.name === 'settle_guide')).toHaveLength(1);
+    });
+
+    it('has no floating ? button of its own, since it would sit over the last row’s actions', () => {
+      open([SETTLED], { phone: true });
+
+      expect(screen.queryByRole('button', { name: 'Tours' })).toBeNull();
     });
   });
 });

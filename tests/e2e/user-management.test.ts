@@ -184,8 +184,8 @@ test.describe('User management', () => {
 
       // Asserted here rather than inside the helper: that somebody added a
       // moment ago can get in at all is what this walk claims.
-      await pastCapture(page, isMobile);
       await skipTheTour(page, isMobile);
+      await pastCapture(page, isMobile);
       await expect(dashboardBar(page)).toBeVisible();
       await expect(workspaceTab(page, STARTING_WORKSPACE)).toBeVisible();
 
@@ -270,8 +270,8 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
       await skipTheTour(page, isMobile);
+      await pastCapture(page, isMobile);
       await makeWorkspace(page, HERS, isMobile);
 
       await signOutAndIn(page, addressOf(MICHAEL), isMobile);
@@ -297,8 +297,8 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
       await skipTheTour(page, isMobile);
+      await pastCapture(page, isMobile);
       await expect(workspaceTab(page, HERS)).toBeVisible();
     });
 
@@ -329,8 +329,8 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
       await skipTheTour(page, isMobile);
+      await pastCapture(page, isMobile);
       await makeWorkspace(page, HERS, isMobile);
 
       await signOutAndIn(page, addressOf(MICHAEL), isMobile);
@@ -351,8 +351,8 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile, anna.name);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
       await skipTheTour(page, isMobile);
+      await pastCapture(page, isMobile);
       await expect(workspaceTab(page, HERS)).toHaveCount(0);
     });
 

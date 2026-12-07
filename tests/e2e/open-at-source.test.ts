@@ -97,12 +97,13 @@ test.describe('Capture', () => {
       await switchTo(page, workspace, isMobile);
 
       if (isMobile) {
-        // Settings is the pointer's, by decision, so a phone starts the same
-        // trip the Connect button does: a whole-page navigation.
+        // A phone starts the same trip the Connect button does, a whole-page navigation, and is brought back to Settings as a
+        // desk is.
         const workspaceId = (await workspaceTab(page, workspace).getAttribute('href'))!.split('/').at(-1)!;
         await page.goto(`/v1/workspaces/${workspaceId}/connections/teams/connect`);
         await press(page.getByRole('link', { name: 'michael@example.com', exact: true }), isMobile);
         await page.waitForURL((url) => url.pathname.startsWith(`/w/${workspaceId}/`));
+        await closeSettings(page, isMobile);
       } else {
         const settings = await openSettings(page, 'Connections', isMobile);
         await press(settings.getByRole('button', { name: 'Connect Microsoft Teams' }), isMobile);

@@ -35,7 +35,7 @@ test.describe("Connector management", () => {
       await page.reload();
       await switchTo(page, workspace, isMobile);
 
-      // Connected by the address its button goes to, since a phone has no Settings to press it in.
+      // Connected by the address its button goes to, by navigation, which a phone can do as well as a desk.
       const workspaceId = new URL(page.url()).pathname.split("/")[2]!;
       await page.goto(`/v1/workspaces/${workspaceId}/connections/gmail/connect?choice=star`);
       await page.getByRole("link", { name: MAILBOX, exact: true }).click();

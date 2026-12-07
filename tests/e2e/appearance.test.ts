@@ -41,8 +41,8 @@ test.describe('Appearance', () => {
         await press(page.getByRole('menuitem', { name: 'Settings…', exact: true }), isMobile);
         const settings = page.getByRole('dialog', { name: 'Settings' });
         await expect(settings).toBeVisible();
-        // A phone holds Appearance alone; at a desk it is one section among the rest.
-        await expect(settings.getByRole('button', { name: 'Connections', exact: true })).toHaveCount(isMobile ? 0 : 1);
+        // A phone opens Settings on Appearance, with Connections beside it; at a desk it opens on Connections.
+        await expect(settings.getByRole('button', { name: 'Connections', exact: true })).toHaveCount(1);
         if (!isMobile) await press(settings.getByRole('button', { name: 'Appearance', exact: true }), isMobile);
         await press(settings.getByRole('radio', { name: choice }), isMobile);
         await press(settings.getByRole('button', { name: 'Close', exact: true }), isMobile);

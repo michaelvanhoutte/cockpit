@@ -353,19 +353,19 @@ export async function pastCapture(page: Page, isMobile: boolean): Promise<void> 
 }
 
 /**
- * Closes the core tour a new account on a computer opens with, for a walk about
- * something else that signs somebody new in: a guest, or an address nobody
- * added ("Getting started: a new account on a computer is left to read the
- * written guide…", issue 2192). The seeded people have it settled before any
- * walk (`sign-in.setup.ts`), and a phone is never given it.
+ * Closes the core tour a new account opens with, on a computer or a phone, for a walk
+ * about something else that signs somebody new in: a guest, or an address nobody
+ * added ("Getting started: a new account on a computer is left to read the written
+ * guide…", issue 2192, and "Getting started on a phone: mail cannot be connected
+ * there and nothing explains Capture or the Inbox…", issue 2193). The seeded people
+ * have it settled before any walk (`sign-in.setup.ts`).
  *
- * **It waits for the tour**, since it opens a moment after the dashboard is
- * drawn, and says nothing when none comes.
+ * **It waits for the tour**, since it opens a moment after the screen is drawn, and
+ * says nothing when none comes.
  */
 export async function skipTheTour(page: Page, isMobile: boolean): Promise<void> {
-  if (isMobile) return;
-  const skip = page.getByRole('button', { name: 'Skip tour' });
-  if (await skip.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)) await skip.click();
+  const skip = page.getByRole('button', { name: isMobile ? 'Skip' : 'Skip tour', exact: true });
+  if (await skip.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)) await press(skip, isMobile);
   await expect(page.getByRole('region', { name: 'Welcome to Cockpit' })).toHaveCount(0);
 }
 

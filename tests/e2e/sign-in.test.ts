@@ -109,8 +109,8 @@ test.describe('Sign-in', () => {
         .or(captureBox(page))
         .first()
         .waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
       await skipTheTour(page, isMobile);
+      await pastCapture(page, isMobile);
 
       await press(page.getByRole('button', { name: 'Profile' }), isMobile);
       await expect(page.getByText(`Signed in as ${name}`)).toBeVisible();
@@ -148,8 +148,8 @@ test.describe('Sign-in', () => {
         .or(captureBox(page))
         .first()
         .waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
       await skipTheTour(page, isMobile);
+      await pastCapture(page, isMobile);
 
       // At desk width the first screen is the storyline ("Guest demo: 94 Items
       // over three Workspaces land on a list of errands: cut to 40 over two and
