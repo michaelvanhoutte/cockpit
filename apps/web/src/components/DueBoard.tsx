@@ -67,8 +67,9 @@ function carriedNow(): string[] {
   return one === null ? [] : selection?.ids.includes(one) ? [...selection.ids] : [one];
 }
 
-/** The day a pick names, as the menu and the bar say it (*Wed 9 Dec*). */
-const dayName = (day: string) => weekdayDayLabel(day).replace(',', '');
+/** The day a pick names, as the menu and the bar say it (*Wed 9 Dec*), with the year where it is not this one (*Later* takes any day). */
+const dayName = (day: string) =>
+  weekdayDayLabel(day).replace(',', '') + (day.slice(0, 4) === String(new Date().getFullYear()) ? '' : ` ${day.slice(0, 4)}`);
 
 /** That a drag is of rows, which is what a card is. */
 const isRows = (event: React.DragEvent<HTMLElement>) => event.dataTransfer.types.includes(ITEM_BEING_DRAGGED);

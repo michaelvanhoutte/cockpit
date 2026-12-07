@@ -551,6 +551,8 @@ describe('Panels', () => {
       await userEvent.type(field(), '{Enter}');
 
       expect(sent().map(({ payload }) => [payload.itemId, payload.dueDate])).toEqual([['today', '2027-01-04']]);
+      // A day in another year says so, since Later takes any.
+      expect(screen.getByText(/“Book the dentist” due Mon 4 Jan 2027/)).toBeTruthy();
     });
 
     it('sends nothing and leaves the card where it was on Escape', async () => {
@@ -632,6 +634,12 @@ describe('Panels', () => {
 
       expect(await screen.findByText(/2 of 3 items moved to No date\. 1 not moved\./)).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+
+      // One Undo puts back the two that moved, and leaves the refused one alone.
+      held.send.mockClear();
+      await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(due()).toHaveLength(2));
+      expect(due()).toEqual([['today', '2026-12-07'], ['wednesday', '2026-12-09']]);
     });
   });
 
