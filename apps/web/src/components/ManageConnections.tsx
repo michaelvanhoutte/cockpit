@@ -8,7 +8,7 @@ import {
   type SourceAccount,
 } from '@cockpit/shared';
 import { api, refusal } from '../api/client';
-import { snapshotQuery, useCheckConnectionNow, whyNotDone } from '../api/queries';
+import { snapshotQuery, useCheckConnectionNow, useSendCommand, whyNotDone } from '../api/queries';
 import { useChangeConnection, useSourceAccounts } from '../api/sourceAccounts';
 import { checkWaitingNote, type CheckAsked } from '../connectionHistory';
 import type { ConnectOutcome, RefusedBecause } from '../connections';
@@ -306,9 +306,14 @@ export default function ManageConnections({
         startFilesByName?: boolean | undefined;
         startDueInDays?: number | null | undefined;
         startOwnAlias?: string | null | undefined;
+        /** Signing in again on a row the Workspace holds, which never asks where it goes (issue 2203). */
+        reconnecting?: boolean | undefined;
       })
     | null
   >(null);
+  const sendCommand = useSendCommand();
+  /** Whether a new Workspace is being made for a Connect, so a second press makes no second one (issue 2203). */
+  const makingWorkspace = useRef(false);
   const askingOpenedFrom = useRef<HTMLElement | null>(null);
   /** The row whose choice is being changed with *Change…* (issue 942). */
   const [changingChoice, setChangingChoice] = useState<SourceAccount | null>(null);
@@ -435,6 +440,25 @@ export default function ManageConnections({
    * rather than a popup nothing else in this app uses.
    */
   const connectRegistered = (connectorId: string, answer?: ConnectAnswer) => {
+    // Into a new Workspace: made first, then connected into with the same answers (issue 2203).
+    // A refusal stops here with the window open and the name still typed.
+    if (answer?.newWorkspace) {
+      if (makingWorkspace.current) return;
+      makingWorkspace.current = true;
+      const name = answer.newWorkspace;
+      const newId = uuidv7();
+      sendCommand({
+        name: 'create_workspace',
+        payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: newId, panelId: uuidv7(), name },
+      }).then(
+        () => window.location.assign(connectPath(newId, connectorId, answer)),
+        (failure: unknown) => {
+          makingWorkspace.current = false;
+          offerToUndo({ what: `“${name}” was not added. ${whyNotDone(failure)}` });
+        },
+      );
+      return;
+    }
     window.location.assign(connectPath(workspaceId, connectorId, answer));
   };
   /** What a connected row's connector asks, where it asks anything - and so whether the row offers *Change…*. */
@@ -449,6 +473,8 @@ export default function ManageConnections({
   /** How a connected row's connector speaks of names, where it reports any - which also offers *Change…* (issue 1146). */
   const namesOf = (connectorId: string): ConnectorNames | undefined =>
     registry.data?.connectors.find((connector) => connector.id === connectorId)?.names;
+  /** The mailbox this Workspace already holds, which makes connecting another one ask where it goes (issue 2203). */
+  const mailboxHeld = connected.find((account) => namesOf(account.connectorId) !== undefined);
   /** Whether a connected row's connector asks for your Cockpit alias - which also offers *Change…* (issue 1760). */
   const asksOwnAliasOf = (connectorId: string): boolean =>
     registry.data?.connectors.find((connector) => connector.id === connectorId)?.asksOwnAlias === true;
@@ -498,6 +524,7 @@ export default function ManageConnections({
         startFilesByName: account.filesByName,
         startDueInDays: account.dueInDays,
         startOwnAlias: account.ownAlias,
+        reconnecting: true,
       });
     } else connectRegistered(card.id);
   };
@@ -832,6 +859,10 @@ export default function ManageConnections({
                 startDueInDays: asking.startDueInDays,
                 asksOwnAlias: asking.asksOwnAlias,
                 startOwnAlias: asking.startOwnAlias,
+                intoWorkspace:
+                  asking.names && mailboxHeld && !asking.reconnecting
+                    ? { name: workspaceName, mailbox: mailboxHeld.displayName }
+                    : undefined,
               }
             : null
         }

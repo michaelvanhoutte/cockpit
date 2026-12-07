@@ -15,6 +15,7 @@ import {
   test,
   uniqueTitle,
 } from './support/app';
+import { recordWorkspace } from './support/arrange';
 
 const root = resolve(__dirname, '..', '..');
 /** The stub the stack runs, which stands in for Gmail's mailbox and Graph's as well as for Google's sign-in. */
@@ -419,6 +420,56 @@ test.describe('Connector management', () => {
       await closeSettings(page, isMobile);
       await expect(arrived.getByText(/^Due (tomorrow|in [234]d)$/)).toBeVisible();
       await openSettings(page, 'Connections', isMobile);
+      await disconnectMichael(page, isMobile);
+      await putTheWorkspaceBack(page, workspace, isMobile);
+    });
+  });
+
+  test.describe('a second mailbox can be connected into a Workspace of its own', () => {
+    test('makes the Workspace, signs in and lands on it with that mailbox, while the first keeps its own', async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, 'the connection walks are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
+      // ("Getting started: connecting a second mailbox never asks whether it
+      // belongs in a Workspace of its own", issue 2203.) What the window asks
+      // and sends is ManageConnections.test.tsx's; that the trip ends with the
+      // mailbox in the new Workspace is the one thing only the browser shows.
+      const { workspace, window } = await connectionsOfAWorkspaceOfItsOwn(page, isMobile);
+      await press(window.getByRole('button', { name: 'Connect Gmail' }), isMobile);
+      const gmailAsked = page.getByRole('dialog', { name: 'Connect Gmail' });
+      await expect(gmailAsked.getByText(/already has/)).toHaveCount(0);
+      await press(gmailAsked.getByRole('button', { name: 'Connect' }), isMobile);
+      await press(page.getByRole('link', { name: 'michael@example.com', exact: true }), isMobile);
+      const first = page.getByRole('dialog', { name: 'Settings' });
+      await expect(first.getByText('Connected.')).toBeVisible();
+
+      const northwind = uniqueTitle('Northwind');
+      await press(first.getByRole('button', { name: 'Add connection' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Connect Gmail' }), isMobile);
+      await expect(gmailAsked.getByText(/already has michael@example.com/)).toBeVisible();
+      await expect(gmailAsked.getByRole('radio', { name: `Into ${workspace}` })).toBeChecked();
+      await press(gmailAsked.getByText('A new Workspace', { exact: true }), isMobile);
+      await gmailAsked.getByLabel('Name of the new Workspace').fill(northwind);
+      await press(gmailAsked.getByRole('button', { name: 'Connect' }), isMobile);
+      await press(page.getByRole('link', { name: 'michael@example.com', exact: true }), isMobile);
+
+      // Back on the new Workspace, with the mailbox connected there.
+      const there = page.getByRole('dialog', { name: 'Settings' });
+      await expect(there.getByText('Connected.')).toBeVisible();
+      await expect(there.getByRole('combobox', { name: 'Workspace' }).locator('option:checked')).toHaveText(northwind);
+      await expect(there.getByText('michael@example.com', { exact: true })).toBeVisible();
+      const id = new URL(page.url()).pathname.match(/^\/w\/([^/?#]+)/)?.[1];
+      expect(id, 'the page is not on a Workspace').toBeTruthy();
+      recordWorkspace(page, id!);
+      await disconnectMichael(page, isMobile);
+      await closeSettings(page, isMobile);
+      await deleteWorkspace(page, northwind, isMobile);
+
+      // The first Workspace kept its own mailbox.
+      await switchTo(page, workspace, isMobile);
+      const kept = await openSettings(page, 'Connections', isMobile);
+      await expect(kept.getByText('michael@example.com', { exact: true })).toBeVisible();
       await disconnectMichael(page, isMobile);
       await putTheWorkspaceBack(page, workspace, isMobile);
     });
