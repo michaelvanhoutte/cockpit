@@ -22,6 +22,12 @@ export const MICROSOFT_ISSUER = 'https://login.microsoftonline.com/common/v2.0';
  */
 export const MAIL_READ_WRITE = 'Mail.ReadWrite';
 
+/**
+ * The delegated permission to read the mailbox's category list (`GET /me/outlook/masterCategories`), which says which categories name a Panel
+ * (issue 2210). Wanted, not required: a grant without it connects and follows `Cockpit` alone until the person connects again.
+ */
+export const MAILBOX_SETTINGS_READ = 'MailboxSettings.Read';
+
 /** The tenant Microsoft gives every personal account (Outlook.com, Hotmail): not a work or school directory. */
 export const CONSUMER_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad';
 
@@ -48,7 +54,7 @@ export function outlookSignIn(issuer: string = MICROSOFT_ISSUER): OAuthDescripto
   return {
     kind: 'oauth2',
     endpoints: { issuer },
-    scopes: ['openid', 'email', 'profile', 'offline_access', MAIL_READ_WRITE],
+    scopes: ['openid', 'email', 'profile', 'offline_access', MAIL_READ_WRITE, MAILBOX_SETTINGS_READ],
     clientSettings: { id: 'MS_CLIENT_ID', secret: 'MS_CLIENT_SECRET' },
     refusals: OUTLOOK_REFUSALS,
   };

@@ -100,14 +100,16 @@ flag or category off in Outlook when its task is done in Cockpit", issue 1047).
   carries the fixed consumer tenant `9188040d-6c67-4c5b-b112-36a304b66dad`. It
   is refused with its own sentence. The account is keyed on tenant and object id
   (`tid`, `oid`); a token naming either missing names nobody.
-- **`Mail.ReadWrite` is asked for, whole.** Delegated, with `offline_access`,
+- **`Mail.ReadWrite` is asked for, whole, and `MailboxSettings.Read` beside it.** Delegated, with `offline_access`,
   on the same multi-tenant Entra application Teams connections use
   (`MS_CLIENT_ID`, `MS_CLIENT_SECRET`), so Teams connections are never asked
   again. A grant without it (an administrator can withhold it) is refused with
   its own sentence. The granted scope is read named bare or by its resource
   (`https://graph.microsoft.com/Mail.ReadWrite`). Microsoft offers nothing
   narrower that can set a flag or a category, so touching only the mark is
-  Cockpit's rule, not Microsoft's.
+  Cockpit's rule, not Microsoft's. `MailboxSettings.Read` is what Microsoft documents as the least permission for the category list
+  (`GET /me/outlook/masterCategories`, "Following categories" below). It is wanted, not required: a grant without it connects and follows
+  `Cockpit` alone, and the run logs that categories named after a Panel wait until the connection is connected again.
 - **No `revoke`.** Microsoft offers no revoke of one application's grant, and
   the only call that ends a person's tokens signs them out everywhere.
   Disconnecting forgets the credential; the person removes Cockpit at Microsoft
@@ -366,8 +368,8 @@ that names a Panel files it there; any other brings nothing in.
 - **Which names are watched is asked once a run.** The category list is read (`GET /me/outlook/masterCategories`, one call) and the host
   says which of its names name a Panel of the connection's Workspace (`whichNamesNameAPanel`, the one rule the host files by). The
   connector lists each watched name in turn (`categories/any(c:c eq '<name>')`) plus `Cockpit`, which is watched by name whether or not
-  the list holds it. **Not verified against a real mailbox:** that Graph answers the category list to `Mail.ReadWrite` alone (its
-  documentation names `MailboxSettings.Read`). A list Microsoft refuses is read as `Cockpit` alone, and that run reports nothing
+  the list holds it. The sign-in asks for `MailboxSettings.Read`, which Microsoft documents for the category list. A list Microsoft refuses (a `403`, or a grant
+  without it) is read as `Cockpit` alone, and that run reports nothing
   complete and closes nothing.
 - **A name newly watched is a baseline.** The state keeps `watched`, the names (lower case) whose first complete listing is recorded. Mail
   carrying only names not in it is recorded as seen at the first complete listing that holds them, bringing nothing in. A name that stops

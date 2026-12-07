@@ -76,5 +76,5 @@ export function createOutlookConnector(config: OutlookConnectorConfig): Connecto
   };
 }
 
-export { MAIL_READ_WRITE, OUTLOOK_REFUSALS } from './sign-in.js';
+export { MAILBOX_SETTINGS_READ, MAIL_READ_WRITE, OUTLOOK_REFUSALS } from './sign-in.js';
 export type { OutlookConnectorConfig } from './graph.js';

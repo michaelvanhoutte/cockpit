@@ -287,6 +287,7 @@ describe('Capture', () => {
       expect([...host.filed.keys()]).toEqual(['conversation:c-1']);
       expect(host.listings).toEqual([]);
       expect(host.state).toMatchObject({ watched: ['cockpit', 'bills'] });
+      expect(host.logged.find((one) => one.level === 'warn')?.message).toMatch(/not followed until the connection is connected again/);
     });
   });
 });

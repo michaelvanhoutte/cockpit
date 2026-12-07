@@ -32,7 +32,7 @@ export async function watchingOf(host: ConnectorHost, mailbox: Mailbox): Promise
     answer = await mailbox.get('outlook/masterCategories');
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
-    host.log('warn', 'the categories of an Outlook mailbox could not be read, so only Cockpit is watched this time', { status: error.status });
+    host.log('warn', 'Microsoft would not give the list of categories (the connection may lack the MailboxSettings.Read permission), so categories named after a Panel are not followed until the connection is connected again; Cockpit still is', { status: error.status });
     return { naming: [], listed: false };
   }
   const list = masterCategoriesIn(answer);
