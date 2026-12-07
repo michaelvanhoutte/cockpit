@@ -600,9 +600,10 @@ export default function ManageConnections({
               {connected.map((account) => {
                 const failing = Boolean(account.failingBecause);
                 const noun = namesOf(account.connectorId)?.noun;
-                const help = namesOf(account.connectorId)?.help;
                 // A connector with two modes names the one held in the cards' words (issue 2211).
                 const modes = choiceOf(account.connectorId)?.modes;
+                // Where a source's names must be set is said only under a connection that files by name.
+                const help = !modes || account.follows === modes.name.value ? namesOf(account.connectorId)?.help : undefined;
                 const modeSaid =
                   modes && account.follows === modes.mark.value
                     ? modes.mark.title

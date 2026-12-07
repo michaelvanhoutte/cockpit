@@ -72,14 +72,14 @@ function mailModes(choice: ConnectorChoice | undefined | null): ConnectorModes |
 function Mark({ drawn, on }: { drawn: 'star' | 'flag'; on: boolean }) {
   if (drawn === 'flag') {
     return (
-      <svg viewBox="0 0 16 16" className={`h-3.5 w-3.5 shrink-0 ${on ? 'text-[#d13438]' : 'text-ink-faint/40'}`} aria-hidden>
+      <svg viewBox="0 0 16 16" className={`h-3.5 w-3.5 shrink-0 ${on ? 'text-mail-flag' : 'text-ink-faint/40'}`} aria-hidden>
         <path d="M3 1.5v13" stroke="currentColor" strokeWidth="1.5" />
         <path d="M3.5 2h9l-2 3.5 2 3.5h-9z" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.2" />
       </svg>
     );
   }
   return (
-    <svg viewBox="0 0 16 16" className={`h-3.5 w-3.5 shrink-0 ${on ? 'text-[#f4b400]' : 'text-ink-faint/40'}`} aria-hidden>
+    <svg viewBox="0 0 16 16" className={`h-3.5 w-3.5 shrink-0 ${on ? 'text-mail-star' : 'text-ink-faint/40'}`} aria-hidden>
       <path
         d="M8 1.5l1.9 4.1 4.5.5-3.4 3 1 4.4L8 11.2 4 13.5l1-4.4-3.4-3 4.5-.5z"
         fill={on ? 'currentColor' : 'none'}
@@ -94,8 +94,8 @@ function Mark({ drawn, on }: { drawn: 'star' | 'flag'; on: boolean }) {
 /** A name as its app draws it: a grey chip, or a coloured tag. */
 function NameChip({ drawn, name }: { drawn: 'chip' | 'tag'; name: string }) {
   return drawn === 'tag' ? (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-[#0f6cbd]/20 px-1.5 text-[11px] text-ink-strong">
-      <span className="h-2 w-2 rounded-[2px] bg-[#0f6cbd]" />
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-mail-tag/20 px-1.5 text-[11px] text-ink-strong">
+      <span className="h-2 w-2 rounded-sm bg-mail-tag" />
       {name}
     </span>
   ) : (

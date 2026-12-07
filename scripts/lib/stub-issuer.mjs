@@ -136,15 +136,15 @@ export async function startStubIssuer({ port, seedPath }) {
     const mailbox = heldMailbox(email);
     // `name=` labels with another label, made in the mailbox if it has none, as a person
     // labels mail with a Panel's name ("Connecting mail: Connect asks the mark in words a newcomer can't follow", issue 2211).
-    const wanted = url.searchParams.get('name');
+    const wanted = action === 'label' ? url.searchParams.get('name') : null;
     let cockpit = mailbox.labels.find((label) => label.name === (wanted ?? 'Cockpit'));
-    if (!cockpit && wanted && action === 'label') {
+    if (!cockpit && wanted) {
       cockpit = { id: `Label_${wanted}`, name: wanted, type: 'user' };
       mailbox.labels.push(cockpit);
     }
     const starring = action === 'star' || action === 'unstar';
     // Starring needs no label, as a mailbox followed by star needs none.
-    if (!cockpit && !starring && action !== 'linkedin' && action !== 'send') return json(response, { error: 'that mailbox has no label called Cockpit' }, 409);
+    if (!cockpit && !starring && action !== 'linkedin' && action !== 'send') return json(response, { error: `that mailbox has no label called ${wanted ?? 'Cockpit'}` }, 409);
     mailbox.historyId += 1;
     const at = String(mailbox.historyId);
     const messageOf = (id, threadId, labelIds, subject, from, words) => ({

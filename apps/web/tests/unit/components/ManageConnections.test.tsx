@@ -2888,6 +2888,14 @@ describe('Connector management', () => {
 
       expect(await screen.findAllByText(HELP)).toHaveLength(1);
     });
+
+    it('says nothing of labelling under a Gmail connection that follows the star', async () => {
+      held.sourceAccounts = [ROW('gmail', 'star')];
+      showWindow();
+
+      expect(await screen.findByText('Mail you star')).toBeInTheDocument();
+      expect(screen.queryByText(HELP)).toBeNull();
+    });
   });
 
   /** The Outlook choice names the follow-up flag as the mark, with a line saying importance does not count (issue 1758). */
