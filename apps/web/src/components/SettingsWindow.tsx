@@ -72,7 +72,7 @@ export default function SettingsWindow({
   // open, as for Follow-ups).
   const { data: workspaces } = useWorkspaces();
   const mailWorkspace = startsIn ?? workspaces?.workspaces[0]?.id;
-  const receivesMail = useEmailToCockpitHeld(mailWorkspace, startsIn !== undefined) !== null;
+  const receivesMail = useEmailToCockpitHeld(mailWorkspace, true) !== null;
   const email = {
     key: 'email',
     label: 'Email to Cockpit',

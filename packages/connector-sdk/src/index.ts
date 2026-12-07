@@ -55,9 +55,9 @@ export interface ConnectorManifest {
   displayName: string;
   /**
    * What one Item the source made is called on screen, where the source's own
-   * name does not read as one ("Email" for a source called "Mail
-   * messages"). Absent: `displayName`. The Connections window keeps naming the
-   * source by `displayName`.
+   * name does not read as one; no connector carried today sets it. Absent:
+   * `displayName`. The Connections window keeps naming the source by
+   * `displayName`.
    */
   itemSourceName?: string;
   /**

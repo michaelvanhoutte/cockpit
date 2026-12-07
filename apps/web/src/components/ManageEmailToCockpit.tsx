@@ -5,15 +5,16 @@ import { EmailToCockpit } from './EmailToCockpit';
 /**
  * The account's Email to Cockpit address held by a Workspace's copy, which every
  * Workspace's carries, and `null` where the environment receives no mail. Never
- * stale where the open Workspace's page holds the copy, so opening Settings
- * never re-reads the whole snapshot (which also counts as a guest opening
- * Dashboards); read once where it holds none.
+ * stale where the open Workspace's page holds the copy, or where it only decides
+ * whether the section is listed, so opening Settings never re-reads the whole
+ * snapshot (which also counts as a guest opening Dashboards); the section itself
+ * reads it again where the page holds none and the copy is out of date.
  */
-export function useEmailToCockpitHeld(workspaceId: string | undefined, pageHoldsIt: boolean) {
+export function useEmailToCockpitHeld(workspaceId: string | undefined, neverStale: boolean) {
   const { data } = useQuery({
     ...snapshotQuery(workspaceId ?? ''),
     enabled: workspaceId !== undefined,
-    ...(pageHoldsIt ? { staleTime: Infinity } : {}),
+    ...(neverStale ? { staleTime: Infinity } : {}),
     select: (snapshot) => snapshot.emailToCockpit ?? null,
   });
   return data ?? null;
