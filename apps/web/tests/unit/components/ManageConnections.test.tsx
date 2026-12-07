@@ -1080,7 +1080,7 @@ describe('Connector management', () => {
 
     it('drops a trip the first run on a phone started and never came back from, so this Connect comes back to Settings', async () => {
       const leaving = leavingTo();
-      sessionStorage.setItem('cockpit-tour-trip', JSON.stringify({ connectorId: 'outlook', choice: 'flag', at: Date.now() }));
+      sessionStorage.setItem('cockpit-tour-trip', JSON.stringify({ connectorId: 'outlook', choice: 'flag', at: 0 }));
       showWindow();
       await userEvent.click(await screen.findByRole('button', { name: 'Connect Gmail' }));
       await userEvent.click(within(await screen.findByRole('dialog', { name: 'Connect Gmail' })).getByRole('button', { name: 'Connect' }));

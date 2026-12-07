@@ -24,6 +24,8 @@ const held = vi.hoisted(() => ({
     { id: 'outlook', displayName: 'Outlook', choice: { question: 'Bring in messages', options: [{ value: 'flag', label: 'F' }, { value: 'category', label: 'C' }] }, names: { noun: 'category', example: 'x' }, pulled: true, asksOwnAlias: true },
   ] as unknown[],
   accounts: [] as unknown[],
+  /** The read of the Workspace's connections: landed, still on its way, or failed. */
+  accountsRead: 'read' as 'read' | 'pending' | 'failed',
   leaveFor: null as unknown as ReturnType<typeof vi.fn<(path: string) => void>>,
 }));
 
@@ -36,7 +38,9 @@ vi.mock('../../../src/connectTrip', async (importOriginal) => ({
   fetchRegisteredConnectors: () => Promise.resolve({ connectors: held.connectors }),
   leaveFor: (path: string) => held.leaveFor(path),
 }));
-vi.mock('../../../src/api/sourceAccounts', () => ({ useSourceAccounts: () => ({ data: { sourceAccounts: held.accounts } }) }));
+vi.mock('../../../src/api/sourceAccounts', () => ({
+  useSourceAccounts: () => (held.accountsRead === 'read' ? { data: { sourceAccounts: held.accounts } } : { isError: held.accountsRead === 'failed' }),
+}));
 // Only the phone's first run goes from page to page; the router itself is the shell's.
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => held.navigate,
@@ -44,6 +48,8 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 const MAIL_CONNECTORS = held.connectors;
+/** A trip the first run started and has not come back from. */
+const A_TRIP = JSON.stringify({ connectorId: 'gmail', choice: 'star', at: 0 });
 const ACCOUNT = 'user-1';
 const SETTLED: SettledGuide = { name: 'core', how: 'finished', settledAt: '2026-12-01T09:00:00.000Z' };
 
@@ -138,6 +144,7 @@ beforeEach(() => {
   held.leaveFor = vi.fn();
   held.connectors = MAIL_CONNECTORS;
   held.accounts = [];
+  held.accountsRead = 'read';
   held.path = '/w/ws';
   held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
   held.forget = vi.fn();
@@ -596,13 +603,62 @@ describe('Onboarding', () => {
 
     it('Not now drops a trip started and given up, so a later Connect in Settings is not taken for the first run’s', async () => {
       const user = userEvent.setup();
-      sessionStorage.setItem('cockpit-tour-trip', JSON.stringify({ connectorId: 'gmail', choice: 'star', at: Date.now() }));
+      sessionStorage.setItem('cockpit-tour-trip', A_TRIP);
       leftAt('mail');
       phoneTour();
 
       await user.click(screen.getByRole('button', { name: 'Not now' }));
 
       expect(sessionStorage.getItem('cockpit-tour-trip')).toBeNull();
+    });
+
+    it('Skip drops it too', async () => {
+      const user = userEvent.setup();
+      sessionStorage.setItem('cockpit-tour-trip', A_TRIP);
+      leftAt('mail');
+      phoneTour();
+
+      await user.click(screen.getByRole('button', { name: 'Skip' }));
+
+      expect(sessionStorage.getItem('cockpit-tour-trip')).toBeNull();
+    });
+
+    it('keeps no refusal said before once Connect is pressed again, so a try given up with Back is not told it', async () => {
+      const user = userEvent.setup();
+      leftAt('mail', { mailNotConnected: true, mailRefused: { connectorId: 'outlook', code: 'personal-account' } });
+      phoneTour();
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Connect Gmail' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Connect Gmail' }));
+
+      const kept = JSON.parse(sessionStorage.getItem(`cockpit-tour:${ACCOUNT}`)!) as { ctx: { mailNotConnected: boolean; mailRefused: unknown } };
+      expect(kept.ctx).toMatchObject({ mailNotConnected: false, mailRefused: null });
+    });
+
+    it('offers no Connect until the connections are read, since one already connected is said and not offered again', async () => {
+      held.accountsRead = 'pending';
+      leftAt('mail');
+      const view = phoneTour();
+
+      const card = screen.getByRole('region', { name: 'Bring your mail in' });
+      // The connectors have landed once the card would otherwise have enabled its buttons.
+      await act(async () => {
+        await Promise.resolve();
+      });
+      view.again();
+      expect(within(card).getByRole('button', { name: 'Connect Gmail' })).toBeDisabled();
+      expect(within(card).getByRole('button', { name: 'Not now' })).toBeEnabled();
+    });
+
+    it('says mail cannot be connected now where the connections could not be read, and leaves Not now', async () => {
+      held.accountsRead = 'failed';
+      leftAt('mail');
+      phoneTour();
+
+      const card = screen.getByRole('region', { name: 'Bring your mail in' });
+      expect(within(card).getByRole('alert')).toHaveTextContent('Mail cannot be connected right now.');
+      expect(within(card).queryByRole('button', { name: /Connect/ })).toBeNull();
+      expect(within(card).getByRole('button', { name: 'Not now' })).toBeVisible();
     });
 
     it('offers the guest no Connect, since it connects nothing, and Not now', async () => {

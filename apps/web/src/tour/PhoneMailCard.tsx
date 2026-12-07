@@ -40,11 +40,14 @@ export function PhoneMailCard({
   const held = (accounts.data?.sourceAccounts ?? []).filter((account) => MAIL.includes(account.connectorId));
   const heldIds = new Set(held.map((account) => account.connectorId));
   const names = [...heldIds].map(mailboxName);
-  // Neither list read: nothing can be connected from here now, and Not now is the way on.
-  const unread = registry.isError || accounts.isError;
+  // A list that was never read: nothing can be connected from here now, and Not now is the way on. A later read that fails
+  // over a list already held changes nothing.
+  const unread = (registry.isError && !registry.data) || (accounts.isError && !accounts.data);
   // Only the connectors this environment has: one it lacks would have a button that goes nowhere.
   const offered = MAIL.filter((id) => !heldIds.has(id) && (!registry.data || registry.data.connectors.some((one) => one.id === id)));
-  const whyRefused = refused ? registry.data?.connectors.find((one) => one.id === refused.connectorId)?.refusals?.[refused.code] : undefined;
+  // The code comes from the address, so only a sentence the connector itself lists under it is said.
+  const refusals = refused ? (registry.data?.connectors.find((one) => one.id === refused.connectorId)?.refusals ?? {}) : {};
+  const whyRefused = refused && Object.hasOwn(refusals, refused.code) ? refusals[refused.code] : undefined;
 
   const connect = (connectorId: string) => {
     const connector = registry.data?.connectors.find((one) => one.id === connectorId);
