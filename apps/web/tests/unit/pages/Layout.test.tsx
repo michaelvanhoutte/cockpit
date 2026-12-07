@@ -246,6 +246,8 @@ describe('Across the app', () => {
     it('offers Getting started on the profile menu on a phone-width screen, where a desk has its ? button instead', async () => {
       const user = userEvent.setup();
       const entries = async (desk: boolean) => {
+        // A Workspace in the address, which is all a desk needs to have drawn the tour: only the phone's menu may offer it.
+        openWorkspaceId = 'ws-markup';
         onADesk(desk);
         const { unmount } = shell();
         await user.click(await screen.findByRole('button', { name: 'Profile' }));

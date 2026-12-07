@@ -104,6 +104,8 @@ describe('Onboarding', () => {
   describe('each phone step moves on when it is done', () => {
     it('is passed over by Not now, which leaves out the step about mail arriving', () => {
       const ctx = startedOn(BEFORE);
+      // Settings was opened and closed without connecting: only Not now says no mail was asked for.
+      ctx.settingsSeen = true;
       ctx.skipMail = true;
 
       expect(stepAfter('mail', look(ctx, BEFORE))).toBe('capture');

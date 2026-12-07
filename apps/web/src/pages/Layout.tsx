@@ -156,8 +156,11 @@ function TheShell() {
   useEndingTheSelection();
   const roomForTheInbox = useRoomForTheInbox();
   const shortcutTip = useShortcutTip(roomForTheInbox);
-  /** The Workspace the tour is walked on: the open one, or on a phone, whose Capture page is in none, the first. */
-  const tourWorkspace = params.workspaceId ?? (roomForTheInbox ? undefined : data?.workspaces[0]?.id);
+  /**
+   * The Workspace the tour is walked on: at a desk the open one; on a phone always the first, since its Capture page is in no
+   * Workspace and a tour whose Workspace changed on the way there would lose its saved place and start again at Welcome.
+   */
+  const tourWorkspace = roomForTheInbox ? params.workspaceId : data?.workspaces[0]?.id;
   /** Raised by the phone's profile menu to offer the guide again: a phone has no floating ? beside it. */
   const [tourAsked, setTourAsked] = useState(0);
 
@@ -984,7 +987,7 @@ function TheShell() {
                 <DropdownMenu.Item onSelect={() => openSettings(roomForTheInbox ? 'connections' : 'appearance')} className={menuItemClass}>
                   Settings…
                 </DropdownMenu.Item>
-                {!roomForTheInbox && tourWorkspace && (
+                {!roomForTheInbox && tourWorkspace && me && (
                   <DropdownMenu.Item onSelect={() => setTourAsked((n) => n + 1)} className={menuItemClass}>
                     Getting started
                   </DropdownMenu.Item>
