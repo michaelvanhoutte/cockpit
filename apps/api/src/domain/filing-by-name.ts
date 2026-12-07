@@ -43,14 +43,18 @@ function nameKey(name: string): string {
   return foldName(name.replace(/&/g, ' and ').replace(/\s+/g, ' '));
 }
 
-/** A matching key with the spaces around its hyphens dropped, which is how a Dashboard and a Panel are joined: `Cubico - Tasks` is `Cubico-Tasks`. */
+/**
+ * A matching key with the spaces around its hyphens and slashes dropped, which
+ * is how a Dashboard and a Panel are joined: `Cubico - Tasks` is `Cubico-Tasks`,
+ * and `Cubico / Tasks` is the nested `Cubico/Tasks`.
+ */
 function tight(key: string): string {
-  return key.replace(/\s*-\s*/g, '-');
+  return key.replace(/\s*([-/])\s*/g, '$1');
 }
 
 /** The ways a connector's names may read, as its manifest declares them. */
 export interface NameForms {
-  /** A name may qualify a Panel by the Dashboard it lives on: `Cubico-Tasks`. */
+  /** A name may qualify a Panel by the Dashboard it lives on: `Cubico-Tasks`, or nested, `Cubico/Tasks`. */
   byDashboard: boolean;
 }
 
@@ -110,8 +114,12 @@ export function whatNamesDid(
     const key = matchKey(name);
     const plain = takers.filter((panel) => matchKey(panel.name) === key);
     // Only the Dashboard a Panel lives on qualifies it, not one that shows it.
+    const whole = tight(key);
     const qualified = how.forms?.byDashboard
-      ? takers.filter((panel) => `${tight(matchKey(panel.dashboardName))}-${tight(matchKey(panel.name))}` === tight(key))
+      ? takers.filter((panel) => {
+          const pair = [tight(matchKey(panel.dashboardName)), tight(matchKey(panel.name))];
+          return pair.join('-') === whole || pair.join('/') === whole;
+        })
       : [];
     const matching = [...new Map([...plain, ...qualified].map((panel) => [panel.id, panel])).values()];
     if (matching.length === 0) {

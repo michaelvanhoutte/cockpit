@@ -82,16 +82,16 @@ test.describe('Dashboards', () => {
 
       const name = uniqueTitle('Research');
       await press(page.getByRole('button', { name: 'Add a dashboard' }), isMobile);
-      // The question says what a dashboard is, which is the moment somebody
-      // pressing `+` is asking. Matched on the opening clause, so rewording the
-      // sentence around it does not re-break this walk.
+      // The question says when to make a dashboard and offers to show one, which
+      // is the moment somebody pressing `+` is asking. Matched on the opening
+      // clause, so rewording the sentence around it does not re-break this walk.
       //
       // Walking away from it is not here: Escape closing the question and
       // adding nothing belongs to the shared dialog rather than to this bar,
       // and is proved on it (apps/web/tests/unit/components/DashboardBar.test.tsx
       // presses Escape after a refusal and finds the box empty on reopening).
       await expect(
-        page.getByRole('dialog').getByText(/A view inside one workspace/),
+        page.getByRole('dialog').getByText(/One for each thing you manage on its own/),
       ).toBeVisible();
       // Enter, not the button: adding a dashboard is a one-gesture thing you do
       // often, and a real key event is the only way to know the field takes it.

@@ -287,6 +287,9 @@
         "apps/web/src/components/PanelCard.tsx",
         "apps/web/src/components/MovePanelToDashboardPicker.tsx",
         "apps/web/src/components/NameQuestion.tsx",
+        "apps/web/src/components/ShowMe.tsx",
+        "apps/web/src/components/ShowMeExample.tsx",
+        "apps/web/src/showMe/**",
         "apps/web/src/components/DashboardBar.tsx",
         "apps/api/src/domain/filings.ts",
         "apps/web/src/filing.ts",
@@ -498,7 +501,7 @@
     {
       "key": "Connector management",
       "label": "Connector management",
-      "browserWalks": 11,
+      "browserWalks": 12,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/api/src/connectors/credential-crypto.ts",
@@ -578,7 +581,7 @@
     {
       "key": "Onboarding",
       "label": "Onboarding",
-      "browserWalks": 4,
+      "browserWalks": 5,
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/tour/**",

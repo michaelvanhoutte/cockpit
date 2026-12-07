@@ -56,10 +56,10 @@ test.describe('Workspace management', () => {
   test.describe('a workspace you make is one you can switch to', () => {
     /**
      * The `+` at the end of the strip is the only way in, and the question it
-     * opens says what a workspace is - which is the moment somebody pressing it
-     * is asking.
+     * opens says when to make a workspace - which is the moment somebody pressing
+     * it is asking.
      */
-    test('makes one from the tab strip, on a question that says what a workspace is, and opens it before the server has answered', async ({
+    test('makes one from the tab strip, on a question that says when to make a workspace, and opens it before the server has answered', async ({
       page,
       isMobile,
     }) => {
@@ -82,10 +82,9 @@ test.describe('Workspace management', () => {
       await press(page.getByRole('button', { name: 'Add a workspace' }), isMobile);
 
       // Matched on a clause rather than the whole sentence, so rewording it
-      // does not re-break this walk - and on the half that carries the example,
-      // which is the half that does the work.
+      // does not re-break this walk.
       await expect(
-        page.getByRole('dialog').getByText(/A contractor working for two customers/),
+        page.getByRole('dialog').getByText(/One for each part of your life you work in for hours/),
       ).toBeVisible();
 
       const name = uniqueTitle('Bookkeeping');

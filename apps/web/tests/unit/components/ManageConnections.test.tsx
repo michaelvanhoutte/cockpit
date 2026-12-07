@@ -37,6 +37,9 @@ const held = vi.hoisted(() => ({
   sourceNames: {} as Record<string, string> | undefined,
   /** What the Workspace's snapshot says of the account's Email to Cockpit address (issue 1466): none where the environment receives no mail. */
   emailToCockpit: null as { domain: string; localPart: string | null } | null,
+  /** The commands a window sent through the Workspace's command path, and whether it refuses them (issue 2203). */
+  commands: [] as { name: string; payload: { workspaceId: string; name: string } }[],
+  commandFails: false,
   /** Whether the list of connections itself fails to read. */
   listFails: false,
   /** What a connection's history read answers with, or that it fails (issue 1140). */
@@ -66,7 +69,10 @@ vi.mock('../../../src/itemForm', () => ({
 vi.mock('../../../src/api/queries', () => ({
   useCheckConnectionNow: vi.fn(),
   whyNotDone: () => 'That did not reach the server. Try again.',
-  useSendCommand: () => () => Promise.resolve({ ok: true, applied: true }),
+  useSendCommand: () => (command: { name: string; payload: { workspaceId: string; name: string } }) => {
+    held.commands.push(command);
+    return held.commandFails ? Promise.reject(new Error('refused')) : Promise.resolve({ ok: true, applied: true });
+  },
   // The Workspace's snapshot, of which the window reads what each source is called and the account's Email to Cockpit address.
   snapshotQuery: (workspaceId: string) => ({
     queryKey: ['snapshot', workspaceId],
@@ -212,6 +218,8 @@ const TEAMS_CARD = {
 beforeEach(() => {
   held.sourceAccounts = [];
   held.listFails = false;
+  held.commands = [];
+  held.commandFails = false;
   held.registry = [TEAMS_CARD];
   held.history = [];
   held.olderRemain = false;
@@ -2525,6 +2533,155 @@ describe('Connector management', () => {
       expect(await screen.findByRole('button', { name: 'History of anna@example.com' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Check anna@example.com now' })).toBeNull();
       expect(screen.queryByRole('button', { name: /^Actions for / })).toBeNull();
+    });
+  });
+
+  /** "Getting started: connecting a second mailbox asks whether it belongs in a Workspace of its own", issue 2203. */
+  describe('connecting a second mailbox asks whether it goes into a Workspace of its own', () => {
+    const NOTES_CARD = {
+      id: 'notes',
+      displayName: 'Notes',
+      cardText: 'Pages arrive as items.',
+      asksFirst: true,
+      choice: { question: 'Bring in', options: [{ value: 'starred', label: 'Starred pages' }] },
+    };
+    const QUESTION = /already has anna@example.com/;
+    const GMAIL_CONNECT = '/v1/workspaces/ws-work/connections/gmail/connect?choice=label&filesByName=false';
+
+    beforeEach(() => {
+      held.registry = [TEAMS_CARD, GMAIL_CARD, NOTES_CARD];
+    });
+
+    async function openGmail(): Promise<HTMLElement> {
+      const menu = await openAddConnection();
+      await userEvent.click(within(menu).getByRole('menuitem', { name: 'Connect Gmail' }));
+      return screen.findByRole('dialog', { name: 'Connect Gmail' });
+    }
+
+    it('asks nothing for the first mailbox', async () => {
+      leavingTo();
+      showWindow();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Connect Gmail' }));
+      const asked = await screen.findByRole('dialog', { name: 'Connect Gmail' });
+
+      expect(within(asked).queryByText(QUESTION)).toBeNull();
+    });
+
+    it('asks for a second mailbox, with Into Work chosen', async () => {
+      leavingTo();
+      held.sourceAccounts = [PULLED];
+      showWindow();
+
+      const asked = await openGmail();
+
+      expect(within(asked).getByText(QUESTION)).toBeInTheDocument();
+      expect(within(asked).getByRole('radio', { name: 'Into Work' })).toBeChecked();
+      expect(within(asked).getByRole('radio', { name: 'A new Workspace' })).not.toBeChecked();
+      expect(within(asked).queryByLabelText('Name of the new Workspace')).toBeNull();
+    });
+
+    it('asks nothing when reconnecting the mailbox the Workspace holds', async () => {
+      leavingTo();
+      held.sourceAccounts = [{ ...PULLED, failingBecause: FAILING }];
+      showWindow();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Actions for anna@example.com' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Reconnect' }));
+      const asked = await screen.findByRole('dialog', { name: 'Connect Gmail' });
+
+      expect(within(asked).queryByText(QUESTION)).toBeNull();
+    });
+
+    it('asks nothing of a connector that is not a mailbox', async () => {
+      leavingTo();
+      held.sourceAccounts = [PULLED];
+      showWindow();
+
+      const menu = await openAddConnection();
+      await userEvent.click(within(menu).getByRole('menuitem', { name: 'Connect Notes' }));
+      const asked = await screen.findByRole('dialog', { name: 'Connect Notes' });
+
+      expect(within(asked).queryByText(QUESTION)).toBeNull();
+    });
+
+    it('refuses an empty name, sending nothing and not leaving', async () => {
+      const leaving = leavingTo();
+      held.sourceAccounts = [PULLED];
+      showWindow();
+
+      const asked = await openGmail();
+      await userEvent.click(within(asked).getByRole('radio', { name: 'A new Workspace' }));
+      await userEvent.click(within(asked).getByRole('button', { name: 'Connect' }));
+
+      expect(await within(asked).findByText('Give the new Workspace a name.')).toBeInTheDocument();
+      expect(held.commands).toHaveLength(0);
+      expect(leaving).not.toHaveBeenCalled();
+    });
+
+    it('makes the Workspace first, then leaves for its connect trip carrying the other answers', async () => {
+      const leaving = leavingTo();
+      held.sourceAccounts = [PULLED];
+      showWindow();
+
+      const asked = await openGmail();
+      await userEvent.click(within(asked).getByRole('radio', { name: 'A new Workspace' }));
+      await userEvent.type(within(asked).getByLabelText('Name of the new Workspace'), 'Northwind');
+      await userEvent.click(within(asked).getByRole('checkbox', { name: /File it on the panel/ }));
+      await userEvent.click(within(asked).getByRole('button', { name: 'Connect' }));
+
+      await waitFor(() => expect(leaving).toHaveBeenCalledTimes(1));
+      expect(held.commands).toHaveLength(1);
+      expect(held.commands[0]).toMatchObject({ name: 'create_workspace', payload: { name: 'Northwind' } });
+      const newId = held.commands[0]!.payload.workspaceId;
+      expect(newId).not.toBe('ws-work');
+      expect(leaving).toHaveBeenCalledWith(`/v1/workspaces/${newId}/connections/gmail/connect?choice=label&filesByName=true`);
+    });
+
+    it('stops before leaving when the Workspace is refused, the window open and the name still typed', async () => {
+      const leaving = leavingTo();
+      held.commandFails = true;
+      held.sourceAccounts = [PULLED];
+      showWindow();
+
+      const asked = await openGmail();
+      await userEvent.click(within(asked).getByRole('radio', { name: 'A new Workspace' }));
+      await userEvent.type(within(asked).getByLabelText('Name of the new Workspace'), 'Northwind');
+      await userEvent.click(within(asked).getByRole('button', { name: 'Connect' }));
+
+      await waitFor(() => expect(held.commands).toHaveLength(1));
+      expect(leaving).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog', { name: 'Connect Gmail' })).toBeInTheDocument();
+      expect(within(asked).getByLabelText('Name of the new Workspace')).toHaveValue('Northwind');
+    });
+
+    it('makes one Workspace when Connect is pressed twice', async () => {
+      const leaving = leavingTo();
+      held.sourceAccounts = [PULLED];
+      showWindow();
+
+      const asked = await openGmail();
+      await userEvent.click(within(asked).getByRole('radio', { name: 'A new Workspace' }));
+      await userEvent.type(within(asked).getByLabelText('Name of the new Workspace'), 'Northwind');
+      const connect = within(asked).getByRole('button', { name: 'Connect' });
+      await userEvent.click(connect);
+      await userEvent.click(connect);
+
+      await waitFor(() => expect(leaving).toHaveBeenCalled());
+      expect(held.commands).toHaveLength(1);
+      expect(leaving).toHaveBeenCalledTimes(1);
+    });
+
+    it('into this Workspace sends no command and leaves as before', async () => {
+      const leaving = leavingTo();
+      held.sourceAccounts = [PULLED];
+      showWindow();
+
+      const asked = await openGmail();
+      await userEvent.click(within(asked).getByRole('button', { name: 'Connect' }));
+
+      expect(held.commands).toHaveLength(0);
+      expect(leaving).toHaveBeenCalledWith(GMAIL_CONNECT);
     });
   });
 

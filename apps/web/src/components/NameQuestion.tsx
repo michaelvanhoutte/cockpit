@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { useShowMe, type Level } from './ShowMe';
 
 /**
  * What to call something, asked in a form of its own.
@@ -34,6 +35,11 @@ import * as Dialog from '@radix-ui/react-dialog';
  * would not take is corrected rather than typed again - and it cannot be closed
  * while the change is in flight, or the refusal would have nowhere to appear.
  *
+ * **The ones that make a Workspace, a Dashboard or a Panel also offer *Show me*,**
+ * an example Cockpit that shows what the level is for (`ShowMe.tsx`). The window
+ * steps aside while it is open and comes back as it was, the name still typed,
+ * because the person is deciding what to call the thing and has not finished.
+ *
  * **The focus goes back to the control that opened it**, which is where the
  * next press would go. Said here rather than left to Radix, which puts it on
  * the page itself: the same reason the delete question says it.
@@ -41,6 +47,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 export function NameQuestion({
   question,
   explains,
+  showMe: level,
   alsoAsks,
   fieldLabel,
   placeholder,
@@ -62,6 +69,11 @@ export function NameQuestion({
    * renaming something you have already made needs.
    */
   explains?: string;
+  /**
+   * Which level this makes, for the three questions that offer *Show me what a
+   * … is* under `explains`. Left off, no example is offered.
+   */
+  showMe?: Level;
   /**
    * Anything else the same question has to settle, drawn under the field. A new
    * panel needs what it holds decided here, because that is settled when the
@@ -92,86 +104,93 @@ export function NameQuestion({
 }) {
   /** One reading of "was this given something to say", for both uses below. */
   const describes = Boolean(explains);
+  const example = useShowMe(level);
 
   return (
-    <Dialog.Root open={open} onOpenChange={(nowOpen) => !nowOpen && !busy && onCancel()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
-        <Dialog.Content
-          // Only where there is nothing to describe it with: the prop is how
-          // Radix is told the omission is deliberate, and passing it beside a
-          // Description would take that description back off the dialog.
-          //
-          // Keyed on the same expression the Description below is, so there is
-          // no third state where a blank explanation renders nothing *and*
-          // drops the marker - which is the one shape that would put Radix's
-          // missing-description warning back in the console.
-          {...(describes ? {} : { 'aria-describedby': undefined })}
-          onCloseAutoFocus={(event) => {
-            if (!returnFocusTo) return;
-            event.preventDefault();
-            returnFocusTo.focus();
-          }}
-          // Near the top of a phone is where the status bar is, so the 16px is
-          // measured from below it (styles.css, `--edge-top`). Nothing to
-          // allow for at the desktop width, where it is centred anyway.
-          className={`fixed z-floating left-1/2 top-[calc(1rem_+_var(--edge-top))] flex max-h-[calc(100dvh-2rem-var(--edge-top)-var(--edge-bottom))] -translate-x-1/2 flex-col rounded-lg border border-shade/10 bg-surface p-5 shadow-lg md:top-1/2 md:-translate-y-1/2 ${
-            wide ? 'w-[min(52rem,calc(100vw-2rem))]' : 'w-[min(28rem,calc(100vw-2rem))]'
-          }`}
-        >
-          <Dialog.Title className="text-base font-semibold">{question}</Dialog.Title>
-          {describes && (
-            <Dialog.Description className="pt-2 text-sm text-ink-soft">
-              {explains}
-            </Dialog.Description>
-          )}
-
-          <form
-            onSubmit={(event) => {
+    <>
+      {example.example}
+      <Dialog.Root open={open && !example.showing} onOpenChange={(nowOpen) => !nowOpen && !busy && onCancel()}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
+          <Dialog.Content
+            // Only where there is nothing to describe it with: the prop is how
+            // Radix is told the omission is deliberate, and passing it beside a
+            // Description would take that description back off the dialog.
+            //
+            // Keyed on the same expression the Description below is, so there is
+            // no third state where a blank explanation renders nothing *and*
+            // drops the marker - which is the one shape that would put Radix's
+            // missing-description warning back in the console.
+            {...(describes ? {} : { 'aria-describedby': undefined })}
+            onCloseAutoFocus={(event) => {
+              // It closed to make room for the example, whose Next button holds the focus; the control behind it must not take it.
+              if (example.showing) return event.preventDefault();
+              if (!returnFocusTo) return;
               event.preventDefault();
-              if (name.trim()) onSubmit();
+              returnFocusTo.focus();
             }}
-            className="flex min-h-0 flex-col pt-4"
+            // Near the top of a phone is where the status bar is, so the 16px is
+            // measured from below it (styles.css, `--edge-top`). Nothing to
+            // allow for at the desktop width, where it is centred anyway.
+            className={`fixed z-floating left-1/2 top-[calc(1rem_+_var(--edge-top))] flex max-h-[calc(100dvh-2rem-var(--edge-top)-var(--edge-bottom))] -translate-x-1/2 flex-col rounded-lg border border-shade/10 bg-surface p-5 shadow-lg md:top-1/2 md:-translate-y-1/2 ${
+              wide ? 'w-[min(52rem,calc(100vw-2rem))]' : 'w-[min(28rem,calc(100vw-2rem))]'
+            }`}
           >
-            <input
-              value={name}
-              onChange={(event) => onNameChange(event.target.value)}
-              aria-label={fieldLabel}
-              placeholder={placeholder}
-              maxLength={60}
-              autoFocus
-              className="w-full shrink-0 rounded-md border border-shade/10 bg-surface px-3 py-2 text-base outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
-            />
-
-            {alsoAsks && <div className="-mx-1 min-h-0 overflow-y-auto px-1 pb-1">{alsoAsks}</div>}
-
-            {refusal && (
-              <p role="alert" className="pt-3 text-sm text-over-ink">
-                {refusal}
-              </p>
+            <Dialog.Title className="text-base font-semibold">{question}</Dialog.Title>
+            {describes && (
+              <Dialog.Description className="pt-2 text-sm text-ink-soft">
+                {explains}
+              </Dialog.Description>
             )}
+            {example.button}
 
-            {/* Cancel first, then the answer, where the delete question puts
-                them: the way out is in the same place whatever is being
-                asked. */}
-            <div className="flex justify-end gap-2 pt-5">
-              <Dialog.Close
-                disabled={busy}
-                className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"
-              >
-                Cancel
-              </Dialog.Close>
-              <button
-                type="submit"
-                disabled={busy}
-                className="milled shrink-0 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
-              >
-                {submitLabel}
-              </button>
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (name.trim()) onSubmit();
+              }}
+              className="flex min-h-0 flex-col pt-4"
+            >
+              <input
+                value={name}
+                onChange={(event) => onNameChange(event.target.value)}
+                aria-label={fieldLabel}
+                placeholder={placeholder}
+                maxLength={60}
+                autoFocus
+                className="w-full shrink-0 rounded-md border border-shade/10 bg-surface px-3 py-2 text-base outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
+              />
+
+              {alsoAsks && <div className="-mx-1 min-h-0 overflow-y-auto px-1 pb-1">{alsoAsks}</div>}
+
+              {refusal && (
+                <p role="alert" className="pt-3 text-sm text-over-ink">
+                  {refusal}
+                </p>
+              )}
+
+              {/* Cancel first, then the answer, where the delete question puts
+                  them: the way out is in the same place whatever is being
+                  asked. */}
+              <div className="flex justify-end gap-2 pt-5">
+                <Dialog.Close
+                  disabled={busy}
+                  className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"
+                >
+                  Cancel
+                </Dialog.Close>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="milled shrink-0 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
+                >
+                  {submitLabel}
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </>
   );
 }

@@ -179,8 +179,8 @@ describe('Connector management', () => {
   });
 
   describe('whether a name may qualify a Panel by its Dashboard is declared in the manifest (issue 1198)', () => {
-    it('Gmail declares no such form', () => {
-      expect(new GmailWorld().connector().manifest.names?.byDashboard).toBeUndefined();
+    it('Gmail declares it, as Outlook does', () => {
+      expect(new GmailWorld().connector().manifest.names?.byDashboard).toBe(true);
     });
   });
 });

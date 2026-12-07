@@ -129,6 +129,11 @@ describe('Connector management', () => {
         panels: [TASKS.prive],
         says: ['skipped:no-panel'],
       },
+      { situation: 'a nested Dashboard/Panel', names: ['Cubico/Tasks'], panels: Object.values(TASKS), says: ['Tasks@Cubico'] },
+      { situation: 'a nested name with spaces around the slash', names: ['Cubico / Tasks'], panels: Object.values(TASKS), says: ['Tasks@Cubico'] },
+      { situation: 'a nested name written without the accents', names: ['Prive/Taken'], panels: [pair('k', 'Privé', 'Taken')], says: ['Taken@Privé'] },
+      { situation: 'a nested name whose Dashboard has no such Panel', names: ['Other/Tasks'], panels: [TASKS.cubico], says: ['skipped:no-panel'] },
+      { situation: 'a Panel whose own name is nested, with no Dashboard of that name', names: ['Clients/Atlas'], panels: [pair('c', 'Home', 'Clients/Atlas')], says: ['Clients/Atlas@Home'] },
       { situation: 'a Filter of that name on that Dashboard', names: ['Cubico-Tasks'], panels: [pair('f', 'Cubico', 'Tasks', 'filter')], says: ['skipped:no-panel'] },
     ])('$situation', ({ names, panels, says }) => {
       expect(said(names, panels)).toEqual(says);
@@ -145,6 +150,12 @@ describe('Connector management', () => {
         situation: 'a plain name and a Dashboard-qualified reading of it hitting different Panels',
         names: ['Cubico-Tasks'],
         panels: [pair('x', 'Home', 'Cubico-Tasks'), pair('y', 'Cubico', 'Tasks')],
+        says: ['skipped:pairs:2'],
+      },
+      {
+        situation: 'a nested name that is also a Panel called so',
+        names: ['Cubico/Tasks'],
+        panels: [pair('x', 'Home', 'Cubico/Tasks'), pair('y', 'Cubico', 'Tasks')],
         says: ['skipped:pairs:2'],
       },
       { situation: 'a plain name on three Dashboards, as before', names: ['Tasks'], panels: Object.values(TASKS), says: ['skipped:several:3'] },
