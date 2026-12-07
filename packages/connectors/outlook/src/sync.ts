@@ -257,7 +257,7 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
     dueReported[sourceId] = day;
   }
   // What a conversation not brought in yet is due, from every flagged message of it.
-  const newDays = earliest(listing.messageIds.filter((id) => !known.has(id)));
+  const newDays = earliest(listing.messageIds.filter((id) => !known.has(id) && !readBefore.has(id)));
   let turnsSince = state.turnsSince;
   let turnsOutOfCalls = false;
   try {

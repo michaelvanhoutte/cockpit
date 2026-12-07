@@ -58,6 +58,21 @@ describe('Capture', () => {
       expect([...again.filed.keys()]).toEqual([itemOf('m-1')]);
     });
 
+    it('does not let the due day of a flag made before connecting date a conversation flagged again after', async () => {
+      const world = new GraphWorld();
+      world.arrives('old', { flag: 'flagged', conversation: 'c-1', flagDue: { dateTime: '2026-01-05T00:00:00.0000000', timeZone: 'UTC' } });
+      world.arrives('new', { conversation: 'c-1' });
+      const first = signedInHost({ baselined: false });
+      await world.connector().sync(first);
+      world.forget();
+      world.flag('new');
+
+      const second = first.next();
+      await world.connector().sync(second);
+
+      expect(second.filed.get('conversation:c-1')?.dueDay).toBeUndefined();
+    });
+
     it('brings in nothing of 20 messages categorised Cockpit when connected, then one categorised after', async () => {
       const world = new GraphWorld();
       for (const id of many(20)) world.arrives(id, { categories: ['Cockpit'] });
