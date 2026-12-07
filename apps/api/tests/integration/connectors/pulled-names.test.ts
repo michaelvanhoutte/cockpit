@@ -32,13 +32,14 @@ import {
 const FAKE = 'fake-names';
 const PLAIN = 'fake-plain';
 const QUALIFYING = 'fake-qualifying';
+const ALWAYS = 'fake-always';
 
 const fake = {
   /** What the next check does; consumed once. */
   next: null as ((host: ConnectorHost) => Promise<void>) | null,
 };
 
-function pulledConnector(id: string, names: boolean, byDashboard = false): Connector {
+function pulledConnector(id: string, names: boolean, byDashboard = false, filesAlways = false): Connector {
   return {
     manifest: {
       id,
@@ -46,7 +47,7 @@ function pulledConnector(id: string, names: boolean, byDashboard = false): Conne
       cardText: 'A source Cockpit pulls from.',
       supportsPush: false,
       pulled: true,
-      ...(names ? { names: { noun: 'category', example: 'a message with the category', ...(byDashboard ? { byDashboard } : {}) } } : {}),
+      ...(names ? { names: { noun: 'category', example: 'a message with the category', ...(byDashboard ? { byDashboard } : {}), ...(filesAlways ? { filesAlways } : {}) } } : {}),
       auth: { kind: 'none' },
     },
     async sync(host) {
@@ -199,7 +200,7 @@ beforeEach(async () => {
     },
   } as unknown as typeof env.ENRICHMENT;
   fake.next = null;
-  env.TEST_CONNECTORS = [pulledConnector(FAKE, true), pulledConnector(PLAIN, false), pulledConnector(QUALIFYING, true, true)];
+  env.TEST_CONNECTORS = [pulledConnector(FAKE, true), pulledConnector(PLAIN, false), pulledConnector(QUALIFYING, true, true), pulledConnector(ALWAYS, true, true, true)];
 });
 
 afterEach(async () => {
@@ -682,6 +683,86 @@ describe('Connector management', () => {
 
       expect(await panelsOf('m-1')).toEqual([]);
       expect(await newestSaid(connection)).toEqual({ 'Message m-1': ['Cubico/Tasks: pairs 2'] });
+    });
+  });
+});
+
+describe('Connector management', () => {
+  describe('the host says which names a connector holds name a Panel of the connection’s Workspace, by the shared rule (issue 2209)', () => {
+    /** What the host answered a connector that asked, from inside a check. */
+    async function asked(connector: string, names: string[]): Promise<string[]> {
+      const connection = await connect(connector);
+      let answer: string[] = [];
+      await nextCheck(async (host) => {
+        answer = await host.whichNamesNameAPanel(names);
+      });
+      expect(connection).toBeTruthy();
+      return answer;
+    }
+
+    it.each([
+      { situation: 'a name a Panel carries is answered, one it does not is left out', panels: ['Bills'], names: ['Bills', 'Holiday'], answer: ['Bills'] },
+      { situation: 'none of them match: none', panels: ['Bills'], names: ['Holiday'], answer: [] },
+      { situation: 'matching ignores case and accents as filing does', panels: ['Privé'], names: ['prive'], answer: ['prive'] },
+    ])('$situation', async ({ panels, names, answer }) => {
+      for (const panel of panels) await addPanel(panel);
+
+      expect(await asked(FAKE, names)).toEqual(answer);
+    });
+
+    it('answers none for a Panel in another Workspace only', async () => {
+      await alsoWorkspaces();
+      await addPanel('Bills', { workspaceId: 'ws-atlas', dashboardId: 'ws-atlas-dashboard-1' });
+
+      expect(await asked(FAKE, ['Bills'])).toEqual([]);
+    });
+
+    it('answers a Dashboard-Panel pair only for a connector that declares it, and none where the name reads as two Panels', async () => {
+      await addDashboardWithPanel('Cubico', 'Tasks');
+      await addDashboardWithPanel('Home', 'Cubico-Tasks');
+
+      expect(await asked(QUALIFYING, ['Cubico-Tasks', 'Cubico/Tasks'])).toEqual(['Cubico/Tasks']);
+    });
+
+    it('is answered in one call for three hundred names', async () => {
+      await addPanel('Name 299');
+      const names = Array.from({ length: 300 }, (_, at) => `Name ${at}`);
+
+      expect(await asked(FAKE, names)).toEqual(['Name 299']);
+    });
+
+    it('is refused to a run that no longer holds its connection', async () => {
+      await connect(FAKE);
+      let held: ConnectorHost | null = null;
+      await nextCheck(async (host) => {
+        held = host;
+      });
+
+      await expect(held!.whichNamesNameAPanel(['Bills'])).rejects.toThrow(/disconnected/);
+    });
+  });
+
+  describe('a connector that declares it files by name in every choice files whatever the old tick box says', () => {
+    it.each([
+      { situation: 'one that declares it files with the box unticked', connector: ALWAYS, filed: true },
+      { situation: 'one that does not still files nothing with the box unticked', connector: QUALIFYING, filed: false },
+    ])('$situation', async ({ connector, filed }) => {
+      const bills = await addPanel('Bills');
+      await connect(connector);
+
+      await nextCheck(arrives('m-1', ['Bills']));
+
+      expect(await panelsOf('m-1')).toEqual(filed ? [bills] : []);
+    });
+
+    it('files a name added later on an Item whose first report was recorded, box unticked', async () => {
+      const bills = await addPanel('Bills');
+      await connect(ALWAYS);
+      await nextCheck(arrives('m-1', []));
+
+      await nextCheck(nowNamed('m-1', ['Bills']));
+
+      expect(await panelsOf('m-1')).toEqual([bills]);
     });
   });
 });

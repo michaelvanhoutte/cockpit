@@ -82,7 +82,10 @@ export async function checkPulledConnection(
     if (!connector?.manifest.pulled) {
       throw new Error(`this version of Cockpit does not check ${begun.connectorId}`);
     }
-    const forms = { byDashboard: connector.manifest.names?.byDashboard === true };
+    const forms = {
+      byDashboard: connector.manifest.names?.byDashboard === true,
+      filesAlways: connector.manifest.names?.filesAlways === true,
+    };
     const host = pulledHost(
       env,
       begun,
@@ -304,6 +307,17 @@ function pulledHost(
      */
     async reportDueDay(report: DueDayReport): Promise<void> {
       await run.reportDueDay({ sourceId: report.sourceId, dueDay: report.dueDay });
+    },
+
+    /**
+     * Which of a mailbox's names name a Panel of this connection's Workspace,
+     * once a run, by the shared rule (issue 2209). Refused where the run no
+     * longer holds its connection.
+     */
+    async whichNamesNameAPanel(names: readonly string[]): Promise<string[]> {
+      const answer = await run.namesNamingAPanel(names, forms);
+      if (answer === 'disconnected') throw new Error('the connection this check was for has been disconnected');
+      return answer;
     },
 
     /** The conversations this connection's open Items follow (issue 1705). */

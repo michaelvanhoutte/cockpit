@@ -16,6 +16,23 @@ export const COCKPIT_LABEL = 'Cockpit';
 export const STARRED = 'STARRED';
 
 /**
+ * What marks a conversation: one label's id, or the ids of several - a
+ * connection following the label watches `Cockpit` and every label that names
+ * a Panel (issue 2209), and a conversation is marked while a message of it
+ * carries any.
+ */
+export type Marks = string | ReadonlySet<string>;
+
+function marksOf(marks: Marks): ReadonlySet<string> {
+  return typeof marks === 'string' ? new Set([marks]) : marks;
+}
+
+/** Whether a list of label ids holds any of the marks. */
+function holdsAny(labels: unknown, marks: ReadonlySet<string>): boolean {
+  return Array.isArray(labels) && labels.some((label) => marks.has(label as string));
+}
+
+/**
  * Gmail's own labels for mail on its way out: in the bin, or marked spam. A
  * labelled message there keeps the label, and no longer counts as labelled.
  */
@@ -112,7 +129,7 @@ export function userLabelsIn(answer: unknown): Map<string, string> {
  * any of its messages, in the order first met, the mark the connection follows
  * left out. A label id the list does not hold (deleted since) names nothing.
  */
-export function namesOf(answer: unknown, userLabels: ReadonlyMap<string, string>, markId: string): string[] {
+export function namesOf(answer: unknown, userLabels: ReadonlyMap<string, string>, markId: string | null): string[] {
   const { messages } = (answer ?? {}) as { messages?: unknown };
   const names: string[] = [];
   for (const message of Array.isArray(messages) ? (messages as GmailMessage[]) : []) {
@@ -124,7 +141,7 @@ export function namesOf(answer: unknown, userLabels: ReadonlyMap<string, string>
 function addNamesOf(
   message: GmailMessage | null | undefined,
   userLabels: ReadonlyMap<string, string>,
-  markId: string,
+  markId: string | null,
   names: string[],
 ): void {
   for (const id of Array.isArray(message?.labelIds) ? (message.labelIds as unknown[]) : []) {
@@ -199,16 +216,16 @@ interface Scanned {
  */
 type Concerns = (threadId: string, messageLabels: unknown, moved: unknown, deleted: boolean) => boolean;
 
-function scanHistory(answer: unknown, markId: string, by: 'conversation' | 'email', concerns?: Concerns): Scanned {
+function scanHistory(answer: unknown, marks: ReadonlySet<string>, by: 'conversation' | 'email', concerns?: Concerns): Scanned {
   const { history, nextPageToken, historyId } = (answer ?? {}) as Record<string, unknown>;
   const gained = new Map<string, string>();
   const changed = new Map<string, string>();
   const relabelled = new Map<string, string>();
   const namesMoved = (labels: unknown) =>
-    Array.isArray(labels) && labels.some((label) => label !== markId && !isSystemLabel(label));
-  const carries = (labels: unknown) => Array.isArray(labels) && labels.includes(markId);
+    Array.isArray(labels) && labels.some((label) => !marks.has(label as string) && !isSystemLabel(label));
+  const carries = (labels: unknown) => holdsAny(labels, marks);
   const movesAway = (labels: unknown) =>
-    Array.isArray(labels) && labels.some((label) => label === markId || AWAY.includes(label as string));
+    Array.isArray(labels) && labels.some((label) => marks.has(label as string) || AWAY.includes(label as string));
   /** What an entry is about: its conversation's id, or its email's - and the conversation either way. */
   const subjectOf = (entry: HistoryEntry): { key: string; threadId: string } | null => {
     const { id, threadId } = entry?.message ?? {};
@@ -269,8 +286,18 @@ function scanHistory(answer: unknown, markId: string, by: 'conversation' | 'emai
  * off or put back, a marked message moved to or out of the bin or spam, or
  * deleted for good - each read by the caller to see where it now stands.
  */
-export function historyPage(answer: unknown, markId: string): HistoryPage {
-  const page = scanHistory(answer, markId, 'conversation');
+export function historyPage(answer: unknown, markId: Marks): HistoryPage {
+  const marks = marksOf(markId);
+  // Read without a label filter, since Gmail filters by one label only: the
+  // records of a message that carries a mark or moves one concern the
+  // connection, and a deletion, which says no labels, may be a marked
+  // conversation's.
+  const page = scanHistory(
+    answer,
+    marks,
+    'conversation',
+    (_threadId, messageLabels, moved, deleted) => deleted || holdsAny(messageLabels, marks) || holdsAny(moved, marks),
+  );
   return {
     gained: [...page.gained.keys()],
     changed: [...page.changed.keys()],
@@ -307,9 +334,10 @@ export interface EmailHistoryPage {
  */
 export function emailHistoryPage(
   answer: unknown,
-  markId: string,
+  markId: Marks,
   followed?: ReadonlySet<string>,
 ): EmailHistoryPage {
+  const marks = marksOf(markId);
   // Read without a label filter where `followed` is given, since a reply in a
   // followed conversation arrives without the star: only the records that
   // concern the star are about this connection - a label change on a starred
@@ -317,10 +345,10 @@ export function emailHistoryPage(
   // which says no labels and may be its starred email's. A label change on
   // another of its messages is not: read, it would close an Item reopened in
   // Cockpit, whose star is not put back.
-  const holds = (labels: unknown) => Array.isArray(labels) && labels.includes(markId);
+  const holds = (labels: unknown) => holdsAny(labels, marks);
   const page = scanHistory(
     answer,
-    markId,
+    marks,
     'email',
     followed &&
       ((threadId, messageLabels, moved, deleted) =>
@@ -348,17 +376,36 @@ export function emailHistoryPage(
  * carrying the mark - and not in the bin or spam, which Gmail's own listing of
  * marked conversations leaves out too.
  */
-export function stillMarked(answer: unknown, markId: string): boolean {
+export function stillMarked(answer: unknown, markId: Marks): boolean {
+  const marks = marksOf(markId);
   const { messages } = (answer ?? {}) as { messages?: unknown };
   return (
     Array.isArray(messages) &&
     (messages as GmailMessage[]).some(
       (message) =>
         Array.isArray(message?.labelIds) &&
-        message.labelIds.includes(markId) &&
+        holdsAny(message.labelIds, marks) &&
         !message.labelIds.some((label) => AWAY.includes(label as string)),
     )
   );
+}
+
+/**
+ * The marks a conversation, as `threads.get` answers it, carries now outside
+ * the bin and spam, among those watched: what *Done* takes off, so the
+ * conversation is no longer marked (issue 2209).
+ */
+export function marksOn(answer: unknown, markId: Marks): string[] {
+  const marks = marksOf(markId);
+  const { messages } = (answer ?? {}) as { messages?: unknown };
+  const held: string[] = [];
+  for (const message of Array.isArray(messages) ? (messages as GmailMessage[]) : []) {
+    if (!Array.isArray(message?.labelIds) || message.labelIds.some((label) => AWAY.includes(label as string))) continue;
+    for (const label of message.labelIds as unknown[]) {
+      if (typeof label === 'string' && marks.has(label) && !held.includes(label)) held.push(label);
+    }
+  }
+  return held;
 }
 
 /**
@@ -381,7 +428,12 @@ const RATE_LIMITS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'dail
 
 /** The change to one conversation's labels that puts the mark on or takes it off - and touches no other. */
 export function labelChange(markId: string, wanted: boolean): { addLabelIds: string[] } | { removeLabelIds: string[] } {
-  return wanted ? { addLabelIds: [markId] } : { removeLabelIds: [markId] };
+  return labelsChange([markId], wanted);
+}
+
+/** The change that puts several marks on one conversation, or takes them all off, and touches no other label. */
+export function labelsChange(markIds: readonly string[], wanted: boolean): { addLabelIds: string[] } | { removeLabelIds: string[] } {
+  return wanted ? { addLabelIds: [...markIds] } : { removeLabelIds: [...markIds] };
 }
 
 /** What a conversation brings in as its Item. */
@@ -426,11 +478,12 @@ export interface GmailMessage {
  * the plain-text part, or the HTML one with the tags taken out where that is
  * all there is.
  */
-export function conversationFrom(answer: unknown, markId: string, mailboxAddress: string): GmailConversation | null {
+export function conversationFrom(answer: unknown, markId: Marks, mailboxAddress: string): GmailConversation | null {
+  const marks = marksOf(markId);
   const { id, messages } = (answer ?? {}) as { id?: unknown; messages?: unknown };
   if (typeof id !== 'string' || !id || !Array.isArray(messages) || messages.length === 0) return null;
   const all = messages as GmailMessage[];
-  const marked = all.filter((message) => Array.isArray(message?.labelIds) && message.labelIds.includes(markId));
+  const marked = all.filter((message) => holdsAny(message?.labelIds, marks));
   const message = (marked.length > 0 ? marked : all).reduce((latest, one) =>
     sentAt(one) >= sentAt(latest) ? one : latest,
   );
@@ -439,9 +492,9 @@ export function conversationFrom(answer: unknown, markId: string, mailboxAddress
 }
 
 /** Whether an email, as `threads.get` carries it, has the mark outside the bin and spam. */
-export function emailMarked(message: unknown, markId: string): boolean {
+export function emailMarked(message: unknown, markId: Marks): boolean {
   const { labelIds } = (message ?? {}) as GmailMessage;
-  return Array.isArray(labelIds) && labelIds.includes(markId) && !labelIds.some((label) => AWAY.includes(label as string));
+  return holdsAny(labelIds, marksOf(markId)) && !(labelIds as unknown[]).some((label) => AWAY.includes(label as string));
 }
 
 /** The email of a conversation, as `threads.get` answers it, with this id - or null where the conversation holds none. */

@@ -477,6 +477,8 @@ export interface PulledRun {
     ids: { itemId: string; commandId: string; followCommandId?: string },
     forms: NameForms,
   ): Promise<{ answer: EmittedItem | 'disconnected'; named: NamedOn | null }>;
+  /** Which of a connector's names name a Panel of the connection's Workspace (issue 2209); `disconnected` where the run no longer holds it. */
+  namesNamingAPanel(names: readonly string[], forms: NameForms): Promise<string[] | 'disconnected'>;
   /** The conversations the connection's open Items follow, whose turns its connector reads (issue 1705). */
   followedConversations(): Promise<string[]>;
   /** Records a turn in a followed conversation under the caller's derived id, which sets the Item's status (issue 1705). */
@@ -639,6 +641,8 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
         unwrap(await store.reportPulledNames(accountName, sourceAccountId, runId, report, forms)),
       reportDueDay: async (report) =>
         unwrap(await store.reportPulledDueDay(accountName, sourceAccountId, runId, report)),
+      namesNamingAPanel: async (names, forms) =>
+        unwrap(await store.pulledNamesNamingAPanel(accountName, sourceAccountId, runId, names, forms)),
       followedConversations: async () =>
         unwrap(await store.followedPulledConversations(accountName, sourceAccountId, runId)),
       recordTurn: async (turn, commandId) =>

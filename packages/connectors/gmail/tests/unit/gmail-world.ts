@@ -425,6 +425,12 @@ export class GmailWorld {
     return this.#thread(threadId).messages[0]!.labelIds;
   }
 
+  /** The names of the labels on every message of a conversation: Gmail's own as they are, the person's by name. */
+  labelNamesOf(threadId: string): string[] {
+    const ids = [...new Set(this.#thread(threadId).messages.flatMap((one) => one.labelIds))];
+    return ids.map((id) => (id === COCKPIT_LABEL_ID ? 'Cockpit' : (this.#userLabels.get(id) ?? id)));
+  }
+
   /** The requests made to Google's API for a conversation read in full - what a run spent on reading. */
   readsInFull(): string[] {
     return this.requests.filter((one) => /GET .*threads\/[^/?]+\?format=full/.test(one)).map((one) => /threads\/([^/?]+)/.exec(one)![1]!);
@@ -587,9 +593,11 @@ export class GmailWorld {
     if (status !== 200) return json({ error: { code: status } }, status);
     const thread = this.#threads.find((one) => one.id === threadId);
     if (!thread) return json({}, 404);
-    const [markId, on] = body.addLabelIds ? [body.addLabelIds[0]!, true] : [body.removeLabelIds![0]!, false];
-    for (const message of thread.messages) {
-      if (message.labelIds.includes(markId) !== on) this.#changeEmail(message.id, markId, on);
+    const [markIds, on] = body.addLabelIds ? [body.addLabelIds, true] : [body.removeLabelIds!, false];
+    for (const markId of markIds) {
+      for (const message of thread.messages) {
+        if (message.labelIds.includes(markId) !== on) this.#changeEmail(message.id, markId, on);
+      }
     }
     return json(modifyAnswer({ id: thread.id, historyId: String(this.#historyId), messages: thread.messages }));
   }

@@ -28,6 +28,7 @@ import { connectionFailures, connectorAccounts, itemConversations, items, pulled
 import { confirmOpenStates, openStatesWaiting } from './pulled-open-state.js';
 import { applySourceStateChange } from './source-state.js';
 import {
+  namesNamingAPanel,
   namesNewSince,
   namesToRecord,
   recordedNames,
@@ -389,6 +390,8 @@ export function filePulledItem(
 ): { answer: EmittedItem | 'disconnected'; named: NamedOn | null } {
   const holds = runHolds(db, accountName, sourceAccountId, runId);
   if (!holds) return { answer: 'disconnected', named: null };
+  // A connector that declares it files by name in every choice does, whatever the stored tick box says (issue 2209).
+  const files = holds.filesByName || forms.filesAlways === true;
   // One transaction for the Item, its filings, its link and the conversation it
   // follows, so a check that fails partway leaves no Item and the next one makes
   // and files it once (issue 1146). What each name did is decided in it, and
@@ -399,7 +402,7 @@ export function filePulledItem(
       // An Item emitted again still says what its names are now, and follows
       // the conversation it says it follows: a label's Item for the same thread
       // is the same Item, which starts following it here (issue 1705).
-      const outcomes = item.names ? recordNames(db, accountName, holds, link, item.names, item.followed, at, forms) : [];
+      const outcomes = item.names ? recordNames(db, accountName, { ...holds, filesByName: files }, link, item.names, item.followed, at, forms) : [];
       followTheConversation(db, accountName, holds, link.itemId, item, ids.followCommandId, at);
       // Not on a dismissed Item, which is changed in nothing. A finished one gains them: the reopen follows this call, and the message is not read again after it.
       const standing = db
@@ -423,8 +426,8 @@ export function filePulledItem(
     const names = item.names ? namesToRecord(item.names) : null;
     // Every name is new on an Item just made, so each names its Panel - while
     // the connection files by name, and recorded either way.
-    const decided = whatNamesDid(names ?? [], names && holds.filesByName ? panelsOf(db, accountName, holds.workspaceId) : [], {
-      skipAll: holds.filesByName ? null : 'off',
+    const decided = whatNamesDid(names ?? [], names && files ? panelsOf(db, accountName, holds.workspaceId) : [], {
+      skipAll: files ? null : 'off',
       alreadyOn: new Set(),
       forms,
     });
@@ -913,9 +916,30 @@ export function reportPulledNames(
   return db.transaction((): { answer: 'recorded' | 'unknown'; named: NamedOn | null } => {
     const link = linkOf(db, accountName, holds, report.sourceId);
     if (!link) return { answer: 'unknown', named: null };
-    const outcomes = recordNames(db, accountName, holds, link, report.names, report.followed, at, forms);
+    const files = holds.filesByName || forms.filesAlways === true;
+    const outcomes = recordNames(db, accountName, { ...holds, filesByName: files }, link, report.names, report.followed, at, forms);
     return { answer: 'recorded', named: namedOn(link.itemId, outcomes) };
   });
+}
+
+/**
+ * Which of the names a connector holds name a Panel of the connection's
+ * Workspace, by the shared rule (issue 2209): one read of the Workspace's Panels
+ * whatever the number of names. A run that no longer holds its connection is
+ * refused, not answered with none, which the connector would read as nothing
+ * to watch.
+ */
+export function pulledNamesNamingAPanel(
+  db: AccountDb,
+  accountName: string,
+  sourceAccountId: string,
+  runId: string,
+  names: readonly string[],
+  forms: NameForms = NO_FORMS,
+): string[] | 'disconnected' {
+  const holds = runHolds(db, accountName, sourceAccountId, runId);
+  if (!holds) return 'disconnected';
+  return namesNamingAPanel(names, panelsOf(db, accountName, holds.workspaceId), forms);
 }
 
 /**
