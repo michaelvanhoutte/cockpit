@@ -171,4 +171,3 @@ export function whatTheMarkerAsks(input: {
   if (input.guides.some((guide) => guide.name === CORE_GUIDE)) return 'clear';
   return input.offline ? null : 'send';
 }
-
