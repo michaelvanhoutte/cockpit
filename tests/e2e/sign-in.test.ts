@@ -16,6 +16,7 @@ import {
   press,
   signInThroughGoogle,
   somebodyNew,
+  STARTING_WORKSPACE,
   switchTo,
   test,
   uniqueTitle,
@@ -89,7 +90,7 @@ test.describe('Sign-in', () => {
      * however concurrently they sign in - is settled at
      * apps/api/tests/integration/http/sign-in.test.ts and not re-proved here.
      */
-    test('lets in a Google account nobody added, into an account of its own that arrives with only Panel 1', async ({
+    test('lets in a Google account nobody added, into an account of its own that arrives with no Panel', async ({
       page,
       isMobile,
     }) => {
@@ -116,10 +117,13 @@ test.describe('Sign-in', () => {
       await expect(page.getByText(`Signed in as ${name}`)).toBeVisible();
       await page.keyboard.press('Escape');
 
-      // And its own account opens, on Panel 1. That it holds nothing else,
-      // no written guide and an empty Inbox, is
+      // And its own account opens, on its starting Workspace with no Panel: the
+      // tour has the person make the first ("Getting started: a new account
+      // opens on an empty Panel 1 it did not make…", issue 2206). That it holds
+      // nothing else, no written guide and an empty Inbox, is
       // apps/api/tests/integration/accounts/getting-started.test.ts's.
-      await expect(page.getByRole('region', { name: 'Panel 1' })).toBeVisible();
+      await expect(workspaceTab(page, STARTING_WORKSPACE)).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Panel 1' })).toHaveCount(0);
     });
   });
 

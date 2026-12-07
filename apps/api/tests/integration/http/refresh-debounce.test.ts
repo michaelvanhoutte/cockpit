@@ -9,6 +9,7 @@ import {
   alsoWorkspaces,
   asUser,
   inStoreAsItIs,
+  keepingPanelOne,
   seedRegister,
   signInAs,
   startFromEmpty,
@@ -290,6 +291,8 @@ describe('Triage', () => {
       { way: 'put inside an Item', file: putANoteInsideAnItem },
       { way: 'merged into an Item', file: mergeANoteIntoAnItem },
     ])('a note $way still refreshes the rest of the Inbox, once the window has passed', async ({ file }) => {
+      // A Panel the waiting note could be proposed for, without which the refresh has nothing to ask.
+      await keepingPanelOne();
       await waitingInTheInbox(WAITING_NOTE);
 
       await file('call jan about the invoice');

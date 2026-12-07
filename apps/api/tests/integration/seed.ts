@@ -340,6 +340,22 @@ export async function inTheStore<T>(work: (sql: SqlStorage) => T): Promise<T> {
 }
 
 /**
+ * The account's *Panel 1* put back, as an account somebody used before a new
+ * one started with no Panel still holds it (src/accounts/changes.ts,
+ * `0146-first-panel-gone-where-unused`): for a case that needs a Panel to file
+ * on and is about something else. Written into the store rather than added
+ * through the app, so it records no action that is not the case's own.
+ * Answers its id.
+ */
+export async function keepingPanelOne(): Promise<string> {
+  await inTheStore((sql) => sql.exec('UPDATE panels SET deleted_at = NULL WHERE id = ?', FIRST_PANEL_ID));
+  return FIRST_PANEL_ID;
+}
+
+/** *Panel 1*'s id in every account, the literal `0015-first-workspace` writes. */
+export const FIRST_PANEL_ID = '01920000-0000-7000-8000-000000000001';
+
+/**
  * Outlook's first complete listing, already recorded for every connection that
  * has none ("Connecting mail: Outlook brings in every old flag on connecting",
  * issue 2208): without it a new connection's first check only records what is

@@ -12,6 +12,7 @@ import {
   asUser,
   inStoreAsItIs,
   inTheStore,
+  keepingPanelOne,
   seedRegister,
   signInAs,
   startFromEmpty,
@@ -485,6 +486,8 @@ describe('Capture', () => {
    */
   describe('a proposal is asked with the open items nearest the note', () => {
     it('names another open item, with where it is', async () => {
+      // A Panel to propose, without which nothing is asked.
+      await keepingPanelOne();
       theModelIs({ says: SOMETHING_ELSE });
       const waiting = await captureANote({ message: 'still sitting in the inbox' });
       await untilReadAs(waiting, SOMETHING_ELSE.title);
@@ -509,6 +512,7 @@ describe('Capture', () => {
      * filed" for a note being proposed in any of them, this one included.
      */
     it('names an undecided note as well, which waits in every workspace’s inbox', async () => {
+      await keepingPanelOne();
       theModelIs({ says: SOMETHING_ELSE });
       const waiting = await captureANote({ message: 'where does this go', workspaceDecided: false });
       await untilReadAs(waiting, SOMETHING_ELSE.title);

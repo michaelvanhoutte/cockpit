@@ -58,7 +58,7 @@ export interface Ctx {
   /** When the current step opened, for the waits. */
   since: number;
   readTimedOut: boolean;
-  /** A Panel other than the one made in the tour, for *Also show on…*. */
+  /** A Panel other than the one made in the tour's first Panel step, for *Also show on…*: the second the tour asks for. */
   otherPanelName: string;
   /** Mail that arrived during the tour, and when the first did. */
   mailIds: string[];
@@ -75,6 +75,17 @@ export interface Ctx {
   noMail: boolean;
 }
 
+/**
+ * The second Panel the tour asks for, which *Also show on…* then names. A new account starts with no Panel ("Getting
+ * started: a new account opens on an empty Panel 1 it did not make…", issue 2206), so the tour makes both.
+ */
+export const SECOND_PANEL_NAME = 'Birthdays';
+
+/** A Panel of items other than the one made at the tour's first Panel step and the written guide: what *Also show on…* names. */
+function otherPanel(snap: Snap, ctx: Ctx) {
+  return snap.panels.find((p) => p.kind === 'items' && p.id !== ctx.newPanelId && p.name !== 'Getting started');
+}
+
 export const freshCtx = (now: number): Ctx => ({
   baseItems: new Set(),
   basePanels: new Set(),
@@ -85,7 +96,7 @@ export const freshCtx = (now: number): Ctx => ({
   panelName: 'Home',
   since: now,
   readTimedOut: false,
-  otherPanelName: 'Panel 1',
+  otherPanelName: SECOND_PANEL_NAME,
   mailIds: [],
   mailSince: null,
   settingsSeen: false,
@@ -130,7 +141,7 @@ export interface Step {
   cta?: string;
 }
 
-export const STEP_NAMES = ['welcome', 'panel', 'capture', 'reading', 'sense', 'where', 'also', 'mail', 'sorted', 'end'] as const;
+export const STEP_NAMES = ['welcome', 'panel', 'second', 'capture', 'reading', 'sense', 'where', 'also', 'mail', 'sorted', 'end'] as const;
 export type StepName = (typeof STEP_NAMES)[number];
 
 /** The Inbox as the tour reads it: what is there and not filed. */
@@ -175,6 +186,17 @@ export const CORE: Step[] = [
     body: () => 'A Panel is a box on your dashboard for one kind of thing: home, a project, what you’re waiting on.',
     action: (_look, open) => (open ? 'Call it Home and press Add.' : 'Press + Panel and call it Home.'),
     done: ({ snap, ctx }) => Boolean(snap?.panels.some((panel) => !ctx.basePanels.has(panel.id) && panel.kind === 'items')),
+  },
+  {
+    name: 'second',
+    at: () => 'text:+ Panel',
+    title: 'Make a second place',
+    icon: '🗂️',
+    body: () => 'Most things belong in one place. Some belong in two, and you’ll see in a minute how one item sits on both.',
+    action: (_look, open) =>
+      open ? `Call it ${SECOND_PANEL_NAME} and press Add.` : `Press + Panel and call it ${SECOND_PANEL_NAME}.`,
+    // Any other Panel of items will do: an account that still holds Panel 1, offered the tour again from ?, has one.
+    done: ({ snap, ctx }) => Boolean(snap && ctx.newPanelId && otherPanel(snap, ctx)),
   },
   {
     name: 'capture',
@@ -331,7 +353,7 @@ export function notice(snap: Snap, ctx: Ctx, step: StepName, now: number, screen
     ctx.newPanelId ??= panel.id;
     if (panel.id === ctx.newPanelId) ctx.panelName = panel.name;
   }
-  const other = snap.panels.find((p) => p.kind === 'items' && p.id !== ctx.newPanelId && p.name !== 'Getting started');
+  const other = otherPanel(snap, ctx);
   if (other) ctx.otherPanelName = other.name;
   const isNew = (item: ItemOf) => !ctx.baseItems.has(item.id);
   for (const item of snap.items) {

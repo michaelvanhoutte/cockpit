@@ -197,6 +197,15 @@ describe('Onboarding', () => {
       expect(step('swipe').done!(look(ctx, filed))).toBe(true);
     });
 
+    it('asks only for the swipe left on an account with no Panel to file on, as a new one starts', () => {
+      const ctx = startedOn(held({}));
+      expect(step('swipe').action!(look(ctx, held({ items: [anItem('note-1')] })))).toBe(
+        'Swipe the row left if it’s not for you. Swiping right puts it on a Panel, once you have one.',
+      );
+      expect(step('swipe').action!(look(ctx, held({ panels: [{ id: 'f', name: 'Due', kind: 'filter', workspaceId: 'ws' }] })))).toContain('Swipe the row left');
+      expect(step('swipe').action!(look(ctx, BEFORE))).toBe('Swipe the row right to put it somewhere, or left if it’s not for you.');
+    });
+
     it('is not done at the swipe before a note was written', () => {
       expect(step('swipe').done!(look(startedOn(BEFORE), BEFORE))).toBe(false);
     });

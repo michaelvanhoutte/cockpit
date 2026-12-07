@@ -5,7 +5,7 @@ import type { Panel } from '@cockpit/shared';
 import type { Whiteboards } from '@cockpit/shared/board';
 import { accountChanges } from '../../../src/accounts/changes.js';
 import type { Statement } from '../../../src/accounts/up-to-date.js';
-import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inStoreAsItIs, inTheStore, seedRegister, startFromEmpty, storeNamed } from '../seed.js';
+import { ACCOUNT_NAME, DASHBOARD_ID, FIRST_PANEL_ID, WORKSPACE_ID, asUser, inStoreAsItIs, inTheStore, seedRegister, startFromEmpty, storeNamed } from '../seed.js';
 
 /**
  * Integration level, through the account's real store: whiteboard content found
@@ -129,6 +129,8 @@ describe('Whiteboard', () => {
         sql.exec('INSERT OR IGNORE INTO layouts (id, tenant_id, dashboard_id, created_at) VALUES (?, ?, ?, ?)', layout, ACCOUNT_NAME, DASHBOARD_ID, AT);
         sql.exec('DELETE FROM panel_placements WHERE layout_id = ?', layout);
         sql.exec('DELETE FROM layout_rows WHERE layout_id = ?', layout);
+        // Panel 1 kept, as an account used before a new one started with no Panel keeps it: a Panel for the row.
+        sql.exec('UPDATE panels SET deleted_at = NULL WHERE id = ?', FIRST_PANEL_ID);
         const first = sql.exec<{ id: string }>('SELECT id FROM panels WHERE dashboard_id = ? AND deleted_at IS NULL LIMIT 1', DASHBOARD_ID).one().id;
         insert(sql, 'layout_rows', { tenant_id: ACCOUNT_NAME, layout_id: layout, row_index: 0, height: null, title: null });
         insert(sql, 'panel_placements', { tenant_id: ACCOUNT_NAME, layout_id: layout, panel_id: first, row_index: 0, position: 0, span: 12 });

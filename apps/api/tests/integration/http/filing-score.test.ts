@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SELF, env, runInDurableObject } from 'cloudflare:test';
 import { ACCOUNT_WIDE } from '@cockpit/shared';
-import { ACCOUNT_NAME, WORKSPACE_ID, inTheStore, storeNamed } from '../seed.js';
+import { ACCOUNT_NAME, WORKSPACE_ID, inTheStore, keepingPanelOne, storeNamed } from '../seed.js';
 import { EMBEDDING_MODEL } from '../../../src/embeddings/index.js';
 import { createAccountDb } from '../../../src/accounts/client.js';
 import { placementAsOf } from '../../../src/accounts/placement-then.js';
@@ -764,6 +764,8 @@ describe('Triage', () => {
   describe('a scoring run writes nothing to the account', () => {
     it('leaves every Item’s suggestions, every filing record and the command log as they were', async () => {
       aLocalWorker();
+      // A second Panel, so the note filed on Falcon has somewhere else it could be offered and the run asks the model.
+      await keepingPanelOne();
       const panel = await aPanel('Falcon');
       const filed = await aNoteCapturedAt('09:00:00', 'a note already filed');
       await fileOn(filed, panel, '09:10:00');

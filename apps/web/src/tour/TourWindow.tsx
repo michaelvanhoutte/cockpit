@@ -44,9 +44,13 @@ import {
 /** The strip at the foot of the screen where Cockpit shows its Undo bar, which a bubble keeps clear of. */
 const UNDO_BAR = 80;
 
-/** Closes the Capture window, which stays open after a note is sent so the next can follow: a note noticed is the step's end. */
+/**
+ * Closes the Capture window, which stays open after a note is sent so the next can follow: a note noticed is the step's end.
+ * **After the render that noticed it has committed**, not inside its effects: the window listens for Escape from an effect
+ * of its own, which the same commit can be taking down and putting back up, and an Escape sent between the two is lost.
+ */
 function closeCapture() {
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  window.setTimeout(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), 0);
 }
 
 /** What only the page can say, read off it. */

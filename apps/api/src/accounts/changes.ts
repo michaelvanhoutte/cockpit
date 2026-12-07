@@ -256,6 +256,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     AGENT_RUNS_START_STARTED,
     ACCOUNT_GUIDES,
     guidesSettledForExisting(accountId),
+    firstPanelGoneWhereUnused(accountId),
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -7776,6 +7777,81 @@ function guidesSettledForExisting(accountId: string): Change {
         sql: `UPDATE panels SET deleted_at = ?
                WHERE id IN (SELECT p.id FROM panels p WHERE ${markedPanel.sql}) AND ${noRowYet}`,
         params: [now, ...markedPanel.params, accountId],
+      },
+    ],
+  };
+}
+
+/**
+ * A new account starts with no Panel at all, and the core tour has the person
+ * make the first one ("Getting started: a new account opens on an empty Panel 1
+ * it did not make…", issue 2206). Here rather than by editing `0015`, since a
+ * shipped change is never edited: an account made after this release applies
+ * `0015` and then this in one bring-up, so it holds *Panel 1* only inside it,
+ * and an account opened before and never used loses it on its next open.
+ *
+ * **Marks `0015`'s *Panel 1* deleted where all three hold**: no action ever
+ * recorded (`commands` is empty, as `0145` reads it), the Panel still called
+ * *Panel 1*, and nothing ever filed on it (no `panel_items` row, a dismissed
+ * Item's included). Only that one row, found by its literal id on *Workspace
+ * 1*'s *Dashboard 1*, so a *Panel 1* that `create_workspace` or `add_dashboard`
+ * gave a later Workspace or Dashboard is never considered; those are commands
+ * anyway. **The guest account is skipped by name**, as `0145` skips it.
+ *
+ * **Logs one line per account whose *Panel 1* is still there**: 1 under
+ * `panelOneMarkedDeleted` where it went, or 1 under each reason it was kept, so
+ * a deploy's log counts both. An account with no live *Panel 1* logs nothing.
+ *
+ * Its failure modes, per the `engineering-plan` skill:
+ *
+ * - **If it stops halfway:** it cannot. One guarded write on one row, and the
+ *   record that it ran, commit in one transaction.
+ * - **The second time it runs:** it does not, having been recorded; a retry
+ *   after a failed open finds the same answer, since a failed open records no
+ *   command.
+ * - **Rows that already break the rule:** a *Panel 1* renamed, filed on, or in
+ *   an account that recorded any command is kept, and the log says which.
+ * - **What is in each environment:** staging and production hold used
+ *   accounts, all kept; only accounts nobody has used change, and only by
+ *   marking one row deleted. Run `pnpm backup:export --env production` before
+ *   it reaches production.
+ * - **Where it can be interrupted:** before its transaction (nothing changed)
+ *   and inside it (rolled back whole); the store applies changes before it
+ *   serves the request that opened it, so no command lands in between, and a
+ *   tab still drawing *Panel 1* has a filing onto it refused like any filing
+ *   onto a deleted Panel.
+ */
+function firstPanelGoneWhereUnused(accountId: string): Change {
+  const name = '0146-first-panel-gone-where-unused';
+  if (accountId === GUEST_ACCOUNT_NAME) return { name, statements: [] };
+
+  const live = `EXISTS (SELECT 1 FROM panels WHERE id = '${FIRST_PANEL_ID}' AND tenant_id = ?
+                         AND dashboard_id = '${FIRST_DASHBOARD_ID}' AND deleted_at IS NULL)`;
+  const commandRecorded = 'EXISTS (SELECT 1 FROM commands)';
+  const renamed = `EXISTS (SELECT 1 FROM panels WHERE id = '${FIRST_PANEL_ID}' AND name <> ?)`;
+  const filedOn = `EXISTS (SELECT 1 FROM panel_items WHERE panel_id = '${FIRST_PANEL_ID}')`;
+  const answer = (condition: string, params: unknown[]): Statement => ({
+    sql: `SELECT CASE WHEN ${live} AND ${condition} THEN 1 ELSE 0 END AS n`,
+    params: [accountId, ...params],
+  });
+
+  return {
+    name,
+    reports: {
+      message: 'marked Panel 1 deleted in an account nobody has used, or kept it for the reason counted',
+      counts: {
+        panelOneMarkedDeleted: answer(`NOT ${commandRecorded} AND NOT ${renamed} AND NOT ${filedOn}`, [FIRST_PANEL_NAME]),
+        keptCommandRecorded: answer(commandRecorded, []),
+        keptRenamed: answer(renamed, [FIRST_PANEL_NAME]),
+        keptFiledOn: answer(filedOn, []),
+      },
+    },
+    statements: [
+      {
+        sql: `UPDATE panels SET deleted_at = ?
+               WHERE id = '${FIRST_PANEL_ID}' AND tenant_id = ? AND dashboard_id = '${FIRST_DASHBOARD_ID}'
+                 AND deleted_at IS NULL AND name = ? AND NOT ${commandRecorded} AND NOT ${filedOn}`,
+        params: [new Date().toISOString(), accountId, FIRST_PANEL_NAME],
       },
     ],
   };

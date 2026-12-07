@@ -31,19 +31,23 @@ import {
  * behind - nothing a request could reach, since the first request already
  * brings the account the rest of the way.
  *
- * Two changes are asked about: `0056-getting-started`, which writes the guide
+ * Three changes are asked about: `0056-getting-started`, which writes the guide
  * into an account nobody has used ("Give a new account a Getting started panel
- * and an Inbox item that explain Cockpit", issue 769), and
+ * and an Inbox item that explain Cockpit", issue 769);
  * `0145-guides-settled-for-existing`, which later marks it deleted again where
  * still nobody has used the account, so the tour replaces it, and remembers
  * every other account as one that has its guide ("Getting started: nothing
- * remembers which tours an account has finished…", issue 2190).
+ * remembers which tours an account has finished…", issue 2190); and
+ * `0146-first-panel-gone-where-unused`, which marks *Panel 1* deleted in the
+ * same accounts, so the tour makes the first Panel ("Getting started: a new
+ * account opens on an empty Panel 1 it did not make…", issue 2206).
  */
 
 const SECRET = 'test-operator-secret';
 const AT = '2026-09-20T10:00:00.000Z';
 const FIRST_PANEL_ID = '01920000-0000-7000-8000-000000000001';
 const SETTLED = '0145-guides-settled-for-existing';
+const FIRST_PANEL_GONE = '0146-first-panel-gone-where-unused';
 
 let seq = 0;
 function nextId(): string {
@@ -96,6 +100,31 @@ async function guideStands(): Promise<{ guides: unknown[]; panelDeleted: boolean
   });
 }
 
+/** When Workspace 1's Panel 1 was marked deleted, or null while it is live. */
+function panelOneDeletedAt(): Promise<string | null> {
+  return inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+    sql.exec<{ deleted_at: string | null }>('SELECT deleted_at FROM panels WHERE id = ?', FIRST_PANEL_ID).one().deleted_at,
+  );
+}
+
+async function panelOneDeleted(): Promise<boolean> {
+  return (await panelOneDeletedAt()) !== null;
+}
+
+function timesApplied(change: string): Promise<number> {
+  return inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+    sql.exec<{ n: number }>('SELECT count(*) AS n FROM account_changes WHERE name = ?', change).one().n,
+  );
+}
+
+/** What the log said of one change, as the counts each line carries. */
+function loggedBy(spy: { mock: { calls: unknown[][] } }, change: string): unknown[] {
+  return spy.mock.calls
+    .map(([line]) => String(line))
+    .filter((line) => line.includes(change))
+    .map((line) => JSON.parse(line).data);
+}
+
 /**
  * The store as it stood before `before` existed - every change before it
  * applied and recorded, exactly as the store records them - with what
@@ -145,11 +174,11 @@ afterEach(() => {
 });
 
 describe('Onboarding', () => {
-  describe('an account made today arrives with no written guide, and nothing settled', () => {
-    it('shows only Panel 1 and an empty Inbox, and has settled no guide', async () => {
+  describe('an account made today arrives with no written guide, no Panel, and nothing settled', () => {
+    it('shows no Panel and an empty Inbox, and has settled no guide', async () => {
       const snap = await snapshot();
 
-      expect(snap.panels.map((one) => one.name)).toEqual(['Panel 1']);
+      expect(snap.panels).toEqual([]);
       expect(snap.items).toEqual([]);
       expect(snap.guides).toEqual([]);
     });
@@ -289,11 +318,178 @@ describe('Onboarding', () => {
       }));
       expect(held.guides).toEqual([]);
       expect(held.applied).toBe(1);
+      // Nor is its Panel 1 marked deleted by the change that takes it from accounts nobody has used.
+      const panelOne = await inStoreAsItIs('tenant-guest', (sql) => ({
+        applied: sql.exec<{ n: number }>('SELECT count(*) AS n FROM account_changes WHERE name = ?', FIRST_PANEL_GONE).one().n,
+        deletedAt: sql.exec<{ deleted_at: string | null }>('SELECT deleted_at FROM panels WHERE id = ?', FIRST_PANEL_ID).one().deleted_at,
+      }));
+      expect(panelOne).toEqual({ applied: 1, deletedAt: null });
       // The starter's Panel 1 is still a row, under a Workspace the demonstration takes away, and no guide is beside it.
       expect(held.panels).toContain('Panel 1');
       expect(held.panels).not.toContain(GETTING_STARTED_PANEL_NAME);
       expect(held.titles.length).toBeGreaterThan(0);
       expect(held.titles.filter((title) => GUIDE_TITLES.has(title))).toEqual([]);
+    });
+  });
+
+  /**
+   * Each row is one way an account can stand when the change that takes Panel 1
+   * meets it, written alone over the store as it stood just before; the first
+   * row, nothing written over it, says the arrangement itself stops nothing.
+   */
+  describe('Panel 1 leaves exactly the accounts nobody has used', () => {
+    const kept = (reason: string) => ({ panelOneDeleted: false, logged: { panelOneMarkedDeleted: 0, keptCommandRecorded: 0, keptRenamed: 0, keptFiledOn: 0, [reason]: 1 } });
+    const situations: { situation: string; arrange: (sql: SqlStorage) => void; expected: { panelOneDeleted: boolean; logged: Record<string, number> } }[] = [
+      {
+        situation: 'one opened before and never used',
+        arrange: () => {},
+        expected: { panelOneDeleted: true, logged: { panelOneMarkedDeleted: 1, keptCommandRecorded: 0, keptRenamed: 0, keptFiledOn: 0 } },
+      },
+      {
+        situation: 'one where any action was ever recorded',
+        arrange: (sql) =>
+          sql.exec(
+            `INSERT INTO commands (command_id, tenant_id, workspace_id, name, payload, issued_at, received_at)
+             VALUES (?, ?, ?, 'settle_guide', '{}', ?, ?)`,
+            nextId(),
+            ACCOUNT_NAME,
+            'account',
+            AT,
+            AT,
+          ),
+        expected: kept('keptCommandRecorded'),
+      },
+      {
+        situation: 'its Panel 1 renamed',
+        arrange: (sql) => sql.exec("UPDATE panels SET name = 'Reading list', folded_name = 'reading list' WHERE id = ?", FIRST_PANEL_ID),
+        expected: kept('keptRenamed'),
+      },
+      {
+        situation: 'something filed on its Panel 1',
+        arrange: (sql) => {
+          const itemId = nextId();
+          sql.exec(
+            `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, created_at, updated_at)
+             VALUES (?, ?, ?, 'internal', 'Ring the plumber', 'to_process', ?, ?)`,
+            itemId,
+            ACCOUNT_NAME,
+            WORKSPACE_ID,
+            AT,
+            AT,
+          );
+          sql.exec('INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, ?, ?, 0, ?)', ACCOUNT_NAME, FIRST_PANEL_ID, itemId, AT);
+        },
+        expected: kept('keptFiledOn'),
+      },
+    ];
+
+    it.each(situations)('$situation', async ({ arrange, expected }) => {
+      await usedBefore(arrange, FIRST_PANEL_GONE);
+      const logged = vi.spyOn(console, 'info');
+
+      await openTheAccount();
+
+      expect({ panelOneDeleted: await panelOneDeleted(), logged: loggedBy(logged, FIRST_PANEL_GONE) }).toEqual({
+        panelOneDeleted: expected.panelOneDeleted,
+        logged: [{ change: FIRST_PANEL_GONE, ...expected.logged }],
+      });
+    });
+
+    it('considers only Workspace 1’s Panel 1, never one a second Workspace arrived with', async () => {
+      await usedBefore((sql) => {
+        sql.exec(
+          `INSERT INTO workspaces (id, tenant_id, name, folded_name, color, position, created_at)
+           VALUES ('ws-2', ?, 'Personal', 'personal', '#c06a45', 1, ?)`,
+          ACCOUNT_NAME,
+          AT,
+        );
+        sql.exec(
+          `INSERT INTO dashboards (id, tenant_id, workspace_id, name, folded_name, created_at)
+           VALUES ('ws-2-dashboard-1', ?, 'ws-2', 'Dashboard 1', 'dashboard 1', ?)`,
+          ACCOUNT_NAME,
+          AT,
+        );
+        sql.exec(
+          `INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, created_at)
+           VALUES ('ws-2-panel-1', ?, 'ws-2-dashboard-1', 'Panel 1', 'panel 1', ?)`,
+          ACCOUNT_NAME,
+          AT,
+        );
+      }, FIRST_PANEL_GONE);
+
+      await openTheAccount();
+
+      const live = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec<{ id: string }>("SELECT id FROM panels WHERE name = 'Panel 1' AND deleted_at IS NULL").toArray().map((one) => one.id),
+      );
+      expect(live).toEqual(['ws-2-panel-1']);
+    });
+
+    it('logs nothing for an account whose Panel 1 is already gone', async () => {
+      await usedBefore((sql) => sql.exec('UPDATE panels SET deleted_at = ? WHERE id = ?', AT, FIRST_PANEL_ID), FIRST_PANEL_GONE);
+      const logged = vi.spyOn(console, 'info');
+
+      await openTheAccount();
+
+      expect(loggedBy(logged, FIRST_PANEL_GONE)).toEqual([]);
+    });
+  });
+
+  describe('Panel 1 leaves once, whatever stops the open that takes it', () => {
+    it('takes nothing when the open fails, then takes it once on the next open, and never again', async () => {
+      await usedBefore(
+        (sql) => sql.exec("CREATE TRIGGER refuse_panels BEFORE UPDATE ON panels BEGIN SELECT RAISE(ABORT, 'refused'); END"),
+        FIRST_PANEL_GONE,
+      );
+
+      const failed = await asUser('http://cockpit.test/v1/workspaces');
+
+      expect(failed.status).toBe(500);
+      expect(await panelOneDeleted()).toBe(false);
+      expect(await timesApplied(FIRST_PANEL_GONE)).toBe(0);
+      await inStoreAsItIs(ACCOUNT_NAME, (sql) => sql.exec('DROP TRIGGER refuse_panels'));
+      await abortAllDurableObjects();
+
+      await openTheAccount();
+      const deletedAt = await panelOneDeletedAt();
+      await abortAllDurableObjects();
+      const logged = vi.spyOn(console, 'info');
+      await openTheAccount();
+
+      expect(deletedAt).not.toBeNull();
+      expect(await panelOneDeletedAt()).toBe(deletedAt);
+      expect(await timesApplied(FIRST_PANEL_GONE)).toBe(1);
+      expect(loggedBy(logged, FIRST_PANEL_GONE)).toEqual([]);
+    });
+
+    it('refuses a filing onto Panel 1 sent as an unused account’s first action, from a tab that still draws it', async () => {
+      const itemId = nextId();
+      await usedBefore(
+        (sql) =>
+          sql.exec(
+            `INSERT INTO items (id, tenant_id, workspace_id, source, title, status, created_at, updated_at)
+             VALUES (?, ?, ?, 'internal', 'Ring the plumber', 'to_process', ?, ?)`,
+            itemId,
+            ACCOUNT_NAME,
+            WORKSPACE_ID,
+            AT,
+            AT,
+          ),
+        FIRST_PANEL_GONE,
+      );
+
+      const filed = await asUser('http://cockpit.test/v1/commands/add_item_to_panel', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: nextId(), issuedAt: AT, workspaceId: WORKSPACE_ID, itemId, panelId: FIRST_PANEL_ID, order: [itemId] }),
+      });
+
+      expect(filed.status).toBe(404);
+      expect(await panelOneDeleted()).toBe(true);
+      const filings = await inStoreAsItIs(ACCOUNT_NAME, (sql) =>
+        sql.exec<{ n: number }>('SELECT count(*) AS n FROM panel_items WHERE item_id = ? OR panel_id = ?', itemId, FIRST_PANEL_ID).one().n,
+      );
+      expect(filings).toBe(0);
     });
   });
 

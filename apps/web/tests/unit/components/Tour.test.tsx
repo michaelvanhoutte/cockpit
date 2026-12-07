@@ -213,7 +213,7 @@ describe('Onboarding', () => {
       expect(screen.getByRole('region', { name: 'Welcome to Cockpit' })).toBeVisible();
     });
 
-    it('closes Capture once it has the note, so the reading is what is on screen', () => {
+    it('closes Capture once it has the note, so the reading is what is on screen', async () => {
       leftAt('capture', { basePanels: ['p1'] });
       held.data = workspace([], { items: [{ id: 'note-1', source: 'internal' }] });
       const escapes = vi.fn();
@@ -221,8 +221,10 @@ describe('Onboarding', () => {
       window.addEventListener('keydown', count);
       try {
         render(<Tour workspaceId="ws" account={ACCOUNT} guest={false} openConnections={() => {}} />);
+        // Not inside the render that noticed the note, whose own commit may be putting Capture's Escape back up.
+        expect(escapes).not.toHaveBeenCalled();
 
-        expect(escapes).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(escapes).toHaveBeenCalledTimes(1));
       } finally {
         window.removeEventListener('keydown', count);
       }

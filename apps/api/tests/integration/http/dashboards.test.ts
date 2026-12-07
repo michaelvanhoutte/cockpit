@@ -581,19 +581,25 @@ describe('Dashboards', () => {
    * such dashboard at a time.
    */
   describe('every dashboard arrives with a panel, so there is somewhere to file into', () => {
-    it('gives the dashboard an account starts with one, named Panel 1', async () => {
-      // What else an account starts with, or no longer does, is
-      // tests/integration/accounts/getting-started.test.ts's.
-      expect(await panelsOn(WORKSPACE_ID, await theDashboardOf(WORKSPACE_ID))).toContain('Panel 1');
-    });
+    /**
+     * A new account's own Dashboard starts with none, and the tour has the
+     * person make the first ("Getting started: a new account opens on an empty
+     * Panel 1 it did not make…", issue 2206; what an account starts with is
+     * tests/integration/accounts/getting-started.test.ts's). These two are the
+     * line that must not move with it: everything made afterwards still arrives
+     * with Panel 1, on an account that holds no Panel at all.
+     */
+    it('gives the dashboard of a workspace made afterwards one, on an account that has no Panel', async () => {
+      expect(await panelsOn(WORKSPACE_ID, await theDashboardOf(WORKSPACE_ID))).toEqual([]);
 
-    it('gives the dashboard of a workspace made afterwards one too', async () => {
       const workspaceId = await makeWorkspace(aName());
 
       expect(await panelsOn(workspaceId, await theDashboardOf(workspaceId))).toEqual(['Panel 1']);
     });
 
-    it('gives a dashboard added to a workspace one', async () => {
+    it('gives a dashboard added to a workspace one, on an account that has no Panel', async () => {
+      expect(await panelsOn(WORKSPACE_ID, await theDashboardOf(WORKSPACE_ID))).toEqual([]);
+
       const dashboardId = await aDashboardIn(WORKSPACE_ID);
 
       expect(await panelsOn(WORKSPACE_ID, dashboardId)).toEqual(['Panel 1']);

@@ -134,7 +134,12 @@ export const PHONE: PhoneStep[] = [
     title: 'Clear it',
     icon: '👉',
     body: () => 'Everything waits in the Inbox until you decide what it is, your mail included.',
-    action: () => 'Swipe the row right to put it somewhere, or left if it’s not for you.',
+    // A new account has no Panel to put it on ("Getting started: a new account opens on an empty Panel 1 it did not make…",
+    // issue 2206), and a swipe right would open a File window with nothing in it.
+    action: ({ snap }) =>
+      snap?.panels.some((panel) => panel.kind === 'items')
+        ? 'Swipe the row right to put it somewhere, or left if it’s not for you.'
+        : 'Swipe the row left if it’s not for you. Swiping right puts it on a Panel, once you have one.',
     // Left the Inbox either way: dismissed, or filed.
     done: ({ ctx, snap }) => ctx.newItemId !== null && snap !== undefined && !inbox(snap).some((item) => item.id === ctx.newItemId),
   },
