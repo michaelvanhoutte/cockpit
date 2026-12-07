@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import {
   DUE_IN_DAYS_MAX,
   DUE_IN_DAYS_MIN,
+  NAME_MAX_LENGTH,
   ownAliasSchema,
   uuidv7,
   type RegisteredConnector,
@@ -72,6 +73,8 @@ interface Asked {
   asksOwnAlias?: boolean | undefined;
   /** The alias a reconnected row holds, which the field starts at; empty on a first Connect. */
   startOwnAlias?: string | null | undefined;
+  /** Asked where this Workspace already holds a mailbox and a new one is being connected: whether it goes into a Workspace of its own (issue 2203). */
+  intoWorkspace?: { name: string; mailbox: string } | undefined;
 }
 
 /** What the person answered before Connect leaves: each part is present only where the connector asked it. */
@@ -82,6 +85,77 @@ export interface ConnectAnswer {
   dueInDays?: number | null;
   /** Your Cockpit alias, or `null` for none (issue 1760). */
   ownAlias?: string | null;
+  /** The name of a new Workspace to connect into, in place of this one (issue 2203). */
+  newWorkspace?: string;
+}
+
+/**
+ * Where a second mailbox goes, asked only where this Workspace already holds
+ * one. A Workspace is a whole context, so the line says when a separate one
+ * is worth it (issue 2203).
+ */
+function WhichWorkspace({
+  into,
+  value,
+  onChange,
+  name,
+  onName,
+  refused,
+}: {
+  into: { name: string; mailbox: string };
+  value: 'this' | 'new';
+  onChange: (value: 'this' | 'new') => void;
+  name: string;
+  onName: (name: string) => void;
+  refused: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className="pt-4">
+      <p className="text-sm">
+        {into.name} already has {into.mailbox}. Put this one beside it, or in a new Workspace?
+      </p>
+      <Segmented
+        label="Which Workspace"
+        name="connection-workspace"
+        options={[
+          { value: 'this', label: `Into ${into.name}` },
+          { value: 'new', label: 'A new Workspace' },
+        ]}
+        value={value}
+        onChange={(picked) => onChange(picked as 'this' | 'new')}
+        className="mt-1 flex-wrap"
+        describedBy={`${id}-why`}
+      />
+      <p id={`${id}-why`} className="pt-1.5 text-sm text-ink-faint">
+        Same job? Keep it in {into.name}: one list, sorted onto the same Panels. A new Workspace is a separate context
+        with its own mail, Dashboards and Panels, nothing shared, switched with the tabs at the top. Pick it when this
+        mail is a different life, like a second employer or a customer you work for as a contractor.
+      </p>
+      {value === 'new' && (
+        <div className="pt-3">
+          <label htmlFor={id} className="text-sm">
+            Name of the new Workspace
+          </label>
+          <input
+            id={id}
+            value={name}
+            maxLength={NAME_MAX_LENGTH}
+            onChange={(event) => onName(event.target.value)}
+            placeholder="Work, Personal, a customer…"
+            aria-invalid={refused}
+            aria-describedby={refused ? `${id}-refused` : undefined}
+            className="mt-1 block w-full min-w-0 rounded-md border border-shade/20 bg-field px-2 py-1 text-sm text-ink-strong focus:border-accent focus:outline-none"
+          />
+          {refused && (
+            <p id={`${id}-refused`} role="alert" className="pt-1 text-sm text-over-ink">
+              Give the new Workspace a name.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -137,12 +211,28 @@ function Question({ connector, onConnect }: { connector: Asked; onConnect: (answ
   const [filesByName, setFilesByName] = useState(connector.startFilesByName ?? false);
   const dueDate = useDueDate(connector.startDueInDays ?? null);
   const alias = useOwnAlias(connector.startOwnAlias ?? null);
+  const [where, setWhere] = useState<'this' | 'new'>('this');
+  const [newName, setNewName] = useState('');
+  const [nameRefused, setNameRefused] = useState(false);
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <Dialog.Title className="text-base font-semibold">Connect {connector.displayName}</Dialog.Title>
         <Dialog.Description className="sr-only">Choose before signing in.</Dialog.Description>
         {connector.text && <p className="pt-2 text-sm text-ink-faint">{connector.text}</p>}
+        {connector.intoWorkspace && (
+          <WhichWorkspace
+            into={connector.intoWorkspace}
+            value={where}
+            onChange={setWhere}
+            name={newName}
+            onName={(typed) => {
+              setNewName(typed);
+              setNameRefused(false);
+            }}
+            refused={nameRefused}
+          />
+        )}
         {choice && value !== undefined && (
           <ChoiceQuestion choice={choice} value={value} onChange={setValue} />
         )}
@@ -161,7 +251,13 @@ function Question({ connector, onConnect }: { connector: Asked; onConnect: (answ
             const dueInDays = pulled ? dueDate.answer() : null;
             const ownAlias = asksOwnAlias ? alias.answer() : null;
             if (dueInDays === 'refused' || ownAlias === 'refused') return;
+            const intoNew = connector.intoWorkspace !== undefined && where === 'new';
+            if (intoNew && newName.trim() === '') {
+              setNameRefused(true);
+              return;
+            }
             onConnect({
+              ...(intoNew ? { newWorkspace: newName.trim() } : {}),
               ...(choice && typeof value === 'string' ? { choice: value } : {}),
               ...(names ? { filesByName } : {}),
               ...(pulled ? { dueInDays } : {}),

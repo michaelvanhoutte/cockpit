@@ -501,7 +501,7 @@
     {
       "key": "Connector management",
       "label": "Connector management",
-      "browserWalks": 11,
+      "browserWalks": 12,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/api/src/connectors/credential-crypto.ts",
