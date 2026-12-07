@@ -31,7 +31,8 @@ import type { Day } from './filters.js';
  * | 5 | *Tomorrow* into *This week* |
  * | 4 | *Overdue* into *Today*, which is then named *Overdue and today* |
  *
- * A folded column takes the days of both. Under four the board is drawn one
+ * A folded column takes the days of both. At a weekend there is no *This week*, so Tomorrow stays and the fold after it
+ * runs; *Later* then starts after the days still drawn (Tuesday on a Sunday). Under four the board is drawn one
  * column at a time and the caller asks for every column (`fit` left at its
  * default). Worked out from the width each time, stored nowhere.
  */
@@ -116,30 +117,23 @@ export function dueColumns<T extends { dueDate: string | null }>(rows: readonly 
     .map((key): DueColumn<T> => ({ key, name: NAMES[key], days: spans[key], ...(key === 'later' && { from: daysAfter(sunday, 8) }), cards: [] }));
   // Where a folded column's cards go instead.
   const into: Partial<Record<DueColumnKey, DueColumnKey>> = {};
-  const has = (key: DueColumnKey) => columns.some((column) => column.key === key);
   const edit = (key: DueColumnKey, change: Partial<DueColumn<T>>) => {
     columns = columns.map((column) => (column.key === key ? { ...column, ...change } : column));
   };
   const folds: (() => void)[] = [
-    // Next week into Later, which then takes any day after this week.
+    // Next week into Later, which then takes any day after this week; on a Sunday Tomorrow (Monday) is still drawn, so from Tuesday.
     () => {
       columns = columns.filter((column) => column.key !== 'next');
       into.next = 'later';
-      edit('later', { from: daysAfter(sunday, 1) });
+      edit('later', { from: daysAfter(tomorrow > sunday ? tomorrow : sunday, 1) });
     },
-    // Tomorrow into This week, or on a Sunday (no week left) into the column that holds Monday.
+    // Tomorrow into This week. At a weekend there is no This week to fold into, so nothing is folded and the next fold runs.
     () => {
-      if (tomorrow <= sunday) {
-        columns = columns.flatMap((column) =>
-          column.key === 'tomorrow' ? [{ ...column, key: 'week' as const, name: NAMES.week, days: daysFrom(tomorrow, sunday) }] : column.key === 'week' ? [] : [column],
-        );
-        into.tomorrow = 'week';
-      } else {
-        const heir = has('next') ? 'next' : 'later';
-        columns = columns.filter((column) => column.key !== 'tomorrow');
-        into.tomorrow = heir;
-        if (heir === 'next') edit('next', { days: [tomorrow, ...spans.next] });
-      }
+      if (!columns.some((column) => column.key === 'week')) return;
+      columns = columns.flatMap((column) =>
+        column.key === 'tomorrow' ? [{ ...column, key: 'week' as const, name: NAMES.week, days: daysFrom(tomorrow, sunday) }] : column.key === 'week' ? [] : [column],
+      );
+      into.tomorrow = 'week';
     },
     // Overdue into Today.
     () => {

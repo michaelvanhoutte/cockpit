@@ -174,12 +174,22 @@ describe('Panels', () => {
     });
 
     it.each([
-      { situation: 'on a Saturday, tomorrow’s Sunday joins This week', today: '2026-12-12', drawn: ['Overdue and today', 'This week', 'Later', 'No date'], holder: 'This week' },
-      { situation: 'on a Sunday, tomorrow’s Monday joins Later', today: '2026-12-13', drawn: ['Overdue', 'Today', 'Later', 'No date'], holder: 'Later' },
-    ])('room for four $situation', ({ today, drawn, holder }) => {
+      { situation: 'on a Saturday', today: '2026-12-12', drawn: ['Overdue and today', 'Tomorrow', 'Later', 'No date'] },
+      { situation: 'on a Sunday', today: '2026-12-13', drawn: ['Overdue and today', 'Tomorrow', 'Later', 'No date'] },
+    ])('room for four $situation folds only what has a neighbour: Tomorrow stays, holding its own day', ({ today, drawn }) => {
       const folded = dueColumns([task('tomorrow', daysAfterOf(today))], today, 4);
       expect(folded.map((column) => column.name)).toEqual(drawn);
-      expect(folded.find((column) => column.name === holder)!.cards.map((card) => card.id)).toEqual(['tomorrow']);
+      expect(folded.find((column) => column.name === 'Tomorrow')!.cards.map((card) => card.id)).toEqual(['tomorrow']);
+    });
+
+    it.each([
+      { situation: 'a Saturday', today: '2026-12-12', from: '2026-12-14' },
+      { situation: 'a Sunday, when Monday is Tomorrow', today: '2026-12-13', from: '2026-12-15' },
+    ])('room for five on $situation: Later starts the day after the days already drawn', ({ today, from }) => {
+      const five = dueColumns([], today, 5);
+      expect(five.map((column) => column.name)).toEqual(['Overdue', 'Today', 'Tomorrow', 'Later', 'No date']);
+      expect(five.find((column) => column.name === 'Later')!.from).toBe(from);
+      expect(five.find((column) => column.name === 'Tomorrow')!.days).toEqual([daysAfterOf(today)]);
     });
 
     it('folds nothing that need not be: a weekend that draws six columns holds six', () => {
