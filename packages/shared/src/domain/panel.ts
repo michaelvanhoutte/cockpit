@@ -721,7 +721,7 @@ export const panelSchema = z.object({
    */
   stageListId: z.string().nullable().catch(null).meta(described(['string', 'null'])).optional(),
   /**
-   * Whether the Panel is drawn as a list or a board, a column per stage ("Board
+   * Whether the Panel is drawn as a list, a board with a column per stage or a board with a column per due date ("Board
    * view: a Panel can only be a list", issue 1896); null is the list every
    * Panel was. Permissive like `columns`: a copy from before this existed, or
    * a value this release has never heard of, reads as the list.

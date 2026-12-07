@@ -153,7 +153,7 @@ export interface PanelCardProps {
    */
   onFilter: (openedFrom: HTMLElement | null) => void;
   /**
-   * Asked to draw this Panel as a list or a board, saved on the Panel ("Board
+   * Asked to draw this Panel as a list, a board by step or a board by due date, saved on the Panel ("Board
    * view: a Panel can only be a list", issue 1896).
    */
   onView?: (view: PanelView) => void;
@@ -279,7 +279,7 @@ export function PanelCard({
   /** Which of the three it is drawn as; the other two are what the header's control and the menu offer. */
   const drawnAs: PanelView = byDue ? 'due' : board ? 'board' : 'list';
   const switchesView = holdsRows && onView !== undefined;
-  // Switched between list and board by a press in this tab, keyboard focus moves from the switch to the last picked Item
+  // Switched between list, board and board by due date by a press in this tab, keyboard focus moves from the switch to the last picked Item
   // in this Panel, where the Panel draws it. Not on the stored view changing, which another tab or device can do while
   // someone is typing here.
   const stopFocusing = useRef<(() => void) | null>(null);
@@ -746,7 +746,7 @@ export function PanelCard({
                     device ("Board view: a Panel can only be a list", issue 1896): beside the +, positioned the same way for
                     the same reason, and gone where the count goes. Its keys are
                     kept off the header, whose Enter and Space open the menu; the
-                    menu's *Show as board* is the way in where it is hidden. */}
+                    menu's *Show as board* and *Show as board by due date* are the way in where it is hidden. */}
                 {switchesView && (
                   <div
                     role="group"

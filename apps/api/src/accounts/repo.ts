@@ -380,7 +380,7 @@ const panelColumns = {
   colour: panels.colour,
   // The stage list its board draws, or null for none.
   stageListId: panels.stageListId,
-  // Whether it is drawn as a list or a board, or null for a list.
+  // Whether it is drawn as a list, a board by step or a board by due date, or null for a list.
   view: panels.view,
   // Where New section goes in an Item's description, or null for the bottom.
   newSectionsAt: panels.newSectionsAt,

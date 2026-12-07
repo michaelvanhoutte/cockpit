@@ -93,7 +93,10 @@ export default function DueBoard({
 
   /** Read at each draw, so a card changes column at the next redraw after midnight. */
   const today = dayOf(new Date());
-  const columns = dueColumns(rows, today);
+  // A child filed on the Panel and also put inside a parent that is a card here is drawn in that card only, as in the board by step.
+  const parents = new Set(rows.map((row) => row.id));
+  const inside = new Set((data?.children ?? []).filter((row) => parents.has(row.parentId) && row.parentId !== row.childId).map((row) => row.childId));
+  const columns = dueColumns(rows.filter((row) => !inside.has(row.id)), today);
   const needs = columns.length * DUE_COLUMN_MIN_WIDTH + (columns.length - 1) * GAP + 2 * PADDING;
   const onAPhone = useScreenWidth() < ROOM_FOR_THE_INBOX_PX;
   /** One column at a time: on a phone whatever the Panel's width, and at a desk where the columns do not fit. */

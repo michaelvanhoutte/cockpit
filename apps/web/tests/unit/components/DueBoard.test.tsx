@@ -221,6 +221,16 @@ describe('Panels', () => {
       expect(within(cardOf('Plan the move')).getByText('Book the van')).toBeTruthy();
       expect(within(column('This week')).getAllByText(/Plan the move|Book the van/)).toHaveLength(2);
     });
+
+    it('draws a child filed on the Panel inside its parent’s card only, never also as a card of its own', async () => {
+      const parent = anItem('parent', 'Plan the move', { dueDate: '2026-12-09', childrenCount: 1, childrenDone: 0 });
+      const kid = anItem('kid', 'Book the van', { dueDate: '2026-12-07' });
+      await showBoard({ rows: [parent, kid], children: [{ parentId: 'parent', childId: 'kid', position: 0 }] });
+
+      expect(within(column('Today')).queryByText('Book the van')).toBeNull();
+      await userEvent.click(await screen.findByRole('button', { name: 'Unfold Plan the move' }));
+      expect(screen.getAllByText('Book the van')).toHaveLength(1);
+    });
   });
 
   describe('a card is the list’s row without the due-date pill', () => {
