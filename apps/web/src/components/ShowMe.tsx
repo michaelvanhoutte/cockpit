@@ -2,22 +2,19 @@ import { Suspense, lazy, useState } from 'react';
 
 /**
  * *Show me*, in each `+` window that makes a Workspace, a Dashboard or a Panel:
- * a button that opens a framed example Cockpit (`ShowMeExample.tsx`) saying when
- * each level is worth having. The window steps aside while it is open, keeping
- * what was typed, and comes back as it was.
+ * a button that opens a window with a still drawing of how Cockpit is organised
+ * (`ShowMeConcept.tsx`), lit on the level being added. The `+` window steps aside
+ * while it is open, keeping what was typed, and comes back as it was.
  *
- * The example is drawn by the real Inbox and Panels, so it is a chunk of its own:
- * nothing on first paint needs it.
+ * Nothing on first paint needs the drawing, so it is a chunk of its own.
  */
-const ShowMeExample = lazy(() => import('./ShowMeExample'));
+const ShowMeConcept = lazy(() => import('./ShowMeConcept'));
 
 export type Level = 'workspace' | 'dashboard' | 'panel';
 
-export const SINGULAR: Record<Level, string> = { workspace: 'Workspace', dashboard: 'Dashboard', panel: 'Panel' };
-
 /**
- * The *Show me* button and the example it opens. `making` is what the window
- * adds, and none where it offers no example (a Section, a rename).
+ * The *Show me* button and the window it opens. `making` is what the window
+ * adds, and none where it offers no drawing (a Section, a rename).
  */
 export function useShowMe(making: Level | undefined) {
   const [showing, setShowing] = useState(false);
@@ -34,16 +31,16 @@ export function useShowMe(making: Level | undefined) {
         </svg>
       </span>
       <span className="min-w-0">
-        <span className="block text-sm font-semibold text-accent-deep">Show me what a {SINGULAR[making]} is</span>
-        <span className="block text-xs text-ink-soft">An example Cockpit you can click through</span>
+        <span className="block text-sm font-semibold text-accent-deep">Show me how Cockpit is organised</span>
+        <span className="block text-xs text-ink-soft">Workspaces, Dashboards and Panels in one picture</span>
       </span>
     </button>
   ) : null;
-  const example =
+  const drawing =
     making && showing ? (
       <Suspense fallback={null}>
-        <ShowMeExample making={making} onDone={() => setShowing(false)} />
+        <ShowMeConcept making={making} onDone={() => setShowing(false)} />
       </Suspense>
     ) : null;
-  return { showing, button, example };
+  return { showing, button, drawing };
 }

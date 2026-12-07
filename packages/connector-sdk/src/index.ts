@@ -124,8 +124,11 @@ export interface ConnectorManifest {
    * stored tick box says, in every choice it offers ("Connecting mail: a Gmail
    * connection following labels brings in labels that name a Panel", issue
    * 2209). Absent: only while the box is ticked.
+   *
+   * `help` is one faint line the connection card says under its chips, for a
+   * source whose names must be set in the source itself (issue 2211). Absent: no line.
    */
-  names?: { noun: string; example: string; byDashboard?: boolean; filesAlways?: boolean };
+  names?: { noun: string; example: string; byDashboard?: boolean; filesAlways?: boolean; help?: string };
   /**
    * Whether connecting and *Change…* ask for your Cockpit alias on the mailbox
    * ("Outlook capture: a mail you Cc to your Cockpit alias arrives To do…",
@@ -176,6 +179,40 @@ export interface ConnectionChoice {
   }[];
   /** One faint line under the options, saying what they leave out (*Importance and other categories don't bring mail in.*); absent: no line. */
   note?: string;
+  /**
+   * For a connector whose two options are a mark and the names that sort mail
+   * ("Connecting mail: Connect asks the mark in words a newcomer can't follow",
+   * issue 2211): the window draws them as two pictured cards instead of a row
+   * of buttons, and the connection card names the option held in the same
+   * words. Each `value` is one of `options`. The app reads this and names no
+   * source. Absent: the options are drawn as buttons.
+   */
+  modes?: {
+    /** Mail the person marks (a star, a flag); the card picked to start. */
+    mark: {
+      value: string;
+      /** The mark as the source says it (*star*, *flag*). */
+      word: string;
+      /** A marked mail, said after *not* (*starred*, *flagged*). */
+      marked: string;
+      /** How the window draws the mark. */
+      drawn: 'star' | 'flag';
+      /** The card's title and the connection card's chip (*Mail you star*). */
+      title: string;
+      /** The line under the title (*If you use labels to sort your mail*). */
+      fits: string;
+    };
+    /** Mail carrying a name that names a Panel. */
+    name: {
+      value: string;
+      /** What the source calls the name (*label*, *category*). */
+      word: string;
+      /** How the window draws the name: a grey chip or a coloured tag. */
+      drawn: 'chip' | 'tag';
+      title: string;
+      fits: string;
+    };
+  };
 }
 
 /**

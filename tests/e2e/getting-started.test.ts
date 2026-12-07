@@ -103,7 +103,10 @@ test.describe('Onboarding', () => {
       await press(page.getByRole('button', { name: 'Connect Gmail or Outlook' }), isMobile);
       const settings = page.getByRole('dialog', { name: 'Settings' });
       await press(settings.getByRole('button', { name: 'Connect Gmail' }), isMobile);
-      await press(page.getByRole('dialog', { name: 'Connect Gmail' }).getByRole('button', { name: 'Connect' }), isMobile);
+      // The star is the card picked to start, and the stand-in mailbox holds no starred mail; the second card brings in what it has labelled Cockpit.
+      const asked = page.getByRole('dialog', { name: 'Connect Gmail' });
+      await press(asked.getByText("Mail you label with a panel's name"), isMobile);
+      await press(asked.getByRole('button', { name: 'Connect' }), isMobile);
       await page.getByPlaceholder('somebody@example.com').fill(address);
       await page.getByPlaceholder('Their name at Google').fill(name);
       await press(page.getByRole('button', { name: 'Continue' }), isMobile);
@@ -186,43 +189,45 @@ test.describe('Onboarding', () => {
     }
   });
 
-  test.describe('Show me in a + window opens an example Cockpit that is clicked through, and the naming carries on after it', () => {
-    test('shows Work and the podcast, then returns to the Dashboard being named with its name still typed', async ({ page, isMobile }) => {
-      // Its own Workspace, so the Dashboard it adds is not left in a seeded one for whatever runs next.
+  test.describe('Show me in a + window opens a drawing of how Cockpit is organised that is clicked, and the naming carries on after it', () => {
+    test('lights Workspaces on a click, then returns to the Panel being named with its name still typed', async ({ page, isMobile }) => {
+      // Its own Workspace, so the Panel it adds is not left in a seeded one for whatever runs next.
       const workspace = uniqueTitle('Bookkeeping');
       await openFirstWorkspace(page, isMobile);
       await makeWorkspace(page, workspace, isMobile);
       await switchTo(page, workspace, isMobile);
-
-      const name = uniqueTitle('Allotment');
+      const dashboard = uniqueTitle('Allotment');
       await press(page.getByRole('button', { name: 'Add a dashboard' }), isMobile);
-      await page.getByLabel('Name of the new dashboard').fill(name);
-      await press(page.getByRole('button', { name: /Show me what a Dashboard is/ }), isMobile);
-
-      // The window steps aside and the example opens over the screen, marked as one, on the real Inbox and Panels.
-      const example = page.getByRole('dialog', { name: 'What a Dashboard is' });
-      await expect(example).toBeVisible();
-      await expect(example.getByText('Example', { exact: true })).toBeVisible();
-      await expect(page.getByLabel('Name of the new dashboard')).toBeHidden();
-
-      // Workspaces: Work changes everything below its tab. A phone has no Inbox column beside the Panels.
-      await press(example.getByRole('button', { name: 'Work', exact: true }), isMobile);
-      await expect(example.getByText('Waiting on others')).toBeVisible();
-      if (!isMobile) await expect(example.getByText('Steering committee moved to Thursday')).toBeVisible();
-
-      // Dashboards, then Panels: the podcast's Panels, with the episode with Sarah filed in two of them.
-      await press(example.getByRole('button', { name: 'Next', exact: true }), isMobile);
-      await press(example.getByRole('button', { name: 'Podcast', exact: true }), isMobile);
-      await expect(example.getByText('Guests', { exact: true })).toBeVisible();
-      await press(example.getByRole('button', { name: 'Next', exact: true }), isMobile);
-      await expect(example.getByText('Episode 12 with Sarah, at the old station')).toHaveCount(2);
-
-      // Back to the window, the name as it was, and adding still makes the Dashboard.
-      await press(example.getByRole('button', { name: 'Back to naming' }), isMobile);
-      await expect(example).toBeHidden();
-      await expect(page.getByLabel('Name of the new dashboard')).toHaveValue(name);
+      await page.getByLabel('Name of the new dashboard').fill(dashboard);
       await page.getByLabel('Name of the new dashboard').press('Enter');
-      await expect(dashboardTab(page, name)).toBeVisible();
+      await expect(dashboardTab(page, dashboard)).toBeVisible();
+
+      const name = uniqueTitle('Beds');
+      await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
+      await page.getByLabel('Name of the new panel').fill(name);
+      await press(page.getByRole('button', { name: /Show me how Cockpit is organised/ }), isMobile);
+
+      // The window steps aside and the drawing opens over the screen, lit on what is being added.
+      const drawing = page.getByRole('dialog', { name: 'How Cockpit is organised' });
+      await expect(drawing).toBeVisible();
+      await expect(page.getByLabel('Name of the new panel')).toBeHidden();
+      const says = drawing.locator('[data-concept-says]');
+      await expect(says).toContainText('Panels are');
+      const height = (await says.boundingBox())!.height;
+
+      // A click on a level lights it and swaps the sentence, and the box does not change height.
+      await press(drawing.getByRole('button', { name: 'Workspace: Work' }), isMobile);
+      await expect(says).toContainText('Workspaces are');
+      await expect(drawing.getByRole('button', { name: 'Workspace: Private' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(drawing.getByRole('button', { name: 'Panel: Guests' })).toHaveAttribute('aria-pressed', 'false');
+      expect((await says.boundingBox())!.height).toBe(height);
+
+      // Back to the window, the name as it was, and adding still makes the Panel.
+      await press(drawing.getByRole('button', { name: 'Back to naming' }), isMobile);
+      await expect(drawing).toBeHidden();
+      await expect(page.getByLabel('Name of the new panel')).toHaveValue(name);
+      await page.getByLabel('Name of the new panel').press('Enter');
+      await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
     });
   });
 

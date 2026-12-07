@@ -62,11 +62,35 @@ export function createGmailConnector(config: GmailConnectorConfig): Connector {
           { value: 'label', label: 'Labelled Cockpit', listed: 'labelled Cockpit' },
           { value: 'star', label: 'Starred (flagged in Outlook)', listed: 'starred' },
         ],
+        // The two cards Connect draws (issue 2211): the star first, and the label that names a Panel.
+        modes: {
+          mark: {
+            value: 'star',
+            word: 'star',
+            marked: 'starred',
+            drawn: 'star',
+            title: 'Mail you star',
+            fits: 'If you use labels to sort your mail',
+          },
+          name: {
+            value: 'label',
+            word: 'label',
+            drawn: 'chip',
+            title: "Mail you label with a panel's name",
+            fits: 'If you use labels as to-do lists',
+          },
+        },
       },
       // A conversation's labels, but Gmail's own and the one followed, are its
       // Item's names (issue 1148). A label may name a Panel by its Dashboard
       // too, `Cubico-Tasks` or nested `Cubico/Tasks`.
-      names: { noun: 'label', example: 'a conversation labelled', byDashboard: true, filesAlways: true },
+      names: {
+        noun: 'label',
+        example: 'a conversation labelled',
+        byDashboard: true,
+        filesAlways: true,
+        help: "Label it in Gmail itself; Outlook can't label Gmail mail.",
+      },
       // Email… makes a draft whose conversation a check then reads turns for,
       // which only a connection following the star does (issue 1708).
       startsConversations: { underChoices: ['star'] },

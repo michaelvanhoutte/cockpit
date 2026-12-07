@@ -47,7 +47,7 @@ describe('Connector management', () => {
     });
 
     it('offers the follow-up flag to start, and the category Cockpit as the other choice, with the line saying importance does not count', () => {
-      expect(connector.manifest.choice).toEqual({
+      expect(connector.manifest.choice).toMatchObject({
         question: 'Bring in messages',
         options: [
           { value: 'flag', label: 'Flagged for follow-up', listed: 'flagged' },

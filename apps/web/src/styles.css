@@ -97,6 +97,10 @@
   --color-accent-soft: #b5abfc;
   --color-accent-tint: #e7e5fe;
   --color-due: #c98a4b;
+  /* The mail apps' own marks, drawn in the Connect cards as each app draws them: Gmail's star, Outlook's flag and tag. */
+  --color-mail-star: #f4b400;
+  --color-mail-flag: #d13438;
+  --color-mail-tag: #0f6cbd;
   /*
    * The rest of a deadline pill's amber (`deadlineOf`, dueDate.ts): the soft
    * fill within two days, and the two inks that read on it - dark brown on the

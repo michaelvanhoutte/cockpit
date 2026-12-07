@@ -552,6 +552,16 @@ describe('Connector management', () => {
     it('files by name whatever the old tick box says: the connector declares it', () => {
       expect(new GraphWorld().connector().manifest.names).toMatchObject({ filesAlways: true });
     });
+
+    it('says its two modes for Connect to draw as cards, each one of its options (issue 2211)', () => {
+      const { choice } = new GraphWorld().connector().manifest;
+      expect(choice?.modes).toMatchObject({
+        mark: { value: 'flag', title: 'Mail you flag', drawn: 'flag' },
+        name: { value: 'category', title: "Mail you categorise with a panel's name", drawn: 'tag' },
+      });
+      const values = choice!.options.map((option) => option.value);
+      expect(values).toEqual(expect.arrayContaining([choice!.modes!.mark.value, choice!.modes!.name.value]));
+    });
   });
 
   describe('a run lists at most its budget and says there is more', () => {

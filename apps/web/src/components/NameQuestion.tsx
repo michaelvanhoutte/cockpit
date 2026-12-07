@@ -36,7 +36,7 @@ import { useShowMe, type Level } from './ShowMe';
  * while the change is in flight, or the refusal would have nowhere to appear.
  *
  * **The ones that make a Workspace, a Dashboard or a Panel also offer *Show me*,**
- * an example Cockpit that shows what the level is for (`ShowMe.tsx`). The window
+ * a drawing of how Cockpit is organised, lit on the level being made (`ShowMe.tsx`). The window
  * steps aside while it is open and comes back as it was, the name still typed,
  * because the person is deciding what to call the thing and has not finished.
  *
@@ -70,8 +70,8 @@ export function NameQuestion({
    */
   explains?: string;
   /**
-   * Which level this makes, for the three questions that offer *Show me what a
-   * … is* under `explains`. Left off, no example is offered.
+   * Which level this makes, for the three questions that offer *Show me how
+   * Cockpit is organised* under `explains`. Left off, no drawing is offered.
    */
   showMe?: Level;
   /**
@@ -104,12 +104,12 @@ export function NameQuestion({
 }) {
   /** One reading of "was this given something to say", for both uses below. */
   const describes = Boolean(explains);
-  const example = useShowMe(level);
+  const showMe = useShowMe(level);
 
   return (
     <>
-      {example.example}
-      <Dialog.Root open={open && !example.showing} onOpenChange={(nowOpen) => !nowOpen && !busy && onCancel()}>
+      {showMe.drawing}
+      <Dialog.Root open={open && !showMe.showing} onOpenChange={(nowOpen) => !nowOpen && !busy && onCancel()}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
           <Dialog.Content
@@ -123,8 +123,8 @@ export function NameQuestion({
             // missing-description warning back in the console.
             {...(describes ? {} : { 'aria-describedby': undefined })}
             onCloseAutoFocus={(event) => {
-              // It closed to make room for the example, whose Next button holds the focus; the control behind it must not take it.
-              if (example.showing) return event.preventDefault();
+              // It closed to make room for the drawing, whose Back to naming button holds the focus; the control behind it must not take it.
+              if (showMe.showing) return event.preventDefault();
               if (!returnFocusTo) return;
               event.preventDefault();
               returnFocusTo.focus();
@@ -142,7 +142,7 @@ export function NameQuestion({
                 {explains}
               </Dialog.Description>
             )}
-            {example.button}
+            {showMe.button}
 
             <form
               onSubmit={(event) => {

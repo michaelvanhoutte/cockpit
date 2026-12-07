@@ -7,9 +7,10 @@ import DueBoard from '../../../src/components/DueBoard';
 import { DragKeyLabel } from '../../../src/components/DragKeyLabel';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { UndoWhatJustHappened } from '../../../src/undo';
-import { dashboardScope, endSelection } from '../../../src/selection';
+import { dashboardScope, endSelection, updateSelection } from '../../../src/selection';
 import { landItem, liftItem } from '../../../src/itemInTheAir';
 import { foldEveryParent } from '../../../src/unfoldedParents';
+import { loadNestingDrag } from '../../../src/components/useNestingDrop';
 
 /**
  * F1: "Panels: tasks can't be seen or planned by when they are due…" (issue
@@ -169,6 +170,8 @@ beforeEach(() => {
     removeEventListener: () => {},
   }));
   localStorage.clear();
+  // Days are worded in the device's region, which these walks fix: *Wed 9 Dec*.
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-BE']);
   // The board's own clock: Monday 7 December 2026, so which column a date is in is the same on every run.
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 11, 7, 9, 0, 0));
@@ -179,6 +182,7 @@ afterEach(() => {
   endSelection(dashboardScope('d'));
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -366,21 +370,309 @@ describe('Panels', () => {
       expect(names()).toEqual(['move_item_to_panel']);
     });
 
-    it('does nothing when a card of this board is let go on another column', async () => {
-      await showBoard({ rows: [TODAY, TOMORROW] });
-
-      await letGoOn('Tomorrow', 'today', TASKS.id);
-      await letGoOn('No date', 'today', TASKS.id, { shiftKey: true });
-
-      expect(sent()).toEqual([]);
-      expect(screen.queryByRole('alertdialog')).toBeNull();
-    });
-
     it('takes no row onto a Filter, which holds nothing of its own', async () => {
       await showBoard({ rows: [TODAY], inbox: [SLOOP], gathered: true });
 
       await letGoOn('Tomorrow', 'sloop', null);
 
+      expect(sent()).toEqual([]);
+    });
+  });
+  describe('a card let go on a column takes the day that column gives, with one Undo', () => {
+    /** One card of this board, or the picked ones with it, carried over a column or a tab and let go. Says whether the pointer took it. */
+    async function carry(grabbed: string, over: HTMLElement, { picked = [] as string[], letGo = true, x = 120, y = 90 } = {}) {
+      if (picked.length > 0) updateSelection(dashboardScope('d'), () => ({ picked: new Set(picked), reachingFrom: null }));
+      liftItem(grabbed, TASKS.id, picked.length > 1 ? { ids: picked, scope: dashboardScope('d') } : null);
+      const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: (type: string) => (type === ITEM_BEING_DRAGGED ? grabbed : ''), setData: vi.fn(), dropEffect: '' };
+      const hover = createEvent.dragOver(over, { dataTransfer });
+      fireEvent(over, hover);
+      if (letGo && hover.defaultPrevented) {
+        const drop = createEvent.drop(over, { dataTransfer });
+        for (const [key, value] of Object.entries({ clientX: x, clientY: y })) Object.defineProperty(drop, key, { value });
+        fireEvent(over, drop);
+      }
+      await act(async () => {});
+      return hover.defaultPrevented;
+    }
+    const due = () => sent().map(({ payload }) => [payload.itemId, payload.dueDate]);
+    const menu = () => screen.queryByRole('menu', { name: /^Due which day in/ });
+    const days = () => within(menu()!).queryAllByRole('menuitem').map((one) => one.textContent);
+
+    it.each([
+      { situation: 'Today', onto: 'Today', card: 'tomorrow', takes: [['tomorrow', '2026-12-07']] },
+      { situation: 'Tomorrow', onto: 'Tomorrow', card: 'today', takes: [['today', '2026-12-08']] },
+      { situation: 'No date', onto: 'No date', card: 'today', takes: [['today', null]] },
+    ])('sets what $situation gives, and sends nothing for the pointer going over it', async ({ onto, card, takes }) => {
+      await showBoard();
+
+      expect(await carry(card, column(onto), { letGo: false })).toBe(true);
+      expect(sent()).toEqual([]);
+      await carry(card, column(onto));
+
+      expect(names()).toEqual(['set_due_date']);
+      expect(due()).toEqual(takes);
+      expect(menu()).toBeNull();
+    });
+
+    it.each([
+      { situation: 'Overdue, which takes no drop', card: 'today', onto: 'Overdue' },
+      { situation: 'Today for a card due today, which would change nothing', card: 'today', onto: 'Today' },
+      { situation: 'No date for a card with no date', card: 'undated', onto: 'No date' },
+    ])('says no to $situation', async ({ card, onto }) => {
+      await showBoard();
+
+      expect(await carry(card, column(onto))).toBe(false);
+
+      expect(sent()).toEqual([]);
+      expect(menu()).toBeNull();
+    });
+
+    it('puts the old date back and the card in its old column with Undo', async () => {
+      await showBoard();
+      await carry('tomorrow', column('Today'));
+      expect(due()).toEqual([['tomorrow', '2026-12-07']]);
+      expect(screen.getByText(/“Send the report” due Mon 7 Dec/)).toBeTruthy();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+      await waitFor(() => expect(due()).toEqual([['tomorrow', '2026-12-07'], ['tomorrow', '2026-12-08']]));
+    });
+
+    it('says why a refused change did not move the card, and offers no Undo', async () => {
+      held.send.mockImplementation(() => Promise.reject(new Error('refused')));
+      await showBoard();
+
+      await carry('tomorrow', column('Today'));
+
+      expect(await screen.findByText(/“Send the report” not moved to Today\./)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+
+    it('takes a card let go on a tab, where the board is drawn one column at a time', async () => {
+      held.width = 600;
+      await showBoard();
+
+      expect(await carry('today', screen.getByRole('tab', { name: /^Overdue/ }))).toBe(false);
+      await carry('today', screen.getByRole('tab', { name: /^Tomorrow/ }));
+
+      expect(due()).toEqual([['today', '2026-12-08']]);
+    });
+
+    it('asks which day on a tab for a column that covers several, listing them at the pointer', async () => {
+      held.width = 600;
+      await showBoard();
+
+      await carry('today', screen.getByRole('tab', { name: /^This week/ }));
+
+      expect(days()).toEqual(['Wed 9 Dec', 'Thu 10 Dec', 'Fri 11 Dec', 'Sat 12 Dec', 'Sun 13 Dec']);
+      expect(sent()).toEqual([]);
+    });
+  });
+
+  describe('on a phone a due date is changed on the Item, since there is no drag', () => {
+    it('opens the Item from the card’s menu, which is where its date is changed', async () => {
+      screenOf(390);
+      await showBoard({ rows: [WEDNESDAY] });
+      expect(tabsShown().length).toBeGreaterThan(0);
+
+      await userEvent.click(screen.getByRole('tab', { name: /^This week/ }));
+      await userEvent.click(within(cardOf('Plan the offsite')).getByRole('button', { name: 'Item actions' }));
+
+      expect(await screen.findByRole('menuitem', { name: 'Open' })).toBeTruthy();
+    });
+  });
+
+  describe('a column covering several days asks which day, and nothing changes until one is picked', () => {
+    // Monday 7 December 2026; see the first describe for how a card is let go.
+    async function letGo(grabbed: string, onto: string) {
+      liftItem(grabbed, TASKS.id);
+      const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => grabbed, setData: vi.fn(), dropEffect: '' };
+      fireEvent(column(onto), createEvent.dragOver(column(onto), { dataTransfer }));
+      const drop = createEvent.drop(column(onto), { dataTransfer });
+      Object.defineProperty(drop, 'clientX', { value: 120 });
+      Object.defineProperty(drop, 'clientY', { value: 90 });
+      fireEvent(column(onto), drop);
+      await act(async () => {});
+    }
+    const menu = () => screen.queryByRole('menu', { name: /^Due which day in/ });
+    const days = () => within(menu()!).queryAllByRole('menuitem').map((one) => one.textContent);
+    const field = () => within(menu()!).getByLabelText('Due date') as HTMLInputElement;
+
+    it.each([
+      { situation: 'This week', onto: 'This week', offered: ['Wed 9 Dec', 'Thu 10 Dec', 'Fri 11 Dec', 'Sat 12 Dec', 'Sun 13 Dec'] },
+      { situation: 'Next week', onto: 'Next week', offered: ['Mon 14 Dec', 'Tue 15 Dec', 'Wed 16 Dec', 'Thu 17 Dec', 'Fri 18 Dec', 'Sat 19 Dec', 'Sun 20 Dec'] },
+    ])('offers $situation’s days one per line and sends nothing', async ({ onto, offered }) => {
+      await showBoard();
+
+      await letGo('today', onto);
+
+      expect(days()).toEqual(offered);
+      expect(sent()).toEqual([]);
+    });
+
+    it('offers Later a date field that takes no day before Monday 21 December', async () => {
+      await showBoard();
+
+      await letGo('today', 'Later');
+
+      expect(field().min).toBe('2026-12-21');
+      expect(sent()).toEqual([]);
+    });
+
+    it('asks a card already in This week too, since it can take another day', async () => {
+      await showBoard();
+
+      await letGo('wednesday', 'This week');
+
+      expect(menu()).not.toBeNull();
+    });
+
+    it('sets the day picked, and offers Undo for it', async () => {
+      await showBoard();
+      await letGo('today', 'This week');
+
+      await userEvent.click(within(menu()!).getByRole('menuitem', { name: 'Fri 11 Dec' }));
+
+      expect(sent().map(({ payload }) => [payload.itemId, payload.dueDate])).toEqual([['today', '2026-12-11']]);
+      expect(menu()).toBeNull();
+      expect(screen.getByText(/“Book the dentist” due Fri 11 Dec/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+    });
+
+    it('sets the day typed in Later’s field on Enter, and refuses one before its first day', async () => {
+      await showBoard();
+      await letGo('today', 'Later');
+
+      await userEvent.type(field(), '2026-12-10{Enter}');
+      expect(sent()).toEqual([]);
+      expect(within(menu()!).getByRole('button', { name: 'Set' }).hasAttribute('disabled')).toBe(true);
+
+      fireEvent.change(field(), { target: { value: '2027-01-04' } });
+      await userEvent.type(field(), '{Enter}');
+
+      expect(sent().map(({ payload }) => [payload.itemId, payload.dueDate])).toEqual([['today', '2027-01-04']]);
+      // A day in another year says so, since Later takes any.
+      expect(screen.getByText(/“Book the dentist” due Mon 4 Jan 2027/)).toBeTruthy();
+    });
+
+    it('sends nothing and leaves the card where it was on Escape', async () => {
+      await showBoard();
+      await letGo('today', 'This week');
+
+      await userEvent.keyboard('{Escape}');
+
+      expect(menu()).toBeNull();
+      expect(sent()).toEqual([]);
+      expect(within(column('Today')).getByText('Book the dentist')).toBeTruthy();
+    });
+
+    it('sends nothing on a press outside the menu', async () => {
+      await showBoard();
+      await letGo('today', 'This week');
+
+      fireEvent.pointerDown(document.querySelector('.fixed.inset-0')!);
+
+      expect(menu()).toBeNull();
+      expect(sent()).toEqual([]);
+    });
+  });
+
+  describe('a picked card carries the selection, and every card takes the day', () => {
+    const picked = ['today', 'tomorrow', 'wednesday'];
+    async function carryPicked(grabbed: string, onto: string, ids = picked) {
+      updateSelection(dashboardScope('d'), () => ({ picked: new Set(ids), reachingFrom: null }));
+      liftItem(grabbed, TASKS.id, { ids, scope: dashboardScope('d') });
+      const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => grabbed, setData: vi.fn(), dropEffect: '' };
+      fireEvent(column(onto), createEvent.dragOver(column(onto), { dataTransfer }));
+      const drop = createEvent.drop(column(onto), { dataTransfer });
+      Object.defineProperty(drop, 'clientX', { value: 120 });
+      Object.defineProperty(drop, 'clientY', { value: 90 });
+      fireEvent(column(onto), drop);
+      await act(async () => {});
+    }
+    const due = () => sent().map(({ payload }) => [payload.itemId, payload.dueDate]);
+
+    it('gives all three the day, and one Undo puts all three back', async () => {
+      await showBoard();
+
+      await carryPicked('today', 'No date');
+      expect(due()).toEqual([['today', null], ['tomorrow', null], ['wednesday', null]]);
+      expect(screen.getByText(/3 items: due date cleared/)).toBeTruthy();
+
+      held.send.mockClear();
+      await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+      await waitFor(() => expect(due()).toEqual([['today', '2026-12-07'], ['tomorrow', '2026-12-08'], ['wednesday', '2026-12-09']]));
+    });
+
+    it('asks one question for all three on a column covering several days, and gives them the day picked', async () => {
+      await showBoard();
+
+      await carryPicked('today', 'Next week');
+      expect(screen.getAllByRole('menu', { name: /^Due which day in/ })).toHaveLength(1);
+      expect(sent()).toEqual([]);
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Tue 15 Dec' }));
+
+      expect(due()).toEqual([['today', '2026-12-15'], ['tomorrow', '2026-12-15'], ['wednesday', '2026-12-15']]);
+    });
+
+    it('changes only the cards that do not already hold the day', async () => {
+      await showBoard();
+
+      await carryPicked('tomorrow', 'Today', ['today', 'tomorrow', 'wednesday']);
+
+      expect(due()).toEqual([['tomorrow', '2026-12-07'], ['wednesday', '2026-12-07']]);
+    });
+
+    it('leaves the others moved when one is refused, and says how many moved', async () => {
+      held.send.mockImplementation((args: unknown) =>
+        (args as { payload: { itemId: string } }).payload.itemId === 'tomorrow' ? Promise.reject(new Error('refused')) : Promise.resolve({ ok: true, applied: true }),
+      );
+      await showBoard();
+
+      await carryPicked('today', 'No date');
+
+      expect(await screen.findByText(/2 of 3 items moved to No date\. 1 not moved\./)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+
+      // One Undo puts back the two that moved, and leaves the refused one alone.
+      held.send.mockClear();
+      await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(due()).toHaveLength(2));
+      expect(due()).toEqual([['today', '2026-12-07'], ['wednesday', '2026-12-09']]);
+    });
+  });
+
+  describe('a drop on another card’s middle is still a question about that Item', () => {
+    it('asks Child of or Merge into and changes no date', async () => {
+      await loadNestingDrag();
+      await showBoard({ rows: [{ ...TODAY, source: 'internal' }, { ...TOMORROW, source: 'internal' }] as Item[] });
+      const row = (title: string) => cardOf(title).querySelector<HTMLElement>('[data-item-row]')!;
+      const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'today', setData: vi.fn(), dropEffect: '' };
+      row('Send the report').getBoundingClientRect = () => ({ top: 100, height: 40, left: 0, width: 300 }) as DOMRect;
+      const aimed = (kind: 'dragOver' | 'drop') => {
+        const event = createEvent[kind](row('Send the report'), { dataTransfer: carried });
+        Object.defineProperty(event, 'clientY', { value: 120 });
+        Object.defineProperty(event, 'clientX', { value: 150 });
+        fireEvent(row('Send the report'), event);
+      };
+
+      fireEvent.dragStart(row('Book the dentist'), { dataTransfer: carried });
+      // A row takes a drop inside only once the pointer has rested on it for half a second.
+      let clock = 10_000;
+      vi.spyOn(performance, 'now').mockImplementation(() => clock);
+      for (let tick = 0; tick < 6; tick += 1) {
+        aimed('dragOver');
+        clock += 100;
+      }
+      aimed('drop');
+      await act(async () => {
+        await import('../../../src/components/RowDropOutcome');
+        for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      const asked = within(await screen.findByRole('menu', { name: 'Dropped on an Item' }));
+      expect(asked.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Child of Send the report', 'Merge into Send the report']);
       expect(sent()).toEqual([]);
     });
   });

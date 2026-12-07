@@ -29,6 +29,8 @@ export interface DueColumn<T> {
   name: string;
   /** The days this column covers; none for the columns that are not a run of days. */
   days: Day[];
+  /** *Later* only: the first day it covers, any day from then on being its own. */
+  from?: Day;
   cards: T[];
 }
 
@@ -80,7 +82,7 @@ export function dueColumns<T extends { dueDate: string | null }>(rows: readonly 
   const columns = (Object.keys(NAMES) as DueColumnKey[])
     // *This week* with no day left is not a column.
     .filter((key) => key !== 'week' || spans.week.length > 0)
-    .map((key): DueColumn<T> => ({ key, name: NAMES[key], days: spans[key], cards: [] }));
+    .map((key): DueColumn<T> => ({ key, name: NAMES[key], days: spans[key], ...(key === 'later' && { from: daysAfter(sunday, 8) }), cards: [] }));
   const at = new Map(columns.map((column) => [column.key, column]));
   for (const row of rows) at.get(dueColumnOf(row.dueDate, today))!.cards.push(row);
   // Soonest first; `sort` is stable, so the order the rows came in breaks a tie.
