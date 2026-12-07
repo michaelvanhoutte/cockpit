@@ -7,7 +7,7 @@ import { changes } from '../../../src/api/changes';
 import { sendCommand } from '../../../src/api/client';
 import { Layout } from '../../../src/pages/Layout';
 import { litForChrome } from '../../../src/chrome';
-import { WHAT_A_WORKSPACE_IS } from '../../../src/whatThingsAre';
+import { WHEN_TO_MAKE_ONE } from '../../../src/whatThingsAre';
 
 /**
  * What the shell is painted in, and which surface gets which color.
@@ -198,8 +198,8 @@ describe('Workspace management', () => {
    * the question (components/NameQuestion.test.tsx); what belongs here is that
    * the strip offers the control and hands it the words about a workspace.
    */
-  describe('the question that makes a workspace says what a workspace is', () => {
-    it('offers the control at the end of the tabs, and describes the dialog with it', async () => {
+  describe('the question that makes a workspace says when to make one and offers Show me', () => {
+    it('offers the control at the end of the tabs, and describes the dialog with the line', async () => {
       const user = userEvent.setup();
       await theShell();
 
@@ -208,8 +208,9 @@ describe('Workspace management', () => {
       // Against the sentence and against it saying anything at all: an emptied
       // constant renders no description, which would otherwise match an
       // expectation that is itself the empty string.
-      expect(WHAT_A_WORKSPACE_IS).not.toBe('');
-      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHAT_A_WORKSPACE_IS);
+      expect(WHEN_TO_MAKE_ONE.workspace).not.toBe('');
+      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHEN_TO_MAKE_ONE.workspace);
+      expect(screen.getByRole('button', { name: /Show me what a Workspace is/ })).toBeVisible();
     });
   });
 
