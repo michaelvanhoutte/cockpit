@@ -276,6 +276,36 @@ describe('Capture', () => {
       expect(second.listings.at(-1)?.sourceIds).toEqual(['conversation:c-1']);
     });
 
+    it('still closes an Item when Cockpit comes off it, where Microsoft refuses the list and no Panel name was ever brought in', async () => {
+      const world = aMailbox();
+      world.categoryListRefused = true;
+      world.arrives('m-1', { conversation: 'c-1', categories: ['Cockpit'] });
+      const first = signedInHost({ choice: 'category' });
+      first.state = { choice: 'category', baselined: true, seen: [] };
+      await world.connector().sync(first);
+      world.removeCategory('m-1', 'Cockpit');
+
+      const second = first.next();
+      await world.connector().sync(second);
+
+      expect(second.listings.at(-1)?.sourceIds).toEqual([]);
+    });
+
+    it('does not report a baselined name again for a conversation no Item follows', async () => {
+      const world = aMailbox();
+      world.arrives('m-1', { conversation: 'c-1', categories: ['Bills'] });
+      const first = signedInHost({ choice: 'category' });
+      first.panels.add('Bills');
+      first.state = { choice: 'category', baselined: true, seen: [], watched: ['cockpit'] };
+      await world.connector().sync(first);
+
+      const second = first.next();
+      await world.connector().sync(second);
+
+      expect(first.filed.size).toBe(0);
+      expect(second.namesReported).toEqual([]);
+    });
+
     it('closes nothing and still brings in Cockpit mail when Microsoft refuses the category list', async () => {
       const world = aMailbox();
       world.categoryListRefused = true;
@@ -326,6 +356,19 @@ describe('Connector management', () => {
       expect(world.categoriesOf('m-1')).toEqual(['Red category', 'Bills']);
       expect(world.categoriesOf('m-2')).toEqual(['Bills']);
       expect(world.categoriesOf('m-3')).toEqual(['Blue category', 'Bills']);
+    });
+
+    it('keeps what it took off the messages it reached when the run stops part way', async () => {
+      const world = aBillsConversation();
+      // The messages are reached newest first; the write to the last one is the first Microsoft will not take.
+      world.failures.push({ prefix: 'messages/m-1', status: 503, after: 1 });
+      const host = following('Bills');
+
+      await world.connector().mirrorOpenState!(host, [{ sourceId: 'conversation:c-1', open: false }]);
+
+      expect(world.categoriesOf('m-3')).toEqual(['Blue category']);
+      expect(world.categoriesOf('m-1')).toEqual(['Bills', 'Red category']);
+      expect(host.state).toMatchObject({ took: { 'conversation:c-1': { 'm-3': ['Bills'], 'm-2': ['Bills'] } } });
     });
 
     it('reads again and retries a write refused 412 because a message changed, as for one message', async () => {
@@ -452,6 +495,21 @@ describe('Connector management', () => {
       await world.connector().sync(second);
 
       expect(second.namesReported).toEqual([{ sourceId: 'conversation:c-1', names: ['Bills'] }]);
+    });
+
+    it('still drops a name taken off a flagged message where Microsoft refuses the category list', async () => {
+      const world = aMailbox();
+      world.categoryListRefused = true;
+      world.arrives('m-1', { conversation: 'c-1', flag: 'flagged', categories: ['Bills'] });
+      const first = signedInHost({ choice: 'flag' });
+      first.panels.add('Bills');
+      await world.connector().sync(first);
+      world.removeCategory('m-1', 'Bills');
+
+      const second = first.next();
+      await world.connector().sync(second);
+
+      expect(second.namesReported).toEqual([{ sourceId: 'conversation:c-1', names: [] }]);
     });
 
     it('reads no category of a conversation no Item follows, however it is categorised', async () => {

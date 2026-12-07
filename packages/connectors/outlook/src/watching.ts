@@ -23,6 +23,8 @@ export interface Watching {
    * brought in would otherwise read as no longer listed.
    */
   readonly listed: boolean;
+  /** Whether Microsoft refused the list (a connection made without `MailboxSettings.Read`), as opposed to an answer that could not be read. */
+  readonly refused?: boolean;
 }
 
 /** The category list read, and which of its names name a Panel. A refused list is `listed: false`; any other failure is the caller's. */
@@ -33,7 +35,7 @@ export async function watchingOf(host: ConnectorHost, mailbox: Mailbox): Promise
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     host.log('warn', 'Microsoft would not give the list of categories (the connection may lack the MailboxSettings.Read permission), so categories named after a Panel are not followed until the connection is connected again; Cockpit still is', { status: error.status });
-    return { naming: [], listed: false };
+    return { naming: [], listed: false, refused: true };
   }
   const list = masterCategoriesIn(answer);
   if (!list) return { naming: [], listed: false };

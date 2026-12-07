@@ -241,7 +241,10 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
   // The names watched, by `nameKey`: `Cockpit` where the category list could not be read.
   const watchedKeys: ReadonlySet<string> = byCategory ? new Set(watchedNames(watching).map(nameKey)) : COCKPIT_ONLY;
   // A listing that was read to its end, and from a category list that was read, is what closes and prunes.
-  const exact = listing.complete && watching.listed;
+  // A list Microsoft refused (a connection made before the permission was asked for) is no loss where no name beyond `Cockpit` was ever
+  // brought in: the `Cockpit` listing is then the whole of what the connection follows, as it always was.
+  const onlyCockpitKnown = (state.watched ?? [...COCKPIT_ONLY]).every((name) => COCKPIT_ONLY.has(name));
+  const exact = listing.complete && (watching.listed || (watching.refused === true && onlyCockpitKnown));
 
   if (!state.baselined) {
     // A listing cut short saves nothing, so the next run starts the baseline again.
@@ -274,12 +277,13 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
   for (const messageId of listing.messageIds) named.set(messageId, { conversation: listing.conversations[messageId]!, categories: listing.categories[messageId] ?? [] });
   const joined = new Set(listing.messageIds.map((messageId) => listing.conversations[messageId]!));
   // Whether every name was read: a listing cut short, or a category list not read, leaves names out that a report must not take away.
-  let wholeNames = listing.complete && watching.listed;
+  let wholeNames = listing.complete && (watching.listed || (watching.refused === true && onlyCockpitKnown));
   if (!byCategory && (followed.size > 0 || joined.size > 0)) {
     try {
       const reading = await watchingOf(host, mailbox);
       const extra = reading.naming.length > 0 ? await list(mailbox, 'category', reading.naming, listing.deletedItems) : null;
-      wholeNames = reading.listed && (extra?.complete ?? true);
+      // A list Microsoft refused gives no extra names, which is what such a connection always had: the names read are the whole.
+      wholeNames = listing.complete && (reading.listed || reading.refused === true) && (extra?.complete ?? true);
       if (extra && !extra.complete) moreToDo = true;
       for (const messageId of extra?.messageIds ?? []) {
         const conversationId = extra!.conversations[messageId]!;
@@ -387,7 +391,12 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
         if (known.has(messageId) || readBefore.has(messageId)) continue;
         // A name newly watched is recorded as seen: mail carrying only such names brings nothing in, and is not read again.
         if (byCategory && !watchedAmong(listing.categories[messageId] ?? [], watchedKeys).some((name) => baselined.has(nameKey(name)))) {
-          if (exact) done.add(messageId);
+          if (exact) {
+            done.add(messageId);
+            // Its names are what its conversation's Item was last told, so a later run reports only a change.
+            const key = conversationKey(listing.conversations[messageId]!);
+            if (!followed.has(listing.conversations[messageId]!) && reported[key] === undefined) reported[key] = [...(namesOfConversation.get(listing.conversations[messageId]!) ?? [])];
+          }
           continue;
         }
         const conversationId = listing.conversations[messageId]!;

@@ -55,8 +55,14 @@ export async function mirrorOpenStates(
   const gaveUp: string[] = [];
   /** The categories taken off and not yet put back, as the state holds them, once this run changes them. */
   let took: Record<string, TookOff> | null = null;
-  const takenOff = async () => (took ??= { ...(tookIn(((await host.getState()) as Partial<OutlookState> | null)?.took) ?? {}) });
-  let tookChanged = false;
+  let tookAtStart = '';
+  const takenOff = async () => {
+    if (!took) {
+      took = { ...(tookIn(((await host.getState()) as Partial<OutlookState> | null)?.took) ?? {}) };
+      tookAtStart = JSON.stringify(took);
+    }
+    return took;
+  };
   /** The names a connection following the category watches, once asked this run. */
   let watched: Promise<{ keys: Set<string>; names: string[] }> | null = null;
   const watchedNow = () =>
@@ -71,9 +77,7 @@ export async function mirrorOpenStates(
         let outcome: 'confirmed' | 'waiting' | 'gave up';
         try {
           const held = await takenOff();
-          const before = JSON.stringify(held[one.sourceId] ?? null);
           outcome = await pushedToCategoryConversation(mailbox, conversationId, one, await watchedNow(), held);
-          if (JSON.stringify(held[one.sourceId] ?? null) !== before) tookChanged = true;
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
           host.log('warn', 'Microsoft refused to change the categories on a message, which is no longer asked of it', { status: error.status });
@@ -115,7 +119,8 @@ export async function mirrorOpenStates(
       host.log('warn', 'Outlook could not be told of every change this time', { cause: error.message });
     } else if (!(error instanceof OutOfCalls)) throw error;
   } finally {
-    if (took && tookChanged) {
+    // Compared here, so what a run that stopped part way took off is kept as well.
+    if (took && JSON.stringify(took) !== tookAtStart) {
       // A failure here must not hide what stopped the run.
       try {
         const saved = (await host.getState()) as Record<string, unknown> | null;
