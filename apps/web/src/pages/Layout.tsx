@@ -69,7 +69,8 @@ import {
 import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useLanding } from '../landOnItem';
 import { usePanelListCollapsed, usePanelListing } from '../panelList';
-import { useConnections } from '../connections';
+import { useConnections, type ConnectOutcome } from '../connections';
+import { takeTourTrip, type TourTrip } from '../tour/theStart';
 import { ConnectionHistoryOpener } from '../settingsOpener';
 import type { ConnectOutcomeFor, SettingsKey } from '../components/SettingsWindow';
 import { useScrollWhileDraggingAnItem } from '../dragScroll';
@@ -570,10 +571,19 @@ function TheShell() {
    * this person cannot see gets no window - the parameter is cleared either way.
    */
   const { outcome: backFromTheSource, because: refusedBecause, forget: forgetTheTrip } = useConnections();
+  /** Where the first run on a phone's own trip out came back, until the first run has taken it (`tour/PhoneTourWindow.tsx`). */
+  const [tourBack, setTourBack] = useState<(TourTrip & { outcome: ConnectOutcome }) | null>(null);
+  /** The first run's trip this return was told to be, kept until the address is cleared: taking it twice (a second run of the effect, a newer copy of the account) would take it from itself. */
+  const backFromTourTrip = useRef<TourTrip | null | undefined>(undefined);
   useEffect(() => {
+    if (!backFromTheSource) backFromTourTrip.current = undefined;
     if (!backFromTheSource || !data) return;
     const workspaceId = params.workspaceId;
-    if (workspaceId && data.workspaces.some((ws) => ws.id === workspaceId)) {
+    // A trip the first run on a phone started comes back to the first run, with Settings left shut.
+    backFromTourTrip.current ??= takeTourTrip(sessionStorage, Date.now());
+    const tourTrip = backFromTourTrip.current;
+    if (tourTrip) setTourBack({ ...tourTrip, outcome: backFromTheSource });
+    else if (workspaceId && data.workspaces.some((ws) => ws.id === workspaceId)) {
       openSettings('connections', {
         workspaceId,
         outcome: backFromTheSource,
@@ -1311,6 +1321,8 @@ function TheShell() {
           phone={!roomForTheInbox}
           askedFor={tourAsked}
           openConnections={() => openSettings('connections')}
+          back={tourBack}
+          onBackTaken={() => setTourBack(null)}
         />
       )}
 

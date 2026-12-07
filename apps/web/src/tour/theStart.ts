@@ -47,6 +47,45 @@ export function hasSavedPosition(session: Memory, account: string, workspaceId: 
   }
 }
 
+/**
+ * The trip out to Google's or Microsoft's sign-in that the first run on a phone started from its mail card, kept in the tab
+ * while the browser is away. What brings the browser back reads it to tell this trip from one Settings started: this one
+ * lands in the first run with Settings shut, that one in Settings.
+ */
+export interface TourTrip {
+  connectorId: string;
+  /** The answer the card gave the connector's one question, which says what to mark in the mailbox. */
+  choice: string;
+  at: number;
+}
+
+const tripKey = 'cockpit-tour-trip';
+/** A trip not come back from within this long is forgotten: a later connect from Settings is not the first run's. */
+const TRIP_MAX_AGE_MS = 30 * 60_000;
+
+export function startTourTrip(session: Memory, trip: TourTrip): void {
+  try {
+    session.setItem(tripKey, JSON.stringify(trip));
+  } catch {
+    // Not kept: the trip returns to Settings, which is where it came from before the first run took it over.
+  }
+}
+
+/** The trip this tab is back from, once: reading it takes it. */
+export function takeTourTrip(session: Memory, now: number): TourTrip | null {
+  try {
+    const raw = session.getItem(tripKey);
+    if (!raw) return null;
+    session.removeItem(tripKey);
+    const kept = JSON.parse(raw) as Partial<TourTrip>;
+    return typeof kept.connectorId === 'string' && typeof kept.choice === 'string' && typeof kept.at === 'number' && now - kept.at <= TRIP_MAX_AGE_MS
+      ? { connectorId: kept.connectorId, choice: kept.choice, at: kept.at }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What the shared guest account remembers in this browser: whether the core tour was finished or skipped here. */
 export function guestRemembers(local: Memory): boolean {
   try {

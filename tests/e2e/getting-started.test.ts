@@ -176,32 +176,54 @@ test.describe('Onboarding', () => {
       await expect(card('Welcome to Cockpit')).toBeVisible();
       await press(page.getByRole('button', { name: 'Show me →' }), isMobile);
 
-      // The mail comes in through the trip out to Gmail and back, with the stack's stand-in mailbox. Settings is a window
-      // over the card, which waits out of sight.
+      // The mail comes in through the trip out to Gmail and back, with the stack's stand-in mailbox. The card is the form:
+      // Connect Gmail, Connect Outlook and Not now, and Settings is never opened.
       await expect(card('Bring your mail in')).toBeVisible();
-      await press(page.getByRole('button', { name: 'Connect Gmail or Outlook' }), isMobile);
-      const settings = page.getByRole('dialog', { name: 'Settings' });
-      await expect(card('Bring your mail in')).toHaveCount(0);
-      await press(settings.getByRole('button', { name: 'Connect Gmail' }), isMobile);
-      await press(page.getByRole('dialog', { name: 'Connect Gmail' }).getByRole('button', { name: 'Connect' }), isMobile);
+      await expect(card('Bring your mail in').getByRole('button')).toHaveText(['Skip', 'Connect Gmail', 'Connect Outlook', 'Not now']);
+      await press(card('Bring your mail in').getByRole('button', { name: 'Connect Gmail' }), isMobile);
       await page.getByPlaceholder('somebody@example.com').fill(address);
       await page.getByPlaceholder('Their name at Google').fill(name);
       await press(page.getByRole('button', { name: 'Continue' }), isMobile);
-      await expect(settings.getByText('Connected.')).toBeVisible();
-      await closeSettings(page, isMobile);
 
-      // Back on the page, with the mail in the Inbox and a Next once it has arrived.
+      // Back in the first run, not in Settings, with what to do and a Next at once.
       await expect(card('Your mail, in Cockpit')).toBeVisible();
-      await expect(page.getByText('Quarterly figures for the board')).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+      await expect(card('Your mail, in Cockpit')).toContainText('Gmail is connected. Star a mail in Gmail and it turns up here within a few minutes.');
+      await expect(page.getByRole('button', { name: 'Next →' })).toBeVisible();
+
+      // Gmail follows the star, and the stand-in mailbox holds no starred mail, so none comes in: the person is not made to
+      // wait for it. The card changing when mail does arrive is apps/web/tests/unit/components/Tour.test.tsx's.
       await press(page.getByRole('button', { name: 'Next →' }), isMobile);
 
-      // One note of its own, on Capture. Once text is typed the card keeps to what is left to do.
+      // One note of its own, on Capture. The card keeps to its instruction as soon as the box has the keyboard, typed or not,
+      // and clear of the box and its button.
       await expect(card('Write down one thing')).toBeVisible();
       await expect(card('Write down one thing')).toContainText('This is where anything in your head goes');
-      await captureBox(page).fill('dinner w steven fri, confirm, urgent');
+      await captureBox(page).tap();
       await expect(card('Write down one thing')).not.toContainText('This is where anything in your head goes');
       await expect(card('Write down one thing')).toContainText('Your turn:');
-      await captureBox(page).press('ControlOrMeta+Enter');
+      const capture = page.locator('form').filter({ has: captureBox(page) }).getByRole('button', { name: 'Capture', exact: true });
+      await captureBox(page).fill('dinner w steven fri, confirm, urgent');
+      await expect(card('Write down one thing')).not.toContainText('This is where anything in your head goes');
+      await expect
+        .poll(async () => {
+          const [above, box, button] = [(await card('Write down one thing').boundingBox())!, (await captureBox(page).boundingBox())!, (await capture.boundingBox())!];
+          return above.y + above.height <= box.y && above.y + above.height <= button.y;
+        }, { message: 'the card is above the box and its button' })
+        .toBe(true);
+
+      // A finger held on Capture: the card does not move or change while it is down, and the lift captures the note. A tap
+      // with no gap between down and up would hide a card that changed meanwhile.
+      const before = await card('Write down one thing').boundingBox();
+      const button = (await capture.boundingBox())!;
+      const finger = { x: button.x + button.width / 2, y: button.y + button.height / 2 };
+      const touch = await page.context().newCDPSession(page);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+      await page.waitForTimeout(600);
+      expect(await card('Write down one thing').boundingBox()).toEqual(before);
+      await expect(card('Write down one thing')).not.toContainText('This is where anything in your head goes');
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.textContent, finger)).toBe('Capture');
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
       // Twenty seconds with no reading, then the slow wording.
       await expect(card('It makes sense of it')).toBeVisible({ timeout: 40_000 });

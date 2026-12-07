@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useSnapshot } from '../api/useSnapshot';
 import { Ring, useRect } from './marks';
+import { PhoneMailCard } from './PhoneMailCard';
 import {
   PHONE,
   PHONE_STEP_NAMES,
@@ -28,6 +29,8 @@ import {
   type Screen,
 } from './whatTheTourAsks';
 import { CORE_GUIDE } from '@cockpit/shared';
+import type { ConnectOutcome } from '../connections';
+import type { TourTrip } from './theStart';
 
 /**
  * The first run on a phone ("Getting started on a phone: mail cannot be connected
@@ -44,14 +47,8 @@ import { CORE_GUIDE } from '@cockpit/shared';
  * step on.
  */
 
-/** What only the page can say: Settings is open. Nothing else a phone's tour asks of the page. */
-function readScreen(): Screen {
-  return {
-    settingsOpen: document.querySelector('nav[aria-label="Settings"]') !== null,
-    groupShown: false,
-    inInbox: () => false,
-  };
-}
+/** A phone's tour asks nothing of the page: its steps read the Workspace, and Settings is never part of them. */
+const screenOf = (): Screen => ({ settingsOpen: false, groupShown: false, inInbox: () => false });
 
 /**
  * Cockpit's Undo bar at the foot of the screen, which the card sits on top of and never over: the height it takes there, 0
@@ -69,7 +66,8 @@ export function PhoneTourWindow({
   workspaceId,
   account,
   guest,
-  openConnections,
+  back,
+  onBackTaken,
   replay,
   settle,
   onEnd,
@@ -78,7 +76,10 @@ export function PhoneTourWindow({
   account: string;
   /** The shared guest account, whose tours are remembered in this browser and never settled on the server. */
   guest: boolean;
-  openConnections: () => void;
+  /** How this tour's own trip out to a mail sign-in ended, where the browser has just come back from it. */
+  back: (TourTrip & { outcome: ConnectOutcome }) | null;
+  /** Told once `back` is read, so a window opened over again does not read it twice. */
+  onBackTaken: () => void;
   /** Offered again from ?: starts at Welcome whatever the account has settled. */
   replay: boolean;
   /** Sends the settle, and keeps its answer for the marker (`Tour.tsx`). */
@@ -114,6 +115,19 @@ export function PhoneTourWindow({
     },
     [],
   );
+
+  // Back from the trip out to a mail sign-in: connected is what the step waits for, and anything else says it did not connect.
+  useEffect(() => {
+    if (!back) return;
+    if (back.outcome === 'connected') {
+      ctx.current.mailConnector = back.connectorId;
+      ctx.current.mailMark = back.choice;
+      ctx.current.mailNotConnected = false;
+    } else ctx.current.mailNotConnected = true;
+    onBackTaken();
+    // Only when a trip comes back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [back]);
 
   const begin = (again: boolean) => {
     ctx.current = freshCtx(Date.now());
@@ -191,10 +205,10 @@ export function PhoneTourWindow({
   useEffect(() => {
     if (!data || !current) return;
     const now = Date.now();
-    const screen = readScreen();
+    const screen = screenOf();
     // Always as on Capture's step: a second note written is the person's own, never the one the tour is about.
     notice(data, ctx.current, 'capture', now, screen);
-    if (!current.done || current.then || advancing.current) return;
+    if (!current.done || advancing.current) return;
     if (current.done({ ctx: ctx.current, snap: data, now, screen })) {
       // A moment of "done" before the next step, so the person sees it counted.
       advancing.current = true;
@@ -202,12 +216,12 @@ export function PhoneTourWindow({
       moving.current = window.setTimeout(() => {
         setCelebrate(false);
         advancing.current = false;
-        setStep((from) => stepAfter(from, { ctx: ctx.current, snap: data, now: Date.now(), screen: readScreen() }));
+        setStep((from) => stepAfter(from, { ctx: ctx.current, snap: data, now: Date.now(), screen: screenOf() }));
       }, 900);
     }
   });
 
-  const look = (): Look => ({ ctx: ctx.current, snap: data, now: Date.now(), screen: readScreen() });
+  const look = (): Look => ({ ctx: ctx.current, snap: data, now: Date.now(), screen: screenOf() });
   const selector = current ? current.at(look()) : null;
   const rect = useRect(selector);
   // Brings what a step points at into view when the step opens.
@@ -273,8 +287,6 @@ export function PhoneTourWindow({
   const go = (to: PhoneStepName) => setStep(to);
   const last = step === PHONE_STEP_NAMES[PHONE_STEP_NAMES.length - 1];
   const now = look();
-  // A step with something to look at once it is done: Next appears then.
-  const ready = Boolean(current.then && current.done?.(now));
   const action = current.action?.(now) ?? null;
   // The tour opens on what it is for and closes on where it left you, neither counted as a step.
   const counted = PHONE.length - 2;
@@ -314,7 +326,7 @@ export function PhoneTourWindow({
         }}
       >
         <div
-          className="flex items-center gap-3 rounded-t-2xl px-4 py-3 text-white"
+          className={`flex items-center gap-3 rounded-t-2xl px-4 text-white ${typing ? 'py-2' : 'py-3'}`}
           style={{ background: 'linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-deep) 60%, color-mix(in srgb, var(--color-accent) 55%, black) 100%)' }}
         >
           <span
@@ -326,7 +338,7 @@ export function PhoneTourWindow({
           </span>
           <div className="min-w-0 flex-1">
             <strong className="block text-base leading-tight">{celebrate ? 'Nice, that’s it' : current.title}</strong>
-            {number >= 1 && number <= counted && (
+            {!typing && number >= 1 && number <= counted && (
               <span className="mt-1.5 flex gap-1" aria-label={`Step ${number} of ${counted}`}>
                 {Array.from({ length: counted }, (_, i) => (
                   <span
@@ -344,18 +356,18 @@ export function PhoneTourWindow({
             </button>
           )}
         </div>
-        <div className="px-4 pt-3 pb-4">
+        <div className={typing ? 'px-4 pt-2 pb-3' : 'px-4 pt-3 pb-4'}>
           {!typing && <p className="mb-3 whitespace-pre-line leading-relaxed">{current.body(now)}</p>}
           {action && !celebrate && (
             <p
-              className="mb-3 rounded-lg px-3 py-2 font-semibold"
+              className={`rounded-lg px-3 py-2 font-semibold ${typing ? '' : 'mb-3'}`}
               style={{ background: 'color-mix(in srgb, var(--color-accent) 16%, transparent)', borderLeft: '3px solid var(--color-accent)' }}
             >
               <span className="text-accent-deep">Your turn: </span>
               {action}
             </p>
           )}
-          {current.done && !ready && !action && !current.cta && !celebrate && (
+          {current.done && !action && !current.form && !celebrate && (
             <div
               aria-hidden
               className="mb-3 h-1.5 rounded-full"
@@ -366,24 +378,23 @@ export function PhoneTourWindow({
               }}
             />
           )}
-          {current.cta && !celebrate && (
-            <>
-              <button type="button" className="mb-2 w-full rounded-xl bg-accent py-3 font-semibold text-white shadow-md" onClick={openConnections}>
-                {current.cta}
-              </button>
-              <button
-                type="button"
-                className="w-full py-2 text-sm text-ink-soft"
-                onClick={() => {
-                  ctx.current.skipMail = true;
-                  go(stepAfter(step, look()));
-                }}
-              >
-                Not now
-              </button>
-            </>
+          {current.form && !celebrate && (
+            <PhoneMailCard
+              workspaceId={workspaceId}
+              guest={guest}
+              notConnected={ctx.current.mailNotConnected}
+              onConnecting={() => (ctx.current.mailNotConnected = false)}
+              onCarryOn={(connectorId, follows) => {
+                // Found connected, and said Next to: the next card speaks of that connection.
+                if (connectorId) {
+                  ctx.current.mailConnector = connectorId;
+                  ctx.current.mailMark = follows;
+                } else ctx.current.skipMail = true;
+                go(stepAfter(step, look()));
+              }}
+            />
           )}
-          {(!current.done || ready) && (
+          {!current.done && (
             <button
               type="button"
               className="w-full rounded-xl bg-accent py-3 font-semibold text-white shadow-md"

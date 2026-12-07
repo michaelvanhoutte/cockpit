@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
 import {
   PHONE,
-  PHONE_MAIL_WAIT_MS,
   PHONE_STEP_NAMES,
   showsOnlyItsInstruction,
   stepAfter,
+  whatToMark,
   whereTheCardSits,
   type PhoneStepName,
 } from '../../../src/tour/whatThePhoneTourAsks';
+import { startTourTrip, takeTourTrip } from '../../../src/tour/theStart';
 import {
   READ_WAIT_MS,
   freshCtx,
@@ -84,13 +85,15 @@ describe('Onboarding', () => {
     it('keeps its place under the key the tour on a computer keeps its own, by the names of its own steps', () => {
       const session = aMemory();
       const ctx = startedOn(BEFORE);
-      ctx.settingsSeen = true;
+      ctx.mailConnector = 'gmail';
+      ctx.mailMark = 'star';
       savePosition(session, 'acct', 'ws', { step: 'mail', replayed: false, ctx });
 
       const back = savedPosition<PhoneStepName>(session, 'acct', 'ws', T0 + 5_000, PHONE_STEP_NAMES);
 
       expect(back?.step).toBe('mail');
-      expect(back?.ctx.settingsSeen).toBe(true);
+      expect(back?.ctx.mailConnector).toBe('gmail');
+      expect(back?.ctx.mailMark).toBe('star');
     });
 
     it('starts again at Welcome from a step only the tour on a computer has', () => {
@@ -104,42 +107,50 @@ describe('Onboarding', () => {
   describe('each phone step moves on when it is done', () => {
     it('is passed over by Not now, which leaves out the step about mail arriving', () => {
       const ctx = startedOn(BEFORE);
-      // Settings was opened and closed without connecting: only Not now says no mail was asked for.
-      ctx.settingsSeen = true;
       ctx.skipMail = true;
 
       expect(stepAfter('mail', look(ctx, BEFORE))).toBe('capture');
     });
 
-    it('is passed over too where Settings was never opened', () => {
-      expect(stepAfter('mail', look(startedOn(BEFORE), BEFORE))).toBe('capture');
-    });
-
-    it('shows the mail arriving after Settings was opened and closed', () => {
+    it('is not done on the mail step until a connection is made, and is not Settings that says so', () => {
       const ctx = startedOn(BEFORE);
-      ctx.settingsSeen = true;
 
       expect(step('mail').done!(look(ctx, BEFORE, T0, { ...quiet, settingsOpen: true }))).toBe(false);
+      expect(step('mail').done!(look(ctx, BEFORE))).toBe(false);
+      expect(stepAfter('mail', look(ctx, BEFORE))).toBe('capture');
+
+      ctx.mailConnector = 'gmail';
       expect(step('mail').done!(look(ctx, BEFORE))).toBe(true);
       expect(stepAfter('mail', look(ctx, BEFORE))).toBe('arriving');
     });
 
-    it('is done as mail arrives, and keeps what arrived for the card to point at', () => {
-      const ctx = startedOn(BEFORE);
-      const after = held({ ...BEFORE, items: [aMail('mail-1')] });
-
-      expect(asks('arriving', ctx, BEFORE, T0 + 1_000)).toBe(false);
-      expect(asks('arriving', ctx, after, T0 + 2_000)).toBe(true);
-      expect(ctx.mailIds).toEqual(['mail-1']);
-      expect(step('arriving').body(look(ctx, after))).toContain('This came from your mail');
+    it.each([
+      { connector: 'gmail', follows: 'star', says: 'Gmail is connected. Star a mail in Gmail and it turns up here within a few minutes. Finish it here and the star comes off there.' },
+      { connector: 'outlook', follows: 'flag', says: 'Outlook is connected. Flag a mail in Outlook and it turns up here within a few minutes. Finish it here and the flag comes off there.' },
+      { connector: 'gmail', follows: 'label', says: 'Gmail is connected. Label a mail Cockpit in Gmail and it turns up here within a few minutes. Finish it here and the label comes off there.' },
+      { connector: 'outlook', follows: 'category', says: 'Outlook is connected. Give a mail the category Cockpit in Outlook and it turns up here within a few minutes. Finish it here and the category comes off there.' },
+      { connector: 'gmail', follows: null, says: 'Gmail is connected. Mark a mail in Gmail and it turns up here within a few minutes. Finish it here and the mark comes off there.' },
+    ])('says what to mark in $connector when it follows $follows', ({ connector, follows, says }) => {
+      expect(whatToMark(connector, follows)).toBe(says);
     });
 
-    it('is done with no mail 15 seconds after the step opened, and says how mail arrives', () => {
+    it('has Next at once on the step after connecting, with nothing to wait for, and says the mail has come once it has', () => {
       const ctx = startedOn(BEFORE);
+      ctx.mailConnector = 'gmail';
+      ctx.mailMark = 'star';
 
-      expect(asks('arriving', ctx, BEFORE, T0 + PHONE_MAIL_WAIT_MS)).toBe(false);
-      expect(asks('arriving', ctx, BEFORE, T0 + PHONE_MAIL_WAIT_MS + 1)).toBe(true);
-      expect(step('arriving').body(look(ctx, BEFORE))).toContain('turns up here within a few minutes, by itself');
+      expect(step('arriving').done).toBeUndefined();
+      expect(step('arriving').body(look(ctx, BEFORE, T0 + 1_000))).toContain('Star a mail in Gmail');
+
+      const after = held({ ...BEFORE, items: [aMail('mail-1')] });
+      notice(after, ctx, 'capture', T0 + 2_000, quiet);
+      expect(ctx.mailIds).toEqual(['mail-1']);
+      expect(step('arriving').body(look(ctx, after))).toContain('This came from your mail');
+      expect(step('arriving').at(look(ctx, after))).toContain('mail-1');
+    });
+
+    it('is passed over where no connection was made', () => {
+      expect(step('arriving').skip!(look(startedOn(BEFORE), BEFORE))).toBe(true);
     });
 
     it('is done with the note written, and takes no mail for it', () => {
@@ -200,9 +211,10 @@ describe('Onboarding', () => {
   describe('the card keeps to its instruction while text is typed, and goes where it clears what it points at', () => {
     it.each([
       { situation: 'text typed in the box', input: { focused: true, at: 'textarea', typed: 'dinner' }, expected: true },
-      { situation: 'the box focused and empty', input: { focused: true, at: 'textarea', typed: '' }, expected: false },
+      { situation: 'the box focused and empty, the keyboard up', input: { focused: true, at: 'textarea', typed: '' }, expected: true },
+      { situation: 'text typed and the box blurred, a finger going down on Capture', input: { focused: false, at: 'textarea', typed: 'dinner' }, expected: true },
+      { situation: 'the box empty and not focused', input: { focused: false, at: 'textarea', typed: '' }, expected: false },
       { situation: 'text typed in a box the step does not point at', input: { focused: true, at: 'li', typed: 'dinner' }, expected: false },
-      { situation: 'text typed, the box not focused', input: { focused: false, at: 'textarea', typed: 'dinner' }, expected: false },
     ])('$situation: shows only its instruction is $expected', ({ input, expected }) => {
       expect(showsOnlyItsInstruction(input)).toBe(expected);
     });
@@ -214,6 +226,30 @@ describe('Onboarding', () => {
       { situation: 'typing, whatever it points at', input: { pointsAtTop: 120, pointsAtHeight: 60, typing: true, viewport: 800 }, expected: 'top' },
     ])('$situation: sits at the $expected', ({ input, expected }) => {
       expect(whereTheCardSits(input)).toBe(expected);
+    });
+  });
+
+  describe('the trip out to a mail sign-in is told from one Settings starts', () => {
+    it('is taken once, by whatever comes back from it', () => {
+      const session = aMemory();
+      startTourTrip(session, { connectorId: 'gmail', choice: 'star', at: T0 });
+
+      expect(takeTourTrip(session, T0 + 60_000)).toEqual({ connectorId: 'gmail', choice: 'star', at: T0 });
+      expect(takeTourTrip(session, T0 + 60_000)).toBeNull();
+    });
+
+    it('is forgotten when it is not come back from within half an hour, so a later connect from Settings stays in Settings', () => {
+      const session = aMemory();
+      startTourTrip(session, { connectorId: 'outlook', choice: 'flag', at: T0 });
+
+      expect(takeTourTrip(session, T0 + 31 * 60_000)).toBeNull();
+    });
+
+    it('is nothing where none was started, or what was kept is not a trip', () => {
+      const session = aMemory();
+      expect(takeTourTrip(session, T0)).toBeNull();
+      session.setItem('cockpit-tour-trip', '{"connectorId":4}');
+      expect(takeTourTrip(session, T0)).toBeNull();
     });
   });
 });

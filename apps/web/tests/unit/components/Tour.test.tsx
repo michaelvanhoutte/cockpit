@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { SettledGuide, WorkspaceSnapshot } from '@cockpit/shared';
 import { Tour } from '../../../src/tour/Tour';
 import { stand } from '../../../src/offline';
@@ -18,11 +19,24 @@ const held = vi.hoisted(() => ({
   forget: null as unknown as ReturnType<typeof vi.fn<() => void>>,
   navigate: null as unknown as ReturnType<typeof vi.fn>,
   path: '/w/ws',
+  connectors: [
+    { id: 'gmail', displayName: 'Gmail', choice: { question: 'Bring in conversations', options: [{ value: 'label', label: 'L' }, { value: 'star', label: 'S' }] }, names: { noun: 'label', example: 'x' }, pulled: true },
+    { id: 'outlook', displayName: 'Outlook', choice: { question: 'Bring in messages', options: [{ value: 'flag', label: 'F' }, { value: 'category', label: 'C' }] }, names: { noun: 'category', example: 'x' }, pulled: true, asksOwnAlias: true },
+  ] as unknown[],
+  accounts: [] as unknown[],
+  leaveFor: null as unknown as ReturnType<typeof vi.fn<(path: string) => void>>,
 }));
 
 vi.mock('../../../src/api/useSnapshot', () => ({ useSnapshot: () => ({ data: held.data }) }));
 vi.mock('../../../src/api/queries', () => ({ useSendCommand: () => held.send }));
 vi.mock('../../../src/undo', () => ({ forgetWhatJustHappened: () => held.forget() }));
+// The mail card reads the connectors and the connections the Workspace has, and leaves for the sign-in by a whole-page navigation.
+vi.mock('../../../src/connectTrip', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/connectTrip')>()),
+  fetchRegisteredConnectors: () => Promise.resolve({ connectors: held.connectors }),
+  leaveFor: (path: string) => held.leaveFor(path),
+}));
+vi.mock('../../../src/api/sourceAccounts', () => ({ useSourceAccounts: () => ({ data: { sourceAccounts: held.accounts } }) }));
 // Only the phone's first run goes from page to page; the router itself is the shell's.
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => held.navigate,
@@ -40,6 +54,19 @@ function workspace(guides: SettledGuide[] | undefined, extra: { items?: unknown[
     children: [],
     ...(guides ? { guides } : {}),
   } as unknown as WorkspaceSnapshot;
+}
+
+/** The first run on a phone, as the shell draws it: with a query client for the mail card, and the trip's way back where there is one. */
+function phoneTour(over: { back?: React.ComponentProps<typeof Tour>['back']; onBackTaken?: () => void; guest?: boolean } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const drawn = () => (
+    <QueryClientProvider client={client}>
+      <Tour workspaceId="ws" account={ACCOUNT} guest={over.guest ?? false} phone back={over.back ?? null} onBackTaken={over.onBackTaken ?? (() => {})} openConnections={() => {}} />
+    </QueryClientProvider>
+  );
+  held.data = workspace([]);
+  const view = render(drawn());
+  return { ...view, again: () => view.rerender(drawn()) };
 }
 
 function open(guides: SettledGuide[] | undefined, over: { guest?: boolean; phone?: boolean } = {}) {
@@ -77,6 +104,9 @@ function leftAt(step: string, ctx: Record<string, unknown> = {}, replayed = fals
         mailIds: [],
         mailSince: null,
         settingsSeen: false,
+        mailConnector: null,
+        mailMark: null,
+        mailNotConnected: false,
         skipMail: false,
         noMail: false,
         ...ctx,
@@ -103,6 +133,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   held.navigate = vi.fn();
+  held.leaveFor = vi.fn();
+  held.accounts = [];
   held.path = '/w/ws';
   held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
   held.forget = vi.fn();
@@ -450,11 +482,101 @@ describe('Onboarding', () => {
       expect(sent().map((change) => [change.name, change.payload.how])).toEqual([['settle_guide', 'skipped']]);
     });
 
-    it('is back on the mail step after the page reloads there, as after the trip out to Google', () => {
-      leftAt('mail', { settingsSeen: true });
-      open([], { phone: true });
+    it('is back on the mail step after the page reloads there', async () => {
+      leftAt('mail');
+      phoneTour();
 
       expect(screen.getByRole('region', { name: 'Bring your mail in' })).toBeVisible();
+    });
+
+    it('asks for the mail in the card itself: Connect Gmail, Connect Outlook and Not now, and nothing that opens Settings', async () => {
+      leftAt('mail');
+      phoneTour();
+
+      const card = screen.getByRole('region', { name: 'Bring your mail in' });
+      await waitFor(() => expect(within(card).getByRole('button', { name: 'Connect Gmail' })).toBeEnabled());
+      expect(within(card).getByRole('button', { name: 'Connect Outlook' })).toBeEnabled();
+      expect(within(card).getByRole('button', { name: 'Not now' })).toBeVisible();
+      expect(within(card).getByText(/Every mail you star in Gmail or flag in Outlook turns up here/)).toBeVisible();
+      expect(within(card).queryByRole('button', { name: /Connect Gmail or Outlook/ })).toBeNull();
+    });
+
+    it.each([
+      { button: 'Connect Gmail', id: 'gmail', answers: 'choice=star&filesByName=false&dueInDays=none' },
+      { button: 'Connect Outlook', id: 'outlook', answers: 'choice=flag&filesByName=false&dueInDays=none&ownAlias=none' },
+    ])('$button leaves for the sign-in following the mark its words name, and keeps the trip to come back to the first run', async ({ button, id, answers }) => {
+      const user = userEvent.setup();
+      leftAt('mail');
+      phoneTour();
+
+      await waitFor(() => expect(screen.getByRole('button', { name: button })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: button }));
+
+      expect(held.leaveFor).toHaveBeenCalledWith(`/v1/workspaces/ws/connections/${id}/connect?${answers}`);
+      expect(JSON.parse(sessionStorage.getItem('cockpit-tour-trip')!)).toMatchObject({ connectorId: id, choice: id === 'gmail' ? 'star' : 'flag' });
+    });
+
+    it('says a connection the account already has, and offers Next beside connecting the other', async () => {
+      const user = userEvent.setup();
+      held.accounts = [{ id: 'sa-1', connectorId: 'gmail', follows: 'label' }];
+      leftAt('mail');
+      phoneTour();
+
+      const card = screen.getByRole('region', { name: 'Bring your mail in' });
+      expect(await within(card).findByText('Gmail is already connected.')).toBeVisible();
+      expect(within(card).queryByRole('button', { name: 'Connect Gmail' })).toBeNull();
+      expect(within(card).getByRole('button', { name: 'Connect Outlook' })).toBeVisible();
+      expect(within(card).queryByRole('button', { name: 'Not now' })).toBeNull();
+
+      await user.click(within(card).getByRole('button', { name: 'Next →' }));
+
+      expect(await screen.findByRole('region', { name: 'Your mail, in Cockpit' })).toHaveTextContent('Gmail is connected. Label a mail Cockpit in Gmail');
+    });
+
+    it('lands on the step after connecting when the trip comes back connected, with Next at once and what to mark', async () => {
+      const taken = vi.fn();
+      leftAt('mail');
+      phoneTour({ back: { connectorId: 'gmail', choice: 'star', at: 0, outcome: 'connected' }, onBackTaken: taken });
+
+      const card = await screen.findByRole('region', { name: 'Your mail, in Cockpit' }, { timeout: 3000 });
+
+      expect(taken).toHaveBeenCalled();
+      expect(card).toHaveTextContent('Gmail is connected. Star a mail in Gmail and it turns up here within a few minutes. Finish it here and the star comes off there.');
+      expect(within(card).getByRole('button', { name: 'Next →' })).toBeVisible();
+    });
+
+    it('says the mail has come, on the card that was telling what to mark, once some turns up while it is up', async () => {
+      leftAt('arriving', { mailConnector: 'gmail', mailMark: 'star' });
+      const view = phoneTour();
+      const card = screen.getByRole('region', { name: 'Your mail, in Cockpit' });
+      expect(card).toHaveTextContent('Star a mail in Gmail');
+      expect(within(card).getByRole('button', { name: 'Next →' })).toBeVisible();
+
+      held.data = workspace([], { items: [{ id: 'mail-1', source: 'gmail' }] });
+      view.again();
+
+      // Noticed on the render, drawn on the next tick of the card's clock.
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Your mail, in Cockpit' })).toHaveTextContent('This came from your mail'));
+    });
+
+    it('stays on the mail step and says it did not connect when the trip comes back refused, with the buttons still there', async () => {
+      leftAt('mail');
+      phoneTour({ back: { connectorId: 'outlook', choice: 'flag', at: 0, outcome: 'refused' } });
+
+      const card = screen.getByRole('region', { name: 'Bring your mail in' });
+      expect(await within(card).findByRole('alert')).toHaveTextContent('That did not connect.');
+      expect(within(card).getByRole('button', { name: 'Connect Gmail' })).toBeVisible();
+      expect(within(card).getByRole('button', { name: 'Connect Outlook' })).toBeVisible();
+      expect(within(card).getByRole('button', { name: 'Not now' })).toBeVisible();
+    });
+
+    it('offers the guest no Connect, since it connects nothing, and Not now', async () => {
+      leftAt('mail');
+      phoneTour({ guest: true });
+
+      const card = screen.getByRole('region', { name: 'Bring your mail in' });
+      expect(within(card).getByText('Sign in with Google to connect your own.')).toBeVisible();
+      expect(within(card).queryByRole('button', { name: /Connect/ })).toBeNull();
     });
 
     it('goes to the page a step happens on when the step opens, and nowhere on a computer', () => {

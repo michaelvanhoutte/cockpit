@@ -1,15 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  registeredConnectorListSchema,
-  uuidv7,
-  type RegisteredConnectorList,
-  type SourceAccount,
-} from '@cockpit/shared';
-import { api, refusal } from '../api/client';
+import { uuidv7, type SourceAccount } from '@cockpit/shared';
 import { snapshotQuery, useCheckConnectionNow, whyNotDone } from '../api/queries';
 import { useChangeConnection, useSourceAccounts } from '../api/sourceAccounts';
+import { connectPath, fetchRegisteredConnectors, leaveFor } from '../connectTrip';
 import { checkWaitingNote, type CheckAsked } from '../connectionHistory';
 import type { ConnectOutcome, RefusedBecause } from '../connections';
 import { dateTimeLabel } from '../dateFormat';
@@ -27,43 +22,11 @@ import { RowMenu } from './Menu';
 import { SettingsPanel } from './SettingsPanel';
 import { SourceMark } from './SourceMark';
 
-/** The connectors the registry holds, which the Add-a-connection cards are drawn from (issue 894). */
-async function fetchRegisteredConnectors(): Promise<RegisteredConnectorList> {
-  const res = await api.v1.connectors.$get();
-  if (!res.ok) throw refusal('connectors', res.status);
-  return registeredConnectorListSchema.parse(await res.json());
-}
-
 /**
  * What a trip that did not connect says where its connector gave no sentence
  * of its own: trying again is the whole advice.
  */
 const REFUSED = 'That did not connect. Nothing was stored. Try again.';
-
-/**
- * Connecting a registered source is a navigation, not a request: the browser
- * leaves for Microsoft and comes back to a page, so there is nothing here to
- * await and nothing to parse - the same shape `SIGN_IN_PATH` (`api/client.ts`)
- * has, and the same reason.
- *
- * It comes back to `/w/<workspaceId>?connections=connected|refused`, which is
- * what reopens this window over the Workspace it was started from.
- */
-function connectPath(workspaceId: string, connectorId: string, answer: ConnectAnswer = {}): string {
-  const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/connections/${encodeURIComponent(connectorId)}/connect`;
-  // The answers to the connector's one question and to whether it files by
-  // name, which the Worker carries through the source in the attempt it keeps
-  // (issues 942, 1147).
-  const asked = new URLSearchParams();
-  if (answer.choice !== undefined) asked.set('choice', answer.choice);
-  if (answer.filesByName !== undefined) asked.set('filesByName', String(answer.filesByName));
-  // And how many days after it arrives each Item is due, `none` for none (issue 1409).
-  if (answer.dueInDays !== undefined) asked.set('dueInDays', answer.dueInDays === null ? 'none' : String(answer.dueInDays));
-  // And your Cockpit alias, `none` for none (issue 1760).
-  if (answer.ownAlias !== undefined) asked.set('ownAlias', answer.ownAlias ?? 'none');
-  const query = asked.toString();
-  return query ? `${path}?${query}` : path;
-}
 
 /** One connector Add a connection offers. */
 interface Card {
@@ -435,7 +398,7 @@ export default function ManageConnections({
    * rather than a popup nothing else in this app uses.
    */
   const connectRegistered = (connectorId: string, answer?: ConnectAnswer) => {
-    window.location.assign(connectPath(workspaceId, connectorId, answer));
+    leaveFor(connectPath(workspaceId, connectorId, answer));
   };
   /** What a connected row's connector asks, where it asks anything - and so whether the row offers *Change…*. */
   const choiceOf = (connectorId: string): ConnectorChoice | undefined =>

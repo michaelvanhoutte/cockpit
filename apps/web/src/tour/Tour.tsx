@@ -3,6 +3,7 @@ import { ACCOUNT_WIDE, CORE_GUIDE, uuidv7 } from '@cockpit/shared';
 import { useSnapshot } from '../api/useSnapshot';
 import { useSendCommand } from '../api/queries';
 import { useStanding } from '../offline';
+import type { ConnectOutcome } from '../connections';
 import {
   clearPendingSettle,
   guestRemembers,
@@ -10,6 +11,7 @@ import {
   pendingSettle,
   startsByItself,
   whatTheMarkerAsks,
+  type TourTrip,
 } from './theStart';
 
 /**
@@ -47,6 +49,8 @@ export function Tour({
   phone,
   askedFor,
   openConnections,
+  back = null,
+  onBackTaken,
 }: {
   workspaceId: string;
   account: string;
@@ -60,6 +64,9 @@ export function Tour({
    */
   askedFor?: number;
   openConnections: () => void;
+  /** How the first run's own trip out to a mail sign-in ended, where the browser has just come back from it (`PhoneTourWindow.tsx`). */
+  back?: (TourTrip & { outcome: ConnectOutcome }) | null;
+  onBackTaken?: () => void;
 }) {
   const { data } = useSnapshot(workspaceId);
   const send = useSendCommand();
@@ -112,6 +119,11 @@ export function Tour({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guides, isOff, guest, account]);
 
+  const ended = () => {
+    setAsked(false);
+    setEndedHere(true);
+  };
+
   const ask = () => {
     setEndedHere(false);
     setAsked(true);
@@ -126,8 +138,6 @@ export function Tour({
     ask();
     // ask only writes this component's own state; what moves this is the menu's count.
   }, [askedFor]);
-
-  const Window = phone ? PhoneTourWindow : TourWindow;
 
   return (
     <>
@@ -155,19 +165,30 @@ export function Tour({
       {fetched && (
         <WithoutTheTour>
           <Suspense fallback={null}>
-            <Window
-              key={presses}
-              workspaceId={workspaceId}
-              account={account}
-              guest={guest}
-              openConnections={openConnections}
-              replay={asked}
-              settle={sendSettle}
-              onEnd={() => {
-                setAsked(false);
-                setEndedHere(true);
-              }}
-            />
+            {phone ? (
+              <PhoneTourWindow
+                key={presses}
+                workspaceId={workspaceId}
+                account={account}
+                guest={guest}
+                back={back}
+                onBackTaken={() => onBackTaken?.()}
+                replay={asked}
+                settle={sendSettle}
+                onEnd={ended}
+              />
+            ) : (
+              <TourWindow
+                key={presses}
+                workspaceId={workspaceId}
+                account={account}
+                guest={guest}
+                openConnections={openConnections}
+                replay={asked}
+                settle={sendSettle}
+                onEnd={ended}
+              />
+            )}
           </Suspense>
         </WithoutTheTour>
       )}
