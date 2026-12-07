@@ -239,8 +239,12 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       return followEmailDrawn(snapshot, change.payload);
     case 'set_priority':
       return withItem(snapshot, change.payload.itemId, { priority: change.payload.priority });
-    case 'set_due_date':
-      return withItem(snapshot, change.payload.itemId, { dueDate: change.payload.dueDate });
+    case 'set_due_date': {
+      // A repeating Item's schedule moves with its due date, as the store does; clearing the date leaves it where it was.
+      const { itemId, dueDate } = change.payload;
+      const repeats = snapshot.items.find((item) => item.id === itemId)?.repeatFrequency;
+      return withItem(snapshot, itemId, repeats && dueDate !== null ? { dueDate, repeatAnchorOn: dueDate } : { dueDate });
+    }
     case 'set_item_category':
       return withItem(snapshot, change.payload.itemId, { category: change.payload.category });
     case 'set_item_colour':

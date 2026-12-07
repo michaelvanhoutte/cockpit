@@ -218,6 +218,20 @@ describe('Item editing', () => {
         expected: [null, null, null],
       },
       {
+        situation: 'a new due date on an Item that repeats, moving the day it counts from',
+        change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: '2026-10-23' } } as CommandArgs,
+        from: { dueDate: '2026-10-21', repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-10-21', repeatTimeZone: 'UTC' },
+        shown: (item: Item) => [item.dueDate, item.repeatAnchorOn],
+        expected: ['2026-10-23', '2026-10-23'],
+      },
+      {
+        situation: 'a due date cleared on an Item that repeats, leaving the day it counts from',
+        change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: null } } as CommandArgs,
+        from: { dueDate: '2026-10-21', repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-10-21', repeatTimeZone: 'UTC' },
+        shown: (item: Item) => [item.dueDate, item.repeatAnchorOn],
+        expected: [null, '2026-10-21'],
+      },
+      {
         situation: 'a due date',
         change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: '2026-10-21' } } as CommandArgs,
         from: {},

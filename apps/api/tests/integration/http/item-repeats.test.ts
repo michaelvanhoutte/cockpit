@@ -377,6 +377,33 @@ describe('Item editing', () => {
       expect((await rowOf(itemId)).deleted_at).toBeNull();
     });
 
+    it('a next Item the person dismissed themselves stays dismissed when the first is finished again', async () => {
+      const { itemId, nextId: followingId } = await finished();
+      await send('set_dismissed', { itemId: followingId, dismissed: true });
+      const third = (await othersThan(itemId, followingId))[0]!.id;
+      await send('set_done', { itemId, done: false });
+
+      await send('set_done', { itemId, done: true });
+
+      expect((await rowOf(followingId)).deleted_at).not.toBeNull();
+      expect((await rowOf(third)).deleted_at).toBeNull();
+    });
+
+    it('a repeating Item inside an open Item has its next one made inside it too', async () => {
+      const parent = await anItem({ message: 'Weekly admin' });
+      const itemId = await anItem({ dueDate: MONDAY });
+      expect((await send('add_children', { parentId: parent, childIds: [itemId] })).status).toBe(200);
+      await send('set_repeat', { itemId, repeat: weekly });
+
+      await send('set_done', { itemId, done: true });
+
+      const [next] = await othersThan(itemId, parent);
+      const inside = await inTheStore((sql) =>
+        sql.exec<{ parent_id: string }>('SELECT parent_id FROM item_children WHERE child_id = ? AND deleted_at IS NULL', next!.id).toArray().map((row) => row.parent_id),
+      );
+      expect(inside).toEqual([parent]);
+    });
+
     it('the next Item already finished is left alone when the first is reopened', async () => {
       const { itemId, nextId: followingId } = await finished();
       await send('set_done', { itemId: followingId, done: true });

@@ -41,8 +41,9 @@ export const isClosed = (item: Pick<Item, 'completedAt' | 'deletedAt'>): boolean
 /**
  * The id of the Item that follows `id`, derived from it so that finishing twice,
  * a retry and two tabs name the one Item and never two, and finishing again
- * finds the one a reopening took away. A 128-bit multiply and add, which is a
- * one-to-one map, so two Items never share a next; written out rather than
+ * finds the one a reopening took away. A 128-bit multiply and add, then the
+ * version and variant bits set: two Items naming the same next is a chance of
+ * about one in 2^122, not a guarantee; written out rather than
  * hashed because the store's changes are synchronous and a digest is not. The
  * version and variant are set so it is a uuid, as every id is.
  */
@@ -108,7 +109,7 @@ export function nextItemAfter(finished: Item, asked: NextAsked): Item | null {
     dueDate,
     dueDateSetAt: asked.at,
     dueDateChosenAt: asked.at,
-    // Carried on, so an older release holds back while the next Item is open (issue 2232).
+    // Carried on, so an older release holds back while the next Item is open ("Recurring items: making an Item recur is hidden in the Workspace menu and nobody finds it", issue 2232).
     seriesId: finished.seriesId,
     repeatFrequency: finished.repeatFrequency as RepeatFrequency,
     repeatAnchorOn: finished.repeatAnchorOn ?? null,

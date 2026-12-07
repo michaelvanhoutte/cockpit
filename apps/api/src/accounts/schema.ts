@@ -1202,8 +1202,7 @@ export const items = sqliteTable(
      * dismissal that makes the next Item, which carries it on. **No index**: no
      * store query filters or sorts by it, and the Workspace read carries it with
      * the Item. **No CHECK**: the command's contract (`repeatFrequencySchema`) is
-     * the lock, and a read of a value this release does not know is an Item that
-     * does not repeat.
+     * the lock, so a value outside the five is never written by this release.
      */
     repeatFrequency: text('repeat_frequency').$type<RepeatFrequency>(),
     /**
