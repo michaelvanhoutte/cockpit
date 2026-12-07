@@ -7,7 +7,7 @@ export type Memory = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
  * Whether a one-time hint (a guide with a name of its own, as the whiteboard's and the endings'; issue 2204) is shown now.
  * **One rule for every hint**, so the next one asks the same: an account whose core guide is `existing` was using Cockpit
  * before there were guides and is shown none; a hint the account has settled is not shown again; and a copy that does not
- * say (saved by a release before the account carried its guides) shows nothing, as `startsByItself` does. The shared guest
+ * say (saved by a release before the account carried its guides) shows nothing. The shared guest
  * account settles nothing on the server, so it is asked what this browser remembers.
  */
 export function hintIsDue(input: {

@@ -170,8 +170,8 @@ export const workspaceSnapshotSchema = z.object({
    * one device starts nowhere else. Account-wide, carried as `followUpDays`
    * is. **Optional rather than defaulted**, as `emailToCockpit` is: a copy saved
    * by a release that did not send it knows nothing either way, and must not
-   * read as an account that has settled nothing, which would start a tour on
-   * an account that already had one.
+   * read as an account that has settled nothing, which would show a hint to
+   * an account that already settled it.
    */
   guides: z.array(settledGuideSchema).optional(),
   /**
