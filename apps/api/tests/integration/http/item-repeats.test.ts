@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { applyD1Migrations, env } from 'cloudflare:test';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
-import { DASHBOARD_ID, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, seedRegister, startFromEmpty } from '../seed.js';
+import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, seedRegister, startFromEmpty } from '../seed.js';
 
 /**
  * Integration level, through the real Worker: "Recurring items: there is no way
@@ -412,6 +412,81 @@ describe('Item editing', () => {
       await send('set_done', { itemId, done: true });
 
       expect((await rowOf(first)).deleted_at).not.toBeNull();
+    });
+
+    it('reopening ends the next Item’s open run', async () => {
+      const { itemId, nextId: followingId } = await finished();
+      await inTheStore((sql) =>
+        sql.exec(
+          `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at, destination, stage)
+           VALUES (?, ?, ?, ?, '', 'working', '2026-12-01T00:00:00.000Z', NULL, 'on_it')`,
+          nextId(),
+          ACCOUNT_NAME,
+          WORKSPACE_ID,
+          followingId,
+        ),
+      );
+      const open = () => inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM agent_runs WHERE item_id = ? AND ended_at IS NULL', followingId).one().n);
+      expect(await open()).toBe(1);
+
+      await send('set_done', { itemId, done: false });
+
+      expect(await open()).toBe(0);
+    });
+
+    it('reopening takes the next Item’s whiteboard card off, and finishing again puts it back', async () => {
+      // Filed on a Panel, since an Item in the Inbox is never on a whiteboard.
+      const list = nextId();
+      expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId: list, name: 'Rent', kind: 'items' })).status).toBe(200);
+      const itemId = await anItem({ dueDate: MONDAY, panelIds: [list] });
+      await send('set_repeat', { itemId, repeat: weekly });
+      await send('set_done', { itemId, done: true });
+      const followingId = (await othersThan(itemId))[0]!.id;
+      const board = nextId();
+      expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId: board, name: 'Plan', kind: 'whiteboard' })).status).toBe(200);
+      expect((await send('place_card', { cardId: nextId(), panelId: board, itemId: followingId, boxId: null, x: 5, y: 6 })).status).toBe(200);
+      const live = () => inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM board_cards WHERE item_id = ? AND deleted_at IS NULL', followingId).one().n);
+      expect(await live()).toBe(1);
+
+      await send('set_done', { itemId, done: false });
+      expect(await live()).toBe(0);
+
+      await send('set_done', { itemId, done: true });
+      expect(await live()).toBe(1);
+    });
+
+    it('a next Item that was merged away is not brought back by finishing again', async () => {
+      const { itemId, nextId: followingId } = await finished();
+      const other = await anItem({ message: 'Another note' });
+      expect((await send('merge_items', { itemId: other, into: other, originalIds: [other, followingId] })).status).toBe(200);
+      await send('set_done', { itemId, done: false });
+
+      await send('set_done', { itemId, done: true });
+
+      expect((await rowOf(followingId)).deleted_at).not.toBeNull();
+      expect(await othersThan(itemId, followingId)).toHaveLength(0);
+    });
+
+    it('the next Item is filed on one of two Panels of different stage lists and the one left out is reported', async () => {
+      const lists: string[] = [];
+      for (const [name, stage] of [['Quiz', 'Beslist'], ['Tasks', 'Open']] as const) {
+        const panelId = nextId();
+        expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId, name, kind: 'items' })).status).toBe(200);
+        expect((await send('set_panel_stages', { panelId, stages: { use: 'own', listId: nextId(), stages: [{ id: nextId(), name: stage }] } })).status).toBe(200);
+        lists.push(panelId);
+      }
+      const itemId = await anItem({ dueDate: MONDAY, panelIds: [lists[0]] });
+      await send('set_repeat', { itemId, repeat: weekly });
+      // Filed on both before one flow per Item, which no command can do now.
+      await inTheStore((sql) =>
+        sql.exec("INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) VALUES (?, ?, ?, 0, '2026-12-01T00:00:00.000Z')", ACCOUNT_NAME, lists[1]!, itemId),
+      );
+
+      const res = await send('set_done', { itemId, done: true });
+
+      const [next] = await othersThan(itemId);
+      expect(await panelsOf(next!.id)).toHaveLength(1);
+      expect(((await res.json()) as { panelsSkipped?: string[] }).panelsSkipped).toHaveLength(1);
     });
 
     it('a repeating Item inside an open Item has its next one made inside it too', async () => {
