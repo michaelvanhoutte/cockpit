@@ -52,6 +52,179 @@ function ChoiceQuestion({
   );
 }
 
+/**
+ * The mark as one choice of two cards, for a connector whose manifest says its
+ * two options are a mark and the names that sort mail (issue 2211). The mark is
+ * first and the default. Every word comes from the manifest, so this names no
+ * source.
+ */
+export type ConnectorModes = NonNullable<ConnectorChoice['modes']>;
+
+/** The manifest's two modes where the connector has them and its options carry both. */
+function mailModes(choice: ConnectorChoice | undefined | null): ConnectorModes | null {
+  const modes = choice?.modes;
+  if (!choice || !modes) return null;
+  const held = (value: string) => choice.options.some((option) => option.value === value);
+  return held(modes.mark.value) && held(modes.name.value) ? modes : null;
+}
+
+/** The mail app's own mark, drawn as each app draws it: a yellow star, or a red flag. */
+function Mark({ drawn, on }: { drawn: 'star' | 'flag'; on: boolean }) {
+  if (drawn === 'flag') {
+    return (
+      <svg viewBox="0 0 16 16" className={`h-3.5 w-3.5 shrink-0 ${on ? 'text-mail-flag' : 'text-ink-faint/40'}`} aria-hidden>
+        <path d="M3 1.5v13" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M3.5 2h9l-2 3.5 2 3.5h-9z" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.2" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 16 16" className={`h-3.5 w-3.5 shrink-0 ${on ? 'text-mail-star' : 'text-ink-faint/40'}`} aria-hidden>
+      <path
+        d="M8 1.5l1.9 4.1 4.5.5-3.4 3 1 4.4L8 11.2 4 13.5l1-4.4-3.4-3 4.5-.5z"
+        fill={on ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** A name as its app draws it: a grey chip, or a coloured tag. */
+function NameChip({ drawn, name }: { drawn: 'chip' | 'tag'; name: string }) {
+  return drawn === 'tag' ? (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-mail-tag/20 px-1.5 text-[11px] text-ink-strong">
+      <span className="h-2 w-2 rounded-sm bg-mail-tag" />
+      {name}
+    </span>
+  ) : (
+    <span className="shrink-0 rounded-sm bg-shade/15 px-1.5 text-[11px] text-ink-strong">{name}</span>
+  );
+}
+
+/** One line of a mailbox: mark, subject, name. */
+function MailRow({
+  modes,
+  marked,
+  name,
+  subject,
+}: {
+  modes: ConnectorModes;
+  marked: boolean;
+  name?: string | undefined;
+  subject: string;
+}) {
+  return (
+    <span className="flex w-full shrink-0 items-center gap-1.5 rounded-sm border border-shade/15 bg-field px-1.5 py-1 text-[11px] sm:w-48">
+      <Mark drawn={modes.mark.drawn} on={marked} />
+      <span className="min-w-0 flex-1 truncate text-ink-strong">{subject}</span>
+      {name && <NameChip drawn={modes.name.drawn} name={name} />}
+    </span>
+  );
+}
+
+/** Where the mail ends up in Cockpit, or that it stays out. */
+function Lands({ where, why }: { where: string | null; why: string }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2 pl-2 sm:pl-0">
+      <span className="shrink-0 text-ink-faint" aria-hidden>
+        →
+      </span>
+      <span className="flex min-w-0 flex-col">
+        {where ? (
+          <span className="self-start rounded-sm border border-accent/50 bg-accent-tint px-1.5 py-0.5 text-[11px] font-medium text-accent-deep">
+            {where}
+          </span>
+        ) : (
+          <span className="text-[11px] text-ink-faint line-through decoration-ink-faint/60">not brought in</span>
+        )}
+        <span className="text-[10px] leading-tight text-ink-faint">{why}</span>
+      </span>
+    </span>
+  );
+}
+
+function MarkChoice({
+  modes,
+  appName,
+  value,
+  onChange,
+}: {
+  modes: ConnectorModes;
+  /** The mail app the rows are drawn from, as the connector names itself. */
+  appName: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { mark, name } = modes;
+  const cards = [
+    {
+      value: mark.value,
+      title: mark.title,
+      fits: mark.fits,
+      rows: [
+        { marked: true, name: 'Bills', subject: 'Invoice March', where: 'Bills panel', why: 'you have a Bills panel' },
+        { marked: true, name: undefined, subject: 'Lunch on Friday?', where: 'Inbox', why: `no ${name.word}` },
+        { marked: false, name: 'Bills', subject: 'Receipt', where: null, why: `not ${mark.marked}` },
+      ],
+    },
+    {
+      value: name.value,
+      title: name.title,
+      fits: name.fits,
+      rows: [
+        { marked: false, name: 'Bills', subject: 'Invoice March', where: 'Bills panel', why: 'you have a Bills panel' },
+        { marked: false, name: 'Holiday', subject: 'Flights to Rome', where: null, why: 'you have no Holiday panel' },
+      ],
+    },
+  ];
+  return (
+    <fieldset className="pt-4">
+      <legend className="text-sm">What should Cockpit bring in?</legend>
+      <div className="mt-2 flex flex-col gap-2">
+        {cards.map((card) => {
+          const picked = card.value === value;
+          return (
+            <label
+              key={card.value}
+              className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm ${
+                picked ? 'border-accent bg-accent-tint' : 'border-shade/15 hover:border-shade/30'
+              }`}
+            >
+              <input
+                type="radio"
+                name="mail-mode"
+                value={card.value}
+                checked={picked}
+                onChange={() => onChange(card.value)}
+                className="mt-1"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-ink-strong">{card.title}</span>
+                <span className="block text-ink-faint">{card.fits}</span>
+                <span className="mt-2 flex flex-col gap-1.5">
+                  <span className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wide text-ink-faint">
+                    <span className="sm:w-48 sm:shrink-0">In {appName}</span>
+                    <span className="hidden w-3 shrink-0 sm:block" />
+                    <span className="hidden sm:block">In Cockpit</span>
+                  </span>
+                  {card.rows.map((row) => (
+                    <span key={row.subject} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                      <MailRow modes={modes} marked={row.marked} name={row.name} subject={row.subject} />
+                      <Lands where={row.where} why={row.why} />
+                    </span>
+                  ))}
+                </span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 /** The connector being connected, as the question needs to name it. */
 interface Asked {
   displayName: string;
@@ -204,9 +377,16 @@ export function ConnectWithChoice({
 }
 
 function Question({ connector, onConnect }: { connector: Asked; onConnect: (answer: ConnectAnswer) => void }) {
-  const { choice, names, pulled, asksOwnAlias } = connector;
+  const { choice, names } = connector;
+  const modes = mailModes(choice);
+  // A mail connection asks only which mode, starting at the mark; the due date and alias wait for Change….
+  const pulled = modes ? false : connector.pulled;
+  const asksOwnAlias = modes ? false : connector.asksOwnAlias;
   const [value, setValue] = useState(
-    choice && (choice.options.find((option) => option.value === connector.startAt)?.value ?? choice.options[0]!.value),
+    choice &&
+      (choice.options.find((option) => option.value === connector.startAt)?.value ??
+        modes?.mark.value ??
+        choice.options[0]!.value),
   );
   const [filesByName, setFilesByName] = useState(connector.startFilesByName ?? false);
   const dueDate = useDueDate(connector.startDueInDays ?? null);
@@ -219,7 +399,7 @@ function Question({ connector, onConnect }: { connector: Asked; onConnect: (answ
       <div className="min-h-0 flex-1 overflow-y-auto">
         <Dialog.Title className="text-base font-semibold">Connect {connector.displayName}</Dialog.Title>
         <Dialog.Description className="sr-only">Choose before signing in.</Dialog.Description>
-        {connector.text && <p className="pt-2 text-sm text-ink-faint">{connector.text}</p>}
+        {connector.text && !modes && <p className="pt-2 text-sm text-ink-faint">{connector.text}</p>}
         {connector.intoWorkspace && (
           <WhichWorkspace
             into={connector.intoWorkspace}
@@ -233,12 +413,15 @@ function Question({ connector, onConnect }: { connector: Asked; onConnect: (answ
             refused={nameRefused}
           />
         )}
-        {choice && value !== undefined && (
-          <ChoiceQuestion choice={choice} value={value} onChange={setValue} />
+        {modes && value !== undefined ? (
+          <MarkChoice modes={modes} appName={connector.displayName} value={value} onChange={setValue} />
+        ) : (
+          choice && value !== undefined && <ChoiceQuestion choice={choice} value={value} onChange={setValue} />
         )}
         {asksOwnAlias && <OwnAlias {...alias} />}
-        {names && <FilesByName names={names} checked={filesByName} onChange={setFilesByName} />}
+        {names && !modes && <FilesByName names={names} checked={filesByName} onChange={setFilesByName} />}
         {pulled && <GivesADueDate {...dueDate} />}
+        {modes && <p className="pt-3 text-sm text-ink-faint">You can change this, and add a due date, later.</p>}
       </div>
       <div className="flex justify-end gap-2 pt-4">
         <Dialog.Close className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">
@@ -259,7 +442,8 @@ function Question({ connector, onConnect }: { connector: Asked; onConnect: (answ
             onConnect({
               ...(intoNew ? { newWorkspace: newName.trim() } : {}),
               ...(choice && typeof value === 'string' ? { choice: value } : {}),
-              ...(names ? { filesByName } : {}),
+              // Both modes file by name whatever the box said, so a mail connection stores it on.
+              ...(names ? { filesByName: modes ? true : filesByName } : {}),
               ...(pulled ? { dueInDays } : {}),
               ...(asksOwnAlias ? { ownAlias } : {}),
             });
@@ -494,6 +678,7 @@ export function ChangeConnectionChoice({
   account,
   choice,
   names = null,
+  appName = '',
   pulled = false,
   asksOwnAlias = false,
   workspaceId,
@@ -506,6 +691,8 @@ export function ChangeConnectionChoice({
   choice: ConnectorChoice | null;
   /** How its connector speaks of names, where it reports any. */
   names?: ConnectorNames | null;
+  /** What its connector calls itself, which the cards say their mailbox rows are in (issue 2211). */
+  appName?: string;
   /** Whether its connector is pulled, which offers the due date (issue 1409). */
   pulled?: boolean;
   /** Whether its connector asks for your Cockpit alias (issue 1760). */
@@ -534,6 +721,7 @@ export function ChangeConnectionChoice({
               account={account}
               choice={choice}
               names={names}
+              appName={appName}
               pulled={pulled}
               asksOwnAlias={asksOwnAlias}
               workspaceId={workspaceId}
@@ -550,6 +738,7 @@ function Changing({
   account,
   choice,
   names,
+  appName,
   pulled,
   asksOwnAlias,
   workspaceId,
@@ -558,6 +747,7 @@ function Changing({
   account: SourceAccount;
   choice: ConnectorChoice | null;
   names: ConnectorNames | null;
+  appName: string;
   pulled: boolean;
   asksOwnAlias: boolean;
   workspaceId: string;
@@ -570,6 +760,7 @@ function Changing({
       ? account.follows!
       : choice.options[0]!.value;
   const [value, setValue] = useState(heldNow);
+  const modes = mailModes(choice);
   const [filesByName, setFilesByName] = useState(account.filesByName);
   // `?? null`: a row drawn from a read before this field reads as none.
   const heldDays = account.dueInDays ?? null;
@@ -596,7 +787,8 @@ function Changing({
         payload: { ...envelope, commandId: uuidv7(), choice: value },
       }).catch(refused);
     }
-    if (names && filesByName !== account.filesByName) {
+    // The two cards file by name always, so the box they replaced is never sent.
+    if (names && !modes && filesByName !== account.filesByName) {
       changeConnection({
         name: 'set_connection_files_by_name',
         payload: { ...envelope, commandId: uuidv7(), filesByName },
@@ -622,10 +814,14 @@ function Changing({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <Dialog.Title className="text-base font-semibold">Change {account.displayName}</Dialog.Title>
         <Dialog.Description className="sr-only">Choose again without signing in.</Dialog.Description>
-        {choice && value !== undefined && <ChoiceQuestion choice={choice} value={value} onChange={setValue} />}
-        {asksOwnAlias && <OwnAlias {...alias} />}
-        {names && <FilesByName names={names} checked={filesByName} onChange={setFilesByName} />}
+        {modes && value !== undefined ? (
+          <MarkChoice modes={modes} appName={appName} value={value} onChange={setValue} />
+        ) : (
+          choice && value !== undefined && <ChoiceQuestion choice={choice} value={value} onChange={setValue} />
+        )}
+        {names && !modes && <FilesByName names={names} checked={filesByName} onChange={setFilesByName} />}
         {pulled && <GivesADueDate {...dueDate} />}
+        {asksOwnAlias && <OwnAlias {...alias} />}
       </div>
       <div className="flex justify-end gap-2 pt-4">
         <Dialog.Close className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">

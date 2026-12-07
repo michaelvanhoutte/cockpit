@@ -152,7 +152,7 @@ async function connectedByStar(page: Page, isMobile: boolean): Promise<void> {
   const window = await openSettings(page, "Connections", isMobile);
   await press(window.getByRole("button", { name: "Connect Gmail" }), isMobile);
   const asked = page.getByRole("dialog", { name: "Connect Gmail" });
-  await press(asked.getByText("Starred (flagged in Outlook)"), isMobile);
+  await expect(asked.getByRole("radio", { name: /^Mail you star/ })).toBeChecked();
   await press(asked.getByRole("button", { name: "Connect" }), isMobile);
   const askedBefore = (await askedOfGmail()).length;
   await press(page.getByRole("link", { name: MAILBOX, exact: true }), isMobile);
@@ -851,7 +851,7 @@ test.describe("Triage", () => {
         isMobile,
       );
       const asked = page.getByRole("dialog", { name: "Connect Outlook" });
-      await expect(asked.getByRole("radio", { name: "Flagged for follow-up" })).toBeChecked();
+      await expect(asked.getByRole("radio", { name: /^Mail you flag/ })).toBeChecked();
       await press(asked.getByRole("button", { name: "Connect" }), isMobile);
       await press(
         page.getByRole("link", { name: MAILBOX, exact: true }),
@@ -950,7 +950,7 @@ test.describe("Triage", () => {
         isMobile,
       );
       const asked = page.getByRole("dialog", { name: "Connect Outlook" });
-      await expect(asked.getByRole("radio", { name: "Flagged for follow-up" })).toBeChecked();
+      await expect(asked.getByRole("radio", { name: /^Mail you flag/ })).toBeChecked();
       await press(asked.getByRole("button", { name: "Connect" }), isMobile);
       await press(
         page.getByRole("link", { name: MAILBOX, exact: true }),

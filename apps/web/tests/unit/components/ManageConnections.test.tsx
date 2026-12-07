@@ -28,7 +28,7 @@ const held = vi.hoisted(() => ({
     cardText: string;
     asksFirst: boolean;
     refusals?: Record<string, string>;
-    choice?: { question: string; options: { value: string; label: string }[]; note?: string };
+    choice?: { question: string; options: { value: string; label: string }[]; note?: string; modes?: unknown };
     pulled?: boolean;
     textedCode?: { textTo: string };
     permissions?: { code: string; granted?: string; withheld?: string }[];
@@ -2682,6 +2682,219 @@ describe('Connector management', () => {
 
       expect(held.commands).toHaveLength(0);
       expect(leaving).toHaveBeenCalledWith(GMAIL_CONNECT);
+    });
+  });
+
+  /** "Connecting mail: Connect asks the mark in words a newcomer can't follow", issue 2211. */
+  describe('a mail connector whose manifest says its two modes is asked as two pictured cards', () => {
+    const MODES_OF = (mark: Record<string, string>, name: Record<string, string>) => ({
+      mark: { drawn: 'star', ...mark },
+      name: { drawn: 'chip', ...name },
+    });
+    const GMAIL_MODES = MODES_OF(
+      { value: 'star', word: 'star', marked: 'starred', title: 'Mail you star', fits: 'If you use labels to sort your mail' },
+      { value: 'label', word: 'label', title: "Mail you label with a panel's name", fits: 'If you use labels as to-do lists' },
+    );
+    const OUTLOOK_MODES = MODES_OF(
+      { value: 'flag', word: 'flag', marked: 'flagged', drawn: 'flag', title: 'Mail you flag', fits: 'If you use categories to sort your mail' },
+      { value: 'category', word: 'category', drawn: 'tag', title: "Mail you categorise with a panel's name", fits: 'If you use categories as to-do lists' },
+    );
+    const HELP = "Label it in Gmail itself; Outlook can't label Gmail mail.";
+    const GMAIL = {
+      id: 'gmail',
+      displayName: 'Gmail',
+      cardText: 'Sign in with Google.',
+      asksFirst: true,
+      choice: {
+        question: 'Bring in conversations',
+        options: [
+          { value: 'label', label: 'Labelled Cockpit' },
+          { value: 'star', label: 'Starred (flagged in Outlook)' },
+        ],
+        modes: GMAIL_MODES,
+      },
+      names: { noun: 'label', example: 'a conversation labelled', help: HELP },
+      pulled: true,
+    };
+    const OUTLOOK = {
+      id: 'outlook',
+      displayName: 'Outlook',
+      cardText: 'Sign in with Microsoft.',
+      asksFirst: true,
+      choice: {
+        question: 'Bring in messages',
+        options: [
+          { value: 'flag', label: 'Flagged for follow-up' },
+          { value: 'category', label: 'Category Cockpit' },
+        ],
+        modes: OUTLOOK_MODES,
+      },
+      names: { noun: 'category', example: 'a message with the category' },
+      asksOwnAlias: true,
+      pulled: true,
+    };
+    const ROW = (connectorId: string, follows: string): SourceAccount => ({
+      ...ADA,
+      id: `account-${connectorId}`,
+      connectorId,
+      displayName: 'Ada’s mail',
+      lastTestedAt: '2026-10-16T09:00:00.000Z',
+      follows,
+      followsLabel: 'the old label',
+      filesByName: true,
+      pulled: true,
+    });
+
+    beforeEach(() => {
+      held.registry = [TEAMS_CARD, GMAIL, OUTLOOK];
+      held.sourceNames = { ...held.sourceNames, outlook: 'Outlook', gmail: 'Gmail' };
+    });
+
+    async function connecting(name: string): Promise<HTMLElement> {
+      await userEvent.click(await screen.findByRole('button', { name: `Connect ${name}` }));
+      return screen.findByRole('dialog', { name: `Connect ${name}` });
+    }
+
+    it.each([
+      {
+        mail: 'Gmail',
+        picked: /^Mail you star/,
+        other: /^Mail you label with a panel's name/,
+        fits: ['If you use labels to sort your mail', 'If you use labels as to-do lists'],
+        reasons: ['no label', 'not starred'],
+      },
+      {
+        mail: 'Outlook',
+        picked: /^Mail you flag/,
+        other: /^Mail you categorise with a panel's name/,
+        fits: ['If you use categories to sort your mail', 'If you use categories as to-do lists'],
+        reasons: ['no category', 'not flagged'],
+      },
+    ])('Connect $mail draws the mark first and picked, then the name, with each card’s rows and reasons', async ({ mail, picked, other, fits, reasons }) => {
+      showWindow();
+
+      const asked = await connecting(mail);
+
+      expect(within(asked).getByRole('radio', { name: picked })).toBeChecked();
+      expect(within(asked).getByRole('radio', { name: other })).not.toBeChecked();
+      for (const line of fits) expect(within(asked).getByText(line)).toBeInTheDocument();
+      expect(within(asked).getAllByText(`In ${mail}`)).toHaveLength(2);
+      expect(within(asked).getAllByText('In Cockpit')).toHaveLength(2);
+      for (const reason of ['you have a Bills panel', 'you have no Holiday panel', ...reasons]) {
+        expect(within(asked).getAllByText(reason).length).toBeGreaterThan(0);
+      }
+      expect(within(asked).getByText('Flights to Rome')).toBeInTheDocument();
+      expect(within(asked).getByText('You can change this, and add a due date, later.')).toBeInTheDocument();
+    });
+
+    it('Connect asks nothing but the mode: no tick box, no due date, no alias, no connector sentence', async () => {
+      showWindow();
+
+      for (const mail of ['Gmail', 'Outlook']) {
+        const asked = await connecting(mail);
+        expect(within(asked).queryByRole('checkbox')).toBeNull();
+        expect(within(asked).queryByRole('textbox')).toBeNull();
+        expect(within(asked).queryByText(/Sign in with/)).toBeNull();
+        await userEvent.click(within(asked).getByRole('button', { name: 'Cancel' }));
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: `Connect ${mail}` })).toBeNull());
+      }
+    });
+
+    it.each([
+      { picks: null, leaves: 'star' },
+      { picks: "Mail you label with a panel's name", leaves: 'label' },
+    ])('Connect leaves with the $leaves where $picks is picked, filing by name either way', async ({ picks, leaves }) => {
+      const leaving = leavingTo();
+      showWindow();
+
+      const asked = await connecting('Gmail');
+      if (picks) await userEvent.click(within(asked).getByText(picks));
+      await userEvent.click(within(asked).getByRole('button', { name: 'Connect' }));
+
+      expect(leaving).toHaveBeenCalledWith(`/v1/workspaces/ws-work/connections/gmail/connect?choice=${leaves}&filesByName=true`);
+    });
+
+    it('a connector that says no modes is still asked as buttons', async () => {
+      const { modes: _unsaid, ...buttons } = GMAIL.choice;
+      held.registry = [{ ...GMAIL, choice: buttons }];
+      showWindow();
+
+      const asked = await connecting('Gmail');
+
+      expect(within(asked).getByRole('radio', { name: 'Labelled Cockpit' })).toBeChecked();
+      expect(within(asked).getByRole('checkbox', { name: 'File it on the panel named after its label' })).toBeInTheDocument();
+    });
+
+    it('Change… shows the cards at the held mode, then the due date and, for Outlook, the alias, and no tick box', async () => {
+      held.sourceAccounts = [ROW('outlook', 'category')];
+      showWindow();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Actions for Ada’s mail' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Change…' }));
+      const changing = await screen.findByRole('dialog', { name: 'Change Ada’s mail' });
+
+      expect(within(changing).getByRole('radio', { name: /^Mail you categorise with a panel's name/ })).toBeChecked();
+      expect(within(changing).getByRole('radio', { name: /^Mail you flag/ })).not.toBeChecked();
+      expect(within(changing).getByRole('checkbox', { name: 'Give it a due date' })).toBeInTheDocument();
+      expect(within(changing).getByRole('textbox', { name: 'Your Cockpit alias' })).toBeInTheDocument();
+      expect(within(changing).queryByRole('checkbox', { name: /File it on the panel/ })).toBeNull();
+      expect(within(changing).getAllByText('In Outlook')).toHaveLength(2);
+    });
+
+    it('Change… on Gmail at the star picks the star card, with the due date below', async () => {
+      held.sourceAccounts = [ROW('gmail', 'star')];
+      showWindow();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Actions for Ada’s mail' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Change…' }));
+      const changing = await screen.findByRole('dialog', { name: 'Change Ada’s mail' });
+
+      expect(within(changing).getByRole('radio', { name: /^Mail you star/ })).toBeChecked();
+      expect(within(changing).getByRole('checkbox', { name: 'Give it a due date' })).toBeInTheDocument();
+      expect(within(changing).queryByRole('textbox', { name: 'Your Cockpit alias' })).toBeNull();
+    });
+
+    it('Save with the other card picked sends the one choice and nothing about filing by name', async () => {
+      held.sourceAccounts = [{ ...ROW('gmail', 'star'), filesByName: false }];
+      showWindow();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Actions for Ada’s mail' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Change…' }));
+      const changing = await screen.findByRole('dialog', { name: 'Change Ada’s mail' });
+      await userEvent.click(within(changing).getByText("Mail you label with a panel's name"));
+      await userEvent.click(within(changing).getByRole('button', { name: 'Save' }));
+
+      expect(sent).toHaveBeenCalledTimes(1);
+      expect(sent.mock.calls[0]![0]).toMatchObject({ name: 'set_connection_choice', payload: { choice: 'label' } });
+    });
+
+    it.each([
+      { connector: 'gmail', follows: 'star', says: 'Mail you star' },
+      { connector: 'gmail', follows: 'label', says: "Mail you label with a panel's name" },
+      { connector: 'outlook', follows: 'flag', says: 'Mail you flag' },
+      { connector: 'outlook', follows: 'category', says: "Mail you categorise with a panel's name" },
+    ])('the connection card names $connector on $follows as "$says", with no separate files-by chip', async ({ connector, follows, says }) => {
+      held.sourceAccounts = [ROW(connector, follows)];
+      showWindow();
+
+      expect(await screen.findByText(says)).toBeInTheDocument();
+      expect(screen.queryByText('the old label')).toBeNull();
+      expect(screen.queryByText(/^Files by /)).toBeNull();
+    });
+
+    it('says to label in Gmail itself under a Gmail connection, and says nothing of it under an Outlook one', async () => {
+      held.sourceAccounts = [ROW('gmail', 'label'), { ...ROW('outlook', 'flag'), id: 'account-outlook-2', displayName: 'Ada’s other mail' }];
+      showWindow();
+
+      expect(await screen.findAllByText(HELP)).toHaveLength(1);
+    });
+
+    it('says nothing of labelling under a Gmail connection that follows the star', async () => {
+      held.sourceAccounts = [ROW('gmail', 'star')];
+      showWindow();
+
+      expect(await screen.findByText('Mail you star')).toBeInTheDocument();
+      expect(screen.queryByText(HELP)).toBeNull();
     });
   });
 

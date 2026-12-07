@@ -29,6 +29,20 @@ async function connected(world: GmailWorld, panels: readonly string[] = []): Pro
 }
 
 describe('Connector management', () => {
+  describe('Gmail says its two modes for Connect to draw as cards, and where its labels are set (issue 2211)', () => {
+    it('names the star first and the label, each one of its options, with the help line under its labels', () => {
+      const { choice, names } = new GmailWorld().connector().manifest;
+
+      expect(choice?.modes).toMatchObject({
+        mark: { value: 'star', title: 'Mail you star', drawn: 'star' },
+        name: { value: 'label', title: "Mail you label with a panel's name", drawn: 'chip' },
+      });
+      const values = choice!.options.map((option) => option.value);
+      expect(values).toEqual(expect.arrayContaining([choice!.modes!.mark.value, choice!.modes!.name.value]));
+      expect(names?.help).toBe("Label it in Gmail itself; Outlook can't label Gmail mail.");
+    });
+  });
+
   describe('a Gmail connection following labels brings in a conversation labelled with a Panel’s name, from now on, onto that Panel', () => {
     it.each([
       { situation: 'Bills added after connecting, with a Bills Panel: an Item carrying Bills', label: 'Bills', panels: ['Bills'], brings: ['Bills'] },

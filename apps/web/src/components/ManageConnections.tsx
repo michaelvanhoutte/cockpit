@@ -600,6 +600,16 @@ export default function ManageConnections({
               {connected.map((account) => {
                 const failing = Boolean(account.failingBecause);
                 const noun = namesOf(account.connectorId)?.noun;
+                // A connector with two modes names the one held in the cards' words (issue 2211).
+                const modes = choiceOf(account.connectorId)?.modes;
+                // Where a source's names must be set is said only under a connection that files by name.
+                const help = !modes || account.follows === modes.name.value ? namesOf(account.connectorId)?.help : undefined;
+                const modeSaid =
+                  modes && account.follows === modes.mark.value
+                    ? modes.mark.title
+                    : modes && account.follows === modes.name.value
+                      ? modes.name.title
+                      : undefined;
                 const textTo = textToOf(account.connectorId);
                 // A failing row of a connector this environment can sign in to:
                 // signing in again is what ends it (issue 944).
@@ -622,8 +632,8 @@ export default function ManageConnections({
                           {sourceLine(account, names, connectorNameOf(account.connectorId))}
                         </p>
                         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                          {account.follows && <Chip>{account.followsLabel ?? account.follows}</Chip>}
-                          {account.filesByName && noun && <Chip>Files by {noun}</Chip>}
+                          {account.follows && <Chip>{modeSaid ?? account.followsLabel ?? account.follows}</Chip>}
+                          {account.filesByName && noun && !modeSaid && <Chip>Files by {noun}</Chip>}
                           {grantedSentences(account).map((said) => (
                             <Chip key={said}>{said}</Chip>
                           ))}
@@ -650,6 +660,8 @@ export default function ManageConnections({
                             )
                           )}
                         </div>
+                        {/* Where a source's names must be set, said under them (issue 2211). */}
+                        {help && <p className="mt-1.5 text-xs text-ink-faint">{help}</p>}
                         {failing && (
                           <div className="mt-3 flex items-center gap-3 rounded-lg bg-over/10 px-3 py-2">
                             {/* A connection that keeps a history opens it from here, where its checks
@@ -853,6 +865,7 @@ export default function ManageConnections({
         account={changingChoice}
         choice={changingChoice ? (choiceOf(changingChoice.connectorId) ?? null) : null}
         names={changingChoice ? (namesOf(changingChoice.connectorId) ?? null) : null}
+        appName={changingChoice ? (connectorNameOf(changingChoice.connectorId) ?? '') : ''}
         pulled={changingChoice?.pulled === true}
         asksOwnAlias={changingChoice ? asksOwnAliasOf(changingChoice.connectorId) : false}
         workspaceId={workspaceId}

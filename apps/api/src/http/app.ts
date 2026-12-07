@@ -1841,10 +1841,21 @@ const routes = app
                     question: manifest.choice.question,
                     options: manifest.choice.options.map((option) => ({ ...option })),
                     ...(manifest.choice.note === undefined ? {} : { note: manifest.choice.note }),
+                    ...(manifest.choice.modes === undefined
+                      ? {}
+                      : { modes: { mark: { ...manifest.choice.modes.mark }, name: { ...manifest.choice.modes.name } } }),
                   },
                 }
               : {}),
-            ...(manifest.names ? { names: { noun: manifest.names.noun, example: manifest.names.example } } : {}),
+            ...(manifest.names
+              ? {
+                  names: {
+                    noun: manifest.names.noun,
+                    example: manifest.names.example,
+                    ...(manifest.names.help === undefined ? {} : { help: manifest.names.help }),
+                  },
+                }
+              : {}),
             refusals: auth?.refusals ?? {},
             ...(auth?.permissions?.length ? { permissions: auth.permissions.map((one) => ({ ...one })) } : {}),
             ...(manifest.auth.kind === 'texted-code' ? { textedCode: { textTo: manifest.auth.textTo } } : {}),

@@ -144,6 +144,31 @@ export const registeredConnectorSchema = z.object({
       options: z.object({ value: z.string(), label: z.string() }).array().min(1),
       /** The line under the options, where the connector gives one (issue 1758). */
       note: z.string().optional(),
+      /**
+       * Present where the two options are a mark and the names that sort mail
+       * (issue 2211): the words the Connect window draws its two cards in and
+       * the connection card names the mode in. Absent from a release before
+       * it, which draws the options as buttons.
+       */
+      modes: z
+        .object({
+          mark: z.object({
+            value: z.string(),
+            word: z.string(),
+            marked: z.string(),
+            drawn: z.enum(['star', 'flag']),
+            title: z.string(),
+            fits: z.string(),
+          }),
+          name: z.object({
+            value: z.string(),
+            word: z.string(),
+            drawn: z.enum(['chip', 'tag']),
+            title: z.string(),
+            fits: z.string(),
+          }),
+        })
+        .optional(),
     })
     .optional(),
   /**
@@ -152,7 +177,14 @@ export const registeredConnectorSchema = z.object({
    * the category*), for a connector that reports them (issue 1146): what makes
    * *Change…* offer filing by name, in those words. Absent for one that does not.
    */
-  names: z.object({ noun: z.string(), example: z.string() }).optional(),
+  names: z
+    .object({
+      noun: z.string(),
+      example: z.string(),
+      /** One line the connection card says under its chips, for a source whose names are set in the source itself (issue 2211). */
+      help: z.string().optional(),
+    })
+    .optional(),
   /**
    * What the window says when this connector refuses a grant, by the code the
    * redirect back names: the connector's own sentences, listed here because
