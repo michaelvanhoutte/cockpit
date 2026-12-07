@@ -59,6 +59,7 @@ export default defineConfig({
     {
       name: 'zod-without-json-schema',
       enforce: 'pre',
+      apply: 'build',
       transform(code, id) {
         if (!/[\\/]zod[\\/]v4[\\/]classic[\\/]schemas\.js$/.test(id)) return null;
         const without = code

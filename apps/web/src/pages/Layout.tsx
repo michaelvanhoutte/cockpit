@@ -547,7 +547,7 @@ function TheShell() {
   const openConnectionHistory = useCallback((workspaceId: string, sourceAccountId?: string) => {
     setSettingsOn('connections');
     setConnectOutcome(undefined);
-    setSettingsConnection(sourceAccountId === undefined ? undefined : { workspaceId, sourceAccountId });
+    setSettingsConnection(sourceAccountId ? { workspaceId, sourceAccountId } : undefined);
     setManaging('settings');
   }, []);
 
