@@ -274,7 +274,7 @@ export function ItemList({
    * Item under two headings is one row picked in both.
    */
   groups?: readonly FilterGroup[] | undefined;
-  emptyMessage: string;
+  emptyMessage: React.ReactNode;
   /**
    * Items this list draws that the Workspace's read lacks, with their filings: the closings a board's Closed rows read
    * in pages (issue 1958). Only what a row's menu says of them - the Panels each is also on, the stages and endings it

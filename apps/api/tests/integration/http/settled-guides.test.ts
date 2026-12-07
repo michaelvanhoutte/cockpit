@@ -131,7 +131,7 @@ describe('Onboarding', () => {
       expect(await guidesOn()).toEqual([{ name: CORE_GUIDE, how: 'skipped', settledAt: AT }]);
     });
 
-    it.each(['whiteboard', 'endings'])('accepts the one-time hint %s as seen, and the next read lists it', async (name) => {
+    it.each(['whiteboard', 'endings', 'connect-mail'])('accepts the one-time hint %s as seen, and the next read lists it', async (name) => {
       const answer = await settle({ name, how: 'seen' });
 
       expect(answer.status).toBe(200);

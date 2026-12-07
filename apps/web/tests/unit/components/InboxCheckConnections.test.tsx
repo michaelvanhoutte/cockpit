@@ -78,7 +78,7 @@ const opened: [string, string][] = [];
 
 /** The heading, once the ↻'s own chunk has arrived where the Workspace lists a connection to check. */
 const tree = () => (
-  <ConnectionHistoryOpener.Provider value={(workspaceId, sourceAccountId) => opened.push([workspaceId, sourceAccountId])}>
+  <ConnectionHistoryOpener.Provider value={(workspaceId, sourceAccountId) => opened.push([workspaceId, sourceAccountId ?? ""])}>
     <InboxHeading workspaceId="ws-privé" />
   </ConnectionHistoryOpener.Provider>
 );
