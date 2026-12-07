@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   NO_DASHBOARD_FILTER,
+  DUE_COLUMN_MIN_WIDTH,
   dueColumns,
+  dueColumnsThatFit,
   panelIsDueBoard,
   panelRows,
   panelSchema,
@@ -17,6 +19,7 @@ import {
  * which every case here hands in.
  */
 
+const daysAfterOf = (day: string) => new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 const task = (id: string, dueDate: string | null, over: Partial<Item> = {}): Item => ({ id, title: id, dueDate, completedAt: null, ...over }) as Item;
 
 /** The names of the columns drawn, in order, and where each task sits. */
@@ -133,6 +136,68 @@ describe('Panels', () => {
       const rows = shown(items, { filter: { ...NO_DASHBOARD_FILTER, text: 'report' } });
       expect(rows).toEqual(['write']);
       expect(placed('2026-12-07', items.filter((one) => rows.includes(one.id))).in['This week']).toEqual([]);
+    });
+  });
+
+  describe('the columns drawn follow how many of 220 px fit, folding in the agreed order', () => {
+    // Monday 7 December 2026 unless a row says otherwise.
+    const names = (fit: number) => dueColumns([], '2026-12-07', fit).map((column) => column.name);
+    it.each([
+      { situation: 'room for seven', fit: 7, drawn: ['Overdue', 'Today', 'Tomorrow', 'This week', 'Next week', 'Later', 'No date'] },
+      { situation: 'room for six, Next week folded into Later', fit: 6, drawn: ['Overdue', 'Today', 'Tomorrow', 'This week', 'Later', 'No date'] },
+      { situation: 'room for five, Tomorrow folded into This week too', fit: 5, drawn: ['Overdue', 'Today', 'This week', 'Later', 'No date'] },
+      { situation: 'room for four, Overdue folded into Today too', fit: 4, drawn: ['Overdue and today', 'This week', 'Later', 'No date'] },
+    ])('$situation', ({ fit, drawn }) => {
+      expect(names(fit)).toEqual(drawn);
+    });
+
+    it('puts next week’s cards in Later, next Tuesday’s before one due in February', () => {
+      const columns = dueColumns([task('february', '2027-02-15'), task('tuesday', '2026-12-15')], '2026-12-07', 6);
+      expect(columns.find((column) => column.name === 'Later')!.cards.map((card) => card.id)).toEqual(['tuesday', 'february']);
+    });
+
+    it('puts tomorrow’s card first in This week, then the overdue ones first in Overdue and today', () => {
+      const cards = [task('wednesday', '2026-12-09'), task('tomorrow', '2026-12-08'), task('today', '2026-12-07'), task('late', '2026-12-01')];
+      const four = dueColumns(cards, '2026-12-07', 4);
+      expect(four.find((column) => column.name === 'This week')!.cards.map((card) => card.id)).toEqual(['tomorrow', 'wednesday']);
+      expect(four[0]!.cards.map((card) => card.id)).toEqual(['late', 'today']);
+      expect(four[0]!.key).toBe('today');
+    });
+
+    it('lets a folded column take the days of both', () => {
+      const four = dueColumns([], '2026-12-07', 4);
+      expect(four.find((column) => column.name === 'This week')!.days[0]).toBe('2026-12-08');
+      expect(four.find((column) => column.name === 'This week')!.days.at(-1)).toBe('2026-12-13');
+      expect(four.find((column) => column.name === 'Later')!.from).toBe('2026-12-14');
+      expect(four[0]!.days).toEqual(['2026-12-07']);
+      expect(dueColumns([], '2026-12-07', 7).find((column) => column.name === 'Later')!.from).toBe('2026-12-21');
+    });
+
+    it.each([
+      { situation: 'on a Saturday, tomorrow’s Sunday joins This week', today: '2026-12-12', drawn: ['Overdue and today', 'This week', 'Later', 'No date'], holder: 'This week' },
+      { situation: 'on a Sunday, tomorrow’s Monday joins Later', today: '2026-12-13', drawn: ['Overdue', 'Today', 'Later', 'No date'], holder: 'Later' },
+    ])('room for four $situation', ({ today, drawn, holder }) => {
+      const folded = dueColumns([task('tomorrow', daysAfterOf(today))], today, 4);
+      expect(folded.map((column) => column.name)).toEqual(drawn);
+      expect(folded.find((column) => column.name === holder)!.cards.map((card) => card.id)).toEqual(['tomorrow']);
+    });
+
+    it('folds nothing that need not be: a weekend that draws six columns holds six', () => {
+      expect(dueColumns([], '2026-12-13', 6)).toHaveLength(6);
+    });
+  });
+
+  describe('the columns that fit a width', () => {
+    const seven = 7 * DUE_COLUMN_MIN_WIDTH + 6 * 12 + 2 * 12;
+    it.each([
+      { situation: 'exactly the width seven need', width: seven, fit: 7 },
+      { situation: 'one pixel less', width: seven - 1, fit: 6 },
+      { situation: 'far more than seven need', width: 5000, fit: 7 },
+      { situation: 'room for four', width: 4 * 220 + 3 * 12 + 24, fit: 4 },
+      { situation: 'one pixel short of four', width: 4 * 220 + 3 * 12 + 24 - 1, fit: 3 },
+      { situation: 'a width not measured yet', width: null, fit: 7 },
+    ])('$situation', ({ width, fit }) => {
+      expect(dueColumnsThatFit(width)).toBe(fit);
     });
   });
 

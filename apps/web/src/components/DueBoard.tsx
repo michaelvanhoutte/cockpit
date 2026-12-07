@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ancestorIdsOf,
   dayOf,
+  DUE_BOARD_GAP,
+  DUE_BOARD_PADDING,
+  DUE_COLUMNS_FEWEST,
   dueColumns,
+  dueColumnsThatFit,
   filingsThatFile,
   parentIdsOf,
   itemLabel,
@@ -50,15 +54,15 @@ import { ItemList, type ArrangedDrops } from './ItemList';
  * several days asks which day, in the menu a drop on an Item asks *Child of* / *Merge into* in, where the card was let
  * go; nothing is sent until one is picked. Each card sends the existing *set due date*, drawn at once, with one Undo.
  *
- * **Where seven columns of `COLUMN_MIN_WIDTH` do not fit, and on a phone, it is drawn one column at a time** with the
- * columns as tabs and their counts, as `StageBoard` is. The tab chosen is remembered for the Panel on this device
- * (`boardTab.ts`).
+ * **The columns drawn follow the Panel's measured width** ("Due-date board: seven columns leave titles unreadable on a
+ * narrow Panel…", issue 2223): none is under `DUE_COLUMN_MIN_WIDTH`, and where seven do not fit a column folds into its
+ * neighbour (`dueColumns`' `fit`), worked out at each draw and stored nowhere. **Under four columns, and on a phone, it
+ * is drawn one column at a time** with all seven as tabs and their counts, as `StageBoard` is. The tab chosen is
+ * remembered for the Panel on this device (`boardTab.ts`).
  */
 
-/** The least a column is drawn at, in pixels, so a title stays readable. */
-export const DUE_COLUMN_MIN_WIDTH = 220;
-const GAP = 12;
-const PADDING = 12;
+const GAP = DUE_BOARD_GAP;
+const PADDING = DUE_BOARD_PADDING;
 
 /** What a drag in the air carries: the selection it is the grabbed one of, or the one. */
 function carriedNow(): string[] {
@@ -116,11 +120,13 @@ export default function DueBoard({
   // A child filed on the Panel and also put inside a parent that is a card here is drawn in that card only, as in the board by step.
   const cardIds = new Set(rows.map((row) => row.id));
   const inside = new Set((data?.children ?? []).filter((row) => cardIds.has(row.parentId) && row.parentId !== row.childId).map((row) => row.childId));
-  const columns = dueColumns(rows.filter((row) => !inside.has(row.id)), today);
-  const needs = columns.length * DUE_COLUMN_MIN_WIDTH + (columns.length - 1) * GAP + 2 * PADDING;
+  const drawn = rows.filter((row) => !inside.has(row.id));
+  const fit = dueColumnsThatFit(width);
   const onAPhone = useScreenWidth() < ROOM_FOR_THE_INBOX_PX;
-  /** One column at a time: on a phone whatever the Panel's width, and at a desk where the columns do not fit. */
-  const oneAtATime = onAPhone || (width !== null && width < needs);
+  /** One column at a time: on a phone whatever the Panel's width, and at a desk where fewer than four columns fit. */
+  const oneAtATime = onAPhone || fit < DUE_COLUMNS_FEWEST;
+  /** Side by side the columns that fit, folded; one at a time every column, a tab costing no width. */
+  const columns = dueColumns(drawn, today, oneAtATime ? 7 : fit);
 
   /** The tab chosen for this Panel on this device, which names no column once it is not drawn (*This week* at a weekend). */
   const [chosen, choose] = useState(() => readBoardTab(browserStore(), panel.id));
@@ -134,6 +140,11 @@ export default function DueBoard({
     if (tab.offsetLeft < row.scrollLeft) row.scrollLeft = tab.offsetLeft - 4;
     else if (tab.offsetLeft + tab.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = tab.offsetLeft + tab.offsetWidth - row.clientWidth + 4;
   }, [active.key, oneAtATime]);
+  // The Panel narrowed while the menu is open on a column that folds away: the menu closes, and nothing is sent.
+  const askedColumnDrawn = asking === null || columns.some((one) => one.key === asking.key);
+  useEffect(() => {
+    if (!askedColumnDrawn) setAsking(null);
+  }, [askedColumnDrawn]);
   const pick = (key: string) => {
     choose(key);
     writeBoardTab(browserStore(), panel.id, key);
