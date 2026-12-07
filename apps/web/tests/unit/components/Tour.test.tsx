@@ -52,6 +52,7 @@ function leftAt(step: string, ctx: Record<string, unknown> = {}, replayed = fals
   sessionStorage.setItem(
     `cockpit-tour:${ACCOUNT}`,
     JSON.stringify({
+      workspaceId: 'ws',
       step,
       replayed,
       ctx: {
@@ -124,6 +125,24 @@ describe('Onboarding', () => {
       open([]);
 
       expect(screen.getByRole('region', { name: 'Now bring your mail in' })).toBeVisible();
+    });
+
+    it('does not carry what it noticed on one Workspace over to another', () => {
+      leftAt('mail');
+      held.data = workspace([]);
+      render(<Tour workspaceId="other-ws" account={ACCOUNT} guest={false} openConnections={() => {}} />);
+
+      expect(screen.getByRole('region', { name: 'Welcome to Cockpit' })).toBeVisible();
+    });
+
+    it('closes Capture once it has the note, so the reading is what is on screen', () => {
+      leftAt('capture', { basePanels: ['p1'] });
+      held.data = workspace([], { items: [{ id: 'note-1', source: 'internal' }] });
+      const escapes = vi.fn();
+      window.addEventListener('keydown', (event) => event.key === 'Escape' && escapes(), { once: true });
+      render(<Tour workspaceId="ws" account={ACCOUNT} guest={false} openConnections={() => {}} />);
+
+      expect(escapes).toHaveBeenCalledTimes(1);
     });
 
     it('starts again at Welcome when the step it was left on no longer exists', () => {

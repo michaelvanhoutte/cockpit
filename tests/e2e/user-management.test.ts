@@ -230,6 +230,7 @@ test.describe('User management', () => {
       // Hers now: she is offered the way in rather than having to know the
       // address, and the page answers her.
       await signOutAndIn(page, anna.address, isMobile);
+      await skipTheTour(page, isMobile);
       await openManageUsers(page, isMobile);
 
       // And taken back by the admin who gave it, which is the half that cannot

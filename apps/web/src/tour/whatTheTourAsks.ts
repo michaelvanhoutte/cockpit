@@ -1,4 +1,5 @@
-import { CORE_GUIDE, filingsThatFile, itemsInTheInbox, type GuideHow, type SettledGuide, type WorkspaceSnapshot } from '@cockpit/shared';
+import { weekdayDayLabel } from '../dateFormat';
+import { CORE_GUIDE, filingsThatFile, isChatSource, itemsInTheInbox, type GuideHow, type SettledGuide, type WorkspaceSnapshot } from '@cockpit/shared';
 
 /**
  * The core tour on a computer ("Getting started: a new account on a computer is
@@ -123,8 +124,7 @@ export function whatItRead(item: ItemOf | undefined): string {
   if (!item) return '';
   const lines = [`Title: “${item.title}”`];
   if (item.nextAction) lines.push(`Next action: “${item.nextAction}”`);
-  if (item.dueDate)
-    lines.push(`Due: ${new Date(item.dueDate).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}`);
+  if (item.dueDate) lines.push(`Due: ${weekdayDayLabel(item.dueDate)}`);
   if (item.priority) lines.push(`Priority: ${PRIORITY[item.priority] ?? item.priority}`);
   return lines.join('\n');
 }
@@ -295,6 +295,11 @@ export const stepAt = (name: StepName): number => STEP_NAMES.indexOf(name);
  * they wrote, the mail that arrived, a window of Settings opened. Called on every
  * look, so what a step then asks has been noticed first.
  */
+/** Whether an Item came in as mail: from a source that is not a note, a save over MCP, a web page or a chat. */
+function isMail(item: ItemOf): boolean {
+  return item.source !== 'internal' && item.source !== 'mcp' && item.source !== 'web' && !isChatSource(item.source);
+}
+
 export function notice(snap: Snap, ctx: Ctx, step: StepName, now: number, screen: Screen): void {
   const panel = snap.panels.find((p) => !ctx.basePanels.has(p.id) && p.kind === 'items');
   if (panel) {
@@ -305,8 +310,9 @@ export function notice(snap: Snap, ctx: Ctx, step: StepName, now: number, screen
   if (other) ctx.otherPanelName = other.name;
   const isNew = (item: ItemOf) => !ctx.baseItems.has(item.id);
   for (const item of snap.items) {
-    // Mail is not a note the person wrote: it is told apart by where it came from.
-    if (isNew(item) && item.source !== 'internal' && !ctx.mailIds.includes(item.id)) {
+    // Mail is not a note the person wrote: it is told apart by where it came from. A note Claude saved over MCP, a clipped
+    // web page and a chat message are neither.
+    if (isNew(item) && isMail(item) && !ctx.mailIds.includes(item.id)) {
       ctx.mailIds.push(item.id);
       ctx.mailSince ??= now;
     }
@@ -382,6 +388,8 @@ export function closesAtWelcome(input: { step: StepName; replayed: boolean; guid
 
 /** What is saved in the tab's session storage, by step name so a release that moves or removes a step is read as lost. */
 interface Saved {
+  /** The Workspace the tour was walked on: what it noticed there means nothing on another. */
+  workspaceId: string;
   step: string;
   replayed: boolean;
   ctx: Omit<Ctx, 'baseItems' | 'basePanels'> & { baseItems: string[]; basePanels: string[] };
@@ -399,12 +407,16 @@ export interface Position {
   ctx: Ctx;
 }
 
-/** Where this tab left the tour, or null: nothing saved, or a step that no longer exists, which starts again at Welcome. */
-export function savedPosition(session: Memory, account: string, now: number): Position | null {
+/**
+ * Where this tab left the tour on this Workspace, or null: nothing saved, or saved on another Workspace, whose items and
+ * Panels this one does not hold. A step that no longer exists starts again at Welcome.
+ */
+export function savedPosition(session: Memory, account: string, workspaceId: string, now: number): Position | null {
   try {
     const raw = session.getItem(sessionKey(account));
     if (!raw) return null;
     const saved = JSON.parse(raw) as Saved;
+    if (saved.workspaceId !== workspaceId) return null;
     const step = STEP_NAMES.find((name) => name === saved.step);
     const ctx: Ctx = {
       ...freshCtx(now),
@@ -419,9 +431,10 @@ export function savedPosition(session: Memory, account: string, now: number): Po
   }
 }
 
-export function savePosition(session: Memory, account: string, position: Position): void {
+export function savePosition(session: Memory, account: string, workspaceId: string, position: Position): void {
   const { ctx } = position;
   const saved: Saved = {
+    workspaceId,
     step: position.step,
     replayed: position.replayed,
     ctx: { ...ctx, baseItems: [...ctx.baseItems], basePanels: [...ctx.basePanels] },

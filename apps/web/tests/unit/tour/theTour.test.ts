@@ -113,6 +113,9 @@ describe('Onboarding', () => {
       const mail = anItem('m1', { source: 'gmail' });
       expect(asks('capture', ctx, held({ panels: [PANEL_1], items: [mail] }))).toBe(false);
       expect(ctx.mailIds).toEqual(['m1']);
+      // A note saved over MCP, a clipped page and a chat message are no mail either.
+      for (const source of ['mcp', 'web', 'chat-teams']) asks('capture', ctx, held({ panels: [PANEL_1], items: [mail, anItem(`x-${source}`, { source })] }));
+      expect(ctx.mailIds).toEqual(['m1']);
       expect(asks('capture', ctx, held({ panels: [PANEL_1], items: [mail, anItem('n1')] }))).toBe(true);
       expect(ctx.newItemId).toBe('n1');
     });
@@ -208,23 +211,25 @@ describe('Onboarding', () => {
       const ctx = startedOn(BEFORE);
       ctx.newPanelId = 'home';
       ctx.mailIds = ['m1'];
-      savePosition(session, 'acct', { step: 'mail', replayed: false, ctx });
-      const back = savedPosition(session, 'acct', T0 + 5000)!;
+      savePosition(session, 'acct', 'ws1', { step: 'mail', replayed: false, ctx });
+      const back = savedPosition(session, 'acct', 'ws1', T0 + 5000)!;
       expect(back.step).toBe('mail');
       expect(back.ctx.newPanelId).toBe('home');
       expect(back.ctx.mailIds).toEqual(['m1']);
       expect(back.ctx.basePanels.has('p1')).toBe(true);
       expect(back.ctx.since).toBe(T0 + 5000);
-      expect(savedPosition(session, 'someone else', T0)).toBeNull();
+      expect(savedPosition(session, 'someone else', 'ws1', T0)).toBeNull();
+      // Another Workspace holds other items and Panels: what was noticed on the first means nothing there.
+      expect(savedPosition(session, 'acct', 'ws2', T0)).toBeNull();
     });
 
     it('starts again at Welcome when a deploy removed the saved step', () => {
       const session = aMemory();
       session.setItem(
         'cockpit-tour:acct',
-        JSON.stringify({ step: 'a-step-that-was-removed', replayed: false, ctx: { ...freshCtx(T0), baseItems: ['x'], basePanels: [], newPanelId: 'home' } }),
+        JSON.stringify({ workspaceId: 'ws1', step: 'a-step-that-was-removed', replayed: false, ctx: { ...freshCtx(T0), baseItems: ['x'], basePanels: [], newPanelId: 'home' } }),
       );
-      const back = savedPosition(session, 'acct', T0)!;
+      const back = savedPosition(session, 'acct', 'ws1', T0)!;
       expect(back.step).toBe('welcome');
       expect(back.ctx.newPanelId).toBeNull();
     });

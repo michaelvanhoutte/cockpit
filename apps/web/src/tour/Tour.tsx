@@ -41,6 +41,11 @@ import {
 /** The strip at the foot of the screen where Cockpit shows its Undo bar, which a bubble keeps clear of. */
 const UNDO_BAR = 80;
 
+/** Closes the Capture window, which stays open after a note is sent so the next can follow: a note noticed is the step's end. */
+function closeCapture() {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+}
+
 /** What only the page can say, read off it. */
 function readScreen(): Screen {
   return {
@@ -95,7 +100,7 @@ export function Tour({
   const { data } = useSnapshot(workspaceId);
   const send = useSendCommand();
   // Where the tour is survives leaving the page: connecting mail goes to Google's or Microsoft's sign-in and back.
-  const saved = useMemo(() => savedPosition(sessionStorage, account, Date.now()), [account]);
+  const saved = useMemo(() => savedPosition(sessionStorage, account, workspaceId, Date.now()), [account, workspaceId]);
   const [running, setRunning] = useState(saved !== null);
   const [step, setStep] = useState<StepName>(saved?.step ?? 'welcome');
   const replayed = useRef(saved?.replayed ?? false);
@@ -107,6 +112,17 @@ export function Tour({
   const [celebrate, setCelebrate] = useState(false);
   const [dragging, setDragging] = useState(false);
   const advancing = useRef(false);
+  /** The moment of "done" before the next step: cleared when the tour ends or goes, so a stale step is never written. */
+  const moving = useRef<number | undefined>(undefined);
+  useEffect(
+    () => () => {
+      // Both together: a timer cleared with its guard left up would never be set again (React runs a mount's cleanup and
+      // effects twice in development).
+      window.clearTimeout(moving.current);
+      advancing.current = false;
+    },
+    [],
+  );
   useEffect(() => {
     const start = () => setDragging(true);
     const stop = () => setDragging(false);
@@ -128,6 +144,7 @@ export function Tour({
   const begin = (again: boolean) => {
     ctx.current = freshCtx(Date.now());
     replayed.current = again;
+    window.clearTimeout(moving.current);
     advancing.current = false;
     setStep('welcome');
     setRunning(true);
@@ -156,7 +173,7 @@ export function Tour({
       forgetPosition(sessionStorage, account);
       return;
     }
-    savePosition(sessionStorage, account, { step, replayed: replayed.current, ctx: ctx.current });
+    savePosition(sessionStorage, account, workspaceId, { step, replayed: replayed.current, ctx: ctx.current });
   });
 
   // A tour's baseline is what was there when it started.
@@ -177,19 +194,23 @@ export function Tour({
     return () => window.clearInterval(id);
   }, [current]);
 
-  // Notices what the person made, and moves on by itself once they have done the step.
+  // Notices what the person made, and moves on by itself once they have done the step. Every render, since what it reads is
+  // the page as well as the copy; the guards below keep it from moving twice.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!data || !current) return;
     const now = Date.now();
     const screen = readScreen();
+    const notes = [ctx.current.newItemId, ctx.current.secondItemId];
     notice(data, ctx.current, step, now, screen);
+    if (notes[0] !== ctx.current.newItemId || notes[1] !== ctx.current.secondItemId) closeCapture();
     if (!current.done || advancing.current) return;
     const look: Look = { ctx: ctx.current, snap: data, now, screen };
     if (current.done(look)) {
       // A moment of "done" before the next step, so the person sees it counted.
       advancing.current = true;
       setCelebrate(true);
-      window.setTimeout(() => {
+      moving.current = window.setTimeout(() => {
         setCelebrate(false);
         advancing.current = false;
         setStep((from) => stepAfter(from, { ctx: ctx.current, snap: data, now: Date.now(), screen: readScreen() }));
@@ -226,6 +247,9 @@ export function Tour({
       quietly(send({ name: 'set_dismissed', payload: { ...stamp(), workspaceId, itemId, dismissed: true } }));
     }
     forgetWhatJustHappened();
+    window.clearTimeout(moving.current);
+    advancing.current = false;
+    setCelebrate(false);
     ended.current = true;
     setRunning(false);
     setStep('welcome');
@@ -244,6 +268,8 @@ export function Tour({
   // Keeps the whole bubble on screen: below what it points at, else above, else beside it.
   const bubble = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(200);
+  // Every render, since the words change; it sets only when the height did.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const h = bubble.current?.offsetHeight;
     if (h && h !== height) setHeight(h);
@@ -251,9 +277,9 @@ export function Tour({
   const inInbox = Boolean(find(selector)?.closest('.well-inbox'));
   // A menu open on the page (Cockpit's Child or Merge choice, a row's ⋮) is what you read; the rings step back.
   const menuOpen = typeof document !== 'undefined' && document.querySelector('[role="menu"]') !== null;
-  // A window open on the page, the one the step has you open (Capture, + Panel) or one left open: the bubble moves clear of
-  // it, and where the step has something to do keeps only that, so the example you are asked to type stays readable.
-  const opened = current
+  // A window the step itself has you open (Capture, + Panel): the bubble moves clear of it and keeps only what to do, so the
+  // example you are asked to type stays readable while you type it.
+  const opened = current?.action?.(look)
     ? ([...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((el) => !el.closest('[data-tour]')) ?? null)
     : null;
   // Settings is where the mail step's own button sends you, and it is too wide to leave room beside it: the bubble waits
@@ -337,7 +363,7 @@ export function Tour({
               setMenu(false);
             }}
           >
-            Getting started · 3 min
+            Getting started · 2 min
           </button>
         </div>
       )}
@@ -375,7 +401,7 @@ export function Tour({
             transition: 'opacity .15s',
             border: '1px solid color-mix(in srgb, var(--color-accent) 55%, transparent)',
             boxShadow:
-              'var(--shadow-raised), 0 0 0 4px color-mix(in srgb, var(--color-accent) 18%, transparent), 0 0 40px -8px color-mix(in srgb, var(--color-accent) 70%, transparent)',
+              '0 18px 50px -12px color-mix(in srgb, black 55%, transparent), 0 0 0 4px color-mix(in srgb, var(--color-accent) 18%, transparent), 0 0 40px -8px color-mix(in srgb, var(--color-accent) 70%, transparent)',
             // `backwards`, not `both`: a held end state would override the fade while you drag.
             animation: `${centred ? 'tour-pop-centre' : 'tour-pop'} .28s cubic-bezier(.2,.9,.3,1.2) backwards`,
           }}
@@ -383,7 +409,7 @@ export function Tour({
           {place.caret && <span aria-hidden className="absolute h-0 w-0" style={{ border: '8px solid transparent', ...place.caret }} />}
           <div
             className={`flex items-center gap-3 rounded-t-xl text-white ${centred ? 'px-5 py-4' : 'px-4 py-3'}`}
-            style={{ background: 'linear-gradient(135deg, var(--color-accent) 0%, color-mix(in srgb, var(--color-accent) 55%, black) 100%)' }}
+            style={{ background: 'linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-deep) 60%, color-mix(in srgb, var(--color-accent) 55%, black) 100%)' }}
           >
             <span
               aria-hidden
@@ -413,7 +439,7 @@ export function Tour({
           <div className={centred ? 'px-5 pt-4 pb-4 text-[15px]' : 'px-4 pt-3 pb-3'}>
             {/* The words scroll inside a bubble taller than the screen; its buttons below stay in view. */}
             <div className="overflow-y-auto" style={{ maxHeight: 'calc(100vh - 190px)' }}>
-              {!(opened && action) && <p className="mb-3 whitespace-pre-line leading-relaxed">{current.body(look)}</p>}
+              {!opened && <p className="mb-3 whitespace-pre-line leading-relaxed">{current.body(look)}</p>}
               {action && !celebrate && (
                 <p
                   className="mb-3 flex gap-2.5 rounded-lg px-3 py-2 font-semibold"
@@ -445,9 +471,13 @@ export function Tour({
               )}
             </div>
             <div className="flex items-center justify-between">
-              <button type="button" className="text-xs text-ink-soft hover:underline" onClick={() => end('skipped')}>
-                {last ? '' : 'Skip tour'}
-              </button>
+              {last ? (
+                <span />
+              ) : (
+                <button type="button" className="text-xs text-ink-soft hover:underline" onClick={() => end('skipped')}>
+                  Skip tour
+                </button>
+              )}
               {current.cta && !celebrate && (
                 <span className="flex items-center gap-3">
                   <button

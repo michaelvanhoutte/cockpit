@@ -47,14 +47,13 @@ test.describe('Onboarding', () => {
       await page.getByRole('textbox', { name: 'Name' }).fill('Home');
       await press(page.getByRole('button', { name: 'Add', exact: true }), isMobile);
 
-      // A note of its own. Capture stays open until Escape, so the second can follow.
+      // A note of its own. The tour closes Capture once it has the note, as the proof of concept does.
       await expect(bubble('Capture a note')).toBeVisible();
       await openCapture(page, isMobile);
       await captureBox(page).fill('dinner w steven fri, confirm, urgent');
       await captureBox(page).press('ControlOrMeta+Enter');
       await expect(bubble('Cockpit is reading it')).toBeVisible();
-      await expect(captureBox(page)).toBeVisible();
-      await page.keyboard.press('Escape');
+      await expect(captureBox(page)).toBeHidden();
 
       // Twenty seconds with no reading, then the slow wording.
       await expect(bubble('It makes sense of it')).toBeVisible({ timeout: 40_000 });
@@ -63,7 +62,7 @@ test.describe('Onboarding', () => {
       await openCapture(page, isMobile);
       await captureBox(page).fill('buy present for anna before the 12th for Home');
       await captureBox(page).press('ControlOrMeta+Enter');
-      await page.keyboard.press('Escape');
+      await expect(captureBox(page)).toBeHidden();
 
       // Not filed by itself here, so after twenty seconds it asks for the drag.
       await expect(bubble('Tell it where it goes')).toContainText('Drag it onto Home yourself.', { timeout: 40_000 });
