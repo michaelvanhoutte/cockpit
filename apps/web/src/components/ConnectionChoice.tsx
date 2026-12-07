@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import {
   DUE_IN_DAYS_MAX,
   DUE_IN_DAYS_MIN,
+  NAME_MAX_LENGTH,
   ownAliasSchema,
   uuidv7,
   type RegisteredConnector,
@@ -139,6 +140,7 @@ function WhichWorkspace({
           <input
             id={id}
             value={name}
+            maxLength={NAME_MAX_LENGTH}
             onChange={(event) => onName(event.target.value)}
             placeholder="Work, Personal, a customer…"
             aria-invalid={refused}

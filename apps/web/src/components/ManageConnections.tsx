@@ -451,7 +451,11 @@ export default function ManageConnections({
         name: 'create_workspace',
         payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: newId, panelId: uuidv7(), name },
       }).then(
-        () => window.location.assign(connectPath(newId, connectorId, answer)),
+        () => {
+          // Coming back to this window with Back (a restored page) must leave Connect usable again.
+          window.addEventListener('pageshow', () => (makingWorkspace.current = false), { once: true });
+          window.location.assign(connectPath(newId, connectorId, answer));
+        },
         (failure: unknown) => {
           makingWorkspace.current = false;
           offerToUndo({ what: `“${name}” was not added. ${whyNotDone(failure)}` });
