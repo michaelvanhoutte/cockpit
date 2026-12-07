@@ -227,17 +227,17 @@ function exampleCache(outer: QueryClient): QueryClient | null {
 const SAYS: Record<Level, { title: string; text: string; tryIt: string }> = {
   workspace: {
     title: 'Workspaces',
-    text: 'Where you work for hours at a time without the rest in sight: Work and Private, or two customers kept fully apart. Each has its own mail, Dashboards and Panels.',
+    text: "Workspaces are where you work for hours at a time without the rest in sight. E.g. Work and Private, or two customers kept fully apart. While you work on one, you don't care about the actions of the other. Each has its own mail, Dashboards and Panels.",
     tryIt: 'Click Work, then Private, and watch everything below change.',
   },
   dashboard: {
     title: 'Dashboards',
-    text: 'Each thing you manage on its own, inside one Workspace. In Private: the admin, the volleyball club, the podcast. At work: one per bigger project.',
+    text: 'Dashboards are the projects, clubs and hobbies you look after inside one Workspace, each on a page of its own. In Private: the admin, the volleyball club, the podcast. At work: one per bigger project.',
     tryIt: 'Click Volleyball club, then Podcast. The Inbox stays; the Panels change.',
   },
   panel: {
     title: 'Panels',
-    text: 'How the work inside one Dashboard is sorted. For the podcast: Guests, Topics, Locations.',
+    text: 'Panels are how the work inside one Dashboard is sorted. For the podcast: Guests, Topics, Locations.',
     tryIt: 'The episode with Sarah is both a guest and a location, so it sits in both Panels. It is one Item.',
   },
 };
