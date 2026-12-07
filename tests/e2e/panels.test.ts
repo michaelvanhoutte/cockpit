@@ -214,7 +214,7 @@ function layoutControl(page: Page) {
  */
 async function dragBefore(page: Page, panel: string, before: string): Promise<void> {
   const answered = answerTo(page, 'save_layout');
-  await page.mouse.move(...(await centreOf(page.getByRole('region', { name: panel }).locator('header'))));
+  await page.mouse.move(...(await grabOf(page.getByRole('region', { name: panel }).locator('header'))));
   await page.mouse.down();
   // Measured once the pick-up has collapsed the board to headers, which moves
   // every panel the pointer is aimed at.
@@ -376,7 +376,7 @@ test.describe('Panels', () => {
       const movedAgain = answerTo(page, 'save_layout');
       const topSeam = page.locator('main [data-testid="row-seam"]').first();
       await page.mouse.move(
-        ...(await centreOf(page.getByRole('region', { name: third }).locator('header'))),
+        ...(await grabOf(page.getByRole('region', { name: third }).locator('header'))),
       );
       await page.mouse.down();
       await page.mouse.move(
@@ -538,7 +538,7 @@ test.describe('Panels', () => {
       // first panel rather than its middle.
       const onto = page.getByRole('region', { name: first });
       await page.mouse.move(
-        ...(await centreOf(page.getByRole('region', { name: third }).locator('header'))),
+        ...(await grabOf(page.getByRole('region', { name: third }).locator('header'))),
       );
       await page.mouse.down();
       // Measured after the pick-up, which collapses every panel to its header
@@ -582,7 +582,7 @@ test.describe('Panels', () => {
       // picked from that would be off the seam the moment it opened.
       const toItsOwnLine = answerTo(page, 'save_layout');
       const board = page.getByRole('region', { name: second });
-      await page.mouse.move(...(await centreOf(board.locator('header'))));
+      await page.mouse.move(...(await grabOf(board.locator('header'))));
       await page.mouse.down();
       const seam = page.locator('main [data-testid="row-seam"]').first();
       // Two moves, because a drag that jumps straight to its destination in one
@@ -609,7 +609,7 @@ test.describe('Panels', () => {
       // to it (`dragTabOnto`, support/app.ts).
       await dashboardTab(page, elsewhere).scrollIntoViewIfNeeded();
       await page.mouse.move(
-        ...(await centreOf(page.getByRole('region', { name: third }).locator('header'))),
+        ...(await grabOf(page.getByRole('region', { name: third }).locator('header'))),
       );
       await page.mouse.down();
       await page.mouse.move(...(await centreOf(dashboardTab(page, elsewhere))), { steps: 8 });
@@ -1094,7 +1094,7 @@ test.describe('Panels', () => {
         el.scrollTop = el.scrollHeight;
       });
       const grabbedAt = await headerTop(five);
-      const [grabX, grabY] = await centreOf(headerOf(five));
+      const [grabX, grabY] = await grabOf(headerOf(five));
 
       await page.mouse.move(grabX, grabY);
       await page.mouse.down();
@@ -1189,7 +1189,7 @@ test.describe('Panels', () => {
       const taken = rows[0]![0]!;
       const onto = rows[rows.length - 1]![0]!;
       const saved = answerTo(page, 'save_layout');
-      await page.mouse.move(...(await centreOf(headerOf(taken))));
+      await page.mouse.move(...(await grabOf(headerOf(taken))));
       await page.mouse.down();
       await expect
         .poll(async () => (await page.getByRole('region', { name: onto }).boundingBox())!.height)
@@ -1223,7 +1223,7 @@ test.describe('Panels', () => {
       const shortTop = await belowBar(shortOne);
 
       const shortSaved = answerTo(page, 'save_layout');
-      await page.mouse.move(...(await centreOf(headerOf(shortThree))));
+      await page.mouse.move(...(await grabOf(headerOf(shortThree))));
       await page.mouse.down();
       await expect
         .poll(async () => (await page.getByRole('region', { name: shortOne }).boundingBox())!.height)
@@ -2043,6 +2043,17 @@ async function shareOfTheRow(page: Page, wider: string, narrower: string): Promi
 }
 
 /** The middle of something, as the pair `page.mouse.move` takes. */
+/**
+ * Where a Panel's header is picked up: its left end, over the title. The middle
+ * of a header can be under the view control, a button that takes the press
+ * instead of starting a drag, and a narrow Panel puts it there.
+ */
+async function grabOf(header: Locator): Promise<[number, number]> {
+  const box = await header.boundingBox();
+  if (!box) throw new Error('nothing to aim at');
+  return [box.x + 12, box.y + box.height / 2];
+}
+
 async function centreOf(what: Locator): Promise<[number, number]> {
   const box = await what.boundingBox();
   if (!box) throw new Error('nothing to aim at');

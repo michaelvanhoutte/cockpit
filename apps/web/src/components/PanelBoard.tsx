@@ -489,9 +489,8 @@ export function PanelBoard({
    * proportions; nothing is stored, so clearing the filter brings every Panel
    * back.
    */
-  // A board by due date shows every open Item, since Later is where the far ones are: none is set aside, so its header has no *· n later*.
   const rowsByPanel = new Map(
-    panels.map((panel) => [panel.id, panelIsDueBoard(panel) ? { ...rowsOf(panel, false), later: 0 } : rowsOf(panel, !laterShownOn(panel.id))]),
+    panels.map((panel) => [panel.id, rowsOf(panel, !laterShownOn(panel.id))]),
   );
   const shows = new Map([...rowsByPanel].map(([id, drawn]) => [id, drawn.rows]));
   /**

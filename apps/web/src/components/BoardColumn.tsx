@@ -6,7 +6,6 @@ import {
   orderedAsDrawn,
   panelGathers,
   panelHoldsRows,
-  panelIsDueBoard,
   panelRows,
   type Dashboard,
   type WorkspaceSnapshot,
@@ -53,8 +52,7 @@ export function BoardColumn({ workspaceId, dashboard, data }: { workspaceId: str
         {panels.map((panel) => {
           const filter = panelGathers(panel) ? (panel.filter ?? NO_CONDITIONS) : null;
           const colour = panel.colour ?? null;
-          // A board by due date shows them all, as it does on the Dashboard.
-          const laterHidden = !laterShownOn(panel.id) && !panelIsDueBoard(panel);
+          const laterHidden = !laterShownOn(panel.id);
           const { rows, later } = panelRows(panel, { ...contents, hideLater: laterHidden });
           return (
             <section

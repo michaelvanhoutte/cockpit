@@ -45,12 +45,7 @@ const DueBoard = lazy(() => import('./DueBoard'));
 
 /** The views a Panel of items or a Filter is drawn as, in the order the header's control lists them, and what the menu and each button say. */
 const VIEWS = ['list', 'board', 'due'] as const;
-const VIEW_ENTRIES: Record<PanelView, string> = { list: 'Show as list', board: 'Show as board', due: 'Show as board by due date' };
-const VIEW_NAMES: Record<PanelView, { aria: string; title: string }> = {
-  list: { aria: 'a list', title: 'List' },
-  board: { aria: 'a board', title: 'Board by step' },
-  due: { aria: 'a board by due date', title: 'Board by due date' },
-};
+const VIEW_NAMES: Record<PanelView, string> = { list: 'list', board: 'board', due: 'board by due date' };
 
 /** What greys the category switch under Manual, said on hover, on a tap and in the menu (issue 2017). */
 const CATEGORIES_NEED_A_SORT = 'Categories need a sort: choose one in Settings › Sort.';
@@ -420,7 +415,7 @@ export function PanelCard({
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
             // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
-              ? VIEWS.filter((view) => view !== drawnAs).map((view) => ({ label: VIEW_ENTRIES[view], onSelect: () => switchTo(view) }))
+              ? VIEWS.filter((view) => view !== drawnAs).map((view) => ({ label: `Show as ${VIEW_NAMES[view]}`, onSelect: () => switchTo(view) }))
               : []),
             // The category headings by another door, for a keyboard and where the header has no room for the switch (issue 2017).
             ...(canSwitchCategories
@@ -589,11 +584,11 @@ export function PanelCard({
                     switchesView
                       ? canSwitchCategories
                         ? addHere
-                          ? 'pr-[180px] @max-[200px]:pr-11'
-                          : 'pr-[148px] @max-[200px]:pr-11'
+                          ? 'pr-[208px] @max-[200px]:pr-11'
+                          : 'pr-[176px] @max-[200px]:pr-11'
                         : addHere
-                          ? 'pr-36 @max-[200px]:pr-11'
-                          : 'pr-28 @max-[200px]:pr-11' : addHere ? 'pr-20 @max-[200px]:pr-11' : open ? 'pr-28' : 'pr-11'
+                          ? 'pr-[172px] @max-[200px]:pr-11'
+                          : 'pr-[140px] @max-[200px]:pr-11' : addHere ? 'pr-20 @max-[200px]:pr-11' : open ? 'pr-28' : 'pr-11'
                   }`}
                 >
                   {/* The same heading the Inbox's carries in the band above it
@@ -757,8 +752,8 @@ export function PanelCard({
                       <button
                         key={view}
                         type="button"
-                        aria-label={`Show ${panel.name} as ${VIEW_NAMES[view].aria}`}
-                        title={VIEW_NAMES[view].title}
+                        aria-label={`Show ${panel.name} as a ${VIEW_NAMES[view]}`}
+                        title={`Show as ${VIEW_NAMES[view]}`}
                         aria-pressed={drawnAs === view}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
@@ -924,25 +919,23 @@ export function PanelCard({
             </WhateverTheQuestionDoes>
           </div>
           )
-        ) : !holdsRows ? null : byDue ? (
+        ) : !holdsRows ? null : byDue || board ? (
           <WhateverTheQuestionDoes fallback={list}>
             <Suspense fallback={list}>
-              <DueBoard panel={panel} workspaceId={workspaceId} rows={items} gathered={filter !== null} hidden={collapsed} />
-            </Suspense>
-          </WhateverTheQuestionDoes>
-        ) : board ? (
-          <WhateverTheQuestionDoes fallback={list}>
-            <Suspense fallback={list}>
-              <StageBoard
-                panel={panel}
-                workspaceId={workspaceId}
-                rows={items}
-                sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
-                categoryHeaded={headed}
-                gathered={filter !== null}
-                hidden={collapsed}
-                contents={contents}
-              />
+              {byDue ? (
+                <DueBoard panel={panel} workspaceId={workspaceId} rows={items} gathered={filter !== null} hidden={collapsed} />
+              ) : (
+                <StageBoard
+                  panel={panel}
+                  workspaceId={workspaceId}
+                  rows={items}
+                  sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
+                  categoryHeaded={headed}
+                  gathered={filter !== null}
+                  hidden={collapsed}
+                  contents={contents}
+                />
+              )}
             </Suspense>
           </WhateverTheQuestionDoes>
         ) : (
