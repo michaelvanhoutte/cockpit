@@ -42,6 +42,12 @@ export class FakeHost implements ConnectorHost {
   readonly draftsMade: DraftWaiting[] = [];
   /** Every draft reported gone, in order. */
   readonly draftsGone: { conversationId: string; draftId: string }[] = [];
+  /** The names of the Panels in the connection's Workspace: what `whichNamesNameAPanel` matches by, whole and ignoring case. */
+  readonly panels = new Set<string>();
+  /** Every ask which names name a Panel, in order. */
+  readonly namesAsked: (readonly string[])[] = [];
+  /** Where the connection's Workspace is gone: the ask is refused. */
+  disconnected = false;
 
   constructor(options: { choice?: string | null; credential: Record<string, string> }) {
     this.choice = options.choice === undefined ? 'label' : options.choice;
@@ -56,6 +62,7 @@ export class FakeHost implements ConnectorHost {
     for (const id of this.following) next.following.add(id);
     for (const id of this.finished) next.finished.add(id);
     next.draftsMade.push(...this.draftsMade);
+    for (const name of this.panels) next.panels.add(name);
     return next;
   }
 
@@ -98,6 +105,13 @@ export class FakeHost implements ConnectorHost {
   }
 
   async reportDueDay(): Promise<void> {}
+
+  async whichNamesNameAPanel(names: readonly string[]): Promise<string[]> {
+    this.namesAsked.push([...names]);
+    if (this.disconnected) throw new Error('the connection this check was for has been disconnected');
+    const held = new Set([...this.panels].map((name) => name.toLowerCase()));
+    return names.filter((name) => held.has(name.toLowerCase()));
+  }
 
   /**
    * The conversations this connection's open Items follow: each one an emitted

@@ -550,6 +550,13 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
     forms: NameForms,
   ): Awaitable<Answer<{ answer: EmittedItem | 'disconnected'; named: NamedOn | null }>>;
   followedPulledConversations(accountName: string, sourceAccountId: string, runId: string): Awaitable<Answer<string[]>>;
+  pulledNamesNamingAPanel(
+    accountName: string,
+    sourceAccountId: string,
+    runId: string,
+    names: readonly string[],
+    forms: NameForms,
+  ): Awaitable<Answer<string[] | 'disconnected'>>;
   pulledDraftsWaiting(accountName: string, sourceAccountId: string, runId: string): Awaitable<Answer<DraftWaiting[]>>;
   reportPulledDraftGone(
     accountName: string,

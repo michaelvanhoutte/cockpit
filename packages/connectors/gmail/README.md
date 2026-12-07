@@ -19,6 +19,25 @@ out of the core", issue 944).
   same label), and is not created here: a mailbox without one fails the
   connection with a sentence saying so, unless it follows the star. The star is
   Gmail's system label `STARRED`, which is what Outlook's flag for follow-up sets.
+- **By label, `Cockpit` and every label that names a Panel are watched**
+  ("Connecting mail: a Gmail connection following labels brings in labels that name a Panel", issue 2209). Each run reads the mailbox's labels, hands the host every label
+  name but `Cockpit` in one call (`whichNamesNameAPanel`, the shared rule: the
+  connector never sees a Panel), and watches the labels it names plus
+  `Cockpit`. Gmail's history filters by one label only, so the history is read
+  unfiltered and a record counts only where its message carries a watched
+  label or the change names one; a deletion always does. A conversation is
+  marked while any message carries any watched label, so a Panel deleted or
+  renamed stops its label counting, and an Item it alone kept open is closed at
+  the next record on that conversation. The first complete listing lists every
+  watched label but brings in only `Cockpit`'s conversations; a Panel-named
+  label already on mail, or put on before its Panel existed, brings nothing
+  in. A mailbox with neither `Cockpit` nor a label naming a Panel fails the
+  connection with the sentence saying so.
+- **Done by label takes off every watched label the conversation carries**
+  (`threads.modify`, after one `threads.get` where more than `Cockpit` is
+  watched) and keeps which in the saved state (`took`, by conversation, the
+  latest 500): a reopen puts exactly those back, or `Cockpit` where nothing was
+  kept, as every Item did before. Seen marked again, the record is dropped.
 - **Labels belong to messages, not conversations.** Labelling a conversation
   labels the messages it holds then, and a reply after it arrives without the
   label. So the message read for an Item by label is the most recent one
@@ -83,8 +102,8 @@ out of the core", issue 944).
   nothing. Reopens come from the history. It lists about as many ids as there
   are starred emails, and is kept in the state as it goes: a mailbox with tens
   of thousands spends several runs on connecting.
-- **History is read, not listed.** `users.history.list` restricted to the mark
-  (by star, unfiltered, as above; `messageAdded`, `messageDeleted`,
+- **History is read, not listed.** `users.history.list`, unfiltered (by star as above, by label since
+  several labels are watched; `messageAdded`, `messageDeleted`,
   `labelAdded`, `labelRemoved`) names the
   conversations that *gained* the mark, and the ones whose mark *may* have come
   off or gone back (removed or added again, a marked message binned, unbinned or

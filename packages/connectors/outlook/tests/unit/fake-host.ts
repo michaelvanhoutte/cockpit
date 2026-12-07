@@ -97,6 +97,14 @@ export class FakeHost implements ConnectorHost {
     this.namesReported.push({ ...report, names: [...report.names] });
   }
 
+  /** The names of the Panels in the connection's Workspace, which `whichNamesNameAPanel` matches by, whole and ignoring case. */
+  readonly panels = new Set<string>();
+
+  async whichNamesNameAPanel(names: readonly string[]): Promise<string[]> {
+    const held = new Set([...this.panels].map((name) => name.toLowerCase()));
+    return names.filter((name) => held.has(name.toLowerCase()));
+  }
+
   async reportDueDay(report: DueDayReport): Promise<void> {
     if (this.failTheNextDueReport) {
       this.failTheNextDueReport = false;
