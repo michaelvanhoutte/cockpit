@@ -3,6 +3,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useRouter } from '@tanstack/react-router';
 import {
   panelHoldsRows,
+  panelIsDueBoard,
   rowIsSection,
   isFiltering,
   itemIdsWithAttachments,
@@ -90,7 +91,8 @@ export function dashboardsOf(snapshot: WorkspaceSnapshot, store: Storage | undef
         withAttachments,
         withRun,
         today,
-        hideLater: !isLaterShown(panel.id),
+        // A board by due date shows them all: Later is where the far ones are.
+        hideLater: !isLaterShown(panel.id) && !panelIsDueBoard(panel),
         children: snapshot.children,
       });
       return {

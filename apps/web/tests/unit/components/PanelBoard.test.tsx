@@ -988,8 +988,9 @@ describe('Panels', () => {
 
         expect(screen.queryByRole('menuitem', { name: new RegExp(`^${gone}`) })).toBeNull();
         // And the count, so they cannot come back under other words: select
-        // all, settings, show as board, move to another dashboard, delete.
-        expect(screen.getAllByRole('menuitem')).toHaveLength(5);
+        // all, settings, show as board, show as board by due date, move to
+        // another dashboard, delete.
+        expect(screen.getAllByRole('menuitem')).toHaveLength(6);
       },
     );
   });
@@ -5635,6 +5636,92 @@ describe('Panels', () => {
       showBoard({ panels: [{ ...aPanel('due', 'Due soon'), kind: 'filter', filter: { sets: [], groupBy: 'none' } }] });
 
       expect(within(region('Due soon')).getByRole('group', { name: 'View' })).toBeTruthy();
+    });
+  });
+
+  describe('a Panel of items or a Filter is also drawn as a board by due date, chosen from the same control ("Panels: tasks can\'t be seen or planned by when they are due…", issue 2220)', () => {
+    const region = (panel: string) => screen.getByRole('region', { name: panel });
+    const switchOf = (panelName: string) => within(within(region(panelName)).getByRole('group', { name: 'View' }));
+    const buttonsOf = (panelName: string) => switchOf(panelName).getAllByRole('button').map((one) => [one.getAttribute('aria-label'), one.getAttribute('aria-pressed')]);
+    const entries = () => screen.getAllByRole('menuitem').map((one) => one.textContent);
+    const ID = (n: number) => `11111111-1111-7111-8111-00000000010${n}`;
+    const later = { ...anItem(ID(1), 'Cancel NordVPN'), dueDate: '2099-02-01', category: 'Admin' };
+    const soon = { ...anItem(ID(2), 'Renew passport'), dueDate: '2026-11-25', category: 'Admin' };
+    const filed = (...rows: Item[]): Filing[] => rows.map((item, position) => ({ panelId: 'tasks', itemId: item.id, position }));
+    const due = (): Panel => ({ ...aPanel('tasks', 'Tasks'), view: 'due', sort: [{ field: 'title', direction: 'asc' }] });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-20T12:00:00Z'));
+      localStorage.clear();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      act(() => forgetEveryLaterShown(localStorage));
+    });
+
+    it('offers three views with the list pressed, and the menu the two not shown', async () => {
+      showBoard({ panels: [aPanel('tasks', 'Tasks')] });
+
+      expect(buttonsOf('Tasks')).toEqual([
+        ['Show Tasks as a list', 'true'],
+        ['Show Tasks as a board', 'false'],
+        ['Show Tasks as a board by due date', 'false'],
+      ]);
+      openMenu('Tasks');
+      await screen.findByRole('menuitem', { name: 'Settings…' });
+      expect(entries()).toEqual(expect.arrayContaining(['Show as board', 'Show as board by due date']));
+      expect(entries()).not.toContain('Show as list');
+    });
+
+    it('presses the board by due date, and the menu offers the list and the board by step', async () => {
+      showBoard({ panels: [due()] });
+
+      expect(buttonsOf('Tasks')).toEqual([
+        ['Show Tasks as a list', 'false'],
+        ['Show Tasks as a board', 'false'],
+        ['Show Tasks as a board by due date', 'true'],
+      ]);
+      openMenu('Tasks');
+      await screen.findByRole('menuitem', { name: 'Settings…' });
+      expect(entries()).toEqual(expect.arrayContaining(['Show as list', 'Show as board']));
+      expect(entries()).not.toContain('Show as board by due date');
+    });
+
+    it('sends the view when its button is pressed, and when the menu names it', async () => {
+      const { user, mutate } = showBoard({ panels: [aPanel('tasks', 'Tasks')] });
+
+      await user.click(switchOf('Tasks').getByRole('button', { name: 'Show Tasks as a board by due date' }));
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'tasks', view: 'due' } });
+
+      await choose(user, 'Tasks', 'Show as board by due date');
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'tasks', view: 'due' } });
+    });
+
+    it('is the same control on a Filter, and none on a whiteboard', () => {
+      showBoard({ panels: [{ ...aPanel('soon', 'Due soon'), kind: 'filter', filter: { sets: [], groupBy: 'none' } }, aWhiteboard('plan', 'Plan')] });
+
+      expect(buttonsOf('Due soon')).toHaveLength(3);
+      expect(within(region('Plan')).queryByRole('group', { name: 'View' })).toBeNull();
+    });
+
+    it('draws the columns, and no category switch on the header or in the menu', async () => {
+      showBoard({ panels: [due()], items: [soon, later], filings: filed(soon, later) });
+
+      expect(await within(region('Tasks')).findByRole('group', { name: 'Tasks as a board by due date' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Show categories in Tasks' })).toBeNull();
+      openMenu('Tasks');
+      await screen.findByRole('menuitem', { name: 'Settings…' });
+      expect(screen.queryByRole('menuitem', { name: /categories/ })).toBeNull();
+    });
+
+    it('counts every open Item with none set aside as later, the far one in the Later column', async () => {
+      showBoard({ panels: [due()], items: [soon, later], filings: filed(soon, later) });
+
+      const board = await within(region('Tasks')).findByRole('group', { name: 'Tasks as a board by due date' });
+      expect(within(handleOf('Tasks')).getByText('2')).toBeVisible();
+      expect(within(handleOf('Tasks')).queryByText(/later/)).toBeNull();
+      expect(within(within(board).getByRole('region', { name: 'Later' })).getByText('Cancel NordVPN')).toBeTruthy();
     });
   });
 });

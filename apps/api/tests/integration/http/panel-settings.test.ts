@@ -196,6 +196,20 @@ describe('Panels', () => {
       expect((await panelNow(panelId)).view).toBeNull();
     });
 
+    it('reads back a board by due date once switched to one, then a list once switched back ("Panels: tasks can\'t be seen or planned by when they are due…", issue 2220)', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Tasks');
+
+      expect((await settings(panelId, { view: 'due' })).status).toBe(200);
+      expect((await panelNow(panelId)).view).toBe('due');
+
+      expect((await settings(panelId, { view: 'board' })).status).toBe(200);
+      expect((await panelNow(panelId)).view).toBe('board');
+
+      expect((await settings(panelId, { view: 'due' })).status).toBe(200);
+      expect((await settings(panelId, { view: 'list' })).status).toBe(200);
+      expect((await panelNow(panelId)).view).toBeNull();
+    });
+
     it('is kept on a Filter as well', async () => {
       const panelId = await aPanel(await aDashboard(), 'Due soon', 'filter');
 

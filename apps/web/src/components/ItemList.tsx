@@ -171,6 +171,7 @@ export function ItemList({
   sorted = false,
   categoryHeaded = false,
   endingHeaded = false,
+  dueHeaded = false,
   groups,
   /** What the list says when it holds nothing. */
   emptyMessage,
@@ -266,6 +267,8 @@ export function ItemList({
   categoryHeaded?: boolean;
   /** A board whose closed cards each sit under the row of their ending (its Closed column), so a card does not name it again. */
   endingHeaded?: boolean;
+  /** A board by due date, whose columns say when each card is due, so a card draws no pill for it. */
+  dueHeaded?: boolean;
   /**
    * A gathered list's rows under a heading each, in the order given ("Group a
    * Filter panel's items by the Dashboard or Panel they are filed on", issue
@@ -1564,6 +1567,7 @@ export function ItemList({
       inProposalGroup={group !== undefined}
       underCategoryHeading={headed}
       underEndingHeading={endingHeaded}
+      underDueColumn={dueHeaded}
       {...(group ? { onFileGroup: () => acceptEach(group) } : {})}
       sourceNames={data?.sourceNames}
       messageLinks={data?.messageLinks}
