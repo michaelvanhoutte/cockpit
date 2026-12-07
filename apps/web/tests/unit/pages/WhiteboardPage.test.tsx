@@ -10,6 +10,8 @@ const held = vi.hoisted(() => ({
   navigate: vi.fn(),
   snapshot: undefined as unknown,
   board: vi.fn(),
+  hintShown: false,
+  settle: vi.fn(),
 }));
 
 vi.mock('../../../src/router', () => ({
@@ -43,6 +45,8 @@ vi.mock('../../../src/components/ItemList', () => ({
     </ul>
   ),
 }));
+// Whether the account has settled the hint is useHint.test.tsx's; the page's part is where it is drawn and what Got it does.
+vi.mock('../../../src/tour/useHint', () => ({ useHint: () => ({ shown: held.hintShown, settle: held.settle }) }));
 vi.mock('../../../src/components/DashboardSelection', () => ({ DashboardSelection: () => null }));
 
 /**
@@ -89,6 +93,8 @@ function aSnapshot(panels: Panel[], layouts: Layout[] = []): WorkspaceSnapshot {
 beforeEach(() => {
   held.navigate.mockReset();
   held.board.mockReset();
+  held.hintShown = false;
+  held.settle.mockReset();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -162,6 +168,41 @@ describe('Whiteboard', () => {
       expect(screen.queryByRole('complementary')).toBeNull();
       expect(screen.queryByRole('link', { name: 'Close' })).toBeNull();
       expect(held.board).toHaveBeenLastCalledWith(expect.objectContaining({ readOnly: true }));
+    });
+  });
+
+  /** "Getting started: a first whiteboard and a first "How did it end?" say nothing about what they are for…" (issue 2204). */
+  describe('the first whiteboard says what it is for, at a desk, until Got it', () => {
+    it('draws the card with its three things to try, and Got it closes it at once and settles the hint', async () => {
+      const user = userEvent.setup();
+      onAScreen(A_DESK);
+      held.hintShown = true;
+      held.snapshot = aSnapshot([APPLICATIONS, PLAN]);
+      render(<WhiteboardPage />);
+
+      const card = await screen.findByRole('note', { name: 'Your first whiteboard' });
+      expect(card).toHaveTextContent('A whiteboard is for thinking it through');
+      expect(within(card).getAllByRole('listitem')).toHaveLength(3);
+      expect(held.settle).not.toHaveBeenCalled();
+
+      await user.click(within(card).getByRole('button', { name: 'Got it' }));
+
+      expect(screen.queryByRole('note', { name: 'Your first whiteboard' })).toBeNull();
+      expect(held.settle).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { situation: 'the account has settled it, or was here before guides', width: A_DESK, shown: false },
+      // Inferred: the POC shows it at a desk only, where the column and the tools it names are.
+      { situation: 'a phone-width screen, where the board is only looked at', width: A_PHONE, shown: true },
+    ])('draws no card where $situation', async ({ width, shown }) => {
+      onAScreen(width);
+      held.hintShown = shown;
+      held.snapshot = aSnapshot([APPLICATIONS, PLAN]);
+      render(<WhiteboardPage />);
+
+      await screen.findByTestId('board');
+      expect(screen.queryByRole('note', { name: 'Your first whiteboard' })).toBeNull();
     });
   });
 

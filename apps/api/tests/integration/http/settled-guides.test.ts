@@ -131,11 +131,18 @@ describe('Onboarding', () => {
       expect(await guidesOn()).toEqual([{ name: CORE_GUIDE, how: 'skipped', settledAt: AT }]);
     });
 
+    it.each(['whiteboard', 'endings'])('accepts the one-time hint %s as seen, and the next read lists it', async (name) => {
+      const answer = await settle({ name, how: 'seen' });
+
+      expect(answer.status).toBe(200);
+      expect(await guidesOn()).toEqual([{ name, how: 'seen', settledAt: AT }]);
+    });
+
     const refusals = [
       { situation: 'an unknown way of settling it', body: { name: CORE_GUIDE, how: 'abandoned' } },
       { situation: 'one marked as an existing account’s, which only Cockpit marks', body: { name: CORE_GUIDE, how: 'existing' } },
       { situation: 'an empty name', body: { name: '', how: 'finished' } },
-      { situation: 'a name no guide has', body: { name: 'whiteboard', how: 'finished' } },
+      { situation: 'a name no guide has', body: { name: 'a-guide-nobody-wrote', how: 'finished' } },
     ];
 
     it.each(refusals)('refuses $situation, and writes nothing', async ({ body }) => {

@@ -30,7 +30,12 @@ export const settledByAPersonSchema = z.enum(SETTLED_BY_A_PERSON);
  * list in the change that shows it. The snapshot reads names as plain text,
  * so a name later taken off this list still reads.
  */
-export const GUIDE_NAMES = [CORE_GUIDE] as const;
+/** The one-time hint on the first whiteboard an account opens at a desk (issue 2204). */
+export const WHITEBOARD_GUIDE = 'whiteboard';
+/** The one-time line on the first *How did it end?* an account is asked (issue 2204). */
+export const ENDINGS_GUIDE = 'endings';
+
+export const GUIDE_NAMES = [CORE_GUIDE, WHITEBOARD_GUIDE, ENDINGS_GUIDE] as const;
 export const guideNameSchema = z.enum(GUIDE_NAMES);
 export type GuideName = z.infer<typeof guideNameSchema>;
 

@@ -581,7 +581,7 @@
     {
       "key": "Onboarding",
       "label": "Onboarding",
-      "browserWalks": 5,
+      "browserWalks": 6,
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/tour/**",

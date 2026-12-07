@@ -37,6 +37,9 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
   snapshotQuery: (workspaceId: string) => ({ queryKey: ['snapshot', workspaceId], queryFn: readTheWorkspace }),
 }));
 
+// The first-time line in *How did it end?* is HowDidItEnd.test.tsx's, and whether it is due is tour/useHint.test.tsx's.
+vi.mock('../../../src/tour/useHint', () => ({ useHint: () => ({ shown: false, settle: () => {} }) }));
+
 // The draft's request, replaced at the client's edge: the row's part is which mailbox it names and what it draws meanwhile.
 vi.mock('../../../src/api/drafts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/api/drafts')>()),
