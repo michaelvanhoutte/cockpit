@@ -333,15 +333,20 @@ export function shrinkFailures(allowlist, baseAllowlist) {
  * What a change relaxed in the rules themselves, against the merge base's copy.
  * Additions are fine (a source, a core folder, an area anywhere that keeps every
  * "above" relation the base had); removing a source or core folder, changing the
- * registry, widening the root lists or breaking a relation is not.
+ * registry, widening the root lists or breaking a relation is not. A source removed
+ * with its package is the exception: no code is left for its rule to guard.
  * @param {Rules} rules
  * @param {Rules} base
+ * @param {Set<string>} [packages] the package names in the tree; a removed source whose package is not among them was deleted with it
  * @returns {string[]}
  */
-export function relaxations(rules, base) {
+export function relaxations(rules, base, packages) {
   const out = [];
   for (const id of Object.keys(base.sources)) {
-    if (!(id in rules.sources)) out.push(`source ${id} was removed`);
+    if (!(id in rules.sources)) {
+      const deleted = packages && base.sources[id].package && !packages.has(base.sources[id].package);
+      if (!deleted) out.push(`source ${id} was removed`);
+    }
     else if (base.sources[id].package && base.sources[id].package !== rules.sources[id].package) out.push(`source ${id} no longer names its package ${base.sources[id].package}`);
     else if (base.engines && rules.sources[id].engine && !base.sources[id].engine) out.push(`source ${id} became an engine`);
   }
@@ -524,6 +529,24 @@ export function readRules(root) {
   return rulesFromFile(parseRulesFile(readFileSync(join(root, RULES_PATH), 'utf8')), readText);
 }
 
+/**
+ * The name of every package under `apps/`, `packages/` and `packages/connectors/`.
+ * @param {string} root
+ * @returns {Set<string>}
+ */
+function packageNames(root) {
+  const names = new Set();
+  for (const parent of ['apps', 'packages', 'packages/connectors']) {
+    const folder = join(root, parent);
+    if (!existsSync(folder)) continue;
+    for (const name of readdirSync(folder)) {
+      const manifest = join(folder, name, 'package.json');
+      if (existsSync(manifest)) names.add(JSON.parse(readFileSync(manifest, 'utf8')).name);
+    }
+  }
+  return names;
+}
+
 /** Every failure over the real tree, given the base copy's rules or why there are none. */
 export function checkTree(root, base) {
   let rules;
@@ -537,7 +560,7 @@ export function checkTree(root, base) {
     ...readNamedSources(root, rules).map(namedSourceFailure),
   ];
   if (base.error) failures.push(`cannot read the merge base's copy of the rules, so the relaxation check cannot run: ${base.error}`);
-  else if (base.rules) failures.push(...shrinkFailures(rules.allowlist, base.rules.allowlist), ...relaxations(rules, base.rules));
+  else if (base.rules) failures.push(...shrinkFailures(rules.allowlist, base.rules.allowlist), ...relaxations(rules, base.rules, packageNames(root)));
   return failures;
 }
 
