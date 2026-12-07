@@ -2393,7 +2393,7 @@ export function runCommand<N extends CommandName>(
             ...(cmd.neverPropose !== undefined ? { neverPropose: cmd.neverPropose } : {}),
             ...(cmd.columns !== undefined ? { columns: cmd.columns } : {}),
             // Null is the list; stored as null rather than the word, so a Panel switched back is as it began.
-            ...(cmd.view !== undefined ? { view: cmd.view === 'board' ? 'board' : null } : {}),
+            ...(cmd.view !== undefined ? { view: cmd.view === 'board' || cmd.view === 'due' ? cmd.view : null } : {}),
             // Null is the bottom; stored as null rather than the word, like `view`.
             // On or off, 1 or 0: never null, which only a Panel nobody has switched is.
             ...(cmd.showCategories !== undefined ? { showCategories: cmd.showCategories ? 1 : 0 } : {}),

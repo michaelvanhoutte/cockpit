@@ -6,6 +6,7 @@ import {
   panelHoldsRows,
   panelIsAWhiteboard,
   panelIsBoard,
+  panelIsDueBoard,
   panelTakesItems,
   type PanelContents,
   type PanelView,
@@ -39,6 +40,12 @@ import {
 
 /** A Panel switched to a board, fetched only once one is drawn so a list's first paint never carries it ("Board view: a Panel can only be a list", issue 1896); the list stands in if it does not arrive. */
 const StageBoard = lazy(() => import('./StageBoard'));
+/** A Panel switched to a board with a column per due date, fetched the same way ("Panels: tasks can't be seen or planned by when they are due…", issue 2220). */
+const DueBoard = lazy(() => import('./DueBoard'));
+
+/** The views a Panel of items or a Filter is drawn as, in the order the header's control lists them, and what the menu and each button say. */
+const VIEWS = ['list', 'board', 'due'] as const;
+const VIEW_NAMES: Record<PanelView, string> = { list: 'list', board: 'board', due: 'board by due date' };
 
 /** What greys the category switch under Manual, said on hover, on a tap and in the menu (issue 2017). */
 const CATEGORIES_NEED_A_SORT = 'Categories need a sort: choose one in Settings › Sort.';
@@ -141,7 +148,7 @@ export interface PanelCardProps {
    */
   onFilter: (openedFrom: HTMLElement | null) => void;
   /**
-   * Asked to draw this Panel as a list or a board, saved on the Panel ("Board
+   * Asked to draw this Panel as a list, a board by step or a board by due date, saved on the Panel ("Board
    * view: a Panel can only be a list", issue 1896).
    */
   onView?: (view: PanelView) => void;
@@ -242,8 +249,11 @@ export function PanelCard({
   const headed = categoriesDrawn(panel);
   /** The category switch is there where it can do something: a Panel of items with an Item that has a category. */
   const categoriesOn = showsCategories(panel);
+  /** Whether it is drawn as a board with a column per due date, which draws no category headings: a card names its category as a label. */
+  const byDue = panelIsDueBoard(panel);
   const canSwitchCategories =
     onCategories !== undefined &&
+    !byDue &&
     panelTakesItems(panel) &&
     itemsOnPanel(contents.items, contents.filings, panel.id).some((item) => (item.category?.trim() ?? '') !== '');
   /** Why the switch is greyed: a heading has no order to stand in under Manual. */
@@ -261,8 +271,10 @@ export function PanelCard({
   const colour = panel.colour ?? null;
   /** Whether it is drawn as a board, and the switch that changes it, on a Panel of items or a Filter. */
   const board = panelIsBoard(panel);
+  /** Which of the three it is drawn as; the other two are what the header's control and the menu offer. */
+  const drawnAs: PanelView = byDue ? 'due' : board ? 'board' : 'list';
   const switchesView = holdsRows && onView !== undefined;
-  // Switched between list and board by a press in this tab, keyboard focus moves from the switch to the last picked Item
+  // Switched between list, board and board by due date by a press in this tab, keyboard focus moves from the switch to the last picked Item
   // in this Panel, where the Panel draws it. Not on the stored view changing, which another tab or device can do while
   // someone is typing here.
   const stopFocusing = useRef<(() => void) | null>(null);
@@ -276,7 +288,7 @@ export function PanelCard({
     stopFocusing.current?.();
     const cell = document.querySelector(`[data-panel-cell="${panel.id}"]`);
     if (!cell) return;
-    stopFocusing.current = focusLastPicked(dashboardScope(panel.dashboardId), cell, (row) => (row.closest('[data-board]') !== null) === (view === 'board'));
+    stopFocusing.current = focusLastPicked(dashboardScope(panel.dashboardId), cell, (row) => (row.closest('[data-board]') !== null) === (view !== 'list'));
   };
   /**
    * A whiteboard is drawn as the live board at a desk and as a still picture
@@ -403,7 +415,7 @@ export function PanelCard({
             ...(filter ? [{ label: 'Filter…', onSelect: onFilter }] : []),
             // The other way to draw it, for a keyboard and where the header has no room for the switch ("Board view: a Panel can only be a list", issue 1896).
             ...(switchesView
-              ? [{ label: board ? 'Show as list' : 'Show as board', onSelect: () => switchTo(board ? 'list' : 'board') }]
+              ? VIEWS.filter((view) => view !== drawnAs).map((view) => ({ label: `Show as ${VIEW_NAMES[view]}`, onSelect: () => switchTo(view) }))
               : []),
             // The category headings by another door, for a keyboard and where the header has no room for the switch (issue 2017).
             ...(canSwitchCategories
@@ -572,11 +584,11 @@ export function PanelCard({
                     switchesView
                       ? canSwitchCategories
                         ? addHere
-                          ? 'pr-[180px] @max-[200px]:pr-11'
-                          : 'pr-[148px] @max-[200px]:pr-11'
+                          ? 'pr-[208px] @max-[200px]:pr-11'
+                          : 'pr-[176px] @max-[200px]:pr-11'
                         : addHere
-                          ? 'pr-36 @max-[200px]:pr-11'
-                          : 'pr-28 @max-[200px]:pr-11' : addHere ? 'pr-20 @max-[200px]:pr-11' : open ? 'pr-28' : 'pr-11'
+                          ? 'pr-[172px] @max-[200px]:pr-11'
+                          : 'pr-[140px] @max-[200px]:pr-11' : addHere ? 'pr-20 @max-[200px]:pr-11' : open ? 'pr-28' : 'pr-11'
                   }`}
                 >
                   {/* The same heading the Inbox's carries in the band above it
@@ -712,7 +724,7 @@ export function PanelCard({
                       if (needsASort !== null) say(needsASort);
                       else onCategories(!categoriesOn);
                     }}
-                    className={`absolute top-1/2 ${addHere ? 'right-[140px]' : 'right-[104px]'} -translate-y-1/2 rounded-md border border-shade/25 px-1.5 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent @max-[200px]:hidden ${
+                    className={`absolute top-1/2 ${addHere ? 'right-[168px]' : 'right-[132px]'} -translate-y-1/2 rounded-md border border-shade/25 px-1.5 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent @max-[200px]:hidden ${
                       needsASort !== null
                         ? 'cursor-not-allowed text-ink-faint opacity-50'
                         : categoriesOn
@@ -729,38 +741,44 @@ export function PanelCard({
                     device ("Board view: a Panel can only be a list", issue 1896): beside the +, positioned the same way for
                     the same reason, and gone where the count goes. Its keys are
                     kept off the header, whose Enter and Space open the menu; the
-                    menu's *Show as board* is the way in where it is hidden. */}
+                    menu's *Show as board* and *Show as board by due date* are the way in where it is hidden. */}
                 {switchesView && (
                   <div
                     role="group"
                     aria-label="View"
                     className={`absolute top-1/2 ${addHere ? 'right-20' : 'right-11'} flex -translate-y-1/2 overflow-hidden rounded-md border border-shade/25 @max-[200px]:hidden`}
                   >
-                    {(['list', 'board'] as const).map((view) => (
+                    {VIEWS.map((view) => (
                       <button
                         key={view}
                         type="button"
-                        aria-label={`Show ${panel.name} as a ${view}`}
-                        aria-pressed={board === (view === 'board')}
+                        aria-label={`Show ${panel.name} as a ${VIEW_NAMES[view]}`}
+                        title={`Show as ${VIEW_NAMES[view]}`}
+                        aria-pressed={drawnAs === view}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
                         }}
                         onClick={(event) => {
                           event.stopPropagation();
-                          if (board !== (view === 'board')) switchTo(view);
+                          if (drawnAs !== view) switchTo(view);
                         }}
                         className={`px-1.5 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
-                          board === (view === 'board') ? 'bg-accent text-on-accent' : 'text-ink-soft hover:bg-row-hover'
+                          drawnAs === view ? 'bg-accent text-on-accent' : 'text-ink-soft hover:bg-row-hover'
                         }`}
                       >
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                           {view === 'list' ? (
                             <path d="M3 4h10M3 8h10M3 12h10" />
-                          ) : (
+                          ) : view === 'board' ? (
                             <>
                               <rect x="2" y="3" width="3.5" height="10" rx="1" />
                               <rect x="6.25" y="3" width="3.5" height="7" rx="1" />
                               <rect x="10.5" y="3" width="3.5" height="5" rx="1" />
+                            </>
+                          ) : (
+                            <>
+                              <rect x="2" y="3.5" width="12" height="10.5" rx="1.5" />
+                              <path d="M2 6.5h12M5 2v3M11 2v3" />
                             </>
                           )}
                         </svg>
@@ -901,19 +919,23 @@ export function PanelCard({
             </WhateverTheQuestionDoes>
           </div>
           )
-        ) : !holdsRows ? null : board ? (
+        ) : !holdsRows ? null : byDue || board ? (
           <WhateverTheQuestionDoes fallback={list}>
             <Suspense fallback={list}>
-              <StageBoard
-                panel={panel}
-                workspaceId={workspaceId}
-                rows={items}
-                sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
-                categoryHeaded={headed}
-                gathered={filter !== null}
-                hidden={collapsed}
-                contents={contents}
-              />
+              {byDue ? (
+                <DueBoard panel={panel} workspaceId={workspaceId} rows={items} gathered={filter !== null} hidden={collapsed} />
+              ) : (
+                <StageBoard
+                  panel={panel}
+                  workspaceId={workspaceId}
+                  rows={items}
+                  sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
+                  categoryHeaded={headed}
+                  gathered={filter !== null}
+                  hidden={collapsed}
+                  contents={contents}
+                />
+              )}
             </Suspense>
           </WhateverTheQuestionDoes>
         ) : (

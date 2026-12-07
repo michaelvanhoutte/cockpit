@@ -622,11 +622,13 @@ export type PanelColumns = z.infer<typeof panelColumnsSchema>;
 export const PANEL_COLUMN_GAP = 24;
 
 /**
- * How a Panel of items or a Filter is drawn: `list`, or `board` with a column
- * per stage ("Board view: a Panel can only be a list", issue 1896). Stored as
- * null for the list, which is what every Panel was.
+ * How a Panel of items or a Filter is drawn: `list`, `board` with a column per
+ * stage ("Board view: a Panel can only be a list", issue 1896), or `due`, a
+ * board with a column per due date ("Panels: tasks can't be seen or planned by
+ * when they are due…", issue 2220). Stored as null for the list, which is what
+ * every Panel was.
  */
-export const panelViewSchema = z.enum(['list', 'board']);
+export const panelViewSchema = z.enum(['list', 'board', 'due']);
 export type PanelView = z.infer<typeof panelViewSchema>;
 
 /**
@@ -641,6 +643,11 @@ export type PanelNewSectionsAt = z.infer<typeof panelNewSectionsAtSchema>;
 /** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never one of a kind this release cannot draw. */
 export function panelIsBoard(panel: { kind: StoredPanelKind; view?: PanelView | null | undefined }): boolean {
   return panel.view === 'board' && panelHoldsRows(panel);
+}
+
+/** Whether a Panel is drawn as a board with a column per due date: of the kinds that hold rows, never one this release cannot draw. */
+export function panelIsDueBoard(panel: { kind: StoredPanelKind; view?: PanelView | null | undefined }): boolean {
+  return panel.view === 'due' && panelHoldsRows(panel);
 }
 
 /**
@@ -714,7 +721,7 @@ export const panelSchema = z.object({
    */
   stageListId: z.string().nullable().catch(null).meta(described(['string', 'null'])).optional(),
   /**
-   * Whether the Panel is drawn as a list or a board, a column per stage ("Board
+   * Whether the Panel is drawn as a list, a board with a column per stage or a board with a column per due date ("Board
    * view: a Panel can only be a list", issue 1896); null is the list every
    * Panel was. Permissive like `columns`: a copy from before this existed, or
    * a value this release has never heard of, reads as the list.

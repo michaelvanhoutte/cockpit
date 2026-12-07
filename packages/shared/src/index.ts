@@ -15,6 +15,7 @@ export * from './domain/dashboard-filter.js';
 export * from './domain/duplicate.js';
 export * from './domain/email-address.js';
 export * from './domain/filing.js';
+export * from './domain/due-columns.js';
 export * from './domain/filter-groups.js';
 export * from './domain/filters.js';
 export * from './domain/find-item.js';

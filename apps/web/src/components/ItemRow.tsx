@@ -760,6 +760,7 @@ export function ItemRow({
    */
   const deadlinePill = deadline && (
     <span
+      data-due
       className={`${card ? 'min-w-[2.75rem] shrink-[99] truncate' : 'shrink-0'} rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${DEADLINE_PILLS[deadline.level]}`}
     >
       {deadline.label}

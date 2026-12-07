@@ -139,12 +139,12 @@ test.describe('Selection', () => {
       await rowOf(page, storm).click();
       await expect(rowOf(page, storm)).toHaveClass(/row-picked/);
 
-      await panel.getByRole('button', { name: `Show ${panelName} as a board` }).click();
+      await panel.getByRole('button', { name: `Show ${panelName} as a board`, exact: true }).click();
       const card = panel.locator('[data-board] li[data-item-row]').filter({ hasText: storm });
       await expect(card).toBeFocused();
       await expect(card).toHaveClass(/row-picked/);
 
-      await panel.getByRole('button', { name: `Show ${panelName} as a list` }).click();
+      await panel.getByRole('button', { name: `Show ${panelName} as a list`, exact: true }).click();
       await expect(panel.locator('li[data-item-row]').filter({ hasText: storm })).toBeFocused();
       await expect(panel.locator('li[data-item-row]').filter({ hasText: storm })).toHaveClass(/row-picked/);
     });

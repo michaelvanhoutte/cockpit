@@ -542,8 +542,9 @@ export const panels = sqliteTable(
     stageListId: text('stage_list_id'),
     /**
      * How a Panel of items or a Filter is drawn, `board` for a column per
-     * stage, and NULL for the list it always was ("Board view: a Panel can only
-     * be a list", issue 1896). **No CHECK**, for the reason `columns` has none:
+     * stage, `due` for a column per due date ("Panels: tasks can't be seen or
+     * planned by when they are due…", issue 2220), and NULL for the list it
+     * always was ("Board view: a Panel can only be a list", issue 1896). **No CHECK**, for the reason `columns` has none:
      * which views exist is the product's, `set_panel_settings`' schema is
      * the one writer, and a value this release cannot read is drawn as a list.
      * Read with the Panel row and never filtered on, so no index.

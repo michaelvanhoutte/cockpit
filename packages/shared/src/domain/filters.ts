@@ -79,6 +79,16 @@ function lastDayOf(year: number, month: number): Day {
 }
 
 /**
+ * The Monday and the Sunday of the week a day is in. A Filter's *this week*
+ * reads it, and so does the board by due date, so the two cannot disagree about
+ * where a week ends.
+ */
+export function weekContaining(on: Day): { from: Day; to: Day } {
+  const from = daysAfter(on, -((weekdayOf(on) + 6) % 7));
+  return { from, to: daysAfter(from, 6) };
+}
+
+/**
  * The first and last day one window covers, or null where the window is not a
  * period at all - *overdue* and *not set* are answers about a date rather than
  * ranges around one.
@@ -91,11 +101,7 @@ function spanOf(window: DueWindow, on: Day): { from: Day; to: Day } | null {
   if (!isAPeriod(window)) return null;
   if (window === 'today') return { from: on, to: on };
   const { year, month } = partsOf(on);
-  if (window === 'week') {
-    const since = weekdayOf(on);
-    const from = daysAfter(on, -((since + 6) % 7));
-    return { from, to: daysAfter(from, 6) };
-  }
+  if (window === 'week') return weekContaining(on);
   if (window === 'month') return { from: asDay(year, month, 1), to: lastDayOf(year, month) };
   const first = Math.floor((month - 1) / 3) * 3 + 1;
   return { from: asDay(year, first, 1), to: lastDayOf(year, first + 2) };

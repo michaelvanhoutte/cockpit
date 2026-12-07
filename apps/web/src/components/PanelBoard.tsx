@@ -19,6 +19,7 @@ import {
   groupFilterRows,
   panelRows,
   panelIsBoard,
+  panelIsDueBoard,
   matchesDashboardFilter,
   DONE_COLUMN_MS,
   panelTakesItems,
@@ -488,7 +489,9 @@ export function PanelBoard({
    * proportions; nothing is stored, so clearing the filter brings every Panel
    * back.
    */
-  const rowsByPanel = new Map(panels.map((panel) => [panel.id, rowsOf(panel, !laterShownOn(panel.id))]));
+  const rowsByPanel = new Map(
+    panels.map((panel) => [panel.id, rowsOf(panel, !laterShownOn(panel.id))]),
+  );
   const shows = new Map([...rowsByPanel].map(([id, drawn]) => [id, drawn.rows]));
   /**
    * A Filter's rows under a heading each, where it is grouped ("Group a Filter
@@ -1599,7 +1602,7 @@ export function PanelBoard({
                           onView={(view) =>
                             sendAhead(
                               { name: 'set_panel_settings', payload: { ...envelope(), panelId: panel.id, view } },
-                              `“${panel.name}” was not switched to a ${view}.`,
+                              `“${panel.name}” was not switched to a ${view === 'due' ? 'board by due date' : view}.`,
                             )
                           }
                           onCategories={(showCategories) =>

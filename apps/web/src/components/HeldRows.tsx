@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { childrenOf, dayOf, isLater, itemLabel, panelTakesItems, type Item } from '@cockpit/shared';
+import { childrenOf, dayOf, isLater, itemLabel, panelIsDueBoard, panelTakesItems, type Item } from '@cockpit/shared';
 import { useLatestSnapshot, useSendCommand } from '../api/queries';
 import { fetchedChunk } from '../filing';
 import { useSnapshot } from '../api/useSnapshot';
@@ -40,10 +40,10 @@ export default function HeldRows({
   const { data } = useSnapshot(workspaceId);
   const laterShownOn = useLaterShown();
   // Under a Panel of Items that sets later Items aside, a child due that far out is too (issue 1873).
+  // A board by due date sets none aside: Later is where they are.
+  const underPanel = panelId === null ? undefined : data?.panels.find((panel) => panel.id === panelId);
   const setsLaterAside =
-    panelId !== null &&
-    !laterShownOn(panelId) &&
-    panelTakesItems(data?.panels.find((panel) => panel.id === panelId) ?? { kind: 'filter' });
+    panelId !== null && !laterShownOn(panelId) && panelTakesItems(underPanel ?? { kind: 'filter' }) && !(underPanel && panelIsDueBoard(underPanel));
   const today = dayOf(new Date());
   const held = useMemo(
     () =>
