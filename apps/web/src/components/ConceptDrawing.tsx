@@ -156,7 +156,7 @@ export function ConceptDrawing({ start }: { start: Level }) {
       </div>
 
       {/* What the lit level is meant to hold: a fixed height, so nothing moves as it changes. */}
-      <div className="mt-4 h-20 rounded-lg bg-accent-tint px-4 py-3 text-left" aria-live="polite" data-concept-says>
+      <div className="mt-4 h-20 shrink-0 overflow-auto rounded-lg bg-accent-tint px-4 py-3 text-left" aria-live="polite" data-concept-says>
         <p className="text-sm text-ink">{SAYS[lit].text}</p>
       </div>
     </>
