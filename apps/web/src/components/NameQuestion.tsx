@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { useShowMe, type Level } from './ShowMe';
 
 /**
  * What to call something, asked in a form of its own.
@@ -34,6 +35,11 @@ import * as Dialog from '@radix-ui/react-dialog';
  * would not take is corrected rather than typed again - and it cannot be closed
  * while the change is in flight, or the refusal would have nowhere to appear.
  *
+ * **The ones that make a Workspace, a Dashboard or a Panel also offer *Show me*,**
+ * an example Cockpit that shows what the level is for (`ShowMe.tsx`). The window
+ * steps aside while it is open and comes back as it was, the name still typed,
+ * because the person is deciding what to call the thing and has not finished.
+ *
  * **The focus goes back to the control that opened it**, which is where the
  * next press would go. Said here rather than left to Radix, which puts it on
  * the page itself: the same reason the delete question says it.
@@ -41,6 +47,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 export function NameQuestion({
   question,
   explains,
+  showMe: level,
   alsoAsks,
   fieldLabel,
   placeholder,
@@ -62,6 +69,11 @@ export function NameQuestion({
    * renaming something you have already made needs.
    */
   explains?: string;
+  /**
+   * Which level this makes, for the three questions that offer *Show me what a
+   * … is* under `explains`. Left off, no example is offered.
+   */
+  showMe?: Level;
   /**
    * Anything else the same question has to settle, drawn under the field. A new
    * panel needs what it holds decided here, because that is settled when the
@@ -92,9 +104,12 @@ export function NameQuestion({
 }) {
   /** One reading of "was this given something to say", for both uses below. */
   const describes = Boolean(explains);
+  const example = useShowMe(level);
 
   return (
-    <Dialog.Root open={open} onOpenChange={(nowOpen) => !nowOpen && !busy && onCancel()}>
+    <>
+    {example.example}
+    <Dialog.Root open={open && !example.showing} onOpenChange={(nowOpen) => !nowOpen && !busy && onCancel()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
@@ -125,6 +140,7 @@ export function NameQuestion({
               {explains}
             </Dialog.Description>
           )}
+          {example.button}
 
           <form
             onSubmit={(event) => {
@@ -173,5 +189,6 @@ export function NameQuestion({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+    </>
   );
 }

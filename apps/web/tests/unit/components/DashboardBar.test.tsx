@@ -26,7 +26,7 @@ import { A_DESK, A_PHONE, onAScreen } from '../onAScreen';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { setPanelsCollapsed, usePanelsCollapsed } from '../../../src/panelsCollapsed';
 import { DWELL_MS } from '../../../src/switchWhileDragging';
-import { WHAT_A_DASHBOARD_IS, WHAT_A_PANEL_HOLDS, WHAT_A_PANEL_IS } from '../../../src/whatThingsAre';
+import { WHAT_A_PANEL_HOLDS, WHAT_A_SECTION_IS, WHEN_TO_MAKE_ONE } from '../../../src/whatThingsAre';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import { publishBoardRows, withdrawBoardRows } from '../../../src/panels/boardRows';
 import { NO_DASHBOARD_FILTER } from '@cockpit/shared';
@@ -749,8 +749,8 @@ describe('Dashboards', () => {
    * (NameQuestion.test.tsx). What is left here is the wiring: that this bar
    * hands it the right words.
    */
-  describe('the question that makes a dashboard says what a dashboard is', () => {
-    it('describes the dialog with it', async () => {
+  describe('the question that makes a dashboard says when to make one and offers Show me', () => {
+    it('describes the dialog with the line, and offers the example', async () => {
       const { user } = showBar(['Dashboard 1']);
 
       await user.click(screen.getByRole('button', { name: 'Add a dashboard' }));
@@ -758,8 +758,9 @@ describe('Dashboards', () => {
       // Against the sentence *and* against it saying anything at all: an
       // emptied constant renders no description, which would otherwise match an
       // expectation that is itself the empty string.
-      expect(WHAT_A_DASHBOARD_IS).not.toBe('');
-      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHAT_A_DASHBOARD_IS);
+      expect(WHEN_TO_MAKE_ONE.dashboard).not.toBe('');
+      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHEN_TO_MAKE_ONE.dashboard);
+      expect(screen.getByRole('button', { name: /Show me what a Dashboard is/ })).toBeVisible();
     });
 
   });
@@ -1204,15 +1205,26 @@ describe('Panels', () => {
    * (NameQuestion.test.tsx), and what belongs here is that this bar hands it
    * the words about a panel.
    */
-  describe('the question that makes a panel says what a panel is', () => {
-    it('describes the dialog with it', async () => {
+  describe('the question that makes a panel says when to make one and offers Show me', () => {
+    it('describes the dialog with the line, and offers the example', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
       await user.click(await screen.findByRole('button', { name: '+ Panel' }));
 
       // For the reason the dashboard's says.
-      expect(WHAT_A_PANEL_IS).not.toBe('');
-      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHAT_A_PANEL_IS);
+      expect(WHEN_TO_MAKE_ONE.panel).not.toBe('');
+      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHEN_TO_MAKE_ONE.panel);
+      expect(screen.getByRole('button', { name: /Show me what a Panel is/ })).toBeVisible();
+    });
+
+    it('offers no example where a Section is chosen, which keeps its own text', async () => {
+      const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
+
+      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(screen.getByRole('radio', { name: /Section/ }));
+
+      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHAT_A_SECTION_IS);
+      expect(screen.queryByRole('button', { name: /Show me/ })).not.toBeInTheDocument();
     });
   });
 
