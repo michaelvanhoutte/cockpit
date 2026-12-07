@@ -80,7 +80,7 @@ export default function ShowMeExample({ making, onDone }: { making: Level; onDon
 
   // The Dashboards and Panels steps are about Private, so they open there; the
   // Panels step opens the podcast, which is where an Item sits in two Panels.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (level !== 'workspace') setLifeId(PRIVATE.id);
     if (level === 'panel') setOpen((now) => ({ ...now, [PRIVATE.id]: PODCAST }));
   }, [level]);
@@ -106,7 +106,7 @@ export default function ShowMeExample({ making, onDone }: { making: Level; onDon
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [level, lifeId]);
+  }, [level, lifeId, room, dashboard.id]);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
