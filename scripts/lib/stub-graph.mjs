@@ -8,7 +8,8 @@
 // It answers the calls the Outlook connector makes (packages/connectors/
 // outlook/README.md) at Graph's own paths under `/v1.0/me/`, read with an access
 // token the issuer issued, so the token says whose mailbox it is: the Deleted
-// Items and Sent Items folders, the listing of marked messages, the messages of
+// Items and Sent Items folders, the listing of marked messages, the category list
+// (`GET /me/outlook/masterCategories`: every category a message carries), the messages of
 // one conversation (`$filter=conversationId eq`) or received since a time
 // (`$filter=receivedDateTime ge`, `$orderby=receivedDateTime`, "Outlook follows
 // the flagged conversation as Gmail does", issue 1707), one message in full, and
@@ -258,6 +259,11 @@ export function createStubGraph({ mailboxOfToken, json }) {
 
     if (path === 'mailFolders/deleteditems') return json(response, { id: DELETED_ITEMS });
     if (path === 'mailFolders/sentitems') return json(response, { id: SENT_ITEMS });
+    // The mailbox's category list, as a person would have made it: every category a message carries (`GET /me/outlook/masterCategories`).
+    if (path === 'outlook/masterCategories' && request.method === 'GET') {
+      const names = [...new Set(mailbox.messages.flatMap((candidate) => candidate.categories))];
+      return json(response, { value: names.map((displayName, at) => ({ id: `stub-category-${at + 1}`, displayName, color: 'preset0' })) });
+    }
     if (path === 'mailFolders/sentitems/messages' && request.method === 'GET') return json(response, sentListing(mailbox, url));
     if (path === 'messages' && request.method === 'GET') return json(response, listing(mailbox, url, origin));
     if (path === 'messages' && request.method === 'POST') return makeDraft(mailbox, null, request, response);

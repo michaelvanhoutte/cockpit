@@ -40,7 +40,7 @@ describe('Capture', () => {
       });
     });
 
-    it('brings in a categorised message with the addresses of the others on that one message: its sender and Cc, never you', async () => {
+    it('brings in a categorised message as the conversation it follows, with the addresses of the others on it: its sender and Cc, never you', async () => {
       const world = new GraphWorld();
       world.arrives('m-1', {
         categories: ['Cockpit'],
@@ -52,9 +52,8 @@ describe('Capture', () => {
 
       await world.connector().sync(host);
 
-      const item = host.filed.get('m-1')!;
-      expect(item.addresses).toEqual(['pieter@example.com', 'bart@cubigo.com']);
-      expect(item.conversation).toBeUndefined();
+      const item = host.filed.get(itemOf('m-1'))!;
+      expect(item.conversation?.addresses).toEqual(['pieter@example.com', 'bart@cubigo.com']);
     });
 
     it('reports no addresses for a categorised message with nobody on it but you', async () => {
@@ -64,7 +63,7 @@ describe('Capture', () => {
 
       await world.connector().sync(host);
 
-      expect(host.filed.get('m-1')).not.toHaveProperty('addresses');
+      expect(host.filed.get(itemOf('m-1'))?.conversation?.addresses).toEqual([]);
     });
 
     it('brings in a message categorised Cockpit when following the category', async () => {
@@ -74,7 +73,7 @@ describe('Capture', () => {
 
       await world.connector().sync(host);
 
-      expect([...host.filed.values()].map((one) => [one.sourceId, one.choice])).toEqual([['m-1', 'category']]);
+      expect([...host.filed.values()].map((one) => [one.sourceId, one.choice])).toEqual([[itemOf('m-1'), 'category']]);
     });
 
     it.each([
@@ -130,7 +129,7 @@ describe('Capture', () => {
 
       await world.connector().sync(host);
 
-      expect([...host.filed.keys()]).toEqual(['m-1']);
+      expect([...host.filed.keys()]).toEqual([itemOf('m-1')]);
     });
 
     it.each([
@@ -316,9 +315,9 @@ describe('Capture', () => {
       await world.connector().sync(second);
 
       expect(world.readsInFull()).toEqual([]);
-      expect(second.listings).toEqual([{ choice: 'category', sourceIds: expect.arrayContaining(['m-1', 'm-2']) }]);
+      expect(second.listings).toEqual([{ choice: 'category', sourceIds: expect.arrayContaining([itemOf('m-1'), itemOf('m-2')]) }]);
       expect(second.state).toMatchObject({ choice: 'category', baselined: true });
-      expect(second.filed.has('m-2')).toBe(false);
+      expect(second.filed.has(itemOf('m-2'))).toBe(false);
     });
 
     it('carries on from the kept listing under the same choice', async () => {
@@ -340,12 +339,12 @@ describe('Capture', () => {
       for (let n = 1; n <= 10; n++) world.arrives(`m-${n}`, { flag: 'flagged' });
       let host = signedInHost({ expiresAt: null });
 
-      const first = await world.connector({ callsPerRun: 6 }).sync(host);
+      const first = await world.connector({ callsPerRun: 7 }).sync(host);
 
       expect(first).toEqual({ moreToDo: true });
-      // The refresh, Deleted Items and the listing take three of the six; Sent
+      // The refresh, Deleted Items, the listing and the category list take four of the seven; Sent
       // Items, one message and its conversation take the rest.
-      expect(world.requests).toHaveLength(6);
+      expect(world.requests).toHaveLength(7);
       expect(world.readsInFull()).toHaveLength(1);
       expect(host.filed.size).toBe(1);
 
@@ -353,7 +352,7 @@ describe('Capture', () => {
       let answer: unknown = first;
       while (answer && runs < 20) {
         host = host.next();
-        answer = await world.connector({ callsPerRun: 6 }).sync(host);
+        answer = await world.connector({ callsPerRun: 7 }).sync(host);
         runs += 1;
       }
 
@@ -367,7 +366,7 @@ describe('Capture', () => {
       const world = new GraphWorld();
       world.arrives('m-1', { flag: 'flagged' });
 
-      await expect(world.connector({ callsPerRun: 5 }).sync(signedInHost())).resolves.toBeUndefined();
+      await expect(world.connector({ callsPerRun: 6 }).sync(signedInHost())).resolves.toBeUndefined();
     });
   });
 });

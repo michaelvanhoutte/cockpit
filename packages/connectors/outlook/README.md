@@ -13,7 +13,8 @@ flag or category off in Outlook when its task is done in Cockpit", issue 1047).
 - **One mark is followed per connection, chosen on connecting** (`choice` in the
   manifest: `flag`, offered to start, or `category`). The flag counts while it is
   `flagged`; a completed flag (`complete`) is no mark. The category is the
-  fixed name `Cockpit`, and Outlook compares category names without regard to
+  name `Cockpit` or any category that names a Panel ("Following categories",
+  below), and Outlook compares category names without regard to
   case, so `cockpit` counts. Unlike Gmail's label, **a mailbox needs no
   category called Cockpit in its list**: Outlook accepts the name on a message
   either way, so this never fails for a missing one.
@@ -143,7 +144,7 @@ A connection following the flag makes one Item per **conversation**, keyed
 conversation does. An Item made of one message before is keyed by the message's
 id (no prefix), stays as it was, never follows, and is still pushed per message;
 a message flagged again after its old Item closed makes a conversation Item.
-Following the category is per message, as before.
+Following the category is by conversation too ("Following categories", below); an Item made of one message under the category before stays as it was.
 
 - **The flagged listing reads each message's `conversationId`.** A flagged
   message the run has not read, in a conversation no open Item follows
@@ -355,3 +356,31 @@ sending from), which the pick puts on the Item.
   conditional message write; were it ignored, a category changed between the
   read and the write would be lost. The contract test's stale-version case is
   where this is settled.
+
+## Following categories ("Connecting mail: an Outlook connection following categories…", issue 2210)
+
+A connection following the category brings in a **conversation**, keyed `conversation:<conversationId>` as the flag's is, while any
+message in it carries a watched category, and the Item follows it (turns, who wrote last). `Cockpit` lands it in the Inbox; a category
+that names a Panel files it there; any other brings nothing in.
+
+- **Which names are watched is asked once a run.** The category list is read (`GET /me/outlook/masterCategories`, one call) and the host
+  says which of its names name a Panel of the connection's Workspace (`whichNamesNameAPanel`, the one rule the host files by). The
+  connector lists each watched name in turn (`categories/any(c:c eq '<name>')`) plus `Cockpit`, which is watched by name whether or not
+  the list holds it. **Not verified against a real mailbox:** that Graph answers the category list to `Mail.ReadWrite` alone (its
+  documentation names `MailboxSettings.Read`). A list Microsoft refuses is read as `Cockpit` alone, and that run reports nothing
+  complete and closes nothing.
+- **A name newly watched is a baseline.** The state keeps `watched`, the names (lower case) whose first complete listing is recorded. Mail
+  carrying only names not in it is recorded as seen at the first complete listing that holds them, bringing nothing in. A name that stops
+  naming a Panel leaves `watched`, so naming one again is baselined again. A state kept before names has no `watched`, and means `Cockpit`
+  alone.
+- **A listing cut short still brings in what arrived.** A category listing stops reading pages when `CALLS_LEFT_FOR_ARRIVALS` calls are
+  left (about 3,500 marked messages in a 45 call run). It brings in new marks among what it read, answers more to do, and is not reported
+  complete, so it closes nothing and prunes nothing from the state. Raising the limit belongs to "Size the per-run budgets and the
+  spent-allowance path for Workers Paid", issue 1461.
+- **Done takes off the watched categories every message of the conversation carries**, one read and one conditional write each (the
+  message-by-message write above), and the state keeps which, per message (`took`, the latest 500 Items), so a reopen puts those back and
+  no others. A remembered category no longer watched is left off; with nothing to put back, `Cockpit` goes on the newest message that is not
+  in Deleted Items. An Item made of one message keeps the per-message push.
+- **Filing reads every message of a followed conversation, in both choices** (`names.filesAlways`): an Item's names are those of every
+  listed message of its conversation. Following the flag, the messages carrying a category that names a Panel are listed too, and add their
+  names to the conversations the flag follows. This costs the category list call and one listing a name a run.

@@ -56,6 +56,7 @@ export class FakeHost implements ConnectorHost {
     for (const [id, item] of this.filed) next.filed.set(id, item);
     for (const id of this.following) next.following.add(id);
     next.draftsMade.push(...this.draftsMade);
+    for (const name of this.panels) next.panels.add(name);
     return next;
   }
 

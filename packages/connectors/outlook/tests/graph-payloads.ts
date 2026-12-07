@@ -109,6 +109,14 @@ export function message(options: MessageOptions) {
   };
 }
 
+/** `GET /me/outlook/masterCategories`: the names in the mailbox's category list, each with the colour Outlook gives it. */
+export function masterCategoriesAnswer(names: readonly string[]) {
+  return {
+    '@odata.context': "https://graph.microsoft.com/v1.0/$metadata#users('anna%40example.com')/outlook/masterCategories",
+    value: names.map((displayName, at) => ({ id: `category-${at + 1}`, displayName, color: 'preset0' })),
+  };
+}
+
 /** `GET /me/messages/{id}?$select=categories`: the list, and the version it was read at. */
 export function categoriesAnswer(options: MessageOptions) {
   const { '@odata.etag': version, id, categories } = message(options);

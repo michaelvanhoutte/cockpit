@@ -659,6 +659,12 @@ describe('the stub issuer stands in for an Outlook mailbox the way Microsoft Gra
     assert.equal((await graph('not-a-stub-token', 'mailFolders/deleteditems')).status, 401);
   });
 
+  it('lists the categories its messages carry as the mailbox category list', async () => {
+    const token = await accessTokenFor('graph@example.com');
+    const listed = await (await graph(token, 'outlook/masterCategories')).json();
+    assert.ok(listed.value.some((one) => one.displayName === 'Cockpit'));
+  });
+
   it('completes a flag, and refuses a category write made against a version it has moved past', async () => {
     const token = await accessTokenFor('graph-write@example.com');
     const [{ id }] = (await (await graph(token, flagged)).json()).value;

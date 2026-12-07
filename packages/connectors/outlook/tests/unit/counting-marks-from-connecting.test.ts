@@ -85,7 +85,7 @@ describe('Capture', () => {
       const second = first.next();
       await world.connector().sync(second);
 
-      expect([...second.filed.keys()]).toEqual(['new']);
+      expect([...second.filed.keys()]).toEqual([itemOf('new')]);
     });
 
     it('brings in nothing of the 10 messages flagged when a connection is switched from the category to the flag', async () => {
