@@ -750,7 +750,7 @@ describe('Dashboards', () => {
    * hands it the right words.
    */
   describe('the question that makes a dashboard says when to make one and offers Show me', () => {
-    it('describes the dialog with the line, and offers the example', async () => {
+    it('describes the dialog with the line, and offers the drawing', async () => {
       const { user } = showBar(['Dashboard 1']);
 
       await user.click(screen.getByRole('button', { name: 'Add a dashboard' }));
@@ -760,7 +760,7 @@ describe('Dashboards', () => {
       // expectation that is itself the empty string.
       expect(WHEN_TO_MAKE_ONE.dashboard).not.toBe('');
       expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHEN_TO_MAKE_ONE.dashboard);
-      expect(screen.getByRole('button', { name: /Show me what a Dashboard is/ })).toBeVisible();
+      expect(screen.getByRole('button', { name: /Show me how Cockpit is organised/ })).toBeVisible();
     });
 
   });
@@ -1206,7 +1206,7 @@ describe('Panels', () => {
    * the words about a panel.
    */
   describe('the question that makes a panel says when to make one and offers Show me', () => {
-    it('describes the dialog with the line, and offers the example', async () => {
+    it('describes the dialog with the line, and offers the drawing', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
       await user.click(await screen.findByRole('button', { name: '+ Panel' }));
@@ -1214,10 +1214,10 @@ describe('Panels', () => {
       // For the reason the dashboard's says.
       expect(WHEN_TO_MAKE_ONE.panel).not.toBe('');
       expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHEN_TO_MAKE_ONE.panel);
-      expect(screen.getByRole('button', { name: /Show me what a Panel is/ })).toBeVisible();
+      expect(screen.getByRole('button', { name: /Show me how Cockpit is organised/ })).toBeVisible();
     });
 
-    it('offers no example where a Section is chosen, which keeps its own text', async () => {
+    it('offers no drawing where a Section is chosen, which keeps its own text', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
       await user.click(await screen.findByRole('button', { name: '+ Panel' }));

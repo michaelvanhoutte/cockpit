@@ -2,10 +2,10 @@
  * When to make one more of a Workspace, a Dashboard or a Panel, in the words the
  * `+` window that makes it says them.
  *
- * **One line each, and the example does the rest.** A paragraph saying what the
+ * **One line each, and the drawing does the rest.** A paragraph saying what the
  * thing *is* had to be read, pictured and thought through before anyone could
- * act on it, and nobody read it; the *Show me* button under the line opens an
- * example Cockpit that shows it (`components/ShowMe.tsx`). Shown where the thing
+ * act on it, and nobody read it; the *Show me* button under the line opens a
+ * drawing of how Cockpit is organised that shows it (`components/ShowMe.tsx`). Shown where the thing
  * is made, not before it: pressing `+` is the moment somebody is asking, and
  * nobody can know when they want a second Dashboard until they have used the
  * first for a while.

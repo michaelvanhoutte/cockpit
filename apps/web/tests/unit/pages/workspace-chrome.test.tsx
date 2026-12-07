@@ -210,7 +210,7 @@ describe('Workspace management', () => {
       // expectation that is itself the empty string.
       expect(WHEN_TO_MAKE_ONE.workspace).not.toBe('');
       expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHEN_TO_MAKE_ONE.workspace);
-      expect(screen.getByRole('button', { name: /Show me what a Workspace is/ })).toBeVisible();
+      expect(screen.getByRole('button', { name: /Show me how Cockpit is organised/ })).toBeVisible();
     });
   });
 
