@@ -33,6 +33,7 @@ const TakeOffQuestion = lazy(() => import('../components/TakeOffQuestion'));
 import { useWhiteboardQuestion } from '../whiteboardQuestion';
 import { StageQuestionHost } from '../components/StageQuestionHost';
 import { DashboardBar } from '../components/DashboardBar';
+import { Tour } from '../tour/Tour';
 import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
 import { goOnline, workOffline } from '../opening';
 import { useEndingTheSelection } from '../selection';
@@ -1285,6 +1286,19 @@ function TheShell() {
       />
 
       <GoOnlineOffer />
+
+      {/* The core tour, at a desk ("Getting started: a new account on a computer is left to read the written guide…", issue 2192).
+          The phone's first run is its own piece of work and mounts here beside it, on `!roomForTheInbox`: nothing is drawn
+          there until it exists. */}
+      {params.workspaceId && roomForTheInbox && me && (
+        <Tour
+          key={`${me.user.id}:${params.workspaceId}`}
+          account={me.user.id}
+          guest={me.user.id === GUEST_USER_ID}
+          workspaceId={params.workspaceId}
+          openConnections={() => openSettings('connections')}
+        />
+      )}
 
       <DeleteQuestion
         question={whatSigningOutLoses(unsent, untranscribed)}

@@ -12,6 +12,7 @@ import {
   itemRow,
   makeWorkspace,
   pastCapture,
+  skipTheTour,
   press,
   signInThroughGoogle,
   somebodyNew,
@@ -109,6 +110,7 @@ test.describe('Sign-in', () => {
         .first()
         .waitFor({ state: 'visible' });
       await pastCapture(page, isMobile);
+      await skipTheTour(page, isMobile);
 
       await press(page.getByRole('button', { name: 'Profile' }), isMobile);
       await expect(page.getByText(`Signed in as ${name}`)).toBeVisible();
@@ -147,6 +149,7 @@ test.describe('Sign-in', () => {
         .first()
         .waitFor({ state: 'visible' });
       await pastCapture(page, isMobile);
+      await skipTheTour(page, isMobile);
 
       // At desk width the first screen is the storyline ("Guest demo: 94 Items
       // over three Workspaces land on a list of errands: cut to 40 over two and
@@ -256,8 +259,12 @@ test.describe('Accounts', () => {
       if (isMobile) {
         await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
       }
+      // The note is drawn the moment it is captured and sent a moment later; signing out before the server has it asks
+      // "1 capture hasn't been sent and will be lost" (Layout.tsx), which is right for a person and not what this walk is about.
+      const sent = page.waitForResponse((response) => response.url().includes('/v1/commands/capture_item') && response.ok());
       await capture(page, thought, isMobile);
       await expect(itemRow(page, thought)).toBeVisible();
+      await sent;
 
       await press(page.getByRole('button', { name: 'Profile' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Sign out' }), isMobile);

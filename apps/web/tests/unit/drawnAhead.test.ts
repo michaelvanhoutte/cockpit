@@ -1732,6 +1732,25 @@ describe('Settings', () => {
   });
 });
 
+describe('Onboarding', () => {
+  describe('a tour finished or skipped is remembered by every Workspace the moment it is, before the server has answered', () => {
+    const settle = (how: 'finished' | 'skipped') =>
+      ({ name: 'settle_guide', payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'account', name: 'core', how } }) as CommandArgs;
+
+    it('adds the guide to what the copy holds, so the tour does not start again before the answer', () => {
+      const held = workspace([anItem(BART)]);
+
+      expect(drawnAhead(held, settle('finished')).guides).toEqual([{ name: 'core', how: 'finished', settledAt: AT }]);
+    });
+
+    it('keeps the first one where the copy already holds the guide, as the server does', () => {
+      const held = { ...workspace([anItem(BART)]), guides: [{ name: 'core', how: 'skipped', settledAt: '2026-12-01T09:00:00.000Z' }] } as WorkspaceSnapshot;
+
+      expect(drawnAhead(held, settle('finished')).guides).toEqual([{ name: 'core', how: 'skipped', settledAt: '2026-12-01T09:00:00.000Z' }]);
+    });
+  });
+});
+
 describe('Panels', () => {
   describe('a note kept inside an Item, or under a heading, shows there the moment it is kept, before it lands', () => {
     const PARENT = '11111111-1111-7111-8111-0000000000b1';

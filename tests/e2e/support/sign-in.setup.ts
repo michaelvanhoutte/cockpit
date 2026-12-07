@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -23,6 +24,14 @@ import { walksProjectOf } from './projects';
 for (const person of [MICHAEL, ADA]) {
   setup(`sign in ${person}`, async ({ page, isMobile }, info) => {
     await signInToFirstScreen(page, person, isMobile);
+
+    // Each seeded person has used Cockpit before, so the core tour is settled for them and no walk about something
+    // else meets it ("Getting started: a new account on a computer is left to read the written guide…", issue 2192).
+    // The walk about the tour itself signs in somebody new.
+    const settled = await page.request.post('/v1/commands/settle_guide', {
+      data: { commandId: randomUUID(), issuedAt: new Date().toISOString(), workspaceId: 'account', name: 'core', how: 'finished' }, // clock-ok: a command's own stamp, as the browser sends it
+    });
+    if (!settled.ok()) throw new Error(`settling the core tour for ${person} failed: ${settled.status()} ${await settled.text()}`);
 
     const file = signedInStateFile(info, walksProjectOf(info.project.name), person);
     const saved: SavedSignIn = { cookies: (await page.context().storageState()).cookies };
