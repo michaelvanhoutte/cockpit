@@ -63,6 +63,15 @@ describe('Onboarding', () => {
       expect(pressed).toHaveBeenCalledTimes(1);
     });
 
+    it('locks + Add a Panel, saying why, while a Dashboard filter is on, as the bar’s own button is locked', () => {
+      atWidth(true);
+      render(<EmptyDashboard workspaceId="ws" filtered />);
+
+      const button = screen.getByRole('button', { name: '+ Add a Panel' });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('title', 'Clear the dashboard filter to add a panel');
+    });
+
     it('has the text and the button only on a phone, with no drawing', () => {
       atWidth(false);
       render(<EmptyDashboard workspaceId="ws" />);

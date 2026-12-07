@@ -9,9 +9,10 @@ import { ConceptDrawing } from './ConceptDrawing';
  * depends on whether a note already waits in this Workspace's Inbox. A phone has the text and the button only.
  *
  * *+ Add a Panel* presses the Dashboard bar's own *+ Panel*, whose window is the one place a Panel is made (its kind
- * is asked there), rather than a second way to make one.
+ * is asked there), rather than a second way to make one. The bar's button is locked while a Dashboard filter is on, so this
+ * one is too, saying why as the bar's does.
  */
-export function EmptyDashboard({ workspaceId }: { workspaceId: string }) {
+export function EmptyDashboard({ workspaceId, filtered = false }: { workspaceId: string; filtered?: boolean }) {
   const { data } = useSnapshot(workspaceId);
   const desk = useRoomForTheInbox();
   const waiting = data ? itemsInTheInbox(data.items, filingsThatFile(data.filings, data.panels), data.children).length > 0 : false;
@@ -28,7 +29,9 @@ export function EmptyDashboard({ workspaceId }: { workspaceId: string }) {
       <button
         type="button"
         onClick={addPanel}
-        className="mx-auto mt-4 rounded-md bg-accent px-3.5 py-2 text-sm font-medium text-on-accent hover:bg-accent-hover"
+        disabled={filtered}
+        title={filtered ? 'Clear the dashboard filter to add a panel' : undefined}
+        className="mx-auto mt-4 rounded-md bg-accent px-3.5 py-2 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
       >
         + Add a Panel
       </button>

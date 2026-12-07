@@ -1372,7 +1372,7 @@ export function PanelBoard({
       {shown.length === 0 ? (
         // An invitation rather than an apology: it says the next step (issue 2239), and *+ Add a Panel* presses the bar's own *+ Panel*.
         <Suspense fallback={null}>
-          <EmptyDashboard workspaceId={workspaceId} />
+          <EmptyDashboard workspaceId={workspaceId} filtered={filteringOn} />
         </Suspense>
       ) : (
         <div
