@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 /**
@@ -20,25 +20,140 @@ export const WHEN_TO_MAKE_ONE: Record<Level, string> = {
   panel: 'Name it after what you would look for: a customer, Waiting on others, Next board meeting.',
 };
 
+// One short line each: what moves on screen does the explaining, the words only name it.
 const SAYS: Record<Level, { title: string; text: (shared: boolean) => string }> = {
   workspace: {
     title: 'Workspaces',
-    text: () =>
-      'Each Workspace is a separate world: its own mail, Dashboards and Items. Switching here switches everything. Make another only for a different life, like a second employer.',
+    text: () => 'A separate world, with its own mail and Dashboards. A second job would get its own.',
   },
   dashboard: {
     title: 'Dashboards',
-    text: () =>
-      'Pages inside this Workspace. They all draw on the same mail and Items, each arranged its own way. Make one per project or customer.',
+    text: (many) =>
+      many
+        ? 'Pages over the same mail and Items, each arranged its own way. Watch: the Inbox stays, the Panels change.'
+        : 'Pages over the same mail and Items, each arranged its own way, like one per customer.',
   },
   panel: {
     title: 'Panels',
     text: (shared) =>
       shared
-        ? 'Boxes on this page that hold Items. One Item can be in several Panels at once, like the one lit in two places here.'
-        : 'Boxes on this page that hold Items. One Item can be in several Panels at once and is still one Item.',
+        ? 'Boxes that hold Items. This Item sits in two Panels and is still one Item.'
+        : 'Boxes that hold Items. One Item can sit in two Panels and is still one Item.',
   },
 };
+
+/** The example name a ghost tab carries, plainly not one of theirs. */
+const EXAMPLE_NAME: Partial<Record<Level, string>> = { workspace: 'Second job', dashboard: 'Customer Northwind' };
+
+/**
+ * A copy of one of their own elements, drawn in the spotlight as an example: a tab
+ * they could have, or an Item shown in a second Panel. Cloned from the real screen so
+ * it carries their colours, with a dashed edge and a tag so nobody takes it for real.
+ */
+function Ghost({
+  source,
+  to,
+  from,
+  rename,
+  width,
+  style,
+}: {
+  source: HTMLElement;
+  to: { top: number; left: number };
+  from: { top: number; left: number };
+  rename?: string | undefined;
+  width?: number | undefined;
+  style?: string | undefined;
+}) {
+  const holder = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ top: number; left: number; opacity: number }>({ ...from, opacity: 0 });
+  useLayoutEffect(() => {
+    const copy = source.cloneNode(true) as HTMLElement;
+    copy.removeAttribute('href');
+    copy.removeAttribute('aria-current');
+    copy.classList.remove('active');
+    copy.querySelectorAll('[role="button"], button').forEach((one) => one.remove());
+    if (rename) {
+      const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent?.trim()) {
+          node.textContent = rename;
+          break;
+        }
+      }
+    }
+    copy.style.width = width ? `${width}px` : '';
+    holder.current?.replaceChildren(copy);
+    const go = window.setTimeout(() => setAt({ ...to, opacity: 1 }), 120);
+    return () => window.clearTimeout(go);
+  }, [source, rename, width, to.top, to.left]);
+  return (
+    <div
+      className="pointer-events-none absolute transition-all duration-700 ease-out"
+      style={{ top: at.top, left: at.left, opacity: at.opacity }}
+      inert
+    >
+      {/* Beside a tab, which sits at the top edge of the screen; above an Item row. */}
+      <span
+        className={`absolute whitespace-nowrap ${width ? '-top-5 left-0' : 'top-1/2 left-full ml-3 -translate-y-1/2'} rounded-full bg-accent px-2 py-0.5 text-[10px] font-medium text-on-accent`}
+      >
+        for example
+      </span>
+      <div
+        ref={holder}
+        className="rounded-md bg-surface outline-2 outline-dashed outline-offset-2 outline-accent"
+        style={style ? Object.fromEntries(style.split(';').filter(Boolean).map((one) => one.split(':').map((part) => part.trim()))) : undefined}
+      />
+    </div>
+  );
+}
+
+/** A curved dashed line between two copies of one Item. */
+function Link({ a, b }: { a: Box; b: Box }) {
+  const x1 = a.left + a.width;
+  const y1 = a.top + a.height / 2;
+  const x2 = b.left;
+  const y2 = b.top + b.height / 2;
+  const bend = Math.max(40, Math.abs(x2 - x1) / 2);
+  return (
+    <svg className="pointer-events-none absolute inset-0 size-full">
+      <path
+        d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`}
+        fill="none"
+        stroke="var(--color-accent)"
+        strokeWidth="2"
+        strokeDasharray="6 5"
+      />
+    </svg>
+  );
+}
+
+/**
+ * On the Dashboards step, where there are several, the real tabs are stepped through
+ * so the Panels change while the Inbox stays; it always ends on the tab it began on.
+ */
+function useWalkDashboards(active: boolean, onMoved: () => void) {
+  useEffect(() => {
+    if (!active) return;
+    const tabs = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Dashboards"] a')];
+    if (tabs.length < 2) return;
+    const start = tabs.findIndex((tab) => tab.getAttribute('aria-current') === 'page');
+    const hrefs = tabs.map((tab) => tab.getAttribute('href')).slice(0, 4);
+    const goTo = (href: string | null) => {
+      document.querySelector<HTMLAnchorElement>(`nav[aria-label="Dashboards"] a[href="${href}"]`)?.click();
+      window.setTimeout(onMoved, 80);
+    };
+    let at = Math.max(0, start);
+    const timer = window.setInterval(() => {
+      at = (at + 1) % hrefs.length;
+      goTo(hrefs[at]!);
+    }, 1400);
+    return () => {
+      window.clearInterval(timer);
+      goTo(hrefs[Math.max(0, start)]!);
+    };
+  }, [active, onMoved]);
+}
 
 interface Box {
   top: number;
@@ -59,16 +174,59 @@ function boxOf(rects: DOMRect[]): Box | null {
   return { top, left, width: right - left, height: bottom - top };
 }
 
-/** Where each level is on screen now, and an Item drawn in two Panels, where there is one. */
-function measure(level: Level): { box: Box | null; each?: Box[]; shared: Box[] } {
+interface Example {
+  source: HTMLElement;
+  from: { top: number; left: number };
+  to: { top: number; left: number };
+  rename?: string;
+  width?: number;
+  style?: string;
+  /** The two copies of one Item to draw a line between. */
+  link?: [Box, Box];
+}
+
+/** A ghost tab after the last real one, for a level that shows a single tab. */
+function ghostTab(level: Level, tabs: HTMLElement[], plus: HTMLElement | null, style?: string): Example | undefined {
+  const last = tabs.at(-1);
+  if (!last) return undefined;
+  // After the +, so the example never sits over a real control.
+  const rect = new DOMRect(
+    last.getBoundingClientRect().left,
+    last.getBoundingClientRect().top,
+    (plus ?? last).getBoundingClientRect().right - last.getBoundingClientRect().left,
+    last.getBoundingClientRect().height,
+  );
+  const source = tabs.find((tab) => tab.getAttribute('aria-current') === 'page') ?? last;
+  return {
+    source,
+    from: { top: rect.top, left: rect.right - 24 },
+    to: { top: rect.top, left: rect.right + 10 },
+    rename: EXAMPLE_NAME[level]!,
+    ...(style ? { style } : {}),
+  };
+}
+
+/** Where each level is on screen now, an Item drawn in two Panels where there is one, and the example to draw. */
+function measure(level: Level): { box: Box | null; each?: Box[]; shared: Box[]; example?: Example } {
   if (level === 'workspace') {
-    const nav = document.querySelector('nav[aria-label="Workspaces"]');
-    return { box: nav ? boxOf([nav.getBoundingClientRect()]) : null, shared: [] };
+    const nav = document.querySelector<HTMLElement>('nav[aria-label="Workspaces"]');
+    const tabs = nav ? [...nav.querySelectorAll<HTMLElement>('a[data-tab-id]')] : [];
+    const example = ghostTab(level, tabs, document.querySelector('button[aria-label="Add a workspace"]'));
+    return { box: nav ? boxOf([nav.getBoundingClientRect()]) : null, shared: [], ...(example ? { example } : {}) };
   }
   if (level === 'dashboard') {
+    const nav = document.querySelector<HTMLElement>('nav[aria-label="Dashboards"]');
+    const tabs = nav ? [...nav.querySelectorAll<HTMLElement>('a')] : [];
     // The tabs and their +, not the + Panel and menu that share the bar.
-    const tabs = [...document.querySelectorAll('nav[aria-label="Dashboards"] a, button[aria-label="Add a dashboard"]')];
-    return { box: boxOf(tabs.map((tab) => tab.getBoundingClientRect())), shared: [] };
+    const lit = [...tabs, ...document.querySelectorAll<HTMLElement>('button[aria-label="Add a dashboard"]')];
+    const rects = lit.map((tab) => tab.getBoundingClientRect());
+    // Several tabs are walked through for real; a single one gets an example beside it.
+    const example = tabs.length === 1 ? ghostTab(level, tabs, document.querySelector('button[aria-label="Add a dashboard"]'), nav?.getAttribute('style') ?? undefined) : undefined;
+    if (example) {
+      const width = example.source.getBoundingClientRect().width + 140;
+      rects.push(new DOMRect(example.to.left, example.to.top, width, rects[0]!.height));
+    }
+    return { box: boxOf(rects), shared: [], ...(example ? { example } : {}) };
   }
   const cells = [...document.querySelectorAll<HTMLElement>('[data-panel-cell]')];
   const box = boxOf(cells.map((cell) => cell.getBoundingClientRect()));
@@ -83,7 +241,38 @@ function measure(level: Level): { box: Box | null; each?: Box[]; shared: Box[] }
     }
   }
   const twice = [...where.values()].find((rows) => rows.length >= 2) ?? [];
-  return { box, each, shared: twice.flatMap((row) => boxOf([row.getBoundingClientRect()]) ?? []) };
+  const shared = twice.flatMap((row) => boxOf([row.getBoundingClientRect()]) ?? []);
+  if (shared.length >= 2 || cells.length < 2) return { box, each, shared };
+  // No Item on two Panels: one of theirs flies into a second Panel, as an example.
+  const visible = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    return r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight;
+  };
+  const sourceCell = cells.find((cell) => [...cell.querySelectorAll<HTMLElement>('[data-item-id]')].some(visible));
+  const source = sourceCell && [...sourceCell.querySelectorAll<HTMLElement>('[data-item-id]')].find(visible);
+  const target = [...cells]
+    .filter((cell) => cell !== sourceCell)
+    .sort((a, b) => a.querySelectorAll('[data-item-id]').length - b.querySelectorAll('[data-item-id]').length)[0];
+  if (!source || !target) return { box, each, shared };
+  const from = source.getBoundingClientRect();
+  const into = target.getBoundingClientRect();
+  const to = { top: into.top + 64, left: into.left + 10 };
+  const width = into.width - 20;
+  return {
+    box,
+    each,
+    shared,
+    example: {
+      source,
+      from: { top: from.top, left: from.left },
+      to,
+      width,
+      link: [
+        { top: from.top, left: from.left, width: from.width, height: from.height },
+        { top: to.top, left: to.left - 6, width, height: from.height },
+      ],
+    },
+  };
 }
 
 function Spotlight({ making, onDone }: { making: Level; onDone: () => void }) {
@@ -92,6 +281,8 @@ function Spotlight({ making, onDone }: { making: Level; onDone: () => void }) {
   const [seen, setSeen] = useState(() => measure(level));
   const remeasure = useCallback(() => setSeen(measure(level)), [level]);
   useLayoutEffect(remeasure, [remeasure]);
+  useWalkDashboards(level === 'dashboard', remeasure);
+  const manyDashboards = document.querySelectorAll('nav[aria-label="Dashboards"] a').length > 1;
   useEffect(() => {
     window.addEventListener('resize', remeasure);
     const key = (event: KeyboardEvent) => {
@@ -136,6 +327,25 @@ function Spotlight({ making, onDone }: { making: Level; onDone: () => void }) {
           style={one}
         />
       ))}
+      {seen.shared.length >= 2 && <Link a={seen.shared[0]!} b={seen.shared[1]!} />}
+      {seen.example && (
+        <Ghost
+          key={level}
+          source={seen.example.source}
+          from={seen.example.from}
+          to={seen.example.to}
+          rename={seen.example.rename}
+          width={seen.example.width}
+          style={seen.example.style}
+        />
+      )}
+      {seen.example?.link && (
+        <>
+          <Link a={seen.example.link[0]} b={seen.example.link[1]} />
+          {/* The real one pulses, so it reads as the same Item in a second place. */}
+          <div className="pointer-events-none absolute animate-pulse rounded-md ring-2 ring-accent" style={seen.example.link[0]} />
+        </>
+      )}
       <div
         className="absolute rounded-lg border border-shade/10 bg-surface p-4 text-sm text-ink shadow-lg transition-all duration-500 ease-out"
         style={{ top: bubbleTop, left: bubbleLeft, width: bubbleWidth }}
@@ -148,7 +358,7 @@ function Spotlight({ making, onDone }: { making: Level; onDone: () => void }) {
             </span>
           )}
         </div>
-        <p className="pt-1.5 text-ink-soft">{says.text(seen.shared.length > 0)}</p>
+        <p className="pt-1.5 text-ink-soft">{says.text(level === 'dashboard' ? manyDashboards : seen.shared.length > 0)}</p>
         <div className="flex items-center gap-2 pt-3">
           <span className="flex gap-1" aria-label={`Step ${step + 1} of ${ORDER.length}`}>
             {ORDER.map((one, index) => (
