@@ -6,7 +6,7 @@ import { useSnapshot } from '../api/useSnapshot';
 import { guestRememberHint, guestRemembersHint, hintIsDue } from './theStart';
 
 /**
- * Hints this tab has settled and the server may not have: a refused or lost send leaves the hint to show again on the next
+ * Hints (`account:name`) this tab has settled and the server may not have: a refused or lost send leaves the hint to show again on the next
  * load, but not again in this tab, where it was already read.
  */
 const settledInThisTab = new Set<string>();
@@ -35,12 +35,13 @@ export function useHint(name: GuideName, workspaceId: string): { shown: boolean;
   const [, redraw] = useState(0);
   if (decided.current === null && me && data) {
     decided.current =
-      !settledInThisTab.has(name) &&
+      !settledInThisTab.has(`${me.user.id}:${name}`) &&
       hintIsDue({ name, guides: data.guides, guest, rememberedHere: guestRemembersHint(localStorage, name) });
   }
   const settle = useCallback(() => {
-    if (settledInThisTab.has(name)) return;
-    settledInThisTab.add(name);
+    const key = `${me?.user.id ?? ''}:${name}`;
+    if (settledInThisTab.has(key)) return;
+    settledInThisTab.add(key);
     if (guest) guestRememberHint(localStorage, name);
     else {
       send({
@@ -49,6 +50,6 @@ export function useHint(name: GuideName, workspaceId: string): { shown: boolean;
       }).catch(() => {});
     }
     redraw((n) => n + 1);
-  }, [guest, name, send]);
+  }, [guest, me?.user.id, name, send]);
   return { shown: decided.current === true, settle };
 }

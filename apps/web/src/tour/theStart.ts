@@ -118,7 +118,6 @@ export function whatTheMarkerAsks(input: {
   return input.offline ? null : 'send';
 }
 
-
 /**
  * Whether a one-time hint (a guide with a name of its own, as the whiteboard's and the endings'; issue 2204) is shown now.
  * **One rule for every hint**, so the next one asks the same: an account whose core guide is `existing` was using Cockpit

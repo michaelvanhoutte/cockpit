@@ -24,17 +24,17 @@ export type GuideHow = z.infer<typeof guideHowSchema>;
 export const SETTLED_BY_A_PERSON = ['finished', 'skipped', 'seen'] as const;
 export const settledByAPersonSchema = z.enum(SETTLED_BY_A_PERSON);
 
+/** The one-time hint on the first whiteboard an account opens at a desk (issue 2204). */
+export const WHITEBOARD_GUIDE = 'whiteboard';
+/** The one-time line on the first *How did it end?* an account is asked (issue 2204). */
+export const ENDINGS_GUIDE = 'endings';
+
 /**
  * Every guide there is, which *settle a guide* takes and nothing else, so an
  * account holds at most one row per name here. A hint adds its name to this
  * list in the change that shows it. The snapshot reads names as plain text,
  * so a name later taken off this list still reads.
  */
-/** The one-time hint on the first whiteboard an account opens at a desk (issue 2204). */
-export const WHITEBOARD_GUIDE = 'whiteboard';
-/** The one-time line on the first *How did it end?* an account is asked (issue 2204). */
-export const ENDINGS_GUIDE = 'endings';
-
 export const GUIDE_NAMES = [CORE_GUIDE, WHITEBOARD_GUIDE, ENDINGS_GUIDE] as const;
 export const guideNameSchema = z.enum(GUIDE_NAMES);
 export type GuideName = z.infer<typeof guideNameSchema>;

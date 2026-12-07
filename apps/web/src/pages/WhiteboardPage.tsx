@@ -59,6 +59,7 @@ function FirstWhiteboard({ workspaceId }: { workspaceId: string }) {
     </div>
   );
 }
+
 /**
  * A whiteboard Panel opened to draw ("Whiteboard Panels: the whiteboard is a
  * pane every Dashboard carries…", issue 1917): the board fills the Dashboard
