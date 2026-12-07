@@ -243,7 +243,7 @@ export default function DueBoard({
   );
 
   return (
-    <div ref={measure} className="h-full min-h-0">
+    <div ref={measure} className="h-full min-h-0 [&_[data-due]]:hidden">
       <ItemList
         workspaceId={workspaceId}
         items={columns.flatMap((one) => one.cards)}
@@ -252,7 +252,6 @@ export default function DueBoard({
         gathered={gathered}
         hidden={hidden}
         sorted
-        dueHeaded
         emptyMessage=""
         arranged={(rowFor, handed) => {
           drops.current = handed;

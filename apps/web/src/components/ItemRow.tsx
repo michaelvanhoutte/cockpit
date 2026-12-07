@@ -144,7 +144,6 @@ export function ItemRow({
   inProposalGroup = false,
   underCategoryHeading = false,
   underEndingHeading = false,
-  underDueColumn = false,
   landing,
   onFileGroup,
   mayBeADuplicate,
@@ -310,8 +309,6 @@ export function ItemRow({
   underCategoryHeading?: boolean;
   /** A board card drawn under the row of the ending it closed with, which then names it, so the pill says only the day. */
   underEndingHeading?: boolean;
-  /** A board card in a column of a board by due date, which says when: the pill for how near the date is would say it again, so the row draws none. The line with the date stays. */
-  underDueColumn?: boolean;
   /**
    * That a dragged row would land before this one, or after it when this is the
    * last, in a Panel drawn in columns - shown as an accent edge on this row,
@@ -761,8 +758,9 @@ export function ItemRow({
    * reads without telling the colours apart. Built once so the title line and
    * the line under it draw the same pill.
    */
-  const deadlinePill = deadline && !underDueColumn && (
+  const deadlinePill = deadline && (
     <span
+      data-due
       className={`${card ? 'min-w-[2.75rem] shrink-[99] truncate' : 'shrink-0'} rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${DEADLINE_PILLS[deadline.level]}`}
     >
       {deadline.label}

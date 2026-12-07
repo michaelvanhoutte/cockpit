@@ -44,7 +44,10 @@ test.describe('Panels', () => {
       await expect(region.getByRole('button', { name: `Show ${panel.name} as a board by due date`, exact: true })).toHaveAttribute('aria-pressed', 'true');
       // Seven columns of 220 px do not fit a Panel beside the Inbox at 1280 px, nor on a phone: the columns are tabs, opened on Overdue.
       await press(region.getByRole('tab', { name: /^Today/ }), isMobile);
-      await expect(region.locator('[data-column="today"]').locator('[data-item-row]', { hasText: title })).toBeVisible();
+      const card = region.locator('[data-column="today"]').locator('[data-item-row]', { hasText: title });
+      await expect(card).toBeVisible();
+      // The column says when, so the pill for how near the date is stays in the row but is not shown (the line with the date, worded differently on a phone, is F1's).
+      await expect(card.locator('[data-due]')).toBeHidden();
     });
   });
 });
