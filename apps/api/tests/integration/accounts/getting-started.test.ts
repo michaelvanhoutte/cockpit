@@ -338,12 +338,12 @@ describe('Onboarding', () => {
    * row, nothing written over it, says the arrangement itself stops nothing.
    */
   describe('Panel 1 leaves exactly the accounts nobody has used', () => {
-    const kept = (reason: string) => ({ panelOneDeleted: false, logged: { panelOneMarkedDeleted: 0, keptCommandRecorded: 0, keptRenamed: 0, keptFiledOn: 0, [reason]: 1 } });
+    const kept = (reason: string) => ({ panelOneDeleted: false, logged: { panelOneMarkedDeleted: 0, keptCommandRecorded: 0, keptGuideSettled: 0, keptRenamed: 0, keptFiledOn: 0, [reason]: 1 } });
     const situations: { situation: string; arrange: (sql: SqlStorage) => void; expected: { panelOneDeleted: boolean; logged: Record<string, number> } }[] = [
       {
         situation: 'one opened before and never used',
         arrange: () => {},
-        expected: { panelOneDeleted: true, logged: { panelOneMarkedDeleted: 1, keptCommandRecorded: 0, keptRenamed: 0, keptFiledOn: 0 } },
+        expected: { panelOneDeleted: true, logged: { panelOneMarkedDeleted: 1, keptCommandRecorded: 0, keptGuideSettled: 0, keptRenamed: 0, keptFiledOn: 0 } },
       },
       {
         situation: 'one where any action was ever recorded',
@@ -358,6 +358,13 @@ describe('Onboarding', () => {
             AT,
           ),
         expected: kept('keptCommandRecorded'),
+      },
+      {
+        // As `0145` leaves one with no action recorded whose seed it could not match: its written guide, naming Panel 1, kept.
+        situation: 'one read as used when guides were first remembered, with no action recorded',
+        arrange: (sql) =>
+          sql.exec("INSERT INTO account_guides (tenant_id, name, settled_at, how) VALUES (?, 'core', ?, 'existing')", ACCOUNT_NAME, AT),
+        expected: kept('keptGuideSettled'),
       },
       {
         situation: 'its Panel 1 renamed',

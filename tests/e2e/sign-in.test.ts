@@ -110,6 +110,8 @@ test.describe('Sign-in', () => {
         .or(captureBox(page))
         .first()
         .waitFor({ state: 'visible' });
+      // The tour is offered only once the snapshot is read, so the Panels asked about below are drawn by then.
+      await expect(page.getByRole('button', { name: isMobile ? 'Skip' : 'Skip tour', exact: true })).toBeVisible();
       await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
 
@@ -123,7 +125,7 @@ test.describe('Sign-in', () => {
       // nothing else, no written guide and an empty Inbox, is
       // apps/api/tests/integration/accounts/getting-started.test.ts's.
       await expect(workspaceTab(page, STARTING_WORKSPACE)).toBeVisible();
-      await expect(page.getByRole('region', { name: 'Panel 1' })).toHaveCount(0);
+      await expect(page.locator('[data-panel-cell]')).toHaveCount(0);
     });
   });
 

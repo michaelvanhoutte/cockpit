@@ -78,7 +78,7 @@ export function PhoneTourWindow({
   /** How this tour's own trip out to a mail sign-in ended, where the browser has just come back from it. */
   back: TourBack | null;
   /** Told once `back` is read, so a window opened over again does not read it twice. */
-  onBackTaken?: () => void;
+  onBackTaken?: (() => void) | undefined;
   /** Offered again from ?: starts at Welcome whatever the account has settled. */
   replay: boolean;
   /** Sends the settle, and keeps its answer for the marker (`Tour.tsx`). */
