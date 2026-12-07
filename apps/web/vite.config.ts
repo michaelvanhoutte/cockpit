@@ -52,6 +52,24 @@ export default defineConfig({
             .trim()}</script>`,
         ),
     },
+    // Zod's classic schemas attach `toJSONSchema` and `~standard.jsonSchema` to every schema they build, which pulls
+    // its whole JSON Schema generator (about 3KB compressed) into the entry; nothing in the app turns a schema into
+    // JSON Schema, so the build leaves both off. Fails the build if a Zod upgrade moves the lines, rather than
+    // quietly putting the generator back.
+    {
+      name: 'zod-without-json-schema',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!/[\\/]zod[\\/]v4[\\/]classic[\\/]schemas\.js$/.test(id)) return null;
+        const without = code
+          .replace(/^\s*Object\.assign\(inst\["~standard"\], \{\s*jsonSchema: \{[\s\S]*?\},\s*\}\);\r?\n/m, '')
+          .replace(/^\s*inst\.toJSONSchema = .*\r?\n/m, '');
+        if (without === code || /createStandardJSONSchemaMethod\(|createToJSONSchemaMethod\(/.test(without)) {
+          throw new Error('zod-without-json-schema: zod/v4/classic/schemas.js no longer has the lines this removes; update the plugin in vite.config.ts.');
+        }
+        return { code: without, map: null };
+      },
+    },
     react(),
     tailwindcss(),
     VitePWA({
