@@ -78,11 +78,12 @@ const STAR_PAGE_SIZE = 500;
  * What the saved state's `history` means. Raised when it changes meaning - from
  * conversations of a page done to conversations grouping the emails of a page
  * done (2), then, by star, pages read without the star's filter so a reply is
- * seen (3) - so a place saved under the old one is read again from the page's
+ * seen (3), then, by label, pages read without the label's filter so several
+ * labels are watched (4) - so a place saved under the old one is read again from the page's
  * start, or by star from the position, which is safe because everything
  * emitted is idempotent.
  */
-const STATE_VERSION = 3;
+const STATE_VERSION = 4;
 
 /** How many history records Gmail is asked for at a time (its ceiling is 500). */
 const HISTORY_PAGE_SIZE = 100;
@@ -94,6 +95,9 @@ export const NO_LABEL =
 /** The choice a connection that holds none follows. */
 const DEFAULT_CHOICE = 'label';
 
+/** How many conversations' taken-off labels the state keeps, to put back on a reopen: the latest. */
+export const TOOK_KEPT = 500;
+
 /**
  * Where bringing in one connection's conversations has got to: this connector's
  * private state, kept by the host as an opaque blob.
@@ -104,9 +108,6 @@ const DEFAULT_CHOICE = 'label';
  * stops part-way never starts the page over, which a page larger than one
  * run's budget would otherwise never finish.
  */
-/** How many conversations' taken-off labels the state keeps, to put back on a reopen: the latest. */
-export const TOOK_KEPT = 500;
-
 export interface GmailState {
   /** What `done` counts (`STATE_VERSION`); a place saved under another is read again from its page's start. */
   readonly version: number;
@@ -156,6 +157,12 @@ export interface GmailState {
     seen: string[];
     /** Every page is read: the last of it is to be reported. */
     listed: boolean;
+    /**
+     * The front of each watched label's listing, read once more as the last of
+     * it is reported, and which label that is at: kept so a run that stops
+     * part-way, with many labels, does not start the front over.
+     */
+    front?: { at: number; ids: string[] };
   } | null;
 }
 
@@ -224,10 +231,10 @@ export function stateIn(saved: unknown, choice: string): GmailState {
     ...(took ? { took } : {}),
     historyId: typeof held.historyId === 'string' && held.historyId ? held.historyId : null,
     history: {
-      // By star, a page token saved before the history was read without the
-      // star's filter asked for another query: that page is read again from the
-      // position, every page of which is safe to read twice.
-      pageToken: !current && choice === 'star' ? null : token(history?.pageToken),
+      // A page token saved before the history was read without the filter asked
+      // for another query: that page is read again from the position, every
+      // page of which is safe to read twice.
+      pageToken: current ? token(history?.pageToken) : null,
       done: current ? count(history?.done) : 0,
       turns: ids(history?.turns),
       read: ids(history?.read),
@@ -244,6 +251,9 @@ export function stateIn(saved: unknown, choice: string): GmailState {
               done: count(listing.done),
               seen: listing.seen.filter((id): id is string => typeof id === 'string'),
               listed: listing.listed === true,
+              ...(listing.front && Array.isArray(listing.front.ids)
+                ? { front: { at: count(listing.front.at), ids: listing.front.ids.filter((id): id is string => typeof id === 'string') } }
+                : {}),
             }
         : null,
   };
@@ -423,9 +433,13 @@ class Reading {
     if (byStar) {
       frontIds.push(...starredSourceIds(emailPage(await this.mailbox.get(this.#listQuery(markId, null))).emails));
     } else {
-      for (const label of listing.marks!) {
-        frontIds.push(...conversationPage(await this.mailbox.get(this.#listQuery(label, null))).threadIds);
+      const front = (listing.front ??= { at: 0, ids: [] });
+      while (front.at < listing.marks!.length) {
+        front.ids.push(...conversationPage(await this.mailbox.get(this.#listQuery(listing.marks![front.at]!, null))).threadIds);
+        front.at++;
+        this.#unsaved = true;
       }
+      frontIds.push(...front.ids);
     }
     const sourceIds = [...new Set([...listing.seen, ...frontIds])];
     await this.host.reportCompleteListing({
@@ -671,7 +685,7 @@ class Reading {
     const restored =
       !gained && !followed.has(threadId) && changes.changed.some((emailId) => emailMarked(emailIn(thread, emailId), markId));
     if (!gained && !restored) {
-      if (changes.relabelled.length > 0) await this.#say(threadId, thread, markId);
+      if (changes.relabelled.length > 0) await this.#say(threadId, thread);
       return;
     }
     const full = gained ? thread : await this.mailbox.get(`threads/${encodeURIComponent(threadId)}?format=full`);
@@ -731,14 +745,14 @@ class Reading {
   }
 
   /** Reports the names of a conversation read, whole; the host works out what is new. */
-  async #say(threadId: string, thread: unknown, _marks: ReadonlySet<string>): Promise<void> {
+  async #say(threadId: string, thread: unknown): Promise<void> {
     await this.host.reportNames({ sourceId: threadId, names: namesOf(thread, await this.#labelNames(), this.#nameMark()) });
   }
 
   /** Reads a conversation whose labels changed, and reports its names if it is still marked. */
   async #reportNames(threadId: string, marks: ReadonlySet<string>): Promise<void> {
     const thread = await this.mailbox.get(`threads/${encodeURIComponent(threadId)}?format=minimal`);
-    if (thread !== null && stillMarked(thread, marks)) await this.#say(threadId, thread, marks);
+    if (thread !== null && stillMarked(thread, marks)) await this.#say(threadId, thread);
   }
 
   /**
@@ -762,7 +776,7 @@ class Reading {
       this.#unsaved = true;
     }
     if (!bringIn) {
-      await this.#say(threadId, thread, marks);
+      await this.#say(threadId, thread);
       await this.host.emitSourceStateChange({ sourceId: threadId, change: 'reopened', observedAt });
       return;
     }
@@ -851,6 +865,8 @@ export async function mirrorOpenStates(
   /** The labels taken off and not yet put back, as the state holds them, once this run changes them. */
   let took: Record<string, string[]> | null = null;
   const takenOff = async () => (took ??= { ...(tookIn(((await host.getState()) as Partial<GmailState> | null)?.took) ?? {}) });
+  /** Whether what is kept differs from what the state held, so nothing is written for a read alone. */
+  let tookChanged = false;
   try {
     if (choice === 'star') {
       const markId = STARRED;
@@ -882,20 +898,26 @@ export async function mirrorOpenStates(
         }
       }
     } else {
-      const { marks, cockpit } = await watchingLabels(host, mailbox);
+      const { marks, cockpit, list } = await watchingLabels(host, mailbox);
+      const existing = userLabelsIn(list);
       const alone = cockpit !== null && marks.length === 1;
       for (const one of wanted) {
         const path = `threads/${encodeURIComponent(one.sourceId)}/modify`;
         try {
           if (one.open) {
-            const back = (await takenOff())[one.sourceId] ?? (cockpit ? [cockpit] : []);
+            // A label deleted since *Done* is not asked for back: Gmail would refuse the whole change.
+            const kept = ((await takenOff())[one.sourceId] ?? []).filter((id) => existing.has(id));
+            const back = kept.length > 0 ? kept : cockpit ? [cockpit] : [];
             if (back.length === 0) {
               host.log('info', 'a conversation reopened in Cockpit has no label to put back', {});
               gaveUp.push(one.sourceId);
               continue;
             }
             await mailbox.post(path, labelsChange(back, true));
-            delete (await takenOff())[one.sourceId];
+            if ((await takenOff())[one.sourceId]) {
+              delete (await takenOff())[one.sourceId];
+              tookChanged = true;
+            }
           } else if (alone) {
             await mailbox.post(path, labelChange(cockpit, false));
           } else {
@@ -905,6 +927,7 @@ export async function mirrorOpenStates(
               await mailbox.post(path, labelsChange(off, false));
               const held = await takenOff();
               held[one.sourceId] = [...new Set([...(held[one.sourceId] ?? []), ...off])];
+              tookChanged = true;
             }
           }
           confirmed.push(one.sourceId);
@@ -920,7 +943,7 @@ export async function mirrorOpenStates(
     // and the rest is handed back next run.
     if (!(error instanceof OutOfCalls) && !(error instanceof NotAnswering)) throw error;
   } finally {
-    if (took) {
+    if (took && tookChanged) {
       const saved = (await host.getState()) as Record<string, unknown> | null;
       if (saved && typeof saved === 'object') {
         const { took: _before, ...rest } = saved;

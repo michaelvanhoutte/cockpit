@@ -254,7 +254,10 @@ function scanHistory(answer: unknown, marks: ReadonlySet<string>, by: 'conversat
     for (const removed of entries('labelsRemoved')) {
       const subject = subjectOf(removed);
       if (!subject || !concerned(removed, subject)) continue;
-      if (carries(removed.labelIds)) gained.delete(subject.key);
+      // Taken off again within the page is nothing new - unless the message
+      // still carries another watched mark, which it may have gained meanwhile.
+      const labels = removed.message?.labelIds;
+      if (carries(removed.labelIds) && !(Array.isArray(labels) && holdsAny(labels, marks))) gained.delete(subject.key);
       if (movesAway(removed.labelIds)) changed.set(subject.key, subject.threadId);
       if (namesMoved(removed.labelIds)) relabelled.set(subject.key, subject.threadId);
     }

@@ -166,6 +166,39 @@ describe('Connector management', () => {
       expect(afterBoth.saidOf('t-1')).toContain('resolved');
     });
 
+    it('brings in a conversation moved from one Panel’s label to another’s within one page', async () => {
+      const world = new GmailWorld();
+      world.arrives('t-1', 'Invoice March', undefined, []);
+      world.label('t-1', 'Home');
+      const host = await connected(world, ['Bills', 'Home']);
+
+      world.label('t-1', 'Bills');
+      world.unlabel('t-1', 'Home');
+      await world.connector().sync(host);
+
+      expect([...host.filed.keys()]).toEqual(['t-1']);
+      expect(host.filed.get('t-1')?.names).toEqual(['Bills']);
+    });
+
+    it('finishes the front of a listing over many labels across runs, rather than starting it over', async () => {
+      const world = new GmailWorld();
+      world.arrives('t-1', 'Invoice March', undefined, []);
+      const labels = Array.from({ length: 45 }, (_, index) => `Panel ${index}`);
+      const host = signedInHost();
+      for (const label of labels) {
+        world.hasUserLabel(label);
+        host.panels.add(label);
+      }
+
+      let last = host;
+      for (let run = 0; run < 6 && !last.listings.length; run++) {
+        await world.connector().sync(last);
+        if (!last.listings.length) last = last.next();
+      }
+
+      expect(last.listings.length).toBe(1);
+    });
+
     it('works for a mailbox with no label called Cockpit, as long as a label names a Panel', async () => {
       const world = new GmailWorld();
       world.hasLabel = false;
@@ -240,6 +273,15 @@ describe('Connector management', () => {
 
       expect(world.labelNamesOf('t-1')).toContain('Cockpit');
       expect(world.labelNamesOf('t-1')).not.toContain('Bills');
+    });
+
+    it('puts Cockpit back when a label Done took off was deleted since', async () => {
+      const { world, host } = await broughtIn(['Bills', 'Cockpit']);
+      await closes(host, world);
+      world.deleteUserLabel('Bills');
+
+      expect(answered(await reopens(host.next(), world)).confirmed).toEqual(['t-1']);
+      expect(world.labelNamesOf('t-1')).toContain('Cockpit');
     });
 
     it('closes the Item at the next check once Done has taken its labels off, without reopening it', async () => {

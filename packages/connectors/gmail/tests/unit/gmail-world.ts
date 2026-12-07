@@ -404,6 +404,15 @@ export class GmailWorld {
     this.#idOfLabel(name);
   }
 
+  /** A label deleted: Gmail drops it from the list and from every message that carried it. */
+  deleteUserLabel(name: string): void {
+    for (const [id, called] of this.#userLabels) {
+      if (called !== name) continue;
+      this.#userLabels.delete(id);
+      for (const thread of this.#threads) for (const message of thread.messages) message.labelIds = message.labelIds.filter((one) => one !== id);
+    }
+  }
+
   /** A conversation archived: Gmail takes the Inbox label off every message of it. */
   archives(threadId: string): void {
     for (const message of this.#thread(threadId).messages) message.labelIds = message.labelIds.filter((one) => one !== 'INBOX');

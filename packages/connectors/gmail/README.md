@@ -102,8 +102,8 @@ out of the core", issue 944).
   nothing. Reopens come from the history. It lists about as many ids as there
   are starred emails, and is kept in the state as it goes: a mailbox with tens
   of thousands spends several runs on connecting.
-- **History is read, not listed.** `users.history.list` restricted to the mark
-  (by star, unfiltered, as above; `messageAdded`, `messageDeleted`,
+- **History is read, not listed.** `users.history.list`, unfiltered (by star as above, by label since
+  several labels are watched; `messageAdded`, `messageDeleted`,
   `labelAdded`, `labelRemoved`) names the
   conversations that *gained* the mark, and the ones whose mark *may* have come
   off or gone back (removed or added again, a marked message binned, unbinned or
