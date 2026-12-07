@@ -53,6 +53,19 @@ describe('Panels', () => {
     });
   });
 
+  describe('Later is dropped on from the first day after next week', () => {
+    it.each([
+      { situation: 'a Monday', today: '2026-12-07', from: '2026-12-21' },
+      { situation: 'a Sunday, which ends the week', today: '2026-12-13', from: '2026-12-21' },
+      { situation: 'a Tuesday across a new year', today: '2026-12-29', from: '2027-01-11' },
+    ])('starts on $from on $situation', ({ today, from }) => {
+      const columns = dueColumns([], today);
+
+      expect(columns.find((column) => column.name === 'Later')!.from).toBe(from);
+      expect(columns.filter((column) => column.from !== undefined)).toHaveLength(1);
+    });
+  });
+
   describe('a column with no day left is not drawn', () => {
     const every = ['Overdue', 'Today', 'Tomorrow', 'This week', 'Next week', 'Later', 'No date'];
     it.each([
