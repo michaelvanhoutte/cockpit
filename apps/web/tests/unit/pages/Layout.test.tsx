@@ -243,11 +243,9 @@ describe('Across the app', () => {
       });
     });
 
-    it('offers Getting started on the profile menu on a phone-width screen, where a desk has its ? button instead', async () => {
+    it('has no Getting started entry on the profile menu, on a phone or at a desk', async () => {
       const user = userEvent.setup();
       const entries = async (desk: boolean) => {
-        // A desk with a Workspace in the address has all it needs to draw the tour, and only the phone's menu may offer it. The
-        // phone is on Capture, in no Workspace, and is still given the first.
         openWorkspaceId = desk ? 'ws-markup' : undefined;
         onADesk(desk);
         const { unmount } = shell();
@@ -258,7 +256,7 @@ describe('Across the app', () => {
         return listed;
       };
 
-      expect(await entries(false)).toContain('Getting started');
+      expect(await entries(false)).not.toContain('Getting started');
       expect(await entries(true)).not.toContain('Getting started');
     });
 
@@ -348,32 +346,19 @@ describe('Across the app', () => {
       expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
     });
 
-    describe('a trip the first run on a phone started', () => {
-      const A_TOUR_TRIP = JSON.stringify({ connectorId: 'gmail', choice: 'star', at: 8_640_000_000_000_000 });
-      afterEach(() => sessionStorage.clear());
-
-      it('leaves Settings shut on a phone, where the first run takes the return, and clears the address', async () => {
-        onADesk(false);
-        openWorkspaceId = 'ws-markup';
-        searchParams = { connections: 'connected' };
-        sessionStorage.setItem('cockpit-tour-trip', A_TOUR_TRIP);
-        shell();
-
-        await waitFor(() => expect(navigations).toHaveLength(1));
-        expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
-        expect(sessionStorage.getItem('cockpit-tour-trip')).toBeNull();
-      });
-
-      it('opens Settings at a desk’s width, where no first run is there to take it', async () => {
-        onADesk(true);
-        openWorkspaceId = 'ws-markup';
-        searchParams = { connections: 'connected' };
-        sessionStorage.setItem('cockpit-tour-trip', A_TOUR_TRIP);
+    it('opens Settings on a phone too, whatever tour trip an earlier release left in the browser', async () => {
+      onADesk(false);
+      openWorkspaceId = 'ws-markup';
+      searchParams = { connections: 'connected' };
+      sessionStorage.setItem('cockpit-tour-trip', JSON.stringify({ connectorId: 'gmail', choice: 'star', at: 8_640_000_000_000_000 }));
+      try {
         shell();
 
         const settings = await screen.findByRole('dialog', { name: 'Settings' });
         expect(await within(settings).findByText('Connected.')).toBeVisible();
-      });
+      } finally {
+        sessionStorage.clear();
+      }
     });
   });
 

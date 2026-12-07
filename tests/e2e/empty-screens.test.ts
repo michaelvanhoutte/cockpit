@@ -8,8 +8,6 @@ import { captureBox, dashboardBar, expect, inbox, press, signInWith, somebodyNew
  * PanelBoard.test.tsx's, and the store taking the name is apps/api/tests/integration/http/settled-guides.test.ts's. What
  * only a browser shows is the drag onto the Panel and the screens following one another. A phone has no Inbox beside the
  * Dashboard to drag from.
- *
- * The tour is not skipped: skipping it settles the core guide, after which "Filed" is not due.
  */
 test.describe('Onboarding', () => {
   test('a new account is told the next step by each empty screen, and Filed shows once after the first filing', async ({ page, isMobile }) => {
@@ -19,7 +17,9 @@ test.describe('Onboarding', () => {
     await dashboardBar(page).waitFor({ state: 'visible' });
     const [first, second] = [uniqueTitle('Renew the domain'), uniqueTitle('Call the plumber')];
 
-    // Nothing yet: the Inbox says what lands here, and the Dashboard says to make a Panel, with the organisation drawn lit on Panels.
+    // Nothing is laid over a new account, and the screens say what to do: the Inbox says what lands here, and the Dashboard says to make a Panel, with the organisation drawn lit on Panels.
+    await expect(page.getByRole('region', { name: 'Welcome to Cockpit' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Tours' })).toHaveCount(0);
     await expect(inbox(page).getByText('Everything that needs you lands here')).toBeVisible();
     await expect(page.getByText('This Dashboard has no Panels yet')).toBeVisible();
     await expect(page.getByText(/Panels are how the work inside one Dashboard is sorted/)).toBeVisible();
@@ -35,15 +35,14 @@ test.describe('Onboarding', () => {
     await expect(inbox(page).getByRole('button', { name: '+ Connect mail or Teams' })).toBeVisible();
 
     // + Add a Panel opens the + Panel window; Home's own line says what it holds.
-    // Pressed without a pointer: the tour's card is open over the middle of the Dashboard until it is removed (issue 2240).
-    await page.getByRole('button', { name: '+ Add a Panel' }).dispatchEvent('click');
+    await press(page.getByRole('button', { name: '+ Add a Panel' }), isMobile);
     await page.getByRole('textbox', { name: 'Name' }).fill('Home');
     await press(page.getByRole('button', { name: 'Add', exact: true }), isMobile);
     const home = page.getByRole('region', { name: 'Home', exact: true });
     await expect(home.getByText('Nothing here yet. A Panel holds one kind of thing, like Home or a project. Drag something from the Inbox onto it.')).toBeVisible();
 
-    // Drag the note onto Home (aimed at its left, clear of the tour's card): the Inbox is empty again and says Filed, once.
-    await inbox(page).getByRole('listitem').filter({ hasText: first }).dragTo(page.locator('[data-panel-cell]').filter({ hasText: 'Home' }).first(), { targetPosition: { x: 40, y: 60 } });
+    // Drag the note onto Home : the Inbox is empty again and says Filed, once.
+    await inbox(page).getByRole('listitem').filter({ hasText: first }).dragTo(page.locator('[data-panel-cell]').filter({ hasText: 'Home' }).first());
     await expect(home.getByText(first)).toBeVisible();
     await expect(inbox(page).getByText('Filed', { exact: true })).toBeVisible();
 

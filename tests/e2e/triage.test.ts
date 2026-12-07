@@ -13,7 +13,6 @@ import {
   openDashboard,
   openInbox,
   pastCapture,
-  skipTheTour,
   press,
   swipeRow,
   switchTo,
@@ -401,7 +400,6 @@ test.describe('Triage', () => {
       await page.goto('/signin');
       await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await switchTo(page, 'Halcyon Health', isMobile);
       if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);

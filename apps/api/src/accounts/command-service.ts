@@ -384,7 +384,7 @@ export class WaitRefusedError extends Error {
 /**
  * A guide settled on the shared guest account, refused ("Getting started:
  * nothing remembers which tours an account has finished…", issue 2190): one
- * guest's settle would end the tour for every guest after, so the guest's
+ * guest's settle would end a guide for every guest after, so the guest's
  * guides are remembered per browser and never reach the store.
  */
 export class GuideRefusedError extends Error {

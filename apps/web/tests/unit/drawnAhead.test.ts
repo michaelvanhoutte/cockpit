@@ -1733,20 +1733,20 @@ describe('Settings', () => {
 });
 
 describe('Onboarding', () => {
-  describe('a tour finished or skipped is remembered by every Workspace the moment it is, before the server has answered', () => {
-    const settle = (how: 'finished' | 'skipped') =>
-      ({ name: 'settle_guide', payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'account', name: 'core', how } }) as CommandArgs;
+  describe('a hint settled is remembered by every Workspace the moment it is, before the server has answered', () => {
+    const settle = (how: 'seen') =>
+      ({ name: 'settle_guide', payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'account', name: 'whiteboard', how } }) as CommandArgs;
 
-    it('adds the guide to what the copy holds, so the tour does not start again before the answer', () => {
+    it('adds the guide to what the copy holds, so the hint does not show again before the answer', () => {
       const held = workspace([anItem(BART)]);
 
-      expect(drawnAhead(held, settle('finished')).guides).toEqual([{ name: 'core', how: 'finished', settledAt: AT }]);
+      expect(drawnAhead(held, settle('seen')).guides).toEqual([{ name: 'whiteboard', how: 'seen', settledAt: AT }]);
     });
 
     it('keeps the first one where the copy already holds the guide, as the server does', () => {
-      const held = { ...workspace([anItem(BART)]), guides: [{ name: 'core', how: 'skipped', settledAt: '2026-12-01T09:00:00.000Z' }] } as WorkspaceSnapshot;
+      const held = { ...workspace([anItem(BART)]), guides: [{ name: 'whiteboard', how: 'seen', settledAt: '2026-12-01T09:00:00.000Z' }] } as WorkspaceSnapshot;
 
-      expect(drawnAhead(held, settle('finished')).guides).toEqual([{ name: 'core', how: 'skipped', settledAt: '2026-12-01T09:00:00.000Z' }]);
+      expect(drawnAhead(held, settle('seen')).guides).toEqual([{ name: 'whiteboard', how: 'seen', settledAt: '2026-12-01T09:00:00.000Z' }]);
     });
   });
 });
