@@ -118,6 +118,8 @@ out of the core", issue 944).
   label choice reads anyway for the mark.
   Gmail's own labels (`type` `system`, including `CATEGORY_*`) and the followed
   `Cockpit` label are left out; by star `Cockpit` is a label like any other.
+  The manifest declares `names.byDashboard`, so the host also reads a label as
+  `Dashboard-Panel` or nested `Dashboard/Panel` (the shared rule's, not Gmail's).
   They go with the item when emitted, and are reported again (`reportNames`)
   for a conversation whose history shows a label other than the mark and
   Gmail's own added or taken off (by star, on a message carrying the star or

@@ -116,7 +116,7 @@ export interface ConnectorManifest {
    * offers no such box, and the host files nothing by name.
    *
    * `byDashboard` declares that a name may also qualify a Panel by the
-   * Dashboard it lives on, `Dashboard-Panel` ("File Outlook mail on a
+   * Dashboard it lives on, `Dashboard-Panel` or nested `Dashboard/Panel` ("File Outlook mail on a
    * dashboard-panel category", issue 1198). Absent: a name is a Panel's own
    * name only. The host reads this, never which connector it is.
    */

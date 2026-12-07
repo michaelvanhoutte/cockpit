@@ -660,5 +660,28 @@ describe('Connector management', () => {
       expect(await panelsOf('m-1')).toEqual([]);
       expect(await newestSaid(connection)).toEqual({ 'Message m-1': ['prive-tasks: pairs 2'] });
     });
+
+    it('files a nested Dashboard/Panel name on the Panel, as Gmail labels are nested', async () => {
+      await addDashboardWithPanel('Cubico', 'Tasks');
+      const connection = await connect(QUALIFYING);
+      await filesByName(connection, true);
+
+      await nextCheck(arrives('m-1', ['Cubico/Tasks']));
+
+      expect(await panelsOf('m-1')).toHaveLength(1);
+      expect(await newestSaid(connection)).toEqual({ 'Message m-1': ['Cubico/Tasks -> Tasks'] });
+    });
+
+    it('files nothing, and says it read as two Panels, for a nested name that is also a Panel called so', async () => {
+      await addDashboardWithPanel('Cubico', 'Tasks');
+      await addPanel('Cubico/Tasks');
+      const connection = await connect(QUALIFYING);
+      await filesByName(connection, true);
+
+      await nextCheck(arrives('m-1', ['Cubico/Tasks']));
+
+      expect(await panelsOf('m-1')).toEqual([]);
+      expect(await newestSaid(connection)).toEqual({ 'Message m-1': ['Cubico/Tasks: pairs 2'] });
+    });
   });
 });
