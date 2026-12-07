@@ -6,6 +6,7 @@ import type { Filing, Item, WorkspaceSnapshot } from '@cockpit/shared';
 import { InboxHeading, InboxPanel } from '../../../src/components/InboxPanel';
 import { DockedItemContext, type DockedItem } from '../../../src/itemForm';
 import { askToLand, forgetLanding } from '../../../src/landOnItem';
+import { ConnectionHistoryOpener } from '../../../src/settingsOpener';
 import { taskOn } from '../support/suggestions';
 
 /**
@@ -34,9 +35,13 @@ const held = vi.hoisted(() => ({
   // Only the grouped Inbox reads these: a group needs a Panel to be proposed.
   dashboards: [] as unknown[],
   panels: [] as unknown[],
+  // What the Workspace read lists as connected, and the guides the account has settled (the offer to connect mail, issue 2205).
+  checkable: [] as { sourceAccountId: string; name: string }[],
+  guides: [{ name: 'core', how: 'skipped', settledAt: '2026-12-01T09:00:00.000Z' }] as { name: string; how: string; settledAt: string }[],
 }));
 
 vi.mock('../../../src/api/queries', () => ({
+  meQuery: { queryKey: ['me'], queryFn: () => Promise.resolve({ user: { id: 'u-1' } }) },
   useCommand: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null }),
   useSendCommand: () => vi.fn(() => Promise.resolve()),
   // An Inbox row takes no agent, so nothing here starts one.
@@ -66,6 +71,9 @@ vi.mock('../../../src/api/queries', () => ({
     replyDays: 1,
     duplicates: [],
         filings: held.filings,
+        checkable: held.checkable,
+        mailboxes: [],
+        guides: held.guides,
         agentRuns: [],
         generatedAt: '2026-08-31T09:00:00.000Z',
       } as WorkspaceSnapshot),
@@ -153,8 +161,10 @@ async function showWorkspace(
   const { container } = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <DockedItemContext.Provider value={dock}>
-        <InboxHeading workspaceId="ws-work" />
-        <InboxPanel workspaceId="ws-work" />
+        <ConnectionHistoryOpener.Provider value={() => {}}>
+          <InboxHeading workspaceId="ws-work" />
+          <InboxPanel workspaceId="ws-work" />
+        </ConnectionHistoryOpener.Provider>
       </DockedItemContext.Provider>
     </QueryClientProvider>,
   );
@@ -413,6 +423,34 @@ describe('Triage', () => {
 
       expect(rowOfTitle('First')).toHaveFocus();
       expect(show).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('Onboarding', () => {
+  describe('an empty Inbox offers connecting mail only at a desk, with nothing connected', () => {
+    const atADesk = (desk: boolean) =>
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: desk, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      held.checkable = [];
+    });
+
+    it.each([
+      { situation: 'empty, nothing connected, at a desk', items: [] as string[], connected: false, desk: true, offered: true },
+      { situation: 'a connection exists', items: [], connected: true, desk: true, offered: false },
+      { situation: 'the Inbox holds an Item', items: ['Buy milk'], connected: false, desk: true, offered: false },
+      { situation: 'a phone, which connects mail in its tour', items: [], connected: false, desk: false, offered: false },
+    ])('$situation: offered $offered', async ({ items, connected, desk, offered }) => {
+      atADesk(desk);
+      held.checkable = connected ? [{ sourceAccountId: 'sa-1', name: 'Gmail · me@example.com' }] : [];
+      await showWorkspace(items.map((title) => anItem(title)));
+
+      if (offered) expect(await screen.findByRole('note', { name: 'Connect mail' })).toBeVisible();
+      else {
+        await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+        expect(screen.queryByRole('note', { name: 'Connect mail' })).toBeNull();
+      }
     });
   });
 });

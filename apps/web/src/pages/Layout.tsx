@@ -544,10 +544,10 @@ function TheShell() {
     setManaging('settings');
   }, []);
   /** Settings › Connections on one connection's history, over the Inbox that named it ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835). */
-  const openConnectionHistory = useCallback((workspaceId: string, sourceAccountId: string) => {
+  const openConnectionHistory = useCallback((workspaceId: string, sourceAccountId?: string) => {
     setSettingsOn('connections');
     setConnectOutcome(undefined);
-    setSettingsConnection({ workspaceId, sourceAccountId });
+    setSettingsConnection(sourceAccountId ? { workspaceId, sourceAccountId } : undefined);
     setManaging('settings');
   }, []);
 

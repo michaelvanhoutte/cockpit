@@ -3,10 +3,12 @@ import { createContext, useContext } from 'react';
 /**
  * How the Inbox reaches one connection's history in Settings › Connections
  * ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue
- * 1835): named by the Workspace it belongs to and its id. Absent outside the
+ * 1835): named by the Workspace it belongs to and its id. Without the id it opens Connections plain, as the empty
+ * Inbox's offer to connect mail does ("Getting started: someone who said Not now to connecting mail is never offered it
+ * again…", issue 2205). Absent outside the
  * shell, and the name is then drawn as plain text.
  */
-export type OpenConnectionHistory = (workspaceId: string, sourceAccountId: string) => void;
+export type OpenConnectionHistory = (workspaceId: string, sourceAccountId?: string) => void;
 
 export const ConnectionHistoryOpener = createContext<OpenConnectionHistory | null>(null);
 

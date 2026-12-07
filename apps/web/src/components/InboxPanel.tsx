@@ -19,6 +19,9 @@ const SmartRefinementsWindow = lazy(() => import('./SmartRefinementsWindow'));
 // The ↻ and its note, fetched once the Workspace lists a connection to check ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835).
 const CheckConnections = lazy(() => import('./CheckConnections'));
 
+// The one-time offer to connect mail, fetched when an empty Inbox is drawn (issue 2205).
+const ConnectMailOffer = lazy(() => import('./ConnectMailOffer'));
+
 /** The connections to check where the read lists none, held once so a render does not make a new list. */
 const NONE_TO_CHECK: readonly { sourceAccountId: string; name: string }[] = [];
 
@@ -303,7 +306,15 @@ export function InboxPanel({ workspaceId }: { workspaceId: string }) {
         // The Inbox is beside the dashboards rather than one of them, so
         // there is no dashboard here for the picker to offer first.
         openDashboardId={null}
-        emptyMessage="Nothing to deal with."
+        // The offer to connect mail is drawn after the line, and says itself whether it is due (`ConnectMailOffer`).
+        emptyMessage={
+          <>
+            Nothing to deal with.
+            <Suspense fallback={null}>
+              <ConnectMailOffer workspaceId={workspaceId} />
+            </Suspense>
+          </>
+        }
         fillsTheRestOfItsColumn
         groupByProposal
       />

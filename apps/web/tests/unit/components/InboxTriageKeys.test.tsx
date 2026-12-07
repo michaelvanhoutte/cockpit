@@ -36,6 +36,8 @@ vi.mock('@tanstack/react-router', async () => ({
 
 vi.mock('../../../src/api/queries', async () => ({
   refusalFrom: (await vi.importActual<typeof import('../../../src/api/queries')>('../../../src/api/queries')).refusalFrom,
+  // The empty Inbox's offer to connect mail reads who is signed in (issue 2205).
+  meQuery: { queryKey: ['me'], queryFn: () => Promise.resolve({ user: { id: 'u-1' } }) },
   useCommand: () => ({
     mutate: (command: unknown, options?: { onSuccess?: () => void }) => {
       held.sent.push(command);
