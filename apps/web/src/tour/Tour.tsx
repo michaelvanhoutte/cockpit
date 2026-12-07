@@ -203,7 +203,8 @@ export function Tour({
     const screen = readScreen();
     const notes = [ctx.current.newItemId, ctx.current.secondItemId];
     notice(data, ctx.current, step, now, screen);
-    if (notes[0] !== ctx.current.newItemId || notes[1] !== ctx.current.secondItemId) closeCapture();
+    // Only on the steps that have the person write a note, so a later note elsewhere never closes a draft.
+    if ((step === 'capture' || step === 'where') && (notes[0] !== ctx.current.newItemId || notes[1] !== ctx.current.secondItemId)) closeCapture();
     if (!current.done || advancing.current) return;
     const look: Look = { ctx: ctx.current, snap: data, now, screen };
     if (current.done(look)) {

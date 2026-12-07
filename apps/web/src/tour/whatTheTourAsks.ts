@@ -290,16 +290,16 @@ export const CORE: Step[] = [
 
 export const stepAt = (name: StepName): number => STEP_NAMES.indexOf(name);
 
-/**
- * Notices what the person made, and moves nothing: the new Panel, the notes
- * they wrote, the mail that arrived, a window of Settings opened. Called on every
- * look, so what a step then asks has been noticed first.
- */
 /** Whether an Item came in as mail: from a source that is not a note, a save over MCP, a web page or a chat. */
 function isMail(item: ItemOf): boolean {
   return item.source !== 'internal' && item.source !== 'mcp' && item.source !== 'web' && !isChatSource(item.source);
 }
 
+/**
+ * Notices what the person made, and moves nothing: the new Panel, the notes
+ * they wrote, the mail that arrived, a window of Settings opened. Called on every
+ * look, so what a step then asks has been noticed first.
+ */
 export function notice(snap: Snap, ctx: Ctx, step: StepName, now: number, screen: Screen): void {
   const panel = snap.panels.find((p) => !ctx.basePanels.has(p.id) && p.kind === 'items');
   if (panel) {

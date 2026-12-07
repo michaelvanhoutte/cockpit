@@ -139,10 +139,15 @@ describe('Onboarding', () => {
       leftAt('capture', { basePanels: ['p1'] });
       held.data = workspace([], { items: [{ id: 'note-1', source: 'internal' }] });
       const escapes = vi.fn();
-      window.addEventListener('keydown', (event) => event.key === 'Escape' && escapes(), { once: true });
-      render(<Tour workspaceId="ws" account={ACCOUNT} guest={false} openConnections={() => {}} />);
+      const count = (event: KeyboardEvent) => event.key === 'Escape' && escapes();
+      window.addEventListener('keydown', count);
+      try {
+        render(<Tour workspaceId="ws" account={ACCOUNT} guest={false} openConnections={() => {}} />);
 
-      expect(escapes).toHaveBeenCalledTimes(1);
+        expect(escapes).toHaveBeenCalledTimes(1);
+      } finally {
+        window.removeEventListener('keydown', count);
+      }
     });
 
     it('starts again at Welcome when the step it was left on no longer exists', () => {
