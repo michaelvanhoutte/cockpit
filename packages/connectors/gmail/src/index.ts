@@ -66,7 +66,7 @@ export function createGmailConnector(config: GmailConnectorConfig): Connector {
       // A conversation's labels, but Gmail's own and the one followed, are its
       // Item's names (issue 1148). A label may name a Panel by its Dashboard
       // too, `Cubico-Tasks` or nested `Cubico/Tasks`.
-      names: { noun: 'label', example: 'a conversation labelled', byDashboard: true },
+      names: { noun: 'label', example: 'a conversation labelled', byDashboard: true, filesAlways: true },
       // Email… makes a draft whose conversation a check then reads turns for,
       // which only a connection following the star does (issue 1708).
       startsConversations: { underChoices: ['star'] },

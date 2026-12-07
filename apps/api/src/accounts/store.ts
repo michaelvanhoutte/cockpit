@@ -80,6 +80,7 @@ import {
   endPulledRun,
   filePulledItem,
   followedPulledConversations,
+  pulledNamesNamingAPanel,
   pulledDraftsWaiting,
   recordPulledTurn,
   reportPulledDraftGone,
@@ -1657,6 +1658,19 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   ): Answer<'recorded' | 'unchanged' | 'unknown' | 'disconnected'> {
     return this.#answer(accountName, (db) =>
       reportPulledDueDay(db, accountName, sourceAccountId, runId, report, new Date().toISOString()),
+    );
+  }
+
+  /** Which of a connector's names name a Panel of the connection's Workspace, by the shared rule (issue 2209). */
+  pulledNamesNamingAPanel(
+    accountName: string,
+    sourceAccountId: string,
+    runId: string,
+    names: readonly string[],
+    forms: NameForms,
+  ): Answer<string[] | 'disconnected'> {
+    return this.#answer(accountName, (db) =>
+      pulledNamesNamingAPanel(db, accountName, sourceAccountId, runId, names, forms),
     );
   }
 

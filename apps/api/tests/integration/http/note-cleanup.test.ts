@@ -12,6 +12,7 @@ import {
   asUser,
   inStoreAsItIs,
   inTheStore,
+  keepingPanelOne,
   seedRegister,
   signInAs,
   startFromEmpty,
@@ -296,11 +297,16 @@ describe('Capture', () => {
     });
 
     it('proposes nothing where the model names no panel - the common, right answer', async () => {
+      // A Panel to offer, without which the model is never asked.
+      await keepingPanelOne();
       theModelIs({ says: A_READING });
 
       const itemId = await captureANote();
       await untilTheNoteHasBeenRead(itemId);
+      await untilTheChangeIsRecorded(itemId);
+      await handleQueue(batchOf({ kind: 'suggest-filings', accountName: ACCOUNT_NAME, itemId }), env);
 
+      expect(asked.filter(isASuggestion).length).toBeGreaterThan(0);
       const routing = await routingOf(itemId);
       expect(routing?.proposed_panel_id).toBeNull();
       expect(routing?.proposed_panel_reason).toBeNull();
@@ -485,6 +491,8 @@ describe('Capture', () => {
    */
   describe('a proposal is asked with the open items nearest the note', () => {
     it('names another open item, with where it is', async () => {
+      // A Panel to propose, without which nothing is asked.
+      await keepingPanelOne();
       theModelIs({ says: SOMETHING_ELSE });
       const waiting = await captureANote({ message: 'still sitting in the inbox' });
       await untilReadAs(waiting, SOMETHING_ELSE.title);
@@ -509,6 +517,7 @@ describe('Capture', () => {
      * filed" for a note being proposed in any of them, this one included.
      */
     it('names an undecided note as well, which waits in every workspace’s inbox', async () => {
+      await keepingPanelOne();
       theModelIs({ says: SOMETHING_ELSE });
       const waiting = await captureANote({ message: 'where does this go', workspaceDecided: false });
       await untilReadAs(waiting, SOMETHING_ELSE.title);

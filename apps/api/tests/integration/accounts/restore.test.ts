@@ -13,6 +13,7 @@ import {
   accountOf,
   asUser,
   inStoreAsItIs,
+  keepingPanelOne,
   seedRegister,
   startFromEmpty,
   taskTypeIn,
@@ -890,6 +891,7 @@ describe('Backup', () => {
      */
     it('puts back a backup holding a Panel of text from before they were deleted, then deletes it again', async () => {
       await useAccount(USER_ID);
+      await keepingPanelOne();
       const taken = await backUp(ACCOUNT_NAME);
       const panel = taken.tables.panels!.find((row) => row.deleted_at === null)!;
       const older: AccountFile = {

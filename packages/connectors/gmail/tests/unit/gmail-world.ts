@@ -404,6 +404,15 @@ export class GmailWorld {
     this.#idOfLabel(name);
   }
 
+  /** A label deleted: Gmail drops it from the list and from every message that carried it. */
+  deleteUserLabel(name: string): void {
+    for (const [id, called] of this.#userLabels) {
+      if (called !== name) continue;
+      this.#userLabels.delete(id);
+      for (const thread of this.#threads) for (const message of thread.messages) message.labelIds = message.labelIds.filter((one) => one !== id);
+    }
+  }
+
   /** A conversation archived: Gmail takes the Inbox label off every message of it. */
   archives(threadId: string): void {
     for (const message of this.#thread(threadId).messages) message.labelIds = message.labelIds.filter((one) => one !== 'INBOX');
@@ -423,6 +432,12 @@ export class GmailWorld {
 
   labelsOf(threadId: string): string[] {
     return this.#thread(threadId).messages[0]!.labelIds;
+  }
+
+  /** The names of the labels on every message of a conversation: Gmail's own as they are, the person's by name. */
+  labelNamesOf(threadId: string): string[] {
+    const ids = [...new Set(this.#thread(threadId).messages.flatMap((one) => one.labelIds))];
+    return ids.map((id) => (id === COCKPIT_LABEL_ID ? 'Cockpit' : (this.#userLabels.get(id) ?? id)));
   }
 
   /** The requests made to Google's API for a conversation read in full - what a run spent on reading. */
@@ -587,9 +602,11 @@ export class GmailWorld {
     if (status !== 200) return json({ error: { code: status } }, status);
     const thread = this.#threads.find((one) => one.id === threadId);
     if (!thread) return json({}, 404);
-    const [markId, on] = body.addLabelIds ? [body.addLabelIds[0]!, true] : [body.removeLabelIds![0]!, false];
-    for (const message of thread.messages) {
-      if (message.labelIds.includes(markId) !== on) this.#changeEmail(message.id, markId, on);
+    const [markIds, on] = body.addLabelIds ? [body.addLabelIds, true] : [body.removeLabelIds!, false];
+    for (const markId of markIds) {
+      for (const message of thread.messages) {
+        if (message.labelIds.includes(markId) !== on) this.#changeEmail(message.id, markId, on);
+      }
     }
     return json(modifyAnswer({ id: thread.id, historyId: String(this.#historyId), messages: thread.messages }));
   }

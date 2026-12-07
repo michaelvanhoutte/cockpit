@@ -56,6 +56,8 @@ function tight(key: string): string {
 export interface NameForms {
   /** A name may qualify a Panel by the Dashboard it lives on: `Cubico-Tasks`, or nested, `Cubico/Tasks`. */
   byDashboard: boolean;
+  /** The connection files by name whatever its tick box says, as its manifest declares. */
+  filesAlways?: boolean;
 }
 
 /**
@@ -147,6 +149,20 @@ export function whatNamesDid(
     if (!there && !panelIds.includes(panel.id)) panelIds.push(panel.id);
   }
   return { outcomes, panelIds };
+}
+
+/**
+ * Which of the names name a Panel, each as it was given: the ones that would
+ * file on exactly one Panel. A name matching several Panels files nothing, so
+ * it names none.
+ */
+export function namesNamingAPanel(
+  names: readonly string[],
+  panels: readonly NamedTarget[],
+  forms: NameForms,
+): string[] {
+  const { outcomes } = whatNamesDid(names, panels, { skipAll: null, alreadyOn: new Set(), forms });
+  return outcomes.filter((outcome) => outcome.panel !== null).map((outcome) => outcome.name);
 }
 
 /**

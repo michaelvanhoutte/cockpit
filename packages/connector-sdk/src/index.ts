@@ -119,8 +119,13 @@ export interface ConnectorManifest {
    * Dashboard it lives on, `Dashboard-Panel` or nested `Dashboard/Panel` ("File Outlook mail on a
    * dashboard-panel category", issue 1198). Absent: a name is a Panel's own
    * name only. The host reads this, never which connector it is.
+   *
+   * `filesAlways` declares that the connection files by name whatever its
+   * stored tick box says, in every choice it offers ("Connecting mail: a Gmail
+   * connection following labels brings in labels that name a Panel", issue
+   * 2209). Absent: only while the box is ticked.
    */
-  names?: { noun: string; example: string; byDashboard?: boolean };
+  names?: { noun: string; example: string; byDashboard?: boolean; filesAlways?: boolean };
   /**
    * Whether connecting and *Change…* ask for your Cockpit alias on the mailbox
    * ("Outlook capture: a mail you Cc to your Cockpit alias arrives To do…",
@@ -797,6 +802,16 @@ export interface ConnectorHost extends ConnectedAccountHost {
    * them and files nothing.
    */
   reportNames(report: NamesReport): Promise<void>;
+
+  /**
+   * Which of these names, as the source spells them, name a Panel of this
+   * connection's Workspace, by the one rule the host files by. A connector
+   * asks once a run, with every name its mailbox holds, and watches only
+   * those (issue 2209). Answered in one call however many names, each as it
+   * was given. A run that no longer holds its connection is refused, since an
+   * empty answer would read as nothing being watched.
+   */
+  whichNamesNameAPanel(names: readonly string[]): Promise<string[]>;
 
   /**
    * Reports the day the source gives an Item as due, after it changed at the
