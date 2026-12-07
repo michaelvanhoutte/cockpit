@@ -220,8 +220,8 @@ describe('Capture', () => {
       expect(JSON.parse(stored!)).toEqual(['pieter@example.com', 'lien@example.com']);
     });
 
-    // The minimum for the category choice (issue 2169): the one message brought in carries its own others' addresses; it follows no conversation.
-    it('keeps on an Item brought in by its category the addresses of the people on that one message, and the Workspace read has none', async () => {
+    // The category choice follows the conversation as the flag does (issue 2210): the Item brought in keeps the others' addresses, and the Workspace read has none.
+    it('keeps on an Item brought in by its category the addresses of the people on the conversation, and the Workspace read has none', async () => {
       graphHolds([
         {
           id: 'message-c',
@@ -234,13 +234,13 @@ describe('Capture', () => {
       ]);
       await connectedByFlag(undefined, 'category');
 
-      const stored = await inTheStore((sql) => sql.exec<{ addresses: string | null }>("SELECT addresses FROM items WHERE source_id = 'message-c'").one().addresses);
+      const stored = await inTheStore((sql) => sql.exec<{ addresses: string | null }>("SELECT addresses FROM items WHERE source_id LIKE 'conversation:%'").one().addresses);
 
       expect(JSON.parse(stored!)).toEqual(['pieter@example.com', 'lien@example.com']);
       const snapshot = await opened();
-      const made = snapshot.items.find((item) => item.sourceId === 'message-c')!;
+      const made = snapshot.items.find((item) => item.sourceId.startsWith('conversation:'))!;
       expect(made).not.toHaveProperty('addresses');
-      expect((snapshot.conversations ?? []).filter((one) => one.itemId === made.id)).toEqual([]);
+      expect((snapshot.conversations ?? []).filter((one) => one.itemId === made.id)).toHaveLength(1);
     });
 
     it('makes no new Item for a second message flagged in that conversation', async () => {
