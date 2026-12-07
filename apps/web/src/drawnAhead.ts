@@ -209,7 +209,7 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       return { ...snapshot, followUpDays: change.payload.days };
     case 'set_reply_days':
       return { ...snapshot, replyDays: change.payload.days };
-    // A tour finished or skipped: the account's guides carry its row at once, so nothing starts again on this device while the
+    // A hint settled: the account's guides carry its row at once, so it does not show again on this device while the
     // change is in flight. The first settle of a guide stands, as the store keeps it.
     case 'settle_guide': {
       const { name, how, issuedAt } = change.payload;

@@ -1,7 +1,7 @@
 import { CORE_GUIDE, FIRST_FILED_GUIDE, type GuideName, type SettledGuide } from '@cockpit/shared';
-import type { Memory } from './theStart';
 
-// Kept out of `theStart.ts`, which the first paint loads: only the hints' own chunks read these.
+/** The part of a browser's storage the hints use, so a test brings its own. */
+export type Memory = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 /**
  * Whether a one-time hint (a guide with a name of its own, as the whiteboard's and the endings'; issue 2204) is shown now.

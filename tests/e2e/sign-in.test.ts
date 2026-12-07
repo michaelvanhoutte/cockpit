@@ -12,7 +12,6 @@ import {
   itemRow,
   makeWorkspace,
   pastCapture,
-  skipTheTour,
   press,
   signInThroughGoogle,
   somebodyNew,
@@ -110,22 +109,28 @@ test.describe('Sign-in', () => {
         .or(captureBox(page))
         .first()
         .waitFor({ state: 'visible' });
-      // The tour is offered only once the snapshot is read, so the Panels asked about below are drawn by then.
-      await expect(page.getByRole('button', { name: isMobile ? 'Skip' : 'Skip tour', exact: true })).toBeVisible();
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
 
       await press(page.getByRole('button', { name: 'Profile' }), isMobile);
       await expect(page.getByText(`Signed in as ${name}`)).toBeVisible();
       await page.keyboard.press('Escape');
 
-      // And its own account opens, on its starting Workspace with no Panel: the
-      // tour has the person make the first ("Getting started: a new account
+      // And its own account opens, on its starting Workspace with no Panel: a
+      // new account has the person make the first ("Getting started: a new account
       // opens on an empty Panel 1 it did not make…", issue 2206). That it holds
       // nothing else, no written guide and an empty Inbox, is
       // apps/api/tests/integration/accounts/getting-started.test.ts's.
       await expect(workspaceTab(page, STARTING_WORKSPACE)).toBeVisible();
       await expect(page.locator('[data-panel-cell]')).toHaveCount(0);
+
+      // And nothing is laid over it, at either width: no welcome card, no ? button, and no Getting started in the profile menu
+      // ("Getting started: the driven tour still starts on a new account…", issue 2240).
+      await expect(page.getByRole('region', { name: 'Welcome to Cockpit' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Tours' })).toHaveCount(0);
+      await press(page.getByRole('button', { name: 'Profile' }), isMobile);
+      await expect(page.getByRole('menuitem', { name: 'Settings…' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'Getting started' })).toHaveCount(0);
+      await page.keyboard.press('Escape');
     });
   });
 
@@ -154,7 +159,6 @@ test.describe('Sign-in', () => {
         .or(captureBox(page))
         .first()
         .waitFor({ state: 'visible' });
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
 
       // At desk width the first screen is the storyline ("Guest demo: 94 Items

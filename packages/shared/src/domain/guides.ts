@@ -1,14 +1,14 @@
 import { z } from 'zod';
 
 /**
- * A guide is a tour or a one-time hint Cockpit shows an account once ("Getting
+ * A guide is a one-time hint Cockpit shows an account once ("Getting
  * started: nothing remembers which tours an account has finished…", issue
  * 2190). The account remembers each guide it has
  * settled, and a settled guide never starts by itself again, on any device.
  * An unsettled guide has no row at all.
  */
 
-/** The core tour: one guide for the computer tour and the phone's first run, so nobody is walked through capture and mail twice. */
+/** The core guide of the driven tour, removed in issue 2240: no longer written, but still accepted, since deployed accounts hold its rows (an `existing` one keeps the hints from an account in use before there were guides). */
 export const CORE_GUIDE = 'core';
 
 /**
