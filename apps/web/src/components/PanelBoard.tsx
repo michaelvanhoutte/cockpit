@@ -116,6 +116,8 @@ const isSectionKey = (id: string) => id.startsWith(SECTION_KEY);
  * Panel's menu - never on a cold open, the same boundary `DescriptionBox.tsx`
  * draws around `RichDescription` (`FilterQuestion.tsx`'s own doc comment).
  */
+// What a Dashboard with no Panel says and draws, fetched only when one is (issue 2239).
+const EmptyDashboard = lazy(() => import('./EmptyDashboard').then((module) => ({ default: module.EmptyDashboard })));
 // Drawn with the board but not needed to draw it: the hold on a row as the width changes, fetched once the board is up.
 const HoldingARow = lazy(() => import('../panels/useHoldingARow').then((module) => ({ default: module.HoldingARow })));
 const FilterQuestion = lazy(() => import('./FilterQuestion'));
@@ -1368,18 +1370,10 @@ export function PanelBoard({
       )}
 
       {shown.length === 0 ? (
-        // An invitation rather than an apology: it says what a dashboard is for
-        // instead of reporting that this one is empty ("Modernise the app
-        // shell", issue 125). No control of its own - Add a panel is on the
-        // dashboard's own bar, a centimetre above this ("Pick the layout you
-        // are on, by name"), and a second way to press the same thing is a
-        // second thing to keep in step.
-        <section className="well px-4 py-14 text-center">
-          <p className="mx-auto max-w-md text-sm text-ink-faint">
-            A dashboard holds the panels you want in view — a slice of your work, kept where you can
-            see it. This one has none yet.
-          </p>
-        </section>
+        // An invitation rather than an apology: it says the next step (issue 2239), and *+ Add a Panel* presses the bar's own *+ Panel*.
+        <Suspense fallback={null}>
+          <EmptyDashboard workspaceId={workspaceId} filtered={filteringOn} />
+        </Suspense>
       ) : (
         <div
           ref={rowsRef}

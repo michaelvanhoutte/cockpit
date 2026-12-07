@@ -4,10 +4,11 @@ import { ACCOUNT_WIDE, CORE_GUIDE, type WorkspaceSnapshot } from '@cockpit/share
 import { DASHBOARD_ID, WORKSPACE_ID, asUser, inTheStore, seedRegister, signInAs, startFromEmpty } from '../seed.js';
 
 /**
- * Integration level, through the real Worker: what finishing or skipping the core tour sends, as the tour sends it, and
- * what the Workspace reads back afterwards ("Getting started: a new account on a computer is left to read the written
- * guide…", issue 2192). The guide's own rules (the first settle stands, a guest keeps none) are
- * settled-guides.test.ts's; when the tour sends it and what it draws is apps/web/tests/unit/components/Tour.test.tsx's.
+ * Integration level, through the real Worker: that the `core` guide is still accepted, as the driven tour once sent it,
+ * and what the Workspace reads back afterwards, since deployed accounts hold such rows and a browser left open on an
+ * older release may still send one ("Getting started: a new account on a computer is left to read the written
+ * guide…", issue 2192; the tour itself was removed in issue 2240). The guide's own rules (the first settle stands, a
+ * guest keeps none) are settled-guides.test.ts's.
  */
 
 let seq = 0;

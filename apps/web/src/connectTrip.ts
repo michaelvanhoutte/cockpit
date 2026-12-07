@@ -1,12 +1,10 @@
-import { registeredConnectorListSchema, type RegisteredConnector, type RegisteredConnectorList } from '@cockpit/shared';
+import { registeredConnectorListSchema, type RegisteredConnectorList } from '@cockpit/shared';
 import { api, refusal } from './api/client';
 import type { ConnectAnswer } from './components/ConnectionChoice';
 
 /**
- * Starting a connection, shared by Settings' Connections (`components/ManageConnections.tsx`) and the first run
- * on a phone (`tour/PhoneMailCard.tsx`): the connectors the registry holds, the address a connect leaves by, and
- * the answers a first Connect starts at. Kept out of the Connections window so the first run reaches it without
- * pulling that window in.
+ * Starting a connection from Settings' Connections (`components/ManageConnections.tsx`): the connectors the registry
+ * holds and the address a connect leaves by.
  */
 
 /** The connectors the registry holds, which the Add-a-connection cards are drawn from (issue 894). */
@@ -23,8 +21,7 @@ export async function fetchRegisteredConnectors(): Promise<RegisteredConnectorLi
  * has, and the same reason.
  *
  * It comes back to `/w/<workspaceId>?connections=connected|refused`, which is
- * what reopens Settings over the Workspace it was started from, or hands the
- * return to the first run on a phone where that started it (`tour/theStart.ts`).
+ * what reopens Settings over the Workspace it was started from.
  */
 export function connectPath(workspaceId: string, connectorId: string, answer: ConnectAnswer = {}): string {
   const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/connections/${encodeURIComponent(connectorId)}/connect`;
@@ -44,16 +41,3 @@ export function connectPath(workspaceId: string, connectorId: string, answer: Co
 
 /** Leaves the application for the source, as every Connect does: a whole-page navigation, not a popup nothing else in this app uses. */
 export const leaveFor = (path: string): void => window.location.assign(path);
-
-/**
- * What a first Connect in Settings sends where nothing was changed in its window: the one choice given, and every
- * other question at where it starts (not filed by name, no due date, no alias), each only where the connector asks it.
- */
-export function firstConnectAnswer(connector: RegisteredConnector, choice: string): ConnectAnswer {
-  return {
-    ...(connector.choice ? { choice } : {}),
-    ...(connector.names ? { filesByName: false } : {}),
-    ...(connector.pulled ? { dueInDays: null } : {}),
-    ...(connector.asksOwnAlias ? { ownAlias: null } : {}),
-  };
-}

@@ -9,7 +9,6 @@ import {
   expect,
   makeWorkspace,
   pastCapture,
-  skipTheTour,
   press,
   signIn,
   signInThroughGoogle,
@@ -186,7 +185,6 @@ test.describe('User management', () => {
 
       // Asserted here rather than inside the helper: that somebody added a
       // moment ago can get in at all is what this walk claims.
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await expect(dashboardBar(page)).toBeVisible();
       await expect(workspaceTab(page, STARTING_WORKSPACE)).toBeVisible();
@@ -232,7 +230,6 @@ test.describe('User management', () => {
       // Hers now: she is offered the way in rather than having to know the
       // address, and the page answers her.
       await signOutAndIn(page, anna.address, isMobile);
-      await skipTheTour(page, isMobile);
       await openManageUsers(page, isMobile);
 
       // And taken back by the admin who gave it, which is the half that cannot
@@ -272,7 +269,6 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await makeWorkspace(page, HERS, isMobile);
 
@@ -299,7 +295,6 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await expect(workspaceTab(page, HERS)).toBeVisible();
     });
@@ -331,7 +326,6 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await makeWorkspace(page, HERS, isMobile);
 
@@ -353,7 +347,6 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile, anna.name);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await expect(workspaceTab(page, HERS)).toHaveCount(0);
     });

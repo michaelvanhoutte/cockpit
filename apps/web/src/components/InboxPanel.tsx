@@ -11,6 +11,7 @@ import { useRoomForTheInbox } from '../roomForTheInbox';
 import { rowOf, useLanding, useLandingStep } from '../landOnItem';
 import { restedLongEnough } from '../switchWhileDragging';
 import { filingsThatFile, itemsInTheInbox } from '@cockpit/shared';
+import { useFirstFiled } from '../firstFiled';
 
 // Out of the initial bundle, and mounted only once asked for - the same way
 // a row mounts its own - since nothing on first paint needs it.
@@ -19,8 +20,9 @@ const SmartRefinementsWindow = lazy(() => import('./SmartRefinementsWindow'));
 // The ↻ and its note, fetched once the Workspace lists a connection to check ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835).
 const CheckConnections = lazy(() => import('./CheckConnections'));
 
-// The one-time offer to connect mail, fetched when an empty Inbox is drawn (issue 2205).
-const ConnectMailOffer = lazy(() => import('./ConnectMailOffer'));
+// What an empty Inbox says, and the connect line at the foot of one that is not: fetched only when drawn (issue 2239).
+const InboxEmpty = lazy(() => import('./InboxEmpty'));
+const ConnectLine = lazy(() => import('./InboxEmpty').then((module) => ({ default: module.ConnectLine })));
 
 /** The connections to check where the read lists none, held once so a render does not make a new list. */
 const NONE_TO_CHECK: readonly { sourceAccountId: string; name: string }[] = [];
@@ -222,6 +224,7 @@ export function InboxPanel({ workspaceId }: { workspaceId: string }) {
   const stepLanding = useLandingStep();
   const dock = useDockedItem();
   const room = useRoomForTheInbox();
+  const showFiled = useFirstFiled(workspaceId);
   useEffect(() => {
     if (!landing || landing.place.kind !== 'inbox') return;
     return stepLanding(landing, rowOf(box.current, landing.itemId));
@@ -306,18 +309,20 @@ export function InboxPanel({ workspaceId }: { workspaceId: string }) {
         // The Inbox is beside the dashboards rather than one of them, so
         // there is no dashboard here for the picker to offer first.
         openDashboardId={null}
-        // The offer to connect mail is drawn after the line, and says itself whether it is due (`ConnectMailOffer`).
+        // An empty Inbox says what lands here and how to fill it, every time; right after a new account's first filing it says Filed (issue 2239).
         emptyMessage={
-          <>
-            Nothing to deal with.
-            <Suspense fallback={null}>
-              <ConnectMailOffer workspaceId={workspaceId} />
-            </Suspense>
-          </>
+          <Suspense fallback={null}>
+            <InboxEmpty workspaceId={workspaceId} filed={showFiled} />
+          </Suspense>
         }
         fillsTheRestOfItsColumn
         groupByProposal
       />
+      {inbox.length > 0 && (
+        <Suspense fallback={null}>
+          <ConnectLine workspaceId={workspaceId} />
+        </Suspense>
+      )}
     </div>
   );
 }

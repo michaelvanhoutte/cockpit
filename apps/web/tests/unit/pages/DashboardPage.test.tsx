@@ -71,7 +71,7 @@ describe('Offline', () => {
         </QueryClientProvider>,
       );
 
-      expect(await screen.findByText(/A dashboard holds the panels you want in view/)).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: '+ Add a Panel' })).toBeInTheDocument();
       if (note) expect(screen.getByRole('status')).toHaveTextContent(note);
       else await waitFor(() => expect(screen.queryByText(/saved by an older version/)).toBeNull());
     });

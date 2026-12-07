@@ -166,12 +166,12 @@ export const workspaceSnapshotSchema = z.object({
   /**
    * Every guide the account has settled ("Getting started: nothing remembers
    * which tours an account has finished…", issue 2190): at most one row per
-   * guide, the same on every Workspace of the account, so a tour finished on
+   * guide, the same on every Workspace of the account, so a hint settled on
    * one device starts nowhere else. Account-wide, carried as `followUpDays`
    * is. **Optional rather than defaulted**, as `emailToCockpit` is: a copy saved
    * by a release that did not send it knows nothing either way, and must not
-   * read as an account that has settled nothing, which would start a tour on
-   * an account that already had one.
+   * read as an account that has settled nothing, which would show a hint to
+   * an account that already settled it.
    */
   guides: z.array(settledGuideSchema).optional(),
   /**
