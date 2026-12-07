@@ -38,6 +38,12 @@ const OPTIONS = [
   { value: 'all', label: 'Every page' },
 ] as const;
 
+/** The two cards a connector that reports names may ask (issue 2211): the star-like mark first. */
+const MODES = {
+  mark: { value: 'starred', word: 'star', marked: 'starred', drawn: 'star', title: 'Mail you star', fits: 'If you use labels to sort your mail' },
+  name: { value: 'all', word: 'label', drawn: 'chip', title: "Mail you label with a panel's name", fits: 'If you use labels as to-do lists' },
+} as const;
+
 const settings = env as unknown as Record<string, string | undefined>;
 
 /** The choice each run of the connector that declares one was handed, in order. */
@@ -52,8 +58,8 @@ function sourceNamed(id: string, choice: boolean, names = false): Connector {
       supportsPush: false,
       pulled: true,
       mirrorsOpenState: true,
-      ...(choice ? { choice: { question: 'Bring in', options: OPTIONS } } : {}),
-      ...(names ? { names: { noun: 'category', example: 'a message with the category' } } : {}),
+      ...(choice ? { choice: { question: 'Bring in', options: OPTIONS, ...(names ? { modes: MODES } : {}) } } : {}),
+      ...(names ? { names: { noun: 'category', example: 'a message with the category', help: 'Set it in the source.' } } : {}),
       auth: {
         kind: 'oauth2',
         endpoints: { authorizationUrl: `${ISSUER}/authorize`, tokenUrl: `${ISSUER}/token` },
@@ -487,6 +493,20 @@ describe('Connector management', () => {
       ).connectors;
 
       expect(connectors.find((one) => one.id === NAMES)).toMatchObject({ asksFirst: true });
+    });
+
+    it('lists the two modes and the help line the manifest declares, and none for a connector that declares none', async () => {
+      const connectors = (
+        (await (await asUser('http://cockpit.test/v1/connectors')).json()) as {
+          connectors: { id: string; choice?: { modes?: unknown }; names?: { help?: string } }[];
+        }
+      ).connectors;
+
+      expect(connectors.find((one) => one.id === NAMES)).toMatchObject({
+        choice: { modes: MODES },
+        names: { help: 'Set it in the source.' },
+      });
+      expect(connectors.find((one) => one.id === CHOOSES)?.choice).not.toHaveProperty('modes');
     });
 
     it.each([

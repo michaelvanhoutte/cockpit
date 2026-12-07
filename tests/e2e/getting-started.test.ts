@@ -103,7 +103,10 @@ test.describe('Onboarding', () => {
       await press(page.getByRole('button', { name: 'Connect Gmail or Outlook' }), isMobile);
       const settings = page.getByRole('dialog', { name: 'Settings' });
       await press(settings.getByRole('button', { name: 'Connect Gmail' }), isMobile);
-      await press(page.getByRole('dialog', { name: 'Connect Gmail' }).getByRole('button', { name: 'Connect' }), isMobile);
+      // The star is the card picked to start, and the stand-in mailbox holds no starred mail; the second card brings in what it has labelled Cockpit.
+      const asked = page.getByRole('dialog', { name: 'Connect Gmail' });
+      await press(asked.getByText("Mail you label with a panel's name"), isMobile);
+      await press(asked.getByRole('button', { name: 'Connect' }), isMobile);
       await page.getByPlaceholder('somebody@example.com').fill(address);
       await page.getByPlaceholder('Their name at Google').fill(name);
       await press(page.getByRole('button', { name: 'Continue' }), isMobile);

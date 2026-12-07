@@ -8,14 +8,16 @@ import {
   deleteWorkspace,
   expect,
   itemRow,
+  itemsOn,
   makeWorkspace,
+  openDashboard,
   openFirstWorkspace,
   press,
   switchTo,
   test,
   uniqueTitle,
 } from './support/app';
-import { recordWorkspace } from './support/arrange';
+import { giveADashboard, recordWorkspace } from './support/arrange';
 
 const root = resolve(__dirname, '..', '..');
 /** The stub the stack runs, which stands in for Gmail's mailbox and Graph's as well as for Google's sign-in. */
@@ -67,6 +69,26 @@ async function disconnectMichael(page: Page, isMobile: boolean): Promise<void> {
 async function putTheWorkspaceBack(page: Page, workspace: string, isMobile: boolean): Promise<void> {
   await closeSettings(page, isMobile);
   await deleteWorkspace(page, workspace, isMobile);
+}
+/** Presses *Check now* for the connector's one connection in this Workspace, through the route the button uses, until the check is no longer running. */
+async function checkNow(page: Page, connectorId: string): Promise<void> {
+  const workspaceId = new URL(page.url()).pathname.split('/')[2]!;
+  const listed = (await (await page.request.get(`/v1/workspaces/${workspaceId}/connections`)).json()) as {
+    sourceAccounts: { id: string; connectorId: string }[];
+  };
+  const id = listed.sourceAccounts.find((one) => one.connectorId === connectorId)!.id;
+  await expect
+    .poll(async () => {
+      const pressed = await page.request.post(`/v1/workspaces/${workspaceId}/connections/${id}/check-now`);
+      return ((await pressed.json()) as { status: string }).status;
+    })
+    .not.toBe('running');
+}
+
+/** Labels a new conversation in the stand-in Gmail mailbox, as a person does in Gmail; `name` labels it with that label rather than Cockpit. */
+async function labelInGmail(subject: string, name?: string): Promise<void> {
+  const query = new URLSearchParams({ email: 'michael@example.com', subject, ...(name ? { name } : {}) });
+  await fetch(`${issuer}/gmail-stub/label?${query}`, { method: 'POST' });
 }
 test.describe('Connector management', () => {
   // The walks of Connections are the desk's: a phone's Settings lists it (Layout.test.tsx), and the first run on a phone connects mail (getting-started.test.ts).
@@ -166,16 +188,19 @@ test.describe('Connector management', () => {
       const { workspace, window } = await connectionsOfAWorkspaceOfItsOwn(page, isMobile);
       await press(window.getByRole('button', { name: 'Connect Gmail' }), isMobile);
       const gmailAsked = page.getByRole('dialog', { name: 'Connect Gmail' });
-      await expect(gmailAsked.getByRole('radio', { name: 'Labelled Cockpit' })).toBeChecked();
+      // Two cards, the star picked to start (issue 2211); the second brings in what is labelled Cockpit as well.
+      await expect(gmailAsked.getByRole('radio', { name: /^Mail you star/ })).toBeChecked();
       await press(gmailAsked.getByRole('button', { name: 'Cancel' }), isMobile);
       await expect(gmailAsked).toHaveCount(0);
       await press(window.getByRole('button', { name: 'Connect Gmail' }), isMobile);
+      await press(gmailAsked.getByText("Mail you label with a panel's name"), isMobile);
       await press(gmailAsked.getByRole('button', { name: 'Connect' }), isMobile);
       await press(page.getByRole('link', { name: 'michael@example.com', exact: true }), isMobile);
 
       const backFromGoogle = page.getByRole('dialog', { name: 'Settings' });
       await expect(backFromGoogle.getByText('Connected.')).toBeVisible();
-      await expect(backFromGoogle.getByText('Labelled Cockpit', { exact: true })).toBeVisible();
+      await expect(backFromGoogle.getByText("Mail you label with a panel's name", { exact: true })).toBeVisible();
+      await expect(backFromGoogle.getByText("Label it in Gmail itself; Outlook can't label Gmail mail.")).toBeVisible();
 
       // The check connecting queued, run by the generic host, brings the
       // conversations labelled Cockpit in the stack's stand-in mailbox into
@@ -203,7 +228,7 @@ test.describe('Connector management', () => {
         .toBe(false);
 
       const checked = await openSettings(page, 'Connections', isMobile);
-      await expect(checked.getByText('Labelled Cockpit', { exact: true })).toBeVisible();
+      await expect(checked.getByText("Mail you label with a panel's name", { exact: true })).toBeVisible();
       await expect(checked.getByText(/^Checked /)).toBeVisible();
 
       // Its history ("See when a pulled connection was checked, and why it
@@ -222,15 +247,15 @@ test.describe('Connector management', () => {
       await expect(today.getByText(/New: .*Lunch on Thursday\?/)).toBeVisible();
       await expect(today.getByText('Sent back: Lunch on Thursday?')).toBeVisible();
       await press(history.getByRole('button', { name: '‹ Connections' }), isMobile);
-      await expect(checked.getByText('Labelled Cockpit', { exact: true })).toBeVisible();
+      await expect(checked.getByText("Mail you label with a panel's name", { exact: true })).toBeVisible();
 
       // Switched to the star without signing in again: the row names it.
       await chooseRowAction(page, 'michael@example.com', 'Change…', isMobile);
       const following = page.getByRole('dialog', { name: 'Change michael@example.com' });
-      await press(following.getByText('Starred (flagged in Outlook)'), isMobile);
+      await press(following.getByText('Mail you star', { exact: true }), isMobile);
       await press(following.getByRole('button', { name: 'Save' }), isMobile);
       await expect(following).toHaveCount(0);
-      await expect(checked.getByText('Starred (flagged in Outlook)', { exact: true })).toBeVisible();
+      await expect(checked.getByText('Mail you star', { exact: true })).toBeVisible();
 
       await disconnectMichael(page, isMobile);
       await putTheWorkspaceBack(page, workspace, isMobile);
@@ -253,14 +278,15 @@ test.describe('Connector management', () => {
           await press(settings.getByRole('button', { name: 'Add connection' }), isMobile);
           await press(page.getByRole('menuitem', { name: 'Connect Gmail' }), isMobile);
         } else await press(settings.getByRole('button', { name: 'Connect Gmail' }), isMobile);
-        await press(gmailAsked.getByText('Starred (flagged in Outlook)'), isMobile);
+        // The star is the card picked to start (issue 2211).
+        await expect(gmailAsked.getByRole('radio', { name: /^Mail you star/ })).toBeChecked();
         await press(gmailAsked.getByRole('button', { name: 'Connect' }), isMobile);
         await press(page.getByRole('link', { name: 'michael@example.com', exact: true }), isMobile);
       };
       const askedBefore = (await askedOf('michael@example.com')).length;
       await connectByStar(false);
       const byStar = page.getByRole('dialog', { name: 'Settings' });
-      await expect(byStar.getByText('Starred (flagged in Outlook)', { exact: true })).toBeVisible();
+      await expect(byStar.getByText('Mail you star', { exact: true })).toBeVisible();
       await expect.poll(async () => (await askedOf('michael@example.com')).slice(askedBefore)).toContain('profile');
       await fetch(`${issuer}/gmail-stub/star?email=michael%40example.com&subject=Flagged%20in%20Outlook`, { method: 'POST' });
       await connectByStar(true);
@@ -268,7 +294,7 @@ test.describe('Connector management', () => {
       await expect(page.getByText('Flagged in Outlook')).toBeVisible();
 
       const starred = await openSettings(page, 'Connections', isMobile);
-      await expect(starred.getByText('Starred (flagged in Outlook)', { exact: true })).toBeVisible();
+      await expect(starred.getByText('Mail you star', { exact: true })).toBeVisible();
       await expect(starred.getByText(/^Checked /)).toBeVisible();
       await disconnectMichael(page, isMobile);
       await putTheWorkspaceBack(page, workspace, isMobile);
@@ -288,23 +314,25 @@ test.describe('Connector management', () => {
       await expect(window.getByText(/Your organisation may have to approve Cockpit first/)).toBeVisible();
       await press(window.getByRole('button', { name: 'Connect Outlook' }), isMobile);
       const outlookAsked = page.getByRole('dialog', { name: 'Connect Outlook' });
-      await expect(outlookAsked.getByRole('radio', { name: 'Flagged for follow-up' })).toBeChecked();
-      // And whether it files by category (issue 1147): unticked to start, and
-      // the answer given rides the sign-in to be the new connection's.
-      const filesByCategory = outlookAsked.getByRole('checkbox', { name: 'File it on the panel named after its category' });
-      await expect(filesByCategory).not.toBeChecked();
-      await press(filesByCategory, isMobile);
-      // And your Cockpit alias, under the mark question, which rides the sign-in
-      // and the card names ("Outlook capture: a mail you Cc to your Cockpit alias
-      // arrives To do…", issue 1760). What is stored, refused and handed to the
-      // check is held by apps/api/tests/integration/connectors/own-alias-on-the-connection.test.ts.
-      await outlookAsked.getByRole('textbox', { name: 'Your Cockpit alias' }).fill('cockpit@conselit.be');
+      // The flag is the card picked to start, and the window asks nothing else
+      // (issue 2211): the alias is given from Change… below.
+      await expect(outlookAsked.getByRole('radio', { name: /^Mail you flag/ })).toBeChecked();
+      await expect(outlookAsked.getByRole('textbox', { name: 'Your Cockpit alias' })).toHaveCount(0);
       await press(outlookAsked.getByRole('button', { name: 'Connect' }), isMobile);
       await press(page.getByRole('link', { name: 'michael@example.com', exact: true }), isMobile);
       const backFromMicrosoft = page.getByRole('dialog', { name: 'Settings' });
       await expect(backFromMicrosoft.getByText('Connected.')).toBeVisible();
-      await expect(backFromMicrosoft.getByText('Flagged for follow-up', { exact: true })).toBeVisible();
-      await expect(backFromMicrosoft.getByText('Files by category', { exact: true })).toBeVisible();
+      await expect(backFromMicrosoft.getByText('Mail you flag', { exact: true })).toBeVisible();
+
+      // Your Cockpit alias, given from Change… ("Outlook capture: a mail you Cc
+      // to your Cockpit alias arrives To do…", issue 1760), which the card names
+      // at the click. What is stored, refused and handed to the check is held by
+      // apps/api/tests/integration/connectors/own-alias-on-the-connection.test.ts.
+      await chooseRowAction(page, 'michael@example.com', 'Change…', isMobile);
+      const giving = page.getByRole('dialog', { name: 'Change michael@example.com' });
+      await giving.getByRole('textbox', { name: 'Your Cockpit alias' }).fill('cockpit@conselit.be');
+      await press(giving.getByRole('button', { name: 'Save' }), isMobile);
+      await expect(giving).toHaveCount(0);
       await expect(backFromMicrosoft.getByText('Alias cockpit@conselit.be', { exact: true })).toBeVisible();
 
       // The first check reads where the mailbox stands and brings nothing in
@@ -359,7 +387,7 @@ test.describe('Connector management', () => {
         .toBe('complete');
 
       const outlookChecked = await openSettings(page, 'Connections', isMobile);
-      await expect(outlookChecked.getByText('Files by category', { exact: true })).toBeVisible();
+      await expect(outlookChecked.getByText('Mail you flag', { exact: true })).toBeVisible();
       await expect(outlookChecked.getByText(/^Checked /)).toBeVisible();
 
       // Change… changes the alias, and the card names the new one at the click.
@@ -376,33 +404,46 @@ test.describe('Connector management', () => {
     });
   });
 
-  test.describe('a Gmail connection can file what it brings in on the Panel named after its label', () => {
-    test('asks it on Connect, unticked, and the row says it files by label', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'the connection walks are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
-      await openFirstWorkspace(page, isMobile);
-      const workspace = uniqueTitle('Files by label');
-      await makeWorkspace(page, workspace, isMobile);
-      await switchTo(page, workspace, isMobile);
-
-      // The same tick box Outlook's Connect asks, worded from Gmail's manifest
-      // ("File Gmail conversations on the Panel named after their label", issue 1148).
-      // The stand-in mailbox carries no label but Cockpit, so what lands on a
-      // Panel is held below (apps/api/tests/integration/connectors/pulled-names.test.ts).
-      const window = await openSettings(page, 'Connections', isMobile);
-      await press(window.getByRole('button', { name: 'Connect Gmail' }), isMobile);
+  test.describe('a Gmail connection following labels that name a Panel files a labelled conversation on it', () => {
+    test('connects by the second card, and a conversation labelled with the Panel’s name arrives on that Panel', async ({
+      page,
+      isMobile,
+    }) => {
+      // "Connecting mail: Connect asks the mark in words a newcomer can't
+      // follow", issue 2211: the window, the sign-in trip and the check tied
+      // together. What each card draws is ManageConnections.test.tsx's, and what
+      // a check brings in and files is held by
+      // apps/api/tests/integration/connectors/pulled-names.test.ts.
+      const { workspace, window } = await connectionsOfAWorkspaceOfItsOwn(page, isMobile);
+      const home = uniqueTitle('Home');
+      await giveADashboard(page, home, ['Bills']);
+      await page.reload();
+      const settings = await openSettings(page, 'Connections', isMobile);
+      await press(settings.getByRole('button', { name: 'Connect Gmail' }), isMobile);
       const gmailAsked = page.getByRole('dialog', { name: 'Connect Gmail' });
-      const filesByLabel = gmailAsked.getByRole('checkbox', { name: 'File it on the panel named after its label' });
-      await expect(filesByLabel).not.toBeChecked();
-      await press(filesByLabel, isMobile);
+      await press(gmailAsked.getByText("Mail you label with a panel's name"), isMobile);
+      await expect(gmailAsked.getByRole('radio', { name: /^Mail you label with a panel's name/ })).toBeChecked();
       await press(gmailAsked.getByRole('button', { name: 'Connect' }), isMobile);
+      const askedOf = async () =>
+        (await (await fetch(`${issuer}/gmail-stub/asked?email=michael%40example.com`)).json()) as string[];
+      const askedBefore = (await askedOf()).length;
       await press(page.getByRole('link', { name: 'michael@example.com', exact: true }), isMobile);
-      await expect(page.getByRole('dialog', { name: 'Settings' }).getByText('Files by label', { exact: true })).toBeVisible();
+      const connected = page.getByRole('dialog', { name: 'Settings' });
+      await expect(connected.getByText("Mail you label with a panel's name", { exact: true })).toBeVisible();
+      await expect(connected.getByText(/^Checked /)).toBeVisible();
 
-      await chooseRowAction(page, 'michael@example.com', 'Disconnect', isMobile);
-      await press(page.getByRole('button', { name: 'Yes, disconnect michael@example.com' }), isMobile);
-      await expect(page.getByRole('dialog').getByText(/Nothing connected yet/)).toBeVisible();
+      // Labelled once the first check has read where the mailbox stands, as a person labels a mail in Gmail: what is labelled before it does not count.
+      await expect.poll(async () => (await askedOf()).slice(askedBefore)).toContain('profile');
+      const subject = uniqueTitle('Invoice March');
+      await labelInGmail(subject, 'Bills');
       await closeSettings(page, isMobile);
-      await deleteWorkspace(page, workspace, isMobile);
+      await checkNow(page, 'gmail');
+      await openDashboard(page, home, isMobile);
+      await expect.poll(async () => itemsOn(page, 'Bills'), { timeout: 30_000 }).toContain(subject);
+
+      await openSettings(page, 'Connections', isMobile);
+      await disconnectMichael(page, isMobile);
+      await putTheWorkspaceBack(page, workspace, isMobile);
     });
   });
 
@@ -422,22 +463,35 @@ test.describe('Connector management', () => {
       const { workspace, window } = await connectionsOfAWorkspaceOfItsOwn(page, isMobile);
       await press(window.getByRole('button', { name: 'Connect Gmail' }), isMobile);
       const gmailAsked = page.getByRole('dialog', { name: 'Connect Gmail' });
-      const givesADueDate = gmailAsked.getByRole('checkbox', { name: 'Give it a due date' });
-      await expect(givesADueDate).not.toBeChecked();
-      await press(givesADueDate, isMobile);
-      await expect(gmailAsked.getByRole('spinbutton', { name: 'Days after it arrives' })).toHaveValue('3');
+      // Connect asks only the mode, the second card bringing in what is labelled Cockpit; the due date waits for Change… (issue 2211).
+      await expect(gmailAsked.getByRole('checkbox', { name: 'Give it a due date' })).toHaveCount(0);
+      await press(gmailAsked.getByText("Mail you label with a panel's name"), isMobile);
       await press(gmailAsked.getByRole('button', { name: 'Connect' }), isMobile);
       await press(page.getByRole('link', { name: 'michael@example.com', exact: true }), isMobile);
       const connected = page.getByRole('dialog', { name: 'Settings' });
-      await expect(connected.getByText('Due 3 days after', { exact: true })).toBeVisible();
+      await expect(connected.getByText('Connected.')).toBeVisible();
+      await expect(connected.getByText(/^Due \d+ days? after$/)).toHaveCount(0);
 
-      // The first check's Item arrived under the 3 days: a few days out, whatever zone the browser keeps.
+      // Given 3 days from Change…, the row says them at the click.
+      const stored = connected;
+      await chooseRowAction(page, 'michael@example.com', 'Change…', isMobile);
+      const giving = page.getByRole('dialog', { name: 'Change michael@example.com' });
+      await press(giving.getByRole('checkbox', { name: 'Give it a due date' }), isMobile);
+      await expect(giving.getByRole('spinbutton', { name: 'Days after it arrives' })).toHaveValue('3');
+      await press(giving.getByRole('button', { name: 'Save' }), isMobile);
+      await expect(giving).toHaveCount(0);
+      await expect(stored.getByText('Due 3 days after', { exact: true })).toBeVisible();
+
+      // The Item the next check brings in arrives under the 3 days: a few days out, whatever zone the browser keeps.
       await closeSettings(page, isMobile);
-      const arrived = itemRow(page, 'Quarterly figures for the board');
+      const fresh = uniqueTitle('Due date walk');
+      await labelInGmail(fresh);
+      await checkNow(page, 'gmail');
+      const arrived = itemRow(page, fresh);
       await expect(arrived.getByText(/^Due (tomorrow|in [234]d)$/)).toBeVisible();
 
       // Changing the days afterwards leaves the date that Item has, and the row says the new number at the click.
-      const stored = await openSettings(page, 'Connections', isMobile);
+      await openSettings(page, 'Connections', isMobile);
       await chooseRowAction(page, 'michael@example.com', 'Change…', isMobile);
       const changing = page.getByRole('dialog', { name: 'Change michael@example.com' });
       await expect(changing.getByRole('checkbox', { name: 'Give it a due date' })).toBeChecked();

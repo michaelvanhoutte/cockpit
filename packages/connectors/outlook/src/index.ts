@@ -42,6 +42,24 @@ export function createOutlookConnector(config: OutlookConnectorConfig): Connecto
           { value: 'category', label: 'Category Cockpit', listed: 'with category Cockpit' },
         ],
         note: "Importance and other categories don't bring mail in.",
+        // The two cards Connect draws (issue 2211): the flag first, and the category that names a Panel.
+        modes: {
+          mark: {
+            value: 'flag',
+            word: 'flag',
+            marked: 'flagged',
+            drawn: 'flag',
+            title: 'Mail you flag',
+            fits: 'If you use categories to sort your mail',
+          },
+          name: {
+            value: 'category',
+            word: 'category',
+            drawn: 'tag',
+            title: "Mail you categorise with a panel's name",
+            fits: 'If you use categories as to-do lists',
+          },
+        },
       },
       // A message's categories, the followed Cockpit one left out, are its
       // Item's names (issue 1146).
