@@ -728,9 +728,10 @@ describe('Triage', () => {
 
         fireEvent.keyDown(window, { key: 'i' });
 
-        // Asked with `hidden`: an open menu hides everything behind it from the
-        // accessibility tree, so the column is there and only unreachable.
-        expect(screen.getByRole('complementary', { name: 'Inbox', hidden: true })).toBeInTheDocument();
+        // Asked of the document rather than by name: an open menu hides everything behind it from the
+        // accessibility tree, and a hidden element has no accessible name, so the column is there and
+        // only unreachable. Whether the menu has hidden it yet depends on what else is drawing.
+        expect(document.querySelector('aside[aria-labelledby="the-inbox"]')).not.toBeNull();
       });
 
       it('toggles once for a key held down, not repeatedly', async () => {
