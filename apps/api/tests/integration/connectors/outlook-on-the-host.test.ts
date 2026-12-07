@@ -3,7 +3,7 @@ import { SELF, applyD1Migrations, env, runInDurableObject } from 'cloudflare:tes
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import { OUTLOOK_CALLS_PER_RUN } from '../../../src/connectors/registry.js';
-import { ACCOUNT_NAME, WORKSPACE_ID, asUser, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
+import { ACCOUNT_NAME, WORKSPACE_ID, asUser, seedRegister, signInAs, startFromEmpty, storeNamed, theFirstListingIsRecorded } from '../seed.js';
 import { issuerIsForgotten, issuerIsReachable, issuerWillIdentify, refreshes } from '../issuer.js';
 import { graphAdds, graphCalls, graphHolds, graphMessage } from '../graph.js';
 import { type MessageOptions } from '../../../../../packages/connectors/outlook/tests/graph-payloads.js';
@@ -95,6 +95,8 @@ async function signInThroughMicrosoft(): Promise<void> {
     { redirect: 'manual', headers: { cookie: `${session}; ${attempt}` } },
   );
   expect(back.headers.get('location')).toBe(`/w/${WORKSPACE_ID}?connections=connected`);
+  // These cases are about what a check does with the marks it finds: connecting itself brings none in (issue 2208).
+  await theFirstListingIsRecorded('flag');
 }
 
 async function outlookRow(): Promise<{ failingBecause: string | null; follows?: string } | undefined> {

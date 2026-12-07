@@ -30,7 +30,7 @@ describe('Capture', () => {
       world.pageSize = 2;
       for (const id of ['m-1', 'm-2', 'm-3', 'm-4', 'm-5']) world.arrives(id, { flag: 'flagged' });
       world.failures.push({ prefix: 'v1.0/me/messages', status: 500, after: 1 });
-      const host = signedInHost();
+      const host = signedInHost({ baselined: false });
 
       await expect(world.connector().sync(host)).resolves.toBeUndefined();
 
@@ -84,7 +84,7 @@ describe('Capture', () => {
       const world = new GraphWorld();
       world.arrives('m-1', { flag: 'flagged' });
       world.failures.push({ prefix: 'v1.0/me/messages', status });
-      const host = signedInHost();
+      const host = signedInHost({ baselined: false });
 
       await expect(world.connector().sync(host)).resolves.toBeUndefined();
 

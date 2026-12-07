@@ -39,6 +39,12 @@ import {
  * A run that reaches its call budget keeps what it emitted and answers that
  * there is more to do.
  *
+ * **Marks count from connecting** (issue 2208). A connection with no saved
+ * listing under its mark (new, or switched) has no baseline: its first complete
+ * listing is recorded as already seen and brings nothing in (`recordBaseline`).
+ * A listing cut short saves nothing, so the next run starts the baseline again;
+ * Outlook's last-modified time is not the signal, since reading a message bumps it.
+ *
  * **Following the flag brings in a conversation, not a message** ("Outlook
  * follows the flagged conversation as Gmail does", issue 1707): a flagged
  * message the run has not read, in a conversation no open Item follows, is
@@ -75,6 +81,13 @@ const DEFAULT_CHOICE: Mark = 'flag';
 export interface OutlookState {
   /** The choice this was kept under; a connection now following another starts over. */
   readonly choice: Mark;
+  /**
+   * Whether one complete listing has been recorded under `choice`. A state with
+   * none (a new connection, or one switched to another mark) brings nothing in
+   * until it is: the first complete listing is the baseline, recorded as already
+   * seen, so a mark made before connecting never arrives.
+   */
+  readonly baselined: boolean;
   readonly seen: string[];
   /**
    * The names last reported for each message in `seen`, so a set unchanged
@@ -121,7 +134,7 @@ export function sendsFromKept(addresses: Iterable<string>): string[] {
 /** The saved state, read - or a fresh one where there is none, it is unreadable, or it was kept under another choice. */
 export function stateIn(saved: unknown, choice: Mark): OutlookState {
   const held = (saved ?? {}) as Partial<OutlookState>;
-  if (held.choice !== choice || !Array.isArray(held.seen)) return { choice, seen: [], names: {}, due: {} };
+  if (held.choice !== choice || !Array.isArray(held.seen)) return { choice, baselined: false, seen: [], names: {}, due: {} };
   const names: Record<string, string[]> = {};
   if (held.names && typeof held.names === 'object') {
     for (const [id, set] of Object.entries(held.names)) {
@@ -135,6 +148,8 @@ export function stateIn(saved: unknown, choice: Mark): OutlookState {
   const ids = (list: unknown) => (Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string' && id.length > 0) : []);
   return {
     choice,
+    // A state kept before baselines were recorded already holds a listing.
+    baselined: true,
     seen: ids(held.seen),
     names,
     due,
@@ -175,6 +190,8 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
     }
     throw error;
   }
+
+  if (!state.baselined) return recordBaseline(host, mark, listing, now);
 
   const known = new Set(state.seen);
   const readBefore = new Set(state.read ?? []);
@@ -325,6 +342,7 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
   const read = byConversation ? listing.messageIds.filter((id) => readBefore.has(id) || done.has(id)) : [];
   await host.setState({
     choice: mark,
+    baselined: true,
     seen,
     names: Object.fromEntries(
       [...new Set([...seen, ...(byConversation ? read : [])].map(keyOf))].flatMap((key) => (reported[key] ? [[key, reported[key]]] : [])),
@@ -336,6 +354,39 @@ export async function syncMailbox(host: ConnectorHost, config: OutlookConnectorC
     ...(sendsFrom.size > 0 ? { sendsFrom: sendsFromKept(sendsFrom) } : {}),
   } satisfies OutlookState);
   return moreToDo ? { moreToDo: true } : undefined;
+}
+
+/**
+ * The first complete listing under a mark: everything on it is recorded as
+ * already seen, with the names and due days it carries, and nothing is brought
+ * in. The listing is still reported complete, so what an earlier mark brought in
+ * and has lost it is closed.
+ */
+async function recordBaseline(host: ConnectorHost, mark: Mark, listing: Listing, now: () => Date): Promise<undefined> {
+  const byConversation = mark === 'flag';
+  const keyOf = (messageId: string) => (byConversation ? conversationKey(listing.conversations[messageId]!) : messageId);
+  const names: Record<string, string[]> = {};
+  const due: Record<string, string> = {};
+  for (const messageId of listing.messageIds) {
+    const key = keyOf(messageId);
+    names[key] = [...new Set([...(names[key] ?? []), ...namesOf(listing.categories[messageId] ?? [], mark)])];
+    // The earliest day among the Item's flagged messages, '' for none: the baseline for a day reported later.
+    const day = listing.dueDays[messageId];
+    if (byConversation && (due[key] === undefined || (day && (due[key] === '' || day < due[key]!)))) due[key] = day ?? due[key] ?? '';
+  }
+  const sourceIds = [...new Set(listing.messageIds.map(keyOf))];
+  await host.reportCompleteListing({
+    choice: mark,
+    sourceIds,
+    ...(sourceIds.length === listing.messageIds.length ? {} : { count: listing.messageIds.length }),
+  });
+  await host.setState({
+    choice: mark,
+    baselined: true,
+    seen: byConversation ? [] : listing.messageIds,
+    names,
+    ...(byConversation ? { due, read: listing.messageIds, turnsSince: new Date(now().getTime() - OVERLAP_MS).toISOString() } : {}),
+  } satisfies OutlookState);
 }
 
 interface Listing {

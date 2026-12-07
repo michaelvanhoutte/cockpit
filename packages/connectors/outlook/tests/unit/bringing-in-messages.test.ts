@@ -255,9 +255,10 @@ describe('Capture', () => {
       const world = new GraphWorld();
       for (const id of ['m-1', 'm-2', 'm-3']) world.arrives(id, { flag: 'flagged' });
       const failing = new FailingHost({ failAt: 2 });
+      failing.state = { choice: 'flag', baselined: true, seen: [] };
 
       await expect(world.connector().sync(failing)).rejects.toThrow('the store is down');
-      expect(failing.state).toBeNull();
+      expect(failing.state).toEqual({ choice: 'flag', baselined: true, seen: [] });
       expect(failing.listings).toEqual([]);
       world.forget();
 
@@ -302,7 +303,7 @@ describe('Capture', () => {
   });
 
   describe('a changed choice starts the diff over under the new mark', () => {
-    it('lists under the new mark, reads every message carrying it and keeps the new choice', async () => {
+    it('lists under the new mark, reads nothing already carrying it and keeps the new choice', async () => {
       const world = new GraphWorld();
       world.arrives('m-1', { flag: 'flagged', categories: ['Cockpit'] });
       world.arrives('m-2', { categories: ['Cockpit'] });
@@ -314,10 +315,10 @@ describe('Capture', () => {
       second.choice = 'category';
       await world.connector().sync(second);
 
-      expect(world.readsInFull().sort()).toEqual(['m-1', 'm-2']);
+      expect(world.readsInFull()).toEqual([]);
       expect(second.listings).toEqual([{ choice: 'category', sourceIds: expect.arrayContaining(['m-1', 'm-2']) }]);
-      expect(second.state).toMatchObject({ choice: 'category' });
-      expect(second.filed.get('m-2')?.choice).toBe('category');
+      expect(second.state).toMatchObject({ choice: 'category', baselined: true });
+      expect(second.filed.has('m-2')).toBe(false);
     });
 
     it('carries on from the kept listing under the same choice', async () => {
