@@ -589,17 +589,12 @@ afterEach(() => {
 });
 
 describe('Panels', () => {
-  describe('a dashboard with nothing on it says what a dashboard is for', () => {
-    it('says it, and offers no control of its own', async () => {
+  describe('a dashboard with nothing on it says the next step (issue 2239), the drawing of it being EmptyDashboard.test.tsx’s', () => {
+    it('says it has no Panels and offers + Add a Panel', async () => {
       showBoard({ panels: [] });
 
-      // Matched on the opening clause, so rewording the rest of the sentence
-      // does not break the walk that only cares that the empty state is there.
-      expect(screen.getByText(/A dashboard holds the panels you want in view/)).toBeVisible();
-      // The way to add one is in the dashboard's own bar (DashboardBar), which
-      // is the one strip on screen that is about this dashboard. A second
-      // control here would be a second thing to keep in step.
-      expect(screen.queryByRole('button', { name: /Add a panel/ })).toBeNull();
+      expect(await screen.findByText('This Dashboard has no Panels yet')).toBeVisible();
+      expect(screen.getByRole('button', { name: '+ Add a Panel' })).toBeVisible();
     });
   });
 
@@ -2504,10 +2499,10 @@ function aSortedPanel(id: string, name: string, sort: PanelSort): Panel {
 
 describe('Onboarding', () => {
   /**
-   * An empty panel says it is empty and nothing about how an item gets there,
+   * An empty panel says what a Panel holds and how to fill it (issue 2239),
    * whatever has or has not been filed in the workspace.
    */
-  describe('an empty panel says only that nothing is filed on it', () => {
+  describe('an empty panel says what it holds and how to fill it', () => {
     const bart = anItem('11111111-1111-7111-8111-000000000001', 'Reply to Bart');
     it.each([
       { situation: 'nothing has been filed anywhere in the workspace', items: [], filings: [] },
@@ -2520,8 +2515,7 @@ describe('Onboarding', () => {
       showBoard({ items, filings });
 
       const reading = await screen.findByRole('region', { name: 'To read' });
-      expect(within(reading).getByText('Nothing filed here yet.', { exact: true })).toBeVisible();
-      expect(within(reading).queryByText(/Drag an item onto it/)).toBeNull();
+      expect(within(reading).getByText(NOTHING_FILED_HERE)).toBeVisible();
     });
   });
 
@@ -3949,7 +3943,7 @@ describe('Dashboards', () => {
       filterTheDashboard({ text: 'vat' });
       showBoard({ panels: [] });
 
-      expect(await screen.findByText(/This one has none yet/)).toBeVisible();
+      expect(await screen.findByText('This Dashboard has no Panels yet')).toBeVisible();
       expect(screen.queryByText(/hidden/)).toBeNull();
       expect(screen.queryByText('No panel has an item matching the filter.')).toBeNull();
     });
