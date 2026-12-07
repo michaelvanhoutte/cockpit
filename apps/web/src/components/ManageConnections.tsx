@@ -5,6 +5,7 @@ import { uuidv7, type SourceAccount } from '@cockpit/shared';
 import { snapshotQuery, useCheckConnectionNow, whyNotDone } from '../api/queries';
 import { useChangeConnection, useSourceAccounts } from '../api/sourceAccounts';
 import { connectPath, fetchRegisteredConnectors, leaveFor } from '../connectTrip';
+import { forgetTourTrip } from '../tour/theStart';
 import { checkWaitingNote, type CheckAsked } from '../connectionHistory';
 import type { ConnectOutcome, RefusedBecause } from '../connections';
 import { dateTimeLabel } from '../dateFormat';
@@ -398,6 +399,8 @@ export default function ManageConnections({
    * rather than a popup nothing else in this app uses.
    */
   const connectRegistered = (connectorId: string, answer?: ConnectAnswer) => {
+    // A trip the first run on a phone started and never came back from is not this one: this return opens Settings.
+    forgetTourTrip(sessionStorage);
     leaveFor(connectPath(workspaceId, connectorId, answer));
   };
   /** What a connected row's connector asks, where it asks anything - and so whether the row offers *Change…*. */

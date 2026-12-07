@@ -59,6 +59,9 @@ export interface TourTrip {
   at: number;
 }
 
+/** How a trip ended, as the page that came back from it tells the first run: the connector's code for a refusal, where it gave one. */
+export type TourBack = TourTrip & { outcome: 'connected' | 'refused'; because?: { connectorId: string; code: string } };
+
 const tripKey = 'cockpit-tour-trip';
 /** A trip not come back from within this long is forgotten: a later connect from Settings is not the first run's. */
 const TRIP_MAX_AGE_MS = 30 * 60_000;
@@ -68,6 +71,18 @@ export function startTourTrip(session: Memory, trip: TourTrip): void {
     session.setItem(tripKey, JSON.stringify(trip));
   } catch {
     // Not kept: the trip returns to Settings, which is where it came from before the first run took it over.
+  }
+}
+
+/**
+ * Drops a trip that was started and never come back from (Back on the sign-in page): called when Settings starts a connect of
+ * its own and when the first run moves on or ends, so that connect's return opens Settings.
+ */
+export function forgetTourTrip(session: Memory): void {
+  try {
+    session.removeItem(tripKey);
+  } catch {
+    // Nothing kept, nothing to forget.
   }
 }
 

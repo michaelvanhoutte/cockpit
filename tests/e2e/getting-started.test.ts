@@ -212,18 +212,8 @@ test.describe('Onboarding', () => {
         }, { message: 'the card is above the box and its button' })
         .toBe(true);
 
-      // A finger held on Capture: the card does not move or change while it is down, and the lift captures the note. A tap
-      // with no gap between down and up would hide a card that changed meanwhile.
-      const before = await card('Write down one thing').boundingBox();
-      const button = (await capture.boundingBox())!;
-      const finger = { x: button.x + button.width / 2, y: button.y + button.height / 2 };
-      const touch = await page.context().newCDPSession(page);
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
-      await page.waitForTimeout(600);
-      expect(await card('Write down one thing').boundingBox()).toEqual(before);
-      await expect(card('Write down one thing')).not.toContainText('This is where anything in your head goes');
-      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.textContent, finger)).toBe('Capture');
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // That the press captures on a short screen, where the card used to come back over the button, is the walk below's.
+      await press(capture, isMobile);
 
       // Twenty seconds with no reading, then the slow wording.
       await expect(card('It makes sense of it')).toBeVisible({ timeout: 40_000 });
@@ -258,6 +248,48 @@ test.describe('Onboarding', () => {
       await dashboardBar(page).waitFor({ state: 'visible' });
       await expect(page.getByRole('button', { name: 'Tours' })).toBeVisible();
       await expect(card('Welcome to Cockpit')).toHaveCount(0);
+    });
+
+    // A screen 640 high is where it showed: the whole card at the foot reaches up over Capture's button there. Pressing the
+    // button takes the keyboard from the box, and a card that came back whole on that would be under the finger before it
+    // lifts, so nothing was captured and the text stayed.
+    test('captures the note on a short screen, where the whole card would sit over Capture’s button', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'the first run on a phone is the phone project’s');
+      await page.setViewportSize({ width: 360, height: 640 });
+      const { name, address } = somebodyNew('Shorty');
+      await signInWith(page, address, isMobile, name);
+      const card = (title: string) => page.getByRole('region', { name: title });
+      await press(page.getByRole('button', { name: 'Show me →' }), isMobile);
+      await press(card('Bring your mail in').getByRole('button', { name: 'Not now' }), isMobile);
+      await expect(card('Write down one thing')).toBeVisible();
+
+      await captureBox(page).tap();
+      await captureBox(page).fill('dinner w steven fri, confirm, urgent');
+      const capture = page.locator('form').filter({ has: captureBox(page) }).getByRole('button', { name: 'Capture', exact: true });
+      const clearOfTheForm = async () => {
+        const [above, box, button] = [(await card('Write down one thing').boundingBox())!, (await captureBox(page).boundingBox())!, (await capture.boundingBox())!];
+        return above.y + above.height <= box.y && above.y + above.height <= button.y;
+      };
+      await expect.poll(clearOfTheForm, { message: 'the card is above the box and its button' }).toBe(true);
+
+      // Down, a moment, up: a press with no gap between them would land before a card that moved on the down had been drawn.
+      const button = (await capture.boundingBox())!;
+      await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(300);
+      expect(await clearOfTheForm(), 'the card is still above the box and its button with the finger down').toBe(true);
+      await page.mouse.up();
+
+      // Captured: the first run moves on to the Inbox, with its card clear of the row it points at.
+      await expect(card('Cockpit is reading it')).toBeVisible();
+      const row = page.locator('li[data-item-row]').filter({ hasText: 'dinner w steven' });
+      await expect(row).toBeVisible();
+      await expect
+        .poll(async () => {
+          const [over, under] = [(await card('Cockpit is reading it').boundingBox())!, (await row.boundingBox())!];
+          return over.y >= under.y + under.height || over.y + over.height <= under.y;
+        }, { message: 'the card is clear of the row' })
+        .toBe(true);
     });
   });
 });

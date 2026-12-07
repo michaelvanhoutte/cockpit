@@ -19,6 +19,7 @@ export function PhoneMailCard({
   workspaceId,
   guest,
   notConnected,
+  refused,
   onConnecting,
   onCarryOn,
 }: {
@@ -27,6 +28,8 @@ export function PhoneMailCard({
   guest: boolean;
   /** The trip out came back without connecting. */
   notConnected: boolean;
+  /** Which connector refused it and its code for why, where it gave one: said in the connector's own sentence, as Settings says it. */
+  refused: { connectorId: string; code: string } | null;
   /** Told as a trip starts, so a failure said before is not said again over a new try. */
   onConnecting: () => void;
   /** Moves on: with the connection the account already had where it had one (and what it follows), else with none. */
@@ -37,6 +40,11 @@ export function PhoneMailCard({
   const held = (accounts.data?.sourceAccounts ?? []).filter((account) => MAIL.includes(account.connectorId));
   const heldIds = new Set(held.map((account) => account.connectorId));
   const names = [...heldIds].map(mailboxName);
+  // Neither list read: nothing can be connected from here now, and Not now is the way on.
+  const unread = registry.isError || accounts.isError;
+  // Only the connectors this environment has: one it lacks would have a button that goes nowhere.
+  const offered = MAIL.filter((id) => !heldIds.has(id) && (!registry.data || registry.data.connectors.some((one) => one.id === id)));
+  const whyRefused = refused ? registry.data?.connectors.find((one) => one.id === refused.connectorId)?.refusals?.[refused.code] : undefined;
 
   const connect = (connectorId: string) => {
     const connector = registry.data?.connectors.find((one) => one.id === connectorId);
@@ -62,7 +70,7 @@ export function PhoneMailCard({
     <>
       {notConnected && (
         <p role="alert" className="mb-3 text-sm text-over-ink">
-          That did not connect. Nothing was stored. Try again, or skip it for now.
+          {whyRefused ?? 'That did not connect. Nothing was stored. Try again, or skip it for now.'}
         </p>
       )}
       {names.length > 0 && (
@@ -70,17 +78,24 @@ export function PhoneMailCard({
           {names.join(' and ')} {names.length === 1 ? 'is' : 'are'} already connected.
         </p>
       )}
-      {MAIL.filter((id) => !heldIds.has(id)).map((id) => (
-        <button
-          key={id}
-          type="button"
-          disabled={!registry.data}
-          className={`${button} mb-2 bg-accent text-white disabled:opacity-50`}
-          onClick={() => connect(id)}
-        >
-          Connect {mailboxName(id)}
-        </button>
-      ))}
+      {unread && (
+        <p role="alert" className="mb-3 text-sm text-over-ink">
+          Mail cannot be connected right now. Skip it for now and connect it later from Settings.
+        </p>
+      )}
+      {!unread &&
+        offered.map((id) => (
+          <button
+            key={id}
+            type="button"
+            // Until the connections are read too: one already connected is said, not offered again.
+            disabled={!registry.data || !accounts.data}
+            className={`${button} mb-2 bg-accent text-white disabled:opacity-50`}
+            onClick={() => connect(id)}
+          >
+            Connect {mailboxName(id)}
+          </button>
+        ))}
       {held.length > 0 ? (
         <button type="button" className={`${button} mb-0 bg-accent text-white`} onClick={() => onCarryOn(held[0]!.connectorId, held[0]!.follows ?? null)}>
           Next →

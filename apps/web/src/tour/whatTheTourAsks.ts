@@ -69,6 +69,8 @@ export interface Ctx {
   mailMark: string | null;
   /** The first run's own trip to a mail sign-in came back without connecting. */
   mailNotConnected: boolean;
+  /** Which connector refused that trip and its code for why, where it gave one: the card says the connector's own sentence for it. */
+  mailRefused: { connectorId: string; code: string } | null;
   skipMail: boolean;
   noMail: boolean;
 }
@@ -90,6 +92,7 @@ export const freshCtx = (now: number): Ctx => ({
   mailConnector: null,
   mailMark: null,
   mailNotConnected: false,
+  mailRefused: null,
   skipMail: false,
   noMail: false,
 });

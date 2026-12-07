@@ -29,8 +29,7 @@ import {
   type Screen,
 } from './whatTheTourAsks';
 import { CORE_GUIDE } from '@cockpit/shared';
-import type { ConnectOutcome } from '../connections';
-import type { TourTrip } from './theStart';
+import { forgetTourTrip, type TourBack } from './theStart';
 
 /**
  * The first run on a phone ("Getting started on a phone: mail cannot be connected
@@ -77,7 +76,7 @@ export function PhoneTourWindow({
   /** The shared guest account, whose tours are remembered in this browser and never settled on the server. */
   guest: boolean;
   /** How this tour's own trip out to a mail sign-in ended, where the browser has just come back from it. */
-  back: (TourTrip & { outcome: ConnectOutcome }) | null;
+  back: TourBack | null;
   /** Told once `back` is read, so a window opened over again does not read it twice. */
   onBackTaken: () => void;
   /** Offered again from ?: starts at Welcome whatever the account has settled. */
@@ -123,7 +122,11 @@ export function PhoneTourWindow({
       ctx.current.mailConnector = back.connectorId;
       ctx.current.mailMark = back.choice;
       ctx.current.mailNotConnected = false;
-    } else ctx.current.mailNotConnected = true;
+      ctx.current.mailRefused = null;
+    } else {
+      ctx.current.mailNotConnected = true;
+      ctx.current.mailRefused = back.because ?? null;
+    }
     onBackTaken();
     // Only when a trip comes back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -282,6 +285,7 @@ export function PhoneTourWindow({
     setRunning(false);
     setStep('welcome');
     forgetPosition(sessionStorage, account);
+    forgetTourTrip(sessionStorage);
     onEnd();
   };
   const go = (to: PhoneStepName) => setStep(to);
@@ -383,8 +387,16 @@ export function PhoneTourWindow({
               workspaceId={workspaceId}
               guest={guest}
               notConnected={ctx.current.mailNotConnected}
-              onConnecting={() => (ctx.current.mailNotConnected = false)}
+              refused={ctx.current.mailRefused}
+              onConnecting={() => {
+                ctx.current.mailNotConnected = false;
+                ctx.current.mailRefused = null;
+                // Saved now, since the page leaves before it is drawn again: a try given up with Back is not told the old refusal.
+                savePosition(sessionStorage, account, workspaceId, { step, replayed: replayed.current, ctx: ctx.current });
+              }}
               onCarryOn={(connectorId, follows) => {
+                // A trip given up with Back is over: a connect Settings starts later comes back to Settings.
+                forgetTourTrip(sessionStorage);
                 // Found connected, and said Next to: the next card speaks of that connection.
                 if (connectorId) {
                   ctx.current.mailConnector = connectorId;

@@ -43,6 +43,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: ({ select }: { select: (state: unknown) => unknown }) => select({ location: { pathname: held.path } }),
 }));
 
+const MAIL_CONNECTORS = held.connectors;
 const ACCOUNT = 'user-1';
 const SETTLED: SettledGuide = { name: 'core', how: 'finished', settledAt: '2026-12-01T09:00:00.000Z' };
 
@@ -107,6 +108,7 @@ function leftAt(step: string, ctx: Record<string, unknown> = {}, replayed = fals
         mailConnector: null,
         mailMark: null,
         mailNotConnected: false,
+        mailRefused: null,
         skipMail: false,
         noMail: false,
         ...ctx,
@@ -134,6 +136,7 @@ beforeAll(async () => {
 beforeEach(() => {
   held.navigate = vi.fn();
   held.leaveFor = vi.fn();
+  held.connectors = MAIL_CONNECTORS;
   held.accounts = [];
   held.path = '/w/ws';
   held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
@@ -568,6 +571,38 @@ describe('Onboarding', () => {
       expect(within(card).getByRole('button', { name: 'Connect Gmail' })).toBeVisible();
       expect(within(card).getByRole('button', { name: 'Connect Outlook' })).toBeVisible();
       expect(within(card).getByRole('button', { name: 'Not now' })).toBeVisible();
+    });
+
+    it('says why in the connector’s own sentence where the refusal came with a code, as Settings does', async () => {
+      held.connectors = [...MAIL_CONNECTORS.slice(0, 1), { ...(MAIL_CONNECTORS[1] as object), refusals: { 'personal-account': 'Use a work or school account.' } }];
+      leftAt('mail');
+      phoneTour({ back: { connectorId: 'outlook', choice: 'flag', at: 0, outcome: 'refused', because: { connectorId: 'outlook', code: 'personal-account' } } });
+
+      const card = screen.getByRole('region', { name: 'Bring your mail in' });
+      await waitFor(() => expect(within(card).getByRole('alert')).toHaveTextContent('Use a work or school account.'));
+      expect(within(card).getByRole('alert')).not.toHaveTextContent('That did not connect.');
+    });
+
+    it('offers only the mailboxes this environment can connect', async () => {
+      held.connectors = MAIL_CONNECTORS.slice(0, 1);
+      leftAt('mail');
+      phoneTour();
+
+      const card = screen.getByRole('region', { name: 'Bring your mail in' });
+      await waitFor(() => expect(within(card).getByRole('button', { name: 'Connect Gmail' })).toBeEnabled());
+      expect(within(card).queryByRole('button', { name: 'Connect Outlook' })).toBeNull();
+      expect(within(card).getByRole('button', { name: 'Not now' })).toBeVisible();
+    });
+
+    it('Not now drops a trip started and given up, so a later Connect in Settings is not taken for the first run’s', async () => {
+      const user = userEvent.setup();
+      sessionStorage.setItem('cockpit-tour-trip', JSON.stringify({ connectorId: 'gmail', choice: 'star', at: Date.now() }));
+      leftAt('mail');
+      phoneTour();
+
+      await user.click(screen.getByRole('button', { name: 'Not now' }));
+
+      expect(sessionStorage.getItem('cockpit-tour-trip')).toBeNull();
     });
 
     it('offers the guest no Connect, since it connects nothing, and Not now', async () => {

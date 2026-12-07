@@ -3,7 +3,6 @@ import { ACCOUNT_WIDE, CORE_GUIDE, uuidv7 } from '@cockpit/shared';
 import { useSnapshot } from '../api/useSnapshot';
 import { useSendCommand } from '../api/queries';
 import { useStanding } from '../offline';
-import type { ConnectOutcome } from '../connections';
 import {
   clearPendingSettle,
   guestRemembers,
@@ -11,7 +10,7 @@ import {
   pendingSettle,
   startsByItself,
   whatTheMarkerAsks,
-  type TourTrip,
+  type TourBack,
 } from './theStart';
 
 /**
@@ -65,7 +64,7 @@ export function Tour({
   askedFor?: number;
   openConnections: () => void;
   /** How the first run's own trip out to a mail sign-in ended, where the browser has just come back from it (`PhoneTourWindow.tsx`). */
-  back?: (TourTrip & { outcome: ConnectOutcome }) | null;
+  back?: TourBack | null;
   onBackTaken?: () => void;
 }) {
   const { data } = useSnapshot(workspaceId);
