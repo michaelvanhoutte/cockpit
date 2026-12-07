@@ -5,7 +5,11 @@ import {
   MAIL_WAIT_MS,
   READ_WAIT_MS,
   freshCtx,
+  clearPendingSettle,
   guestRemember,
+  keepPendingSettle,
+  pendingSettle,
+  whatTheMarkerAsks,
   guestRemembers,
   notice,
   savePosition,
@@ -89,6 +93,40 @@ describe('Onboarding', () => {
       { situation: 'the guest, finished in this browser', input: { guides: [], guest: true, rememberedHere: true }, expected: false },
     ])('$situation: starts is $expected', ({ input, expected }) => {
       expect(startsByItself(input)).toBe(expected);
+    });
+
+    it('starts nothing where this device holds a finish the server has not been told of', () => {
+      expect(startsByItself({ guides: [], guest: false, rememberedHere: false, settlePending: true })).toBe(false);
+      expect(startsByItself({ guides: [], guest: false, rememberedHere: false, settlePending: false })).toBe(true);
+    });
+
+    it('keeps a finish or skip on the device by account, and reads nothing it did not write', () => {
+      const local = aMemory();
+      expect(pendingSettle(local, 'acct')).toBeNull();
+      keepPendingSettle(local, 'acct', { how: 'skipped', at: 'T' });
+      expect(pendingSettle(local, 'acct')).toEqual({ how: 'skipped', at: 'T' });
+      expect(pendingSettle(local, 'someone else')).toBeNull();
+      local.setItem('cockpit-tour-settle:acct', '{"how":"existing","at":"T"}');
+      expect(pendingSettle(local, 'acct')).toBeNull();
+      keepPendingSettle(local, 'acct', { how: 'finished', at: 'T' });
+      clearPendingSettle(local, 'acct');
+      expect(pendingSettle(local, 'acct')).toBeNull();
+    });
+
+    it.each([
+      { situation: 'no marker', guides: [], pending: null, offline: false, expected: null },
+      { situation: 'a copy that says nothing of guides', guides: undefined, pending: { how: 'finished', at: 'T' }, offline: false, expected: null },
+      { situation: 'a marker and no core row, online', guides: [], pending: { how: 'finished', at: 'T' }, offline: false, expected: 'send' },
+      { situation: 'a marker and no core row, offline', guides: [], pending: { how: 'finished', at: 'T' }, offline: true, expected: null },
+      {
+        situation: 'a marker and a core row',
+        guides: [{ name: 'core', how: 'finished', settledAt: 'x' }],
+        pending: { how: 'finished', at: 'T' },
+        offline: false,
+        expected: 'clear',
+      },
+    ] as const)('what the marker asks with $situation is $expected', ({ guides, pending, offline, expected }) => {
+      expect(whatTheMarkerAsks({ guides: guides as never, pending: pending as never, offline })).toBe(expected);
     });
 
     it('remembers a guest tour in the browser and nothing else', () => {

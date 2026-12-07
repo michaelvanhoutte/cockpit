@@ -6,12 +6,15 @@ import { forgetWhatJustHappened } from '../undo';
 import {
   CORE,
   STEP_NAMES,
+  clearPendingSettle,
   closesAtWelcome,
   forgetPosition,
   freshCtx,
   guestRemember,
   guestRemembers,
+  keepPendingSettle,
   notice,
+  pendingSettle,
   savePosition,
   savedPosition,
   startsByItself,
@@ -22,7 +25,9 @@ import {
   type Look,
   type Screen,
   type StepName,
+  whatTheMarkerAsks,
 } from './whatTheTourAsks';
+import { useStanding } from '../offline';
 
 /**
  * The core tour on a computer ("Getting started: a new account on a computer is
@@ -154,10 +159,44 @@ export function Tour({
   const guides = data?.guides;
   useEffect(() => {
     if (running || ended.current || !data) return;
-    if (startsByItself({ guides, guest, rememberedHere: guestRemembers(localStorage) })) begin(false);
+    if (startsByItself({
+        guides,
+        guest,
+        rememberedHere: guestRemembers(localStorage),
+        settlePending: pendingSettle(localStorage, account) !== null,
+      })) begin(false);
     // begin only writes this component's own state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, data !== undefined, guides, guest]);
+
+  // A finish or skip the server has not been told of (it was made offline, or the send was lost) is sent once the app is
+  // online and the copy holds no core row, and the marker goes once the copy has one. One attempt per mount and per
+  // change of standing, never per render: a refused send is drawn back, which changes the copy again. A signed-in account only; the
+  // guest settles nothing on the server.
+  const offline = useStanding();
+  const isOff = offline.found || offline.chosen;
+  const attempted = useRef(false);
+  // The copy shows the core row the moment a settle is sent, which says nothing yet of the server having it: after a send
+  // from this mount, only its answer takes the marker away.
+  const sendSettle = (how: 'finished' | 'skipped', issuedAt = new Date().toISOString()) => {
+    attempted.current = true;
+    send({ name: 'settle_guide', payload: { commandId: uuidv7(), issuedAt, workspaceId: ACCOUNT_WIDE, name: CORE_GUIDE, how } })
+      .then(() => clearPendingSettle(localStorage, account))
+      .catch(() => {});
+  };
+  useEffect(() => {
+    attempted.current = false;
+  }, [isOff]);
+  useEffect(() => {
+    if (guest) return;
+    const pending = pendingSettle(localStorage, account);
+    const asks = whatTheMarkerAsks({ guides, pending, offline: isOff });
+    if (asks === 'clear') {
+      if (!attempted.current) clearPendingSettle(localStorage, account);
+    } else if (asks === 'send' && pending && !attempted.current) sendSettle(pending.how, pending.at);
+    // send is the hook's stable callback; what moves this is the copy and the standing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guides, isOff, guest, account]);
 
   // Another tab settled it while this one was still at Welcome: nothing to walk.
   useEffect(() => {
@@ -242,7 +281,9 @@ export function Tour({
     const quietly = (sent: Promise<unknown>) => void sent.catch(() => {});
     if (guest) guestRemember(localStorage, how);
     else if (!data?.guides?.some((guide) => guide.name === CORE_GUIDE)) {
-      quietly(send({ name: 'settle_guide', payload: { ...stamp(), workspaceId: ACCOUNT_WIDE, ...sends.settle } }));
+      // Kept on the device before it is sent, for a send that fails offline (see the effect above).
+      keepPendingSettle(localStorage, account, { how, at: stamp().issuedAt });
+      sendSettle(sends.settle.how);
     }
     for (const itemId of sends.dismiss) {
       quietly(send({ name: 'set_dismissed', payload: { ...stamp(), workspaceId, itemId, dismissed: true } }));

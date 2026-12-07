@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SettledGuide, WorkspaceSnapshot } from '@cockpit/shared';
 import { Tour } from '../../../src/tour/Tour';
+import { stand } from '../../../src/offline';
 
 /**
  * F1: when the core tour is drawn, what finishing or skipping it sends, and what two tabs do
@@ -89,6 +90,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stand({ found: false });
   vi.useRealTimers();
 });
 
@@ -272,6 +274,95 @@ describe('Onboarding', () => {
       act(() => view.readBack([SETTLED]));
 
       expect(screen.getByRole('region', { name: 'Capture a note' })).toBeVisible();
+    });
+  });
+
+  describe('a finish or skip the server was not told of is kept on the device and sent once it can be', () => {
+    const marker = () => localStorage.getItem(`cockpit-tour-settle:${ACCOUNT}`);
+    const keep = (how: string) => localStorage.setItem(`cockpit-tour-settle:${ACCOUNT}`, JSON.stringify({ how, at: '2026-12-07T09:00:00.000Z' }));
+    const settles = () => sent().filter((change) => change.name === 'settle_guide');
+
+    it('starts nothing on the next open when the finish could not be sent', async () => {
+      const user = userEvent.setup();
+      held.send = vi.fn(() => Promise.reject(new Error('offline')));
+      leftAt('end');
+      const first = open([]);
+      await user.click(screen.getByRole('button', { name: 'Let’s go' }));
+      first.unmount();
+      expect(marker()).not.toBeNull();
+
+      open([]);
+
+      expect(tour()).toBeNull();
+    });
+
+    it('sends one settle with the kept finish or skip when reopened online with no core row', () => {
+      keep('skipped');
+      const view = open([]);
+      act(() => view.readBack([]));
+
+      expect(settles().map((change) => change.payload)).toHaveLength(1);
+      expect(settles()[0]!.payload).toMatchObject({ name: 'core', how: 'skipped', workspaceId: 'account' });
+      expect(tour()).toBeNull();
+    });
+
+    it('sends nothing while offline, and sends once the app is back', () => {
+      keep('finished');
+      stand({ found: true });
+      open([]);
+      expect(settles()).toEqual([]);
+
+      act(() => stand({ found: false }));
+
+      expect(settles()).toHaveLength(1);
+    });
+
+    it('sends the finish made offline once the app is back, in the same mount', async () => {
+      const user = userEvent.setup();
+      held.send = vi.fn(() => Promise.reject(new Error('offline')));
+      stand({ found: true });
+      leftAt('end');
+      open([]);
+      await user.click(screen.getByRole('button', { name: 'Let’s go' }));
+      expect(settles()).toHaveLength(1);
+      held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
+
+      act(() => stand({ found: false }));
+
+      expect(settles()).toHaveLength(1);
+      expect(settles()[0]!.payload).toMatchObject({ how: 'finished' });
+    });
+
+    it('takes the marker away when a copy carries the core row, and sends nothing', () => {
+      keep('finished');
+
+      open([SETTLED]);
+
+      expect(marker()).toBeNull();
+      expect(settles()).toEqual([]);
+    });
+
+    it('keeps the marker until the server has answered the settle', async () => {
+      let answer!: (value: unknown) => void;
+      held.send = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+      keep('finished');
+      const view = open([]);
+      act(() => view.readBack([SETTLED]));
+      expect(marker()).not.toBeNull();
+
+      await act(async () => answer({ ok: true }));
+
+      expect(marker()).toBeNull();
+    });
+
+    it('leaves the guest as it was: nothing sent, nothing kept but the browser memory', async () => {
+      const user = userEvent.setup();
+      leftAt('end');
+      open([], { guest: true });
+      await user.click(screen.getByRole('button', { name: 'Let’s go' }));
+
+      expect(settles()).toEqual([]);
+      expect(marker()).toBeNull();
     });
   });
 });

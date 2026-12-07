@@ -367,9 +367,11 @@ export function startsByItself(input: {
   guides: SettledGuide[] | undefined;
   guest: boolean;
   rememberedHere: boolean;
+  /** This device holds a finish or skip the server has not been told of (`pendingSettle`): settled, as far as this device goes. */
+  settlePending?: boolean;
 }): boolean {
   if (input.guest) return !input.rememberedHere;
-  if (!input.guides) return false;
+  if (!input.guides || input.settlePending) return false;
   return !input.guides.some((guide) => guide.name === CORE_GUIDE);
 }
 
@@ -469,4 +471,58 @@ export function guestRemember(local: Memory, how: GuideHow): void {
   } catch {
     // Not kept: the tour is offered again in this browser, which costs a tour.
   }
+}
+
+/**
+ * What a signed-in account's finish or skip leaves on this device until the server has it, so a tour ended offline (changes
+ * are refused there, and no write queue outlives the tab) does not come back on the next open. Kept before the settle is
+ * sent; cleared once a snapshot carries the core row. The practice-note dismissals are not kept: one that failed offline is
+ * not retried.
+ */
+export interface PendingSettle {
+  how: Extract<GuideHow, 'finished' | 'skipped'>;
+  at: string;
+}
+
+const settleKey = (account: string) => `cockpit-tour-settle:${account}`;
+
+export function pendingSettle(local: Memory, account: string): PendingSettle | null {
+  try {
+    const raw = local.getItem(settleKey(account));
+    if (!raw) return null;
+    const kept = JSON.parse(raw) as Partial<PendingSettle>;
+    return (kept.how === 'finished' || kept.how === 'skipped') && typeof kept.at === 'string' ? { how: kept.how, at: kept.at } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function keepPendingSettle(local: Memory, account: string, pending: PendingSettle): void {
+  try {
+    local.setItem(settleKey(account), JSON.stringify(pending));
+  } catch {
+    // Not kept: an offline finish brings the tour back once, which costs a tour.
+  }
+}
+
+export function clearPendingSettle(local: Memory, account: string): void {
+  try {
+    local.removeItem(settleKey(account));
+  } catch {
+    // Nothing kept, nothing to clear.
+  }
+}
+
+/**
+ * What a copy of the account asks of the held marker: `clear` where it carries the core row, `send` the marker's `how`
+ * where it says nothing of core and the app is online, else nothing.
+ */
+export function whatTheMarkerAsks(input: {
+  guides: SettledGuide[] | undefined;
+  pending: PendingSettle | null;
+  offline: boolean;
+}): 'clear' | 'send' | null {
+  if (!input.guides || !input.pending) return null;
+  if (input.guides.some((guide) => guide.name === CORE_GUIDE)) return 'clear';
+  return input.offline ? null : 'send';
 }
