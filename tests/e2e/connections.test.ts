@@ -307,23 +307,47 @@ test.describe('Connector management', () => {
       await expect(backFromMicrosoft.getByText('Files by category', { exact: true })).toBeVisible();
       await expect(backFromMicrosoft.getByText('Alias cockpit@conselit.be', { exact: true })).toBeVisible();
 
-      // The check connecting queued brings the messages flagged in the stack's
-      // stand-in Graph mailbox in as Tasks from Outlook, openable there; Done
-      // on one completes its flag in that mailbox.
+      // A flag counts from connecting ("Connecting mail: Outlook's flag and
+      // category count from connecting", issue 2208): the first check records
+      // what the stand-in Graph mailbox already holds flagged as seen, and none
+      // of it arrives. A message flagged after it arrives as a Task from
+      // Outlook, openable there; Done on one completes its flag in that mailbox.
+      await expect(backFromMicrosoft.getByText(/^Checked /)).toBeVisible();
       await closeSettings(page, isMobile);
+      const flagged = async (subject: string) =>
+        (
+          (await (
+            await fetch(`${issuer}/graph-stub/flag?${new URLSearchParams({ email: 'michael@example.com', subject })}`, { method: 'POST' })
+          ).json()) as { id: string }
+        ).id;
+      await flagged('Supplier contract to review');
+      const venue = await flagged('Venue booking for the offsite');
+      const workspaceId = new URL(page.url()).pathname.split('/')[2]!;
+      await expect
+        .poll(async () => {
+          const listed = (await (await page.request.get(`/v1/workspaces/${workspaceId}/connections`)).json()) as {
+            sourceAccounts: { id: string; connectorId: string }[];
+          };
+          const outlook = listed.sourceAccounts.find((one) => one.connectorId === 'outlook')!;
+          await page.request.post(`/v1/workspaces/${workspaceId}/connections/${outlook.id}/check-now`);
+          return await page.getByText('Supplier contract to review').count();
+        })
+        .toBe(1);
       await expect(page.getByText('Supplier contract to review')).toBeVisible();
+      // What was flagged before connecting never arrived.
+      await expect(page.getByText('Offsite dates for November')).toHaveCount(0);
       // Each flagged message is the Item of its conversation (issue 1707), so the row says who wrote last.
-      await expect(page.getByText(/Outlook · Anna wrote/)).toBeVisible();
+      await expect(page.getByText(/Outlook · Anna wrote/).first()).toBeVisible();
       await expect(page.getByRole('link', { name: 'Open the latest email in Outlook' }).first()).toBeVisible();
 
-      const offsite = itemRow(page, 'Offsite dates for November');
+      const offsite = itemRow(page, 'Venue booking for the offsite');
       await press(offsite.getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
       await press(page.getByRole('menuitemradio', { name: 'Done' }), isMobile);
       await expect(offsite).toHaveCount(0);
       await expect
         .poll(async () => {
-          const held = await fetch(`${issuer}/graph-stub/message?email=michael%40example.com&id=AAkALgStubLunch`);
+          const held = await fetch(`${issuer}/graph-stub/message?email=michael%40example.com&id=${venue}`);
           return ((await held.json()) as { flagStatus: string }).flagStatus;
         })
         .toBe('complete');
