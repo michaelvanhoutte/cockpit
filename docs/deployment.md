@@ -1130,10 +1130,11 @@ Then, by hand (no API, or deliberately not automated):
    - **`contexts`** — five names: three of `ci.yml`'s seven checks (`Checks`, which
      carries the classifier and the fast mechanical checks as steps since "Run
      the six small CI jobs as one, so a push stops paying six runner
-     start-ups" (issue 378), `Test` and `E2E (F3)`, the fan-in job over the four
-     shards `E2E (F3) (1)` to `(4)`, which are never named here: "Run the E2E (F3) job
+     start-ups" (issue 378), `Test` and `E2E (F3)`, each a fan-in job over its four
+     runners `Test (1)` to `(4)` or shards `E2E (F3) (1)` to `(4)`, which are never named here: "Run the E2E (F3) job
      as four shards under one required check, starting alongside Checks" (issue 1279)
-     leaves this payload as it was), and the two Claude
+     and "CI: the Test job times out at 25 minutes whenever every package runs in full, so main and full pull request runs fail with every test passed" (issue 2228)
+     leave this payload as it was), and the two Claude
      reviews, matched exactly. CodeQL held three more of these — the matrix
      legs `CodeQL (javascript-typescript)` and `CodeQL (actions)`, which said
      only that the analysis *ran*, and `CodeQL` itself, posted by GitHub

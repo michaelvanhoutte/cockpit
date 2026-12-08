@@ -3,7 +3,9 @@
 // The Test job's own step (.github/workflows/ci.yml): works out which
 // packages exist and what changed, decides what each one runs with
 // testablePackages (scripts/lib/workspace.mjs) and planTestRun
-// (scripts/lib/test-selection.mjs), and runs it. Both decisions are tested
+// (scripts/lib/test-selection.mjs), takes the share TEST_RUNNER names of it
+// (dealPlan, scripts/lib/test-shards.mjs; the whole plan where it is unset),
+// and runs it. Both decisions are tested
 // there without a checkout or a real workspace; this is orchestration only,
 // the same split bundle-budget.mjs and dev.mjs use.
 //
@@ -34,6 +36,7 @@ import { spawnSync } from 'node:child_process';
 import { placeMergeBase } from './lib/merge-base.mjs';
 import { buildRecord, renderSlowTests, renderSummary, slowTests, slowTestsWarning } from './lib/test-record.mjs';
 import { planTestRun } from './lib/test-selection.mjs';
+import { TEST_RUNNERS, dealPlan, parseRunner, shardArgs } from './lib/test-shards.mjs';
 import { testablePackages } from './lib/workspace.mjs';
 import { paint, pnpmWorkspaceList, start } from './lib/processes.mjs';
 
@@ -64,16 +67,27 @@ try {
   process.exit(1);
 }
 
+let runner;
+try {
+  runner = parseRunner(process.env.TEST_RUNNER);
+} catch (error) {
+  console.error(paint('31', `\n${error.message}`));
+  process.exit(1);
+}
+
 const event = process.env.GITHUB_EVENT_NAME ?? '';
 const { mergeBase, changedFiles } = place(event);
-const plan = planTestRun({ event, mergeBase, changedFiles, packages });
+// Every runner works out the same plan, then takes its own share of it; with no
+// runner named the whole plan runs here, as a local run does.
+const plan = dealPlan(planTestRun({ event, mergeBase, changedFiles, packages }), runner);
 
+if (runner !== null) console.log(paint('2', `Runner ${runner} of ${TEST_RUNNERS}:`));
 console.log(
   plan.packages.some((pkg) => pkg.mode === 'changed')
     ? paint('2', `Selecting tests against the merge-base with main, ${mergeBase.slice(0, 7)}:`)
     : paint('2', 'Running every package’s tests in full:'),
 );
-for (const pkg of plan.packages) console.log(paint('2', `  ${pkg.name}: ${pkg.mode}`));
+for (const pkg of plan.packages) console.log(paint('2', `  ${pkg.name}: ${pkg.mode}${pkg.shard ? ` (part ${pkg.shard.index} of ${pkg.shard.count})` : ''}`));
 
 const COLORS = ['36', '35', '33', '32', '31', '34'];
 
@@ -92,6 +106,9 @@ function runOne(pkg, index) {
   // default, and the one time it changes upstream is not a moment to
   // discover a package the PR never touched failing the job on its behalf.
   if (pkg.mode === 'changed') args.push('--changed', mergeBase, '--passWithNoTests');
+  // A part of the package's suite, dealt by Vitest after the selection above
+  // narrows it (scripts/lib/test-shards.mjs).
+  args.push(...shardArgs(pkg));
   // Our own reporter beside Vitest's usual ones (github-actions only where
   // GITHUB_ACTIONS is set, which is what Vitest itself adds by default), so
   // the record of what ran is written by the process that ran it.
@@ -166,7 +183,7 @@ function writeRecord() {
         // No report: that package's process died before writing one, and the record says so.
       }
     }
-    const record = buildRecord({ event, baseCommit: mergeBase, changedFiles, plan, reports });
+    const record = buildRecord({ event, baseCommit: mergeBase, changedFiles, plan, reports, runner });
     mkdirSync(recordDir, { recursive: true });
     writeFileSync(join(recordDir, 'record.json'), `${JSON.stringify(record, null, 2)}\n`);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${renderSummary(record)}\n`);

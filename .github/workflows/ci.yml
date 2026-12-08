@@ -66,10 +66,11 @@ jobs:
   # and anything else runs the lot.
   #
   # `Test` and `E2E (F3)` stay their own jobs — their cost is the work itself,
-  # not the start-up (issue 378's own "Out of scope") — and run the same
-  # classifier action themselves rather than waiting on this job's, so all of
-  # them start with the run ("Run the E2E (F3) job as four shards under one
-  # required check, starting alongside Checks", issue 1279).
+  # not the start-up (issue 378's own "Out of scope") — each as a matrix of
+  # runners under a fan-in of the same name, and run the same classifier action
+  # themselves rather than waiting on this job's, so all of them start with the
+  # run ("Run the E2E (F3) job as four shards under one required check, starting
+  # alongside Checks", issue 1279; "CI: the Test job times out at 25 minutes whenever every package runs in full, so main and full pull request runs fail with every test passed", issue 2228).
   # `Concepts`, `Test Explorer`, `Tests snapshot`, `Stability` and `Publish` still gate nothing
   # of their own; `docs/architecture.md`, "CI/CD", says why.
   #
@@ -217,16 +218,32 @@ jobs:
   # artifact is the explicit hop `test-explorer` downloads instead of
   # re-running the suite.
   #
-  # Classifies the diff itself, so it starts with the run instead of when
-  # `checks` ends, and skips its steps on a documentation-only diff as `checks`
-  # does (a skipped step satisfies the required check, so the job is green). Its
-  # `product_changed` output is what keeps `test-explorer`, which needs it,
-  # skipped on such a diff.
-  test:
+  # **Four runners, and a fan-in that is the required check** ("CI: the Test job times out at 25 minutes whenever every package runs in full, so main and full pull request runs fail with every test passed", issue 2228). `@cockpit/api` alone
+  # needs about twenty minutes of a full run, so this job is the matrix: runners
+  # 1 to 3 each run one third of the API's test files, dealt by Vitest's own
+  # `--shard`, and runner 4 runs every other package (scripts/ci-test.mjs,
+  # TEST_RUNNER). Each works out the same plan and takes only its share. Their
+  # names, `Test (1)` to `(4)`, are what the cycle-time and stability reports
+  # read as one family with the fan-in below, which is named for the family and
+  # is what branch protection requires, so neither it nor the deployment
+  # runbook names a runner.
+  #
+  # The matrix lists the same runners as `TEST_RUNNERS` in
+  # scripts/lib/test-shards.mjs, which a test holds together. `fail-fast` is off
+  # so one red runner does not cancel the other three: each still reports its
+  # own tests.
+  #
+  # Each runner classifies the diff itself, so it starts with the run instead of
+  # when `checks` ends, and skips its steps on a documentation-only diff as
+  # `checks` does (a skipped step satisfies the required check, so the job is
+  # green).
+  test-runner:
     name: Test
     runs-on: ubuntu-latest
-    outputs:
-      product_changed: ${{ steps.classify.outputs.product_changed }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         continue-on-error: true
@@ -238,27 +255,133 @@ jobs:
         continue-on-error: true
       - uses: ./.github/actions/setup
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
-      # A passing run takes about ten minutes. The cap turns a suite that has
-      # passed and then never exits into a failure in minutes rather than
-      # GitHub's six hours (apps/api/vitest.config.ts, `disableConsoleIntercept`).
+      # A runner's share is expected to take under ten minutes. The cap turns a
+      # suite that has passed and then never exits into a failure in minutes
+      # rather than GitHub's six hours (apps/api/vitest.config.ts,
+      # `disableConsoleIntercept`). A share that nears it is answered by one more
+      # part of the API's suite (`API_SHARDS` in scripts/lib/test-shards.mjs),
+      # not a longer cap.
       - run: node scripts/ci-test.mjs
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
-        timeout-minutes: 25
-      # What this run selected and why (scripts/lib/test-record.mjs), on every run
-      # and whatever the tests did. It can only add: the step is allowed to fail
+        env:
+          TEST_RUNNER: ${{ matrix.shard }}
+        timeout-minutes: 15
+      # What this runner selected and why (scripts/lib/test-record.mjs), on every
+      # run and whatever the tests did. It can only add: the step is allowed to fail
       # without failing the job, and it runs after the tests have decided the
-      # job's result, so recording never changes the outcome (issue 539).
+      # job's result, so recording never changes the outcome (issue 539). Under a
+      # name of its own, because `test-selection-record` is the fan-in's merged
+      # record alone: the reports match that name to the job that uploaded it.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.classify.outputs.product_changed != 'false' }}
+        continue-on-error: true
+        with:
+          name: test-selection-record-${{ matrix.shard }}
+          path: test-record/record.json
+          if-no-files-found: warn
+          # A re-run of this runner alone uploads under the first attempt's name,
+          # which v4 otherwise refuses, leaving the fan-in the failed record.
+          overwrite: true
+          # Long enough that a nightly job failing for a week loses no failed test's name.
+          retention-days: 30
+      # `main` only: a pull request's uninstrumented run writes no coverage, and
+      # an upload of nothing would put a warning on every green run. Staged under
+      # `coverage-part/` with each file's repository path kept, because an upload
+      # of one file (a runner that ran only part of the API) would otherwise lose
+      # the path the fan-in puts it back at.
+      - name: Stage this runner's coverage
+        if: ${{ success() && github.event_name == 'push' && steps.classify.outputs.product_changed != 'false' }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for file in apps/*/coverage/coverage-final.json packages/*/coverage/coverage-final.json packages/connectors/*/coverage/coverage-final.json tools/*/coverage/coverage-final.json; do
+            install -D "$file" "coverage-part/$file"
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() && github.event_name == 'push' && steps.classify.outputs.product_changed != 'false' }}
+        with:
+          name: coverage-reports-${{ matrix.shard }}
+          path: coverage-part/
+          if-no-files-found: ignore
+          overwrite: true
+
+  # The required check, named for the family the runners belong to. It answers
+  # for them: red where any runner failed, was cancelled or timed out, green
+  # otherwise, including on a documentation-only diff where each runner skipped
+  # its steps. `!cancelled()` rather than the default, since `needs` on a failed
+  # runner would skip it and a skipped required check passes; a run cancelled by
+  # a newer push is not worth a runner, and its runners are cancelled with it.
+  #
+  # Merges the runners' records into one and uploads it as
+  # `test-selection-record`, the name the selection report, the cycle-time report
+  # and the stability report have always read, so none learns about runners. On
+  # `main`, once every runner passed, it merges their coverage into one file per
+  # package and uploads it as `coverage-reports`, as the single job did. Reads
+  # each runner's result off the run's jobs, to name the one that failed:
+  # `needs.test-runner.result` is only the matrix's aggregate. Re-running one
+  # failed runner re-runs this job too, which then re-reads and replaces both
+  # artifacts.
+  #
+  # Classifies the diff itself, since a matrix cannot hand an output on: its
+  # `product_changed` output is what keeps `test-explorer`, which needs it,
+  # skipped on a documentation-only diff.
+  test:
+    name: Test
+    needs: test-runner
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    outputs:
+      product_changed: ${{ steps.classify.outputs.product_changed }}
+    # Reads the run's own artifacts and jobs through the Actions API, which the
+    # workflow-level block withholds by default.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - name: Work out whether this diff touches the product
+        id: classify
+        uses: ./.github/actions/classify
+        continue-on-error: true
+      # Missing rather than failed: a documentation-only diff leaves no record,
+      # and a runner that died before uploading one is named by the merge.
+      - name: Download the runners' records
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: test-selection-record-*
+          path: test-runner-records
+      - name: Merge the records and answer for the runners
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TEST_RUNNERS_RESULT: ${{ needs.test-runner.result }}
+        run: node scripts/ci-test-fan-in.mjs
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.classify.outputs.product_changed != 'false' }}
         continue-on-error: true
         with:
           name: test-selection-record
           path: test-record/record.json
-          if-no-files-found: warn
-          # Long enough that a nightly job failing for a week loses no failed test's name.
+          if-no-files-found: ignore
+          # The fan-in re-runs with a re-run runner and replaces the merged record.
+          overwrite: true
           retention-days: 30
-      # `main` only: a pull request's uninstrumented run writes no coverage, and
-      # an upload of nothing would put a warning on every green run.
+      # `main` only, and only where every runner passed (`success()` is false
+      # once the step above has failed), as the single job uploaded it.
+      - name: Download the runners' coverage
+        if: ${{ success() && github.event_name == 'push' && steps.classify.outputs.product_changed != 'false' }}
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: coverage-reports-*
+          path: coverage-parts
+      - name: Merge the coverage, one file per package
+        if: ${{ success() && github.event_name == 'push' && steps.classify.outputs.product_changed != 'false' }}
+        continue-on-error: true
+        run: node scripts/ci-test-coverage.mjs
       - uses: actions/upload-artifact@v4
         if: ${{ success() && github.event_name == 'push' && steps.classify.outputs.product_changed != 'false' }}
         with:
@@ -268,6 +391,8 @@ jobs:
             packages/*/coverage/coverage-final.json
             packages/connectors/*/coverage/coverage-final.json
             tools/*/coverage/coverage-final.json
+          # The fan-in re-runs with a re-run runner and replaces the merged coverage.
+          overwrite: true
 
   # F3, the browser tier. Its own job rather than part of `Test`, because it is
   # the one tier that boots the whole application (wrangler + local D1 + Vite)
@@ -509,11 +634,11 @@ jobs:
   #
   # `needs: [test, checks]` rather than running either itself: the coverage
   # this job puts in the model as "branches nothing takes" is `test`'s own
-  # instrumented run on `main`, downloaded as an artifact instead of collected
+  # instrumented run on `main` (the fan-in's merge of its runners' coverage), downloaded as an artifact instead of collected
   # again (a pull request has none and the model reads "unknown"), and a red
   # suite or a registry drift already kills the model the way it always has
-  # — this job simply never starts. On a documentation-only diff `test`
-  # skips its steps and is green, and its `product_changed` output is what
+  # — this job simply never starts. On a documentation-only diff `test`'s
+  # runners skip their steps and it is green, and its `product_changed` output is what
   # skips this job too — the second thing this
   # regains, along with the artifact hop, that a stale rewrite of this file
   # once dropped ("Skip the mechanical checks on a pull request that touches
