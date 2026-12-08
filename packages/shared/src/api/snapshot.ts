@@ -120,6 +120,13 @@ export const workspaceSnapshotSchema = z.object({
    */
   checkable: z.array(z.object({ sourceAccountId: z.string(), name: z.string() })).optional(),
   /**
+   * The old recurring items every snapshot carried until "Recurring items: ones
+   * made in the Recurring items window do not follow the new chip…" (issue
+   * 2236), which the server no longer sends: accepted and never read, so a
+   * Workspace this device saved before then is still drawn offline.
+   */
+  series: z.array(z.unknown()).optional(),
+  /**
    * How the account has the Item's form drawn - centered, or docked to the
    * side ("Let the item's form dock to the side of the screen instead of
    * opening as a dialog", issue 481). Account-wide,

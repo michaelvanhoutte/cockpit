@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import { ACCOUNT_WIDE, MAX_ATTACHMENT_SIZE, thumbnailAddress } from '@cockpit/shared';
 import { arrange, giveAnEmptyDashboard, giveAWorkspace, giveToAPanel, giveToTheInbox } from './support/arrange';

@@ -148,6 +148,17 @@ describe('Offline', () => {
         drawn: [itemId(1)],
         leftOut: 0,
       },
+      {
+        // "Recurring items: ones made in the Recurring items window do not follow the new chip…" (issue 2236).
+        situation: 'a Workspace was saved with the old recurring items every snapshot then carried',
+        saved: aWorkspace([anItem(1)], {
+          series: [
+            { id: '11111111-1111-7111-8111-0000000000aa', tenantId: 'tenant', frequency: 'weekly', nextOn: '2026-12-28', dueAfterDays: null, timeZone: 'UTC', stoppedAt: null, title: 'Weekly review', workspaceId: 'ws-work' },
+          ],
+        }),
+        drawn: [itemId(1)],
+        leftOut: 0,
+      },
       // A Dashboard failing is the same check as a Panel failing: one schema
       // checks every part but the Items together, so it has no path of its own.
     ])('$situation', ({ saved, drawn, leftOut }) => {
