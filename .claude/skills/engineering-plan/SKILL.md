@@ -183,6 +183,8 @@ One unit of work is one narrow but complete path through every layer it touches 
 
 If the request doesn't fit, split it into units in dependency order, each declaring what it is **blocked by**. Work the frontier of unblocked units first; if they get filed, that is also the filing order.
 
+**Where an approved POC is the spec, ask the engineer before filing about anything a unit would ship that the POC does not do**: a stopgap until a later unit, or a case marked inferred. Say what they would see, then cut the units so that each ships only what the POC does, or so that the stopgap is one they agreed. Each unit lands on staging, where the engineer checks it against the POC, and a deviation named only in the pull request reads as the POC not being built: the board by due date's first unit drew tabs until the third unit folded its columns ("Due-date board: four columns at every width, never tabs, as the approved POC draws it", pull request 2258).
+
 **Exception:** a wide mechanical refactor (rename a shared symbol, retype a column) can't be sliced vertically. Sequence it as expand (add the new form beside the old) → migrate in batches, each its own unit blocked by the expand → contract (delete the old form), blocked by every batch.
 
 **Name the model that builds each unit, every unit, with a one-line reason** — never "default" and never nothing, since the session that builds it is rarely the one that sliced it:
