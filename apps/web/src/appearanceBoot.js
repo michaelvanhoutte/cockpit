@@ -34,8 +34,12 @@
   }
   function flag() {
     var root = win.document.documentElement;
-    if (dark()) root.setAttribute(FLAG, '');
+    var isDark = dark();
+    if (isDark) root.setAttribute(FLAG, '');
     else root.removeAttribute(FLAG);
+    // The phone's status bar and the installed app's title bar wear the header's card colour (`--color-card`, styles.css), so the two read as one band.
+    var meta = win.document.querySelector ? win.document.querySelector('meta[name="theme-color"]') : null;
+    if (meta) meta.setAttribute('content', isDark ? '#24252b' : '#ffffff');
   }
   flag();
   if (device) device.addEventListener('change', flag);

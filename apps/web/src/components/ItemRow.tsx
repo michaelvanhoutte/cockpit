@@ -2147,11 +2147,11 @@ function SourceLink({ href, title, children }: { href: string; title: string; ch
       rel="noopener noreferrer"
       onContextMenu={(event) => event.stopPropagation()}
       title={title}
-      className="truncate hover:text-accent-deep hover:underline"
+      // The text is what gives way to the row's width, never the ↗, which is what says this is a link.
+      className="flex min-w-0 gap-1 hover:text-accent-deep hover:underline"
     >
-      {children}
-      <span aria-hidden="true" className="pointer-fine:invisible pointer-fine:group-hover:visible">
-        {' '}
+      <span className="truncate">{children}</span>
+      <span aria-hidden="true" className="shrink-0 pointer-fine:invisible pointer-fine:group-hover:visible">
         ↗
       </span>
     </a>

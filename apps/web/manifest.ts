@@ -41,7 +41,7 @@ export const manifest: Partial<ManifestOptions> = {
   start_url: '/',
   display: 'standalone',
   background_color: '#f4f4f2',
-  theme_color: '#2d2e35',
+  theme_color: '#ffffff',
   icons: [{ ...icon, purpose: 'any maskable' }],
   // The installed app's icon menu: right-click on the Windows taskbar or Start
   // menu, long-press on an Android home screen. Capture is reached from no

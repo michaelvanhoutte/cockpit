@@ -264,14 +264,24 @@ body {
 /*
  * The dark Car view. It sets `data-car-dark` on the document while it is shown
  * dark (components/CarCapture.tsx), and the screen around it is styled from
- * that: the page behind it, the shell's edge, and
- * the Capture heading and Write | Car switch. Keyed on a flag rather than told
+ * that: the page behind it, the shell's edge, the header and the Capture
+ * heading and Write | Car switch. Keyed on a flag rather than told
  * by the page so the choice costs the first bundle nothing. **A new surface
  * under Capture is light until it gets a rule here.**
  */
 html[data-car-dark] body,
 html[data-car-dark] main {
   background-color: var(--color-night);
+}
+/* The header is a white card in the light appearance: at night it is the night's card, its inks the night's. */
+html[data-car-dark] [data-shell-header] {
+  background-color: var(--color-night-card);
+  border-bottom-color: rgb(255 255 255 / 0.08);
+  --color-ink-strong: var(--color-night-ink);
+  --color-ink: var(--color-night-ink);
+  --color-ink-soft: var(--color-night-ink-soft);
+  --color-ink-faint: var(--color-night-ink-soft);
+  --color-shade: #e4e5ea;
 }
 html[data-car-dark] [data-capture] {
   background-color: var(--color-night);

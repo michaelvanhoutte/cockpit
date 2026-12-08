@@ -413,7 +413,8 @@ export function WorkspaceTabs({
                   pressed ? 'border-ink ring-2 ring-ink/20' : 'border-shade/10 hover:border-shade/30'
                 }`}
                 style={{
-                  backgroundImage: `linear-gradient(${theme.header} 0 30%, ${theme.bar} 30% 50%, ${theme.ground} 50% 100%)`,
+                  // What the theme changes on screen: the header's top stripe and the dot, on the page's ground.
+                  backgroundImage: `linear-gradient(${theme.tint} 0 3px, var(--color-card) 3px 40%, var(--color-ground) 40% 100%)`,
                 }}
               >
                 <span

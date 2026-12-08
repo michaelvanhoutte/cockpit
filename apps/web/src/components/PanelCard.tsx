@@ -599,13 +599,13 @@ export function PanelCard({
                         : addHere
                           ? 'pr-[172px] @max-[200px]:pr-11'
                           : 'pr-[140px] @max-[200px]:pr-11' : addHere ? 'pr-20 @max-[200px]:pr-11' : open ? 'pr-28' : 'pr-11'
-                  } pointer-fine:pr-0!`}
+                  } pointer-fine:not-group-hover/panel:not-group-focus-within:not-group-data-[state=open]:pr-0!`}
                 >
                   {/* The same heading the Inbox's carries above it
                     (components/InboxPanel.tsx): in the ordinary case and the
                     strongest ink. Under a pointer the controls hide, so the name
-                    has the whole header (the reserve on the box around it); they
-                    show over its end while the pointer is on the Panel. */}
+                    has the whole header; the reserve on the box around it comes
+                    back while they show, so they never sit over its letters. */}
                   <h3
                     className="min-w-0 truncate text-[15px] font-semibold text-ink-strong"
                     style={colour ? { color: swatchInk(colour) } : undefined}

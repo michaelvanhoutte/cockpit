@@ -51,7 +51,7 @@ import { browserWakeLock, useScreenWakeLock, type WakeLockApi } from '../wakeLoc
  * inside it", issue 753), for capturing at night. The choice is this device's,
  * light until first switched whatever the phone's own setting says. While shown
  * dark it flags the document (`CAR_DARK_FLAG`); the page heading, the Write | Car
- * switch, the shell's edge and the band under the tabs are styled from that flag
+ * switch, the shell's edge and the header are styled from that flag
  * in `styles.css`. The flag is set too whenever the app is dark ("Keep the Car
  * view dark whenever the app is", issue 845), and the switch is hidden then,
  * since pressing it would change nothing; it returns, with this choice as it
@@ -234,7 +234,14 @@ function Driving({
   useLayoutEffect(() => {
     if (!dark) return;
     document.documentElement.setAttribute(CAR_DARK_FLAG, '');
-    return () => document.documentElement.removeAttribute(CAR_DARK_FLAG);
+    // The phone's status bar takes the night header's colour too (`--color-night-card`, styles.css), and gets back the app's on the way out.
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const before = meta?.getAttribute('content') ?? null;
+    meta?.setAttribute('content', '#1a1b20');
+    return () => {
+      document.documentElement.removeAttribute(CAR_DARK_FLAG);
+      if (meta && before !== null) meta.setAttribute('content', before);
+    };
   }, [dark]);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 

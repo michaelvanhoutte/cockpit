@@ -779,13 +779,14 @@ function TheShell() {
           header's top border: padding would leave the stripe at the very top
           of the screen, three pixels of identity under forty-odd pixels of
           status bar. This way the stripe starts where the status bar ends. */}
-      <div className="shrink-0 bg-card" style={{ height: 'var(--edge-top)' }} />
+      <div data-shell-header="" className="shrink-0 bg-card" style={{ height: 'var(--edge-top)' }} />
       {/* One white row, with a hairline under it.
 
           The side insets are here rather than on the row inside, which has the
           bar's own `px-3`: on a phone held sideways the notch eats one end of
           the strip, and the workspace tabs are what would go under it. */}
       <header
+        data-shell-header=""
         className="border-b border-shade/10 bg-card"
         style={{
           borderTopColor: theme.tint,

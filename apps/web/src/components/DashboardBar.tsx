@@ -525,7 +525,8 @@ export function DashboardBar({
         // none of the tab drag, so it stays where it is while they move.
         <SurfaceMenu
           label="Actions for All items"
-          entries={[{ label: 'Hide All items tab', onSelect: hideAllItems }]}
+          heading="All items"
+          entries={[{ label: 'Hide All items tab', indented: true, onSelect: hideAllItems }]}
         >
           <Link
             to="/w/$workspaceId/items"
