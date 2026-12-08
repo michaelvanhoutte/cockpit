@@ -1568,7 +1568,7 @@ export function ItemList({
       sourceNames={data?.sourceNames}
       messageLinks={data?.messageLinks}
       phoneLinks={data?.phoneLinks}
-      recurring={rowRuleOf(item, data?.series)}
+      recurring={rowRuleOf(item)}
       workspaceId={workspaceId}
       // A child row under an Inbox parent is not in the Inbox (issue 1825).
       inInbox={panelId === null && !heldBy}

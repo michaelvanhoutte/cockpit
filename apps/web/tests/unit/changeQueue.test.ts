@@ -1332,32 +1332,13 @@ describe('MCP connections', () => {
 });
 
 describe('Item editing', () => {
-  describe('a recurring item written here shows on its copies until its list and its Workspace have both been read', () => {
-    const SERIES = '11111111-1111-7111-8111-0000000000aa';
-    const listScope = '["recurringItems","ws-work"]';
+  describe('a change a window draws over its own list and a Workspace shows until both have been read', () => {
+    const listScope = '["aWindowsList","ws-work"]';
     const written: CommandArgs = {
-      name: 'write_recurring_item',
-      payload: {
-        commandId: 'c-write',
-        issuedAt: AT,
-        workspaceId: 'ws-work',
-        seriesId: SERIES,
-        title: 'Friday review',
-        description: '',
-        priority: null,
-        panelIds: [],
-        repeat: { frequency: 'weekly', nextOn: '2026-11-02', dueAfterDays: 5, timeZone: 'Europe/Brussels' },
-      },
+      name: 'set_title',
+      payload: { commandId: 'c-write', issuedAt: AT, workspaceId: 'ws-work', itemId: BART, title: 'Friday review' },
     };
-    const held = (): WorkspaceSnapshot =>
-      ({
-        ...sent(),
-        workspace: { tenantId: 'tenant' },
-        series: [
-          { id: SERIES, tenantId: 'tenant', frequency: 'weekly', nextOn: '2026-11-02', dueAfterDays: 5, timeZone: 'Europe/Brussels', stoppedAt: null, title: 'Weekly review', workspaceId: 'ws-work' },
-        ],
-      }) as unknown as WorkspaceSnapshot;
-    const titleShown = (queue: ReturnType<typeof createChangeQueue>) => queue.drawnOver(held()).series[0]!.title;
+    const titleShown = (queue: ReturnType<typeof createChangeQueue>) => queue.drawnOver(sent({ title: 'Weekly review' })).items[0]!.title;
 
     async function answeredAlsoDrawnOn(workspaces: readonly string[]) {
       const server = aServer();

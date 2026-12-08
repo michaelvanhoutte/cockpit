@@ -71,7 +71,7 @@ export type { BatchRead } from './backfill-meanings.js';
  * ("Drop the nightly filing summary, keep the sentence you wrote", issue 392);
  * what runs is the guest reset, the sign-in history, provider call and
  * connection history purges, and re-arming any account's alarm that was lost
- * while it has a pulled connection to check or a series to bring back - each
+ * while it has a pulled connection to check - each
  * idempotent, so a tick run twice changes nothing the first did not.
  */
 export async function handleScheduled(controller: ScheduledController, env: Env): Promise<void> {
@@ -126,10 +126,9 @@ async function purgeTheOldProviderCalls(env: Env): Promise<void> {
 }
 
 /**
- * Every account holding a pulled connection or a running series has its alarm
- * armed again where it was lost ("Check a pulled connector on its cadence
- * through the generic host", issue 891; "Bring a repeating Item back on its
- * day", issue 1407) - one account failing is logged inside, and the rest go
+ * Every account holding a pulled connection has its alarm armed again where it
+ * was lost ("Check a pulled connector on its cadence through the generic
+ * host", issue 891) - one account failing is logged inside, and the rest go
  * on.
  */
 async function keepEveryAlarmArmed(env: Env): Promise<void> {

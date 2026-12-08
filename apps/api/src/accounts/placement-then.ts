@@ -102,6 +102,8 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
       )
       .map((row) => [row.item_id, row.first]),
   );
+  // The one read of `series_panels` left, for the copies the alarm brought back before it stopped: dropping the table
+  // ("Recurring items: the old recurring tables and the Item's link to them are stored but no longer read…", issue 2237) has to settle it first.
   const seriesPanels = new Map<string, string[]>();
   for (const row of db.all<{ series_id: string; panel_id: string }>(
     sql`SELECT series_id, panel_id FROM series_panels WHERE tenant_id = ${tenantId} ORDER BY series_id, position`,

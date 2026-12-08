@@ -29,7 +29,6 @@ import {
   itemStatus,
   isStatus,
   pickOf,
-  recurringOriginOf,
   stageChoicesOf,
   statusLabel,
   uuidv7,
@@ -59,7 +58,6 @@ import { useWorkspaceHolding } from '../api/useWorkspaceHolding';
 import { checkAttachmentFiles, formatFileSize, takesFiles } from '../attachmentQueue';
 import { ItemFormLine } from './ItemFormLine';
 import { WaitingPill } from './WaitingPill';
-import { RecurringOriginLine } from './RecurringMark';
 import { useItemPanels } from '../useItemPanels';
 import { dueDateLabel } from '../dueDate';
 import { PRIORITY_LABELS } from '../priority';
@@ -1684,11 +1682,11 @@ function TheForm({
   /**
    * The Repeats chip after the due date ("Recurring items: there is no way to make an Item repeat from the Item itself",
    * issue 2234): a choice is drawn in the chip and written by the form's usual rule, at once docked and on Save otherwise,
-   * as Category and Colour are. **None on an Item a running recurring item of the old kind made**, which already has its
-   * schedule: until those are carried onto their Items no Item has two.
+   * as Category and Colour are. Offered on every Item: one a recurring item of the old kind made carries its schedule
+   * as its own ("Recurring items: ones made in the Recurring items window do not follow the new chip…", issue 2236).
    */
   const repeatChoice =
-    draft && item && !data?.series?.some((one) => one.id === item.seriesId && one.stoppedAt === null)
+    draft && item
       ? {
           frequency: draft.repeat,
           dueDate: draft.dueDate,
@@ -2233,9 +2231,6 @@ function TheForm({
                     />
                   </label>
                 )}
-
-                {/* Which recurring item this is a copy of, and the way to it ("Point a copy at its master, and retire the Repeats chip", issue 1450). */}
-                <RecurringOriginLine origin={recurringOriginOf(item, data?.series)} workspaceId={workspaceId} onClose={onClose} />
 
                 {/* Where this came from, and - where the source gave a link -
                     the way back to it ("Open an Item at its source", issue

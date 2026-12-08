@@ -1,14 +1,13 @@
 import { z } from 'zod';
-import { captureTimeZoneSchema } from './item.js';
 
 /**
- * A recurring item's rule: a series row in the account's store, which each Item
- * that is one of its copies names by `seriesId`. The rule is the series', never
- * copied onto an Item, so *Next on* and a deletion have one owner however many
- * copies exist.
+ * How an Item repeats, and the calendar its next day is counted on ("Recurring
+ * items: there is no way to make an Item repeat from the Item itself", issue
+ * 2234): the schedule is the Item's own, and the day each next Item is due is
+ * worked out here, the same for the store and the tab.
  */
 
-/** How often, in the order the Recurring items form offers them. */
+/** How often, in the order the Repeats chip offers them. */
 export const REPEAT_FREQUENCIES = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'] as const;
 export const repeatFrequencySchema = z.enum(REPEAT_FREQUENCIES);
 export type RepeatFrequency = z.infer<typeof repeatFrequencySchema>;
@@ -17,9 +16,10 @@ export type RepeatFrequency = z.infer<typeof repeatFrequencySchema>;
 export const MOST_DUE_AFTER_DAYS = 366;
 
 /**
- * What the person sets: how often, the day the series is anchored to (*Next on*),
- * and how many calendar days after an occurrence appears it falls due (null for
- * no due date).
+ * A rule as the Recurring items window sent it: how often, its *Next on* and how
+ * many days after appearing a copy fell due. Only the shape of that window's
+ * commands, which are refused (`recurringItemContentSchema`); `RepeatRule` is
+ * also what a row's ↻ reads.
  */
 export const repeatRuleSchema = z.object({
   frequency: repeatFrequencySchema,
@@ -27,56 +27,6 @@ export const repeatRuleSchema = z.object({
   dueAfterDays: z.number().int().min(0).max(MOST_DUE_AFTER_DAYS).nullable(),
 });
 export type RepeatRule = z.infer<typeof repeatRuleSchema>;
-
-/**
- * The series as the Workspace snapshot carries it. `stoppedAt` is set by
- * deleting the recurring item, and a stopped series is still named by the Items
- * that belong to it. `timeZone` is the browser's when the rule was set: a day
- * starts at midnight there. `title` and `workspaceId` are the recurring item's
- * own, enough for a copy's *From recurring item* line and its mark ("Point a copy
- * at its master, and retire the Repeats chip", issue 1450): both null on a
- * series that was never made into a recurring item.
- */
-export const seriesSchema = repeatRuleSchema.extend({
-  id: z.uuid(),
-  tenantId: z.string(),
-  timeZone: captureTimeZoneSchema,
-  stoppedAt: z.iso.datetime().nullable(),
-  title: z.string().nullable().default(null),
-  workspaceId: z.string().nullable().default(null),
-});
-export type Series = z.infer<typeof seriesSchema>;
-
-/** The recurring item a copy came from, as the copy's line and mark say it. */
-export interface RecurringOrigin {
-  id: string;
-  title: string;
-  /** The Workspace the recurring item is listed in, which is where its form opens. */
-  workspaceId: string | null;
-  /** False once the recurring item is deleted: the copies stay and name it. */
-  running: boolean;
-  rule: RepeatRule;
-}
-
-/**
- * The recurring item an Item is a copy of, or null for an Item that is no copy -
- * or one of a series that was never made into a recurring item, which has no
- * title to say. A deleted recurring item is still named (`running` false).
- */
-export function recurringOriginOf(
-  item: { seriesId: string | null },
-  series: readonly Series[] | undefined,
-): RecurringOrigin | null {
-  const own = item.seriesId === null ? undefined : series?.find((one) => one.id === item.seriesId);
-  if (!own || own.title === null) return null;
-  return {
-    id: own.id,
-    title: own.title,
-    workspaceId: own.workspaceId,
-    running: own.stoppedAt === null,
-    rule: { frequency: own.frequency, nextOn: own.nextOn, dueAfterDays: own.dueAfterDays },
-  };
-}
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -200,27 +150,13 @@ export function repeatOf(item: {
   return item.repeatFrequency && REPEAT_FREQUENCIES.includes(item.repeatFrequency) && item.repeatAnchorOn ? { frequency: item.repeatFrequency, anchorOn: item.repeatAnchorOn } : null;
 }
 
-/**
- * The rule a row's ↻ and its hover say: the Item's own schedule where it has one, counted from the day the schedule counts from,
- * else that of the running recurring item of the old kind it is a copy of, else none.
- */
-export function rowRuleOf(
-  item: { seriesId: string | null; repeatFrequency?: RepeatFrequency | null | undefined; repeatAnchorOn?: string | null | undefined },
-  series: readonly Series[] | undefined,
-): RepeatRule | null {
+/** The rule a row's ↻ and its hover say: the Item's own schedule, counted from the day it counts from, or none. */
+export function rowRuleOf(item: {
+  repeatFrequency?: RepeatFrequency | null | undefined;
+  repeatAnchorOn?: string | null | undefined;
+}): RepeatRule | null {
   const own = repeatOf(item);
-  if (own) return { frequency: own.frequency, nextOn: own.anchorOn, dueAfterDays: null };
-  return recurringOriginOf(item, series)?.rule ?? null;
-}
-
-/** Where *Next on* starts when a frequency is first picked: one period from today. */
-export const firstNextOn = onePeriodAfter;
-
-/** `Mon 2 Nov` - a day as the read-back says it. */
-export function shortDay(day: string): string {
-  const { year, month, date } = partsOf(day);
-  const weekday = WEEKDAYS[utcDay(year, month, date).getUTCDay()]!;
-  return `${weekday.slice(0, 3)} ${date} ${MONTHS[month - 1]}`;
+  return own ? { frequency: own.frequency, nextOn: own.anchorOn, dueAfterDays: null } : null;
 }
 
 function ordinal(n: number): string {
@@ -251,16 +187,4 @@ export function ruleLabel(rule: Pick<RepeatRule, 'frequency' | 'nextOn'>): strin
 /** The row's hover: *Recurring weekly on Monday*. */
 export function recurringTitle(rule: Pick<RepeatRule, 'frequency' | 'nextOn'>): string {
   return `Recurring ${ruleLabel(rule).replace(/^./u, (first) => first.toLowerCase())}`;
-}
-
-/**
- * The line under the popover's controls: *Weekly on Monday · next Mon 2 Nov · due Sat 7 Nov*.
- * The days are written by `say`, which a screen hands its viewer's region
- * ("Show every date the app shows in your own time zone and region", issue
- * 1427); `shortDay` is the one that needs no viewer.
- */
-export function readBack(rule: RepeatRule, say: (day: string) => string = shortDay): string {
-  const parts = [ruleLabel(rule), `next ${say(rule.nextOn)}`];
-  if (rule.dueAfterDays !== null) parts.push(`due ${say(daysOnFrom(rule.nextOn, rule.dueAfterDays))}`);
-  return parts.join(' · ');
 }

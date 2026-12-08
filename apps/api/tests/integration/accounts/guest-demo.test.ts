@@ -345,18 +345,12 @@ describe('Accounts', () => {
      * The nightly job re-arms the check of every account holding a pulled
      * connection, and the guest holds two Gmail ones. Checked, each would
      * ask Google about a mailbox that does not exist and mark the row failing -
-     * so what is asked is that the night arms the guest's alarm for its one
-     * repeating Item's day and for no check, leaves the rows as they were, and
-     * that an alarm fired on the guest anyway queues no check.
+     * so what is asked is that the night arms no alarm on the guest, leaves the
+     * rows as they were, and that an alarm fired on the guest anyway queues no
+     * check and arms none after it.
      */
     it('never checks the guest’s seeded connections, so its rows never fail', async () => {
-      const cookie = await continueAsGuest();
-      const series = (
-        await Promise.all((await workspacesOf(cookie)).map(async (one) => (await snapshotOf(cookie, one.id)).series))
-      ).flat();
-      expect(series).toHaveLength(1);
-      // What the one seeded series asks for, and the most the alarm may ever be armed for.
-      const seriesDay = Date.parse(`${series[0]!.nextOn}T00:00:00.000Z`);
+      await continueAsGuest();
       const queued: unknown[] = [];
       const realQueue = env.ENRICHMENT;
       env.ENRICHMENT = {
@@ -368,7 +362,7 @@ describe('Accounts', () => {
 
       try {
         await handleScheduled({} as never, env);
-        expect(await alarmOf()).toBe(seriesDay);
+        expect(await alarmOf()).toBeNull();
 
         // An alarm that fires anyway, with the account named.
         await runInDurableObject(storeNamed(GUEST_ACCOUNT_NAME), async (_instance, state) => {
@@ -381,7 +375,7 @@ describe('Accounts', () => {
       }
 
       expect(queued.filter((job) => (job as { kind: string }).kind === 'check-a-pulled-connection')).toEqual([]);
-      expect(await alarmOf()).toBe(seriesDay);
+      expect(await alarmOf()).toBeNull();
       const failing = await inStoreAsItIs(
         GUEST_ACCOUNT_NAME,
         (sql) => sql.exec('SELECT COUNT(*) AS n FROM connection_failures').one().n,
@@ -481,7 +475,7 @@ describe('Accounts', () => {
       expect(snapshots.flatMap((one) => one.children ?? []).length).toBeGreaterThan(0);
       expect(items.some((item) => isWaiting(item))).toBe(true);
       expect(finished.length).toBeGreaterThan(0);
-      expect(snapshots.flatMap((one) => one.series).length).toBeGreaterThan(0);
+      expect(items.some((item) => item.repeatFrequency)).toBe(true);
       expect(snapshots.flatMap((one) => one.attachments).length).toBeGreaterThan(0);
       expect(items.some((item) => item.description?.includes('\n## '))).toBe(true);
       expect(items.some((item) => item.source === 'gmail')).toBe(true);

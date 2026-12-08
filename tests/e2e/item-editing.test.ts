@@ -508,22 +508,6 @@ test.describe('Item editing', () => {
     });
   });
 
-  /**
-   * F3, because this is the capability ("Make each copy of a recurring item from its
-   * own series", issue 1448): on its day a copy of a recurring item appears by itself,
-   * in a tab nobody reloads, and says where it came from ("Point a copy at its master,
-   * and retire the Repeats chip", issue 1450). What comes back, where and when is
-   * proved against the account's real store and alarm in
-   * apps/api/tests/integration/accounts/repeating-items.test.ts; only a browser can
-   * say the copy reaches a tab already open, and that its line opens the recurring
-   * item over the page it is on. Arranged through the API: making one from the
-   * Workspace menu is workspace-management.test.ts's walk.
-   *
-   * **In the second person's account, on a dashboard without the `Panel 1` it
-   * arrives with**: the run shares one database, and a second `Panel 1` in the
-   * first person's account makes the Move to… picker of every later walk that
-   * files there ambiguous.
-   */
   test.describe('an Item repeats from its own form, and finishing it makes the next one', () => {
     // The box's sentence, the day the next one is due and what a close of each kind makes are F1 and L2
     // (RepeatsChip in ItemForm.test.tsx, apps/api/tests/integration/http/item-repeats.test.ts); only a browser shows the whole walk.
@@ -592,62 +576,41 @@ test.describe('Item editing', () => {
     });
   });
 
-  test.describe('a recurring item’s copy comes back on its day, and names where it came from', () => {
-    /** A recurring item due today, filed on the Panel, and the Dashboard the copy appears on. */
-    async function aRecurringItemDueToday(page: Page, isMobile: boolean, title: string) {
+  /**
+   * F3, because the Workspace menu is right-clicked on a desk and tapped on a phone, and the form's fields line and
+   * the row's ↻ are drawn differently at each width ("Recurring items: ones made in the Recurring items window do not
+   * follow the new chip…", issue 2236). The carry-over itself, and the old link it leaves, are L2
+   * (apps/api/tests/integration/accounts/aged-store.test.ts, item-repeats.test.ts): the browser cannot tell an Item the
+   * carry-over gave a schedule from one the chip did, so the Item is arranged with the schedule the carry-over writes.
+   */
+  test.describe('an Item carried over from a recurring item reads its schedule on its own chip, and the Workspace menu has no Recurring items', () => {
+    test('the row wears ↻ saying how often, the form’s chip reads Weekly with no line naming a recurring item, and the menu offers none', async ({ page, isMobile }) => {
       await signIn(page, ADA, isMobile);
       const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every week')]);
       const panel = dashboard.panels[0]!;
+      const title = uniqueTitle('Water the plants');
+      await giveToAPanel(page, panel, [title]);
+      await arrange(page, 'set_repeat', { itemId: panel.itemIds[0]!, repeat: { frequency: 'weekly', timeZone: 'UTC' } });
       await page.reload();
       await openDashboard(page, dashboard.name, isMobile);
-      await expect.poll(() => itemsOn(page, panel.name)).toEqual([]);
 
-      const today = new Date().toISOString().slice(0, 10); // clock-ok: the account's alarm fires on the real day
-      const seriesId = randomUUID();
-      await arrange(page, 'create_recurring_item', {
-        seriesId,
-        title,
-        description: '',
-        priority: null,
-        panelIds: [panel.id],
-        repeat: { frequency: 'weekly', nextOn: today, dueAfterDays: null, timeZone: 'UTC' },
-      });
-      return { panel };
-    }
+      const mark = itemRow(page, title).getByRole('img', { name: /^Recurring weekly on \w+$/ });
+      await expect(mark).toBeVisible();
+      await expect(mark).toHaveAttribute('title', /^Recurring weekly on \w+$/);
 
-    test('a fresh copy appears at the top of its Panel in a tab already open, wearing ↻', async ({ page, isMobile }) => {
-      const weekly = uniqueTitle('Weekly review');
-      const { panel } = await aRecurringItemDueToday(page, isMobile, weekly);
+      await openItem(page, title, isMobile);
+      await expect(form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: /Weekly/ })).toBeVisible();
+      await expect(form(page).getByText(/From recurring item/)).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(form(page)).toHaveCount(0);
 
-      await expect.poll(() => itemsOn(page, panel.name)).toEqual([weekly]);
-      await expect(itemRow(page, weekly).getByRole('img', { name: /^Recurring weekly on \w+$/ })).toBeVisible();
-    });
-
-    test('its form says which recurring item it came from, the name opens that recurring item, and a deleted one is named without a link', async ({
-      page,
-      isMobile,
-    }) => {
-      const weekly = uniqueTitle('Weekly review');
-      const { panel } = await aRecurringItemDueToday(page, isMobile, weekly);
-      await expect.poll(() => itemsOn(page, panel.name)).toEqual([weekly]);
-
-      await openItem(page, weekly, isMobile);
-      await expect(form(page).getByText('From recurring item')).toContainText(`From recurring item ${weekly} ›`);
-      await press(form(page).getByRole('button', { name: `${weekly} ›` }), isMobile);
-
-      // The Item form gives way to the Recurring items modal, open on that recurring item's form.
-      const modal = page.getByRole('dialog');
-      await expect(modal).toHaveCount(1);
-      await expect(modal.getByLabel('Title')).toHaveValue(weekly);
-      await press(modal.getByRole('button', { name: 'Delete recurring item' }), isMobile);
-      await press(modal.getByRole('button', { name: 'Delete', exact: true }), isMobile);
-      await press(modal.getByRole('button', { name: 'Close' }), isMobile);
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-
-      // The copy stays, and names what it came from without a way to it.
-      await openItem(page, weekly, isMobile);
-      await expect(form(page).getByText('From recurring item')).toContainText(`${weekly} (since deleted)`);
-      await expect(form(page).getByRole('button', { name: `${weekly} ›` })).toHaveCount(0);
+      // The open Workspace's tab: right-clicked on a desk, tapped on a phone, where the first tap on it is its menu.
+      const here = new URL(page.url()).pathname.split('/')[2]!;
+      const tab = page.locator(`nav[aria-label="Workspaces"] a:is([href="/w/${here}"], [href^="/w/${here}/"])`);
+      if (isMobile) await tab.tap();
+      else await tab.click({ button: 'right' });
+      await expect(page.getByRole('menuitem', { name: 'Edit…' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'Recurring items' })).toHaveCount(0);
     });
   });
 

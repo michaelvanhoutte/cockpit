@@ -369,7 +369,7 @@ export function ItemRow({
    * phone, where `claude://` has no app to open.
    */
   onSendToClaude?: (from: HTMLElement | null) => void;
-  /** The rule of the recurring item this Item is a copy of, which the row marks with ↻; none for an Item that is no copy ("Point a copy at its master, and retire the Repeats chip", issue 1450). */
+  /** The Item's own schedule, which the row marks with ↻; none for an Item that does not repeat ("Recurring items: ones made in the Recurring items window do not follow the new chip…", issue 2236). */
   recurring?: RepeatRule | null;
   /**
    * The conversation this Item follows at its source, where it follows one ("A
@@ -1744,7 +1744,7 @@ export function ItemRow({
                 ¶
               </span>
             )}
-            {/* That this Item is a copy of a recurring item, its hover saying how often ("Point a copy at its master, and retire the Repeats chip", issue 1450). */}
+            {/* That this Item repeats, its hover saying how often. */}
             <RecurringMark rule={recurring} />
             {/* That this note reads more than one way, and nothing about which
                 - the readings themselves wait until the form is opened on

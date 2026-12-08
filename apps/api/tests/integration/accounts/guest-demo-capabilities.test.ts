@@ -139,20 +139,16 @@ describe('Accounts', () => {
       expect((await snapshotOfTheFixture()).items.map((item) => item.title)).not.toContain('Archive last year');
     });
 
-    it('holds a repeating Item, its series due next on the day the seed says', async () => {
-      const snapshot = await snapshotOfTheFixture();
-      const plants = itemTitled(snapshot, 'Water the plants');
-      const series = snapshot.series.find((one) => one.id === plants.seriesId)!;
+    it('holds a repeating Item, its own schedule counted from its due date', async () => {
+      const plants = itemTitled(await snapshotOfTheFixture(), 'Water the plants');
 
-      expect(series).toMatchObject({
-        frequency: 'weekly',
-        nextOn: '2026-10-09',
-        dueAfterDays: 1,
-        title: 'Water the plants',
-        workspaceId: WORKSPACE_ID,
-        stoppedAt: null,
+      expect(plants).toMatchObject({
+        dueDate: '2026-10-09',
+        repeatFrequency: 'weekly',
+        repeatAnchorOn: '2026-10-09',
+        repeatTimeZone: 'UTC',
+        seriesId: null,
       });
-      expect(snapshot.series).toHaveLength(1);
     });
 
     it('holds a description with two sections, both headings there', async () => {
