@@ -4,7 +4,6 @@ import {
   dayOf,
   DUE_BOARD_GAP,
   DUE_BOARD_PADDING,
-  DUE_COLUMNS_FEWEST,
   dueColumns,
   dueColumnsThatFit,
   filingsThatFile,
@@ -18,8 +17,6 @@ import { useSendCommand, whyNotDone } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
 import { weekdayDayLabel } from '../dateFormat';
 import { useUndo } from '../undo';
-import { readBoardTab, writeBoardTab } from '../boardTab';
-import { browserStore } from '../lastVisited';
 import { filedOrderOnPanel } from '../filing';
 import { keysOf, whatLettingGoDoes } from '../dragKeys';
 import { sayWhatLettingGoDoes } from '../dragKeyLabel';
@@ -56,9 +53,8 @@ import { ItemList, type ArrangedDrops } from './ItemList';
  *
  * **The columns drawn follow the Panel's measured width** ("Due-date board: seven columns leave titles unreadable on a
  * narrow Panel…", issue 2223): none is under `DUE_COLUMN_MIN_WIDTH`, and where seven do not fit a column folds into its
- * neighbour (`dueColumns`' `fit`), worked out at each draw and stored nowhere. **Under four columns, and on a phone, it
- * is drawn one column at a time** with all seven as tabs and their counts, as `StageBoard` is. The tab chosen is
- * remembered for the Panel on this device (`boardTab.ts`).
+ * neighbour (`dueColumns`' `fit`), worked out at each draw and stored nowhere. **Four columns are drawn at every width, on
+ * a phone too**, each narrower than that where four do not fit; the board never goes to tabs.
  */
 
 const GAP = DUE_BOARD_GAP;
@@ -121,43 +117,14 @@ export default function DueBoard({
   const cardIds = new Set(rows.map((row) => row.id));
   const inside = new Set((data?.children ?? []).filter((row) => cardIds.has(row.parentId) && row.parentId !== row.childId).map((row) => row.childId));
   const drawn = rows.filter((row) => !inside.has(row.id));
-  const fit = dueColumnsThatFit(width);
   const onAPhone = useScreenWidth() < ROOM_FOR_THE_INBOX_PX;
-  /** One column at a time: on a phone whatever the Panel's width, and at a desk where fewer than four columns fit. */
-  const oneAtATime = onAPhone || fit < DUE_COLUMNS_FEWEST;
-  /** Side by side the columns that fit, folded; one at a time every column, a tab costing no width. */
-  const columns = dueColumns(drawn, today, oneAtATime ? 7 : fit);
-
-  /** The tab chosen for this Panel on this device, which names no column once it is not drawn (*This week* at a weekend). */
-  const [chosen, choose] = useState(() => readBoardTab(browserStore(), panel.id));
-  const active = columns.find((one) => one.key === chosen) ?? columns[0]!;
-  const tabs = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    // The chosen tab scrolled into view in a row of tabs that is wider than the Panel, without moving the page.
-    const row = tabs.current;
-    const tab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!row || !tab) return;
-    if (tab.offsetLeft < row.scrollLeft) row.scrollLeft = tab.offsetLeft - 4;
-    else if (tab.offsetLeft + tab.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = tab.offsetLeft + tab.offsetWidth - row.clientWidth + 4;
-  }, [active.key, oneAtATime]);
+  /** The columns that fit, folded, and never fewer than four. */
+  const columns = dueColumns(drawn, today, dueColumnsThatFit(width));
   // The Panel narrowed while the menu is open on a column that folds away: the menu closes, and nothing is sent.
   const askedColumnDrawn = asking === null || columns.some((one) => one.key === asking.key);
   useEffect(() => {
     if (!askedColumnDrawn) setAsking(null);
   }, [askedColumnDrawn]);
-  const pick = (key: string) => {
-    choose(key);
-    writeBoardTab(browserStore(), panel.id, key);
-  };
-  /** The keys a row of tabs answers to: left and right move the choice, Home and End go to the ends. */
-  const tabKey = (event: React.KeyboardEvent<HTMLElement>) => {
-    const at = columns.findIndex((one) => one.key === active.key);
-    const to = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? columns.length - 1 : null;
-    if (to === null || columns[to] === undefined) return;
-    event.preventDefault();
-    pick(columns[to]!.key);
-    requestAnimationFrame(() => tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
-  };
 
   const onBoard = (id: string) => rows.some((row) => row.id === id);
   const openItems = () => new Map((data?.items ?? []).filter(stillOpen).map((item) => [item.id, item]));
@@ -310,7 +277,7 @@ export default function DueBoard({
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((now) => (now === column.key ? null : now));
   };
 
-  /** A column's cards, the same wide and one at a time. */
+  /** A column's cards. */
   const cardsOf = (column: DueColumn<Item>, rowFor: (item: Item, headed?: boolean) => React.ReactNode) => (
     <ul data-cards className={`flex min-h-0 flex-1 flex-col overflow-y-auto p-0.5 ${onAPhone ? 'gap-2.5' : 'gap-2'}`}>
       {column.cards.map((item) => (
@@ -320,7 +287,7 @@ export default function DueBoard({
       ))}
       {column.cards.length === 0 && (
         <li className="rounded-md border-[1.5px] border-dashed border-shade/25 px-2 py-3.5 text-center text-xs text-ink-faint">
-          {column.key === 'overdue' ? 'Nothing overdue' : oneAtATime ? 'Nothing here' : 'Drop an item here'}
+          {column.key === 'overdue' ? 'Nothing overdue' : 'Drop an item here'}
         </li>
       )}
     </ul>
@@ -412,60 +379,7 @@ export default function DueBoard({
               if (!event.currentTarget.contains(event.relatedTarget as Node | null)) nesting.leave();
             },
           };
-          return oneAtATime ? (
-            <div role="group" aria-label={`${panel.name} as a board by due date`} data-board={panel.id} data-due-board data-one-column {...nests} className="flex h-full min-h-40 flex-col">
-              <div
-                ref={tabs}
-                role="tablist"
-                aria-label="Due dates"
-                className="relative flex shrink-0 gap-0.5 overflow-x-auto border-b border-shade/15 px-1 [scrollbar-width:none]"
-              >
-                {columns.map((column) => {
-                  const on = column.key === active.key;
-                  return (
-                    <button
-                      key={column.key}
-                      type="button"
-                      role="tab"
-                      id={`${panel.id}-tab-${column.key}`}
-                      aria-selected={on}
-                      aria-controls={`${panel.id}-tabpanel`}
-                      tabIndex={on ? 0 : -1}
-                      onClick={() => pick(column.key)}
-                      onKeyDown={tabKey}
-                      onDragOver={(event) => overColumn(column, event)}
-                      onDragLeave={(event) => leaveColumn(column, event)}
-                      onDrop={(event) => dropOn(column, event)}
-                      className={`-mb-px shrink-0 whitespace-nowrap border-b-2 font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
-                        onAPhone ? 'min-h-11 px-2.5 py-2.5 text-sm' : 'px-2 py-1.5 text-xs'
-                      } ${
-                        on
-                          ? 'border-accent font-semibold text-accent-deep'
-                          : column.key === 'overdue' && column.cards.length > 0
-                            ? 'border-transparent text-over-ink'
-                            : 'border-transparent text-ink-soft hover:text-ink'
-                      } ${over === column.key ? 'bg-accent-tint outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
-                    >
-                      {column.name}
-                      {column.cards.length > 0 && <span className={`pointer-events-none ml-1 font-normal text-ink-faint ${onAPhone ? 'text-xs' : ''}`}>{column.cards.length}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-              <section
-                role="tabpanel"
-                id={`${panel.id}-tabpanel`}
-                aria-labelledby={`${panel.id}-tab-${active.key}`}
-                data-column={active.key}
-                onDragOver={(event) => overColumn(active, event)}
-                onDragLeave={(event) => leaveColumn(active, event)}
-                onDrop={(event) => dropOn(active, event)}
-                className={`relative flex min-h-0 flex-1 flex-col gap-2 ${onAPhone ? 'px-3 py-3.5' : 'p-3'} ${over === active.key ? 'outline-2 -outline-offset-2 outline-dashed outline-accent' : ''}`}
-              >
-                {cardsOf(active, rowFor)}
-              </section>
-            </div>
-          ) : (
+          return (
             <div
               role="group"
               aria-label={`${panel.name} as a board by due date`}

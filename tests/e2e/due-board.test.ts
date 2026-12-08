@@ -5,7 +5,7 @@ import { ADA, expect, openDashboard, press, signIn, test, uniqueTitle } from './
 /**
  * F3: a Panel drawn as a board by due date ("Panels: tasks can't be seen or
  * planned by when they are due…", issue 2220). Which column a date falls in, what
- * the control and the card say and when the columns become tabs are F1
+ * the control and the card say and how many columns are drawn at each width are F1
  * (packages/shared/tests/unit/domain/due-columns.test.ts,
  * apps/web/tests/unit/components/DueBoard.test.tsx); that the store keeps the
  * view is L2. **Only a browser shows the saved view surviving a reload, and the
@@ -45,8 +45,8 @@ test.describe('Panels', () => {
 
       await expect(region.getByRole('group', { name: `${panel.name} as a board by due date` })).toBeVisible();
       await expect(region.getByRole('button', { name: `Show ${panel.name} as a board by due date`, exact: true })).toHaveAttribute('aria-pressed', 'true');
-      // Seven columns of 220 px do not fit a Panel beside the Inbox at 1280 px, nor on a phone: the columns are tabs, opened on Overdue.
-      await press(region.getByRole('tab', { name: /^Today/ }), isMobile);
+      // Seven columns of 220 px do not fit a Panel beside the Inbox at 1280 px, nor on a phone: four are drawn, with no tabs, and today is in the first.
+      await expect(region.getByRole('tablist')).toHaveCount(0);
       const card = region.locator('[data-column="today"]').locator('[data-item-row]', { hasText: title });
       await expect(card).toBeVisible();
       // The column says when, so the pill for how near the date is stays in the row but is not shown (the line with the date, worded differently on a phone, is F1's).
@@ -54,39 +54,35 @@ test.describe('Panels', () => {
     });
   });
 
-  test.describe('a card let go on another column of the board by due date takes that day', () => {
+  test.describe('a card let go on another column of the board by due date takes that column’s date', () => {
     test.skip(({ isMobile }) => !!isMobile, 'a card is dragged with a pointer, which a phone has none of');
 
-    test('a task dragged from Today onto the Tomorrow tab is under Tomorrow with tomorrow’s date, after a reload too', async ({ page, isMobile }) => {
+    test('a task dragged from Today onto No date is under No date with no date, after a reload too', async ({ page, isMobile }) => {
       await signIn(page, ADA, isMobile);
       const board = await giveADashboard(page, uniqueTitle('Plan'), [uniqueTitle('Tasks')]);
       const panel = board.panels[0]!;
       const title = uniqueTitle('Book the dentist');
       await giveToAPanel(page, panel, [title]);
       const today = new Date().toLocaleDateString('en-CA'); // clock-ok: the board is measured from the real clock's local day
-      const tomorrow = new Date(`${today}T12:00:00Z`);
-      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
       await arrange(page, 'set_due_date', { itemId: panel.itemIds[0], dueDate: today });
       await page.reload();
       await openDashboard(page, board.name, isMobile);
       const region = page.getByRole('region', { name: panel.name });
       await press(region.getByRole('button', { name: `Show ${panel.name} as a board by due date`, exact: true }), isMobile);
-      await press(region.getByRole('tab', { name: /^Today/ }), isMobile);
-      const card = region.locator('[data-item-row]', { hasText: title });
+      // Beside the Inbox at 1280 px four columns are drawn, which fold Tomorrow away, so the drop is on a column that is always there.
+      const card = region.locator('[data-column="today"]').locator('[data-item-row]', { hasText: title });
       await expect(card).toBeVisible();
 
       const saved = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/commands/set_due_date');
-      await card.dragTo(region.getByRole('tab', { name: /^Tomorrow/ }));
+      await card.dragTo(region.locator('[data-column="none"]'));
       expect((await saved).status()).toBe(200);
 
-      await press(region.getByRole('tab', { name: /^Tomorrow/ }), isMobile);
-      const dateLine = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(tomorrow);
-      await expect(region.locator('[data-column="tomorrow"]').locator('[data-item-row]', { hasText: title })).toContainText(`Due ${dateLine}`);
+      await expect(region.locator('[data-column="none"]').locator('[data-item-row]', { hasText: title })).toBeVisible();
+      await expect(region.locator('[data-column="today"]').locator('[data-item-row]', { hasText: title })).toHaveCount(0);
 
       await page.reload();
       await openDashboard(page, board.name, isMobile);
-      await press(region.getByRole('tab', { name: /^Tomorrow/ }), isMobile);
-      await expect(region.locator('[data-column="tomorrow"]').locator('[data-item-row]', { hasText: title })).toBeVisible();
+      await expect(region.locator('[data-column="none"]').locator('[data-item-row]', { hasText: title })).toBeVisible();
     });
   });
 });

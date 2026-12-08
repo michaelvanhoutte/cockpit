@@ -31,9 +31,10 @@ import type { Day } from './filters.js';
  * | 5 | *Tomorrow* into *This week* |
  * | 4 | *Overdue* into *Today*, which is then named *Overdue and today* |
  *
- * A folded column takes the days of both. Under four the board is drawn one
- * column at a time and the caller asks for every column (`fit` left at its
- * default). Worked out from the width each time, stored nowhere.
+ * A folded column takes the days of both. **Four columns are drawn at every
+ * width**, a phone's too, each narrower than `DUE_COLUMN_MIN_WIDTH` where four do
+ * not fit: the board never goes to tabs. Worked out from the width each time,
+ * stored nowhere.
  *
  * **At a weekend the *Tomorrow* fold does not apply**, since there is no *This
  * week* to fold into: *Tomorrow* stays, and the next fold runs in its place.
@@ -46,13 +47,13 @@ export const DUE_COLUMN_MIN_WIDTH = 220;
 /** The board's gap between columns and its padding, in pixels. */
 export const DUE_BOARD_GAP = 12;
 export const DUE_BOARD_PADDING = 12;
-/** The fewest columns drawn side by side: under it the board is one column at a time. */
+/** The fewest columns drawn, whatever the width: the board folds this far and no further. */
 export const DUE_COLUMNS_FEWEST = 4;
 
-/** How many columns of at least `DUE_COLUMN_MIN_WIDTH` a board of this width holds, at most seven; every one where the width is not known yet. */
+/** How many columns of at least `DUE_COLUMN_MIN_WIDTH` a board of this width holds, from `DUE_COLUMNS_FEWEST` to seven; every one where the width is not known yet. */
 export function dueColumnsThatFit(width: number | null): number {
   if (width === null) return 7;
-  return Math.max(0, Math.min(7, Math.floor((width - 2 * DUE_BOARD_PADDING + DUE_BOARD_GAP) / (DUE_COLUMN_MIN_WIDTH + DUE_BOARD_GAP))));
+  return Math.max(DUE_COLUMNS_FEWEST, Math.min(7, Math.floor((width - 2 * DUE_BOARD_PADDING + DUE_BOARD_GAP) / (DUE_COLUMN_MIN_WIDTH + DUE_BOARD_GAP))));
 }
 
 export type DueColumnKey = 'overdue' | 'today' | 'tomorrow' | 'week' | 'next' | 'later' | 'none';
