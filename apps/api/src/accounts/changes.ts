@@ -259,6 +259,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     firstPanelGoneWhereUnused(accountId),
     ITEM_REPEAT,
     recurringItemsOntoTheirItems(accountId),
+    DROP_ACCOUNT_EMAIL_ADDRESS,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -7995,6 +7996,36 @@ function recurringItemsOntoTheirItems(accountId: string): Change {
     ],
   };
 }
+
+/**
+ * The account's Email to Cockpit table is dropped ("Email to Cockpit removal:
+ * two address tables stay in the register and every account store after the
+ * feature is gone", issue 2266), the contract half of `0098-account-email-address`.
+ * Nothing has read or written it since "Email to Cockpit removal: remove it
+ * all, leaving its two tables unused" (issue 2265).
+ *
+ * Its failure modes, from the issue:
+ *
+ * - **Stops halfway:** it cannot. One statement, committed with the record that
+ *   it ran in the account's own transaction (store.ts), so an account has the
+ *   table gone and the record, or neither, and the next open retries.
+ * - **Runs twice:** it does not, having been recorded; and the drop is
+ *   `IF EXISTS`, so meeting it again finishes and drops nothing further.
+ * - **Rows already there:** counted from a production `pnpm backup:export`
+ *   before the drop and named on the pull request: every account's table was
+ *   empty. A backup keeps any row there was.
+ * - **Environments:** staging and production both hold real data. The release
+ *   before never names this table, so a rollback to it meets nothing missing.
+ * - **Interruption points:** each account's table is dropped the first time the
+ *   account is opened after the deploy; until then it sits there unread.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so the table comes back with its rows and this drop runs again the
+ *   next time the account is opened.
+ */
+const DROP_ACCOUNT_EMAIL_ADDRESS: Change = {
+  name: '0149-drop-account-email-address',
+  statements: [{ sql: 'DROP TABLE IF EXISTS `account_email_address`' }],
+};
 
 /**
  * The ids the demonstration's Layouts, Panels, Items and Associations carry.

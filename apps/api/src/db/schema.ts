@@ -259,28 +259,6 @@ export const connectorDirectory = sqliteTable(
 );
 
 /**
- * Which account an Email to Cockpit address belonged to, which was removed
- * (issue 2264). Nothing reads or writes it any more except account deletion,
- * which deletes the account's row because of the foreign key to `tenants`
- * (`removeFromRegister`). Issue 2266 drops it and that statement together.
- */
-export const emailAddresses = sqliteTable(
-  'email_addresses',
-  {
-    localPart: text('local_part').primaryKey(),
-    accountId: text('account_id')
-      .notNull()
-      .references(() => tenants.id),
-    heldAt: text('held_at').notNull(),
-  },
-  (table) => [
-    // What deleting somebody, and forgetting one account's address, reach by.
-    index('email_addresses_account').on(table.accountId),
-    check('email_addresses_held_at_is_timestamp', isTimestamp('held_at')),
-  ],
-);
-
-/**
  * A sign-in that is still current: the cookie's value, whose it is, and when it
  * stops being believed.
  *
