@@ -920,11 +920,9 @@ describe('Backup', () => {
      * A backup taken while an account still had a running recurring item of
      * the old kind with an open Item ("Recurring items: ones made in the
      * Recurring items window do not follow the new chip…", issue 2236): taken
-     * now and made to predate the carry-over and the drop of the old tables
-     * ("Recurring items: the old recurring tables and the Item's link to them
-     * are stored but no longer read…", issue 2237), one open Item linked to it.
+     * now and made to predate the carry-over, one open Item linked to it.
      */
-    it('puts back a backup holding a recurring item of the old kind, carries it onto its open Item, then drops the old rows', async () => {
+    it('puts back a backup holding a recurring item of the old kind, then carries it onto its open Item', async () => {
       await useAccount(USER_ID);
       await captureInto(USER_ID, 'Pay the rent');
       const taken = await backUp(ACCOUNT_NAME);
@@ -949,12 +947,11 @@ describe('Backup', () => {
       };
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => !['0148-recurring-items-onto-their-items', '0149-old-recurring-items-dropped'].includes(name)),
+        changesApplied: taken.changesApplied.filter((name) => name !== '0148-recurring-items-onto-their-items'),
         tables: {
           ...taken.tables,
-          series: [old],
-          // Every Item then carried the link, null on all but the one made from it.
-          items: taken.tables.items!.map((row) => ({ ...row, series_id: row.id === open.id ? seriesId : null })),
+          series: [...(taken.tables.series ?? []), old],
+          items: taken.tables.items!.map((row) => (row.id === open.id ? { ...row, series_id: seriesId } : row)),
         },
       };
       await emptyTheStore(ACCOUNT_NAME);
@@ -963,16 +960,14 @@ describe('Backup', () => {
       expect({ status: restored.status, body: await restored.text() }).toMatchObject({ status: 200 });
 
       const now = await backUp(ACCOUNT_NAME);
-      expect(now.changesApplied).toEqual(expect.arrayContaining(['0148-recurring-items-onto-their-items', '0149-old-recurring-items-dropped']));
-      const item = now.tables.items!.find((row) => row.id === open.id);
-      expect(item).toMatchObject({
+      expect(now.changesApplied).toContain('0148-recurring-items-onto-their-items');
+      expect(now.tables.items!.find((row) => row.id === open.id)).toMatchObject({
+        series_id: seriesId,
         repeat_frequency: 'monthly',
         repeat_anchor_on: open.due_date ?? '2027-01-31',
         repeat_time_zone: 'Europe/Brussels',
       });
-      expect(item).not.toHaveProperty('series_id');
-      expect(now.tables).not.toHaveProperty('series');
-      expect(now.tables).not.toHaveProperty('series_panels');
+      expect(now.tables.series).toEqual([old]);
     });
   });
 

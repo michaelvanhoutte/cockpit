@@ -156,19 +156,10 @@ export function rebuildTable(sql: SqlStorage, rebuild: TableRebuild): void {
   }
 }
 
-/**
- * Runs one step of a change against a store: a statement as it is, a rebuild
- * through `rebuildTable`, a column drop only where the table still has the
- * column.
- */
+/** Runs one step of a change against a store: a statement as it is, a rebuild through `rebuildTable`. */
 export function runStep(sql: SqlStorage, step: Step, { replaying = false }: { replaying?: boolean } = {}): void {
   if ('rebuild' in step) {
     rebuildTable(sql, step.rebuild);
-    return;
-  }
-  if ('dropColumn' in step) {
-    const { table, column } = step.dropColumn;
-    if (columnsOf(sql, table).includes(column)) sql.exec(`ALTER TABLE ${ident(table)} DROP COLUMN ${ident(column)}`);
     return;
   }
   try {

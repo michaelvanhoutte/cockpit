@@ -103,14 +103,6 @@ function withoutLaterColumns(row: Record<string, SqlStorageValue>): Record<strin
 }
 
 /**
- * An Item's row without the link to its old recurring item, which
- * `0149-old-recurring-items-dropped` drops on the same open ("Recurring items:
- * the old recurring tables and the Item's link to them are stored but no longer
- * read…", issue 2237).
- */
-const withoutTheLink = ({ series_id: _seriesId, ...row }: Record<string, SqlStorageValue>) => row;
-
-/**
  * Puts a store in the state an account is in when it has applied everything up
  * to `applied` and nothing since - recorded as applied, exactly as the store
  * itself records it, so that opening it afterwards has real outstanding work.
@@ -742,10 +734,6 @@ const rowsFor: {
  *   Tasks' rows under the second, tombstoned by `0117-panels-items-dismissed`
  *   ("Brainstorming: Panels still carry a hidden Item each", issue 1833). The
  *   fixture's own Panels arrive after `0109` and have none.
- * - `0149-old-recurring-items-dropped`: both tables of the old recurring items
- *   ("Recurring items: the old recurring tables and the Item's link to them are
- *   stored but no longer read…", issue 2237), which `rowsFor` gives one row
- *   each.
  */
 const DECLARED_LOSSES: Record<string, Record<string, number>> = {
   '0020-drop-layout-name-and-width': {
@@ -769,10 +757,6 @@ const DECLARED_LOSSES: Record<string, Record<string, number>> = {
   '0118-panels-items-deleted': {
     items: 2,
     item_children: 9,
-  },
-  '0149-old-recurring-items-dropped': {
-    series: 1,
-    series_panels: 1,
   },
 };
 
@@ -3726,20 +3710,28 @@ describe('Item editing', () => {
         series: sql.exec('SELECT * FROM series').toArray(),
       }));
 
-    it('adds the table and the column, and leaves every Item as it was, linked to none', async () => {
+    it('adds the table and the column, leaves every Item as it was, and reads each with no series', async () => {
       const name = 'aged-store-before-series';
       await agedTo(name, justBefore(SERIES));
       await fillWithWhatIsAlreadyThere(name);
       const before = await inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray());
       expect(before.length).toBeGreaterThan(0);
 
-      // This change alone: `0149-old-recurring-items-dropped` drops the table and the column again.
-      await applyChange(name, SERIES);
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
 
       const after = await itemsIn(name);
       expect(after.series).toEqual([]);
       expect(after.items.map((row) => row.series_id)).toEqual(before.map(() => null));
       expect(after.items.map(withoutLaterColumns)).toEqual(before.map(withoutLaterColumns));
+      // Read without the link, which the Item read no longer sends ("Recurring items: the old recurring tables and the Item's link to them are stored but no longer read…", issue 2237).
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.items : [];
+      expect(read.length).toBe(before.filter((row) => row.workspace_id === 'ws-before').length);
+      expect(read.map((item) => item.seriesId)).toEqual(read.map(() => undefined));
+
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await itemsIn(name)).toEqual(after);
     });
   });
 
@@ -3822,7 +3814,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.stage_id)).toEqual(before.map(() => null));
-      expect(after.map(({ stage_id: _stage, ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before.map(withoutTheLink));
+      expect(after.map(({ stage_id: _stage, ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3855,7 +3847,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.ending_id)).toEqual(before.map(() => null));
-      expect(after.map(({ ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before.map(withoutTheLink));
+      expect(after.map(({ ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3888,7 +3880,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.category)).toEqual(before.map(() => null));
-      expect(after.map(({ category: _category, filing_suggestions: _filingSuggestions, colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before.map(withoutTheLink));
+      expect(after.map(({ category: _category, filing_suggestions: _filingSuggestions, colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3921,7 +3913,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.colour)).toEqual(before.map(() => null));
-      expect(after.map(({ colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before.map(withoutTheLink));
+      expect(after.map(({ colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3956,7 +3948,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => [row.repeat_frequency, row.repeat_anchor_on, row.repeat_time_zone])).toEqual(before.map(() => [null, null, null]));
-      expect(after.map(({ repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before.map(withoutTheLink));
+      expect(after.map(({ repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
@@ -3990,7 +3982,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.filing_suggestions)).toEqual(before.map(() => null));
-      expect(after.map(({ filing_suggestions: _filingSuggestions, colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before.map(withoutTheLink));
+      expect(after.map(({ filing_suggestions: _filingSuggestions, colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.items : [];
       expect(read.length).toBeGreaterThan(0);
@@ -4297,7 +4289,7 @@ describe('Triage', () => {
  * `0106-connector-accounts-granted` and `0107-connector-accounts-own-alias`) each connection granting none and holding no alias.
  */
 const withTheStartAdded = <T extends Record<string, unknown[]>>(kept: T): T => ({
-  ...withFilingsUnstamped(withoutTheOldRecurringItems(kept)),
+  ...withFilingsUnstamped(kept),
   connector_accounts: (kept.connector_accounts ?? []).map((row) => ({ ...(row as object), granted: null, own_alias: null })),
   connection_history: (kept.connection_history ?? []).map((row) => ({ ...(row as object), started_at: null })),
   // `0125-account-reply-days`'s column, null on the Follow-ups row an account already had.
@@ -4351,12 +4343,6 @@ const kindAsBefore = <T extends Record<string, unknown>>(row: T): T =>
   row.kind === 'filter' ? { ...row, kind: 'items' } : row;
 
 /** Every filing as it was, with `0105-panel-items-filed-at`'s column null: when it landed is unknown for every filing made before it. */
-/** The rows of an account kept before `0149-old-recurring-items-dropped`, as the same open leaves them: no old recurring items, and no Item linked to one. */
-const withoutTheOldRecurringItems = <T extends Record<string, unknown[]>>(kept: T): T => {
-  const { series: _series, series_panels: _seriesPanels, ...rest } = kept;
-  return { ...rest, ...(kept.items ? { items: (kept.items as Record<string, SqlStorageValue>[]).map(withoutTheLink) } : {}) } as unknown as T;
-};
-
 const withFilingsUnstamped = <T extends Record<string, unknown[]>>(kept: T): T => ({
   ...kept,
   panel_items: (kept.panel_items ?? []).map((row) => ({ ...(row as object), filed_at: null })),
@@ -4604,7 +4590,7 @@ describe('Triage', () => {
       const { account_changes: changesAfter, agents: _a, remembered_sentences: _r, ...keptAfter } = after;
       const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, ...keptBefore } = before;
       expect(withoutPanelsAsItems(keptAfter)).toEqual({
-        ...withFilingsUnstamped(withoutTheOldRecurringItems(keptBefore)),
+        ...withFilingsUnstamped(keptBefore),
         item_conversations: keptBefore.item_conversations!.map((row) => ({ ...(row as object), claude_draft_digest: null })),
         connector_accounts: keptBefore.connector_accounts!.map((row) => ({ ...(row as object), granted: null, own_alias: null })),
         account_follow_ups: keptBefore.account_follow_ups!.map((row) => ({ ...(row as object), reply_days: null })),
@@ -5761,7 +5747,7 @@ describe('Triage', () => {
 
       const after = await itemsIn(name);
       expect(after.map((row) => row.addresses)).toEqual(before.map(() => null));
-      expect(after.map(({ addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before.map(withoutTheLink));
+      expect(after.map(({ addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row)).toEqual(before);
 
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();
@@ -5914,12 +5900,11 @@ async function holdingOldKind(name: string, held: readonly OldRecurringItem[]): 
   });
 }
 
-/**
- * Every Item, as the store holds it. The rows of the old kind are not read: opening the store runs
- * `0149-old-recurring-items-dropped` straight after the carry-over, so they are gone by the time a case looks.
- */
+/** Every row of the old kind and every Item, as the store holds them. */
 const oldKindIn = (name: string) =>
   inStoreAsItIs(name, (sql) => ({
+    series: sql.exec('SELECT * FROM series ORDER BY id').toArray(),
+    seriesPanels: sql.exec('SELECT * FROM series_panels ORDER BY series_id, panel_id').toArray(),
     items: sql.exec('SELECT * FROM items ORDER BY id').toArray(),
   }));
 
@@ -5936,8 +5921,8 @@ const schedulesIn = (name: string) =>
     ),
   );
 
-/** An Item's row without its schedule, and without the link `0149-old-recurring-items-dropped` drops: what the carry-over must leave as it was. */
-const withoutSchedule = ({ repeat_frequency: _f, repeat_anchor_on: _a, repeat_time_zone: _t, series_id: _s, ...row }: Record<string, SqlStorageValue>) => row;
+/** An Item's row without its schedule: what the carry-over must leave as it was. */
+const withoutSchedule = ({ repeat_frequency: _f, repeat_anchor_on: _a, repeat_time_zone: _t, ...row }: Record<string, SqlStorageValue>) => row;
 
 /** A store just before the carry-over holding `held`, opened as the first request of the day opens it; what was logged comes back. */
 async function carriedOver(name: string, held: readonly OldRecurringItem[] = OLD_KIND, also?: (sql: SqlStorage) => void) {
@@ -6006,6 +5991,7 @@ describe('Item editing', () => {
         [null, null, null],
       ]);
       expect(after.items.map((row) => row.id)).toEqual(before.items.map((row) => row.id));
+      expect(after.series.find((row) => row.id === 'se-ended')).toEqual(before.series.find((row) => row.id === 'se-ended'));
       // se-ended, and the fixture's own se-before, which no Item names.
       expect(endedLogged).toEqual([2]);
     });
@@ -6052,12 +6038,16 @@ describe('Item editing', () => {
       // se-gone, se-fortnightly, and the fixture's own se-before, which no Item names.
       expect(endedLogged).toEqual([3]);
       expect(carriedLogged).toEqual([2]);
+      expect(after.series).toEqual(before.series);
       expect(after.items.map(withoutSchedule)).toEqual(before.items.map(withoutSchedule));
     });
 
-    it('each Item changed in its schedule alone', async () => {
+    it('the old rows after it: byte for byte what they were, and each Item changed in its schedule alone', async () => {
       const { before, after, carriedLogged } = await carriedOver('aged-store-carry-over-old-rows');
 
+      expect(before.series.length).toBeGreaterThanOrEqual(OLD_KIND.length);
+      expect(after.series).toEqual(before.series);
+      expect(after.seriesPanels).toEqual(before.seriesPanels);
       expect(after.items.map(withoutSchedule)).toEqual(before.items.map(withoutSchedule));
       // it-weekly, it-undated, it-twice-open and it-two-open-latest.
       expect(carriedLogged).toEqual([4]);
@@ -6117,10 +6107,17 @@ describe('Item editing', () => {
       ]);
     });
 
-    it('it is opened again: it is not applied a second time, and nothing changes', async () => {
+    it('it runs a second time: nothing changes', async () => {
       const name = 'aged-store-carry-over-twice';
       const { after } = await carriedOver(name);
 
+      // Its statements run again over what the first run left, as a change whose record was lost would be.
+      await inStoreAsItIs(name, (sql) => {
+        for (const statement of accountChanges(name).find((change) => change.name === CARRY_OVER)!.statements) runStep(sql, statement);
+      });
+      expect(await oldKindIn(name)).toEqual(after);
+
+      // And opened again, it is not applied a second time.
       await abortAllDurableObjects();
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
       expect(await oldKindIn(name)).toEqual(after);
@@ -6144,100 +6141,18 @@ describe('Item editing', () => {
       expect((await schedulesIn(name))['it-weekly']).toEqual(['weekly', '2026-12-21', 'Europe/Brussels']);
     });
   });
-});
 
-/**
- * "Recurring items: the old recurring tables and the Item's link to them are
- * stored but no longer read: drop them from every account's store" (issue
- * 2237): a store that ran the carry-over, holding recurring items of the old
- * kind, is brought up to date, and `series`, `series_panels` and
- * `items.series_id` go while every Item reads as before. Only a real store
- * over real rows can say what a dropped table takes with it.
- */
-const OLD_KIND_DROPPED = '0149-old-recurring-items-dropped';
-
-/** What is left of the old kind: whether each table and the column are still there, and every Item. */
-const leftOfTheOldKind = (name: string) =>
-  inStoreAsItIs(name, (sql) => ({
-    tables: sql
-      .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('series', 'series_panels') ORDER BY name")
-      .toArray()
-      .map((row) => row.name),
-    column: sql.exec<{ n: number }>("SELECT count(*) AS n FROM pragma_table_info('items') WHERE name = 'series_id'").one().n === 1,
-    recorded: sql.exec<{ n: number }>('SELECT count(*) AS n FROM account_changes WHERE name = ?', OLD_KIND_DROPPED).one().n,
-    items: sql.exec('SELECT * FROM items ORDER BY id').toArray(),
-  }));
-
-/** A store that has run the carry-over over `held` and not the drop yet, as the release before leaves it. */
-async function carriedNotDropped(name: string, held: readonly OldRecurringItem[] = OLD_KIND): Promise<void> {
-  await agedTo(name, justBefore(CARRY_OVER));
-  await fillWithWhatIsAlreadyThere(name);
-  await holdingOldKind(name, held);
-  await applyChange(name, CARRY_OVER);
-}
-
-describe('Item editing', () => {
-  describe('dropping the old recurring items loses nothing an Item shows', () => {
-    it('an account with carried-over Items: every Item reads as before, schedules included', async () => {
-      const name = 'aged-store-dropped-carried';
-      await carriedNotDropped(name);
-      const before = await leftOfTheOldKind(name);
-      expect(before).toMatchObject({ tables: ['series', 'series_panels'], column: true });
-
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
-
-      const after = await leftOfTheOldKind(name);
-      expect(after).toMatchObject({ tables: [], column: false, recorded: 1 });
-      expect(after.items).toEqual(before.items.map(withoutTheLink));
-      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
-      expect(snapshot.status).toBe('ok');
-      const read = snapshot.status === 'ok' ? snapshot.value.items : [];
-      expect(read.find((item) => item.id === 'it-weekly')).toMatchObject({ repeatFrequency: 'weekly', repeatAnchorOn: '2026-12-21', repeatTimeZone: 'Europe/Brussels' });
-      expect(read.find((item) => item.id === 'it-undated')).toMatchObject({ repeatFrequency: 'monthly', repeatAnchorOn: '2027-01-31' });
-      expect(read.every((item) => item.seriesId === undefined)).toBe(true);
-    });
-
-    it('an account with old rows never carried over: opens cleanly, the rows gone', async () => {
-      const name = 'aged-store-dropped-never-carried';
-      // Stopped, and running with no open Item: neither was carried.
-      await carriedNotDropped(name, OLD_KIND.filter((one) => ['se-stopped', 'se-ended'].includes(one.id)));
-      const before = await leftOfTheOldKind(name);
-
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
-
-      const after = await leftOfTheOldKind(name);
-      expect(after).toMatchObject({ tables: [], column: false, recorded: 1 });
-      expect(after.items).toEqual(before.items.map(withoutTheLink));
-    });
-
-    it('an account that never had any: opens cleanly', async () => {
-      const name = 'aged-store-dropped-never-had-any';
-      await agedTo(name, justBefore(OLD_KIND_DROPPED));
-      await fillWithWhatIsAlreadyThere(name);
-      await inStoreAsItIs(name, (sql) => {
-        sql.exec('DELETE FROM series_panels');
-        sql.exec('DELETE FROM series');
-      });
-      const before = await leftOfTheOldKind(name);
-
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
-
-      const after = await leftOfTheOldKind(name);
-      expect(after).toMatchObject({ tables: [], column: false, recorded: 1 });
-      expect(after.items).toEqual(before.items.map(withoutTheLink));
-    });
-
-    it('a repeating Item finished afterwards makes one next Item, as before', async () => {
-      const name = 'aged-store-dropped-then-finished';
-      const carriedId = '018f0000-0000-7000-8000-0000000c0149';
-      await carriedNotDropped(name, [
-        { id: 'se-finished-after', frequency: 'weekly', nextOn: '2026-12-28', timeZone: 'Europe/Brussels', copies: [{ id: carriedId, made: AT, due: '2026-12-21' }] },
+  describe('a carried-over Item finished afterwards repeats on its own schedule alone', () => {
+    // The next Item no longer carries the link on ("Recurring items: the old recurring tables and the Item's link to them are stored but no longer read…", issue 2237).
+    it('makes one next Item, linked to no recurring item, and the old rows stay as they were', async () => {
+      const name = 'aged-store-carry-over-rolled-back';
+      const carriedId = '018f0000-0000-7000-8000-0000000c0148';
+      const { before } = await carriedOver(name, [
+        { id: 'se-rolled-back', frequency: 'weekly', nextOn: '2026-12-28', timeZone: 'Europe/Brussels', copies: [{ id: carriedId, made: AT, due: '2026-12-21' }] },
       ]);
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
-      const before = await leftOfTheOldKind(name);
 
       const finished = await storeNamed(name).applyChange(name, 'set_done', {
-        commandId: '018f0000-0000-7000-8000-0000000d0149',
+        commandId: '018f0000-0000-7000-8000-0000000d0148',
         issuedAt: '2026-12-21T09:00:00.000Z',
         workspaceId: 'ws-before',
         itemId: carriedId,
@@ -6245,68 +6160,14 @@ describe('Item editing', () => {
       });
       expect(finished).toMatchObject({ status: 'ok', value: { applied: true } });
 
-      const made = (await leftOfTheOldKind(name)).items.filter((row) => !before.items.some((one) => one.id === row.id));
+      const after = await oldKindIn(name);
+      const made = after.items.filter((row) => !before.items.some((one) => one.id === row.id));
       expect(made).toEqual([
-        expect.objectContaining({ title: 'Recurring se-finished-after', completed_at: null, deleted_at: null, repeat_frequency: 'weekly', due_date: '2026-12-28' }),
+        expect.objectContaining({ series_id: null, completed_at: null, deleted_at: null, repeat_frequency: 'weekly', due_date: '2026-12-28' }),
       ]);
-    });
-  });
-
-  describe('dropping the old recurring items lands whole or not at all, and once', () => {
-    it('it runs a second time: nothing changes', async () => {
-      const name = 'aged-store-dropped-twice';
-      await carriedNotDropped(name);
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
-      const once = await leftOfTheOldKind(name);
-      const shape = () => inStoreAsItIs(name, (sql) => sql.exec("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE '\\_%' ESCAPE '\\' ORDER BY name").toArray());
-      const shapeOnce = await shape();
-
-      // Its steps run again over what the first run left, as a change whose record was lost would be.
-      await inStoreAsItIs(name, (sql) => {
-        for (const step of accountChanges(name).find((change) => change.name === OLD_KIND_DROPPED)!.statements) runStep(sql, step);
-      });
-
-      expect(await leftOfTheOldKind(name)).toEqual(once);
-      expect(await shape()).toEqual(shapeOnce);
-
-      // And opened again, it is not applied a second time.
-      await abortAllDurableObjects();
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
-      expect(await leftOfTheOldKind(name)).toEqual(once);
-    });
-
-    it('it fails partway: nothing of it is applied or recorded, and the next opening runs it whole', async () => {
-      const name = 'aged-store-dropped-fails-partway';
-      await carriedNotDropped(name);
-      // An index on the link makes SQLite refuse the column's drop, after `series_panels` has gone in the same transaction.
-      await inStoreAsItIs(name, (sql) => sql.exec('CREATE INDEX refuse_the_drop ON items (series_id)'));
-      const before = await inStoreAsItIs(name, (sql) => ({
-        seriesPanels: sql.exec('SELECT * FROM series_panels ORDER BY series_id, panel_id').toArray(),
-        series: sql.exec('SELECT * FROM series ORDER BY id').toArray(),
-        items: sql.exec('SELECT * FROM items ORDER BY id').toArray(),
-      }));
-      expect(before.seriesPanels.length).toBeGreaterThan(0);
-      vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      const failed = await storeNamed(name).workspaces(name);
-
-      expect(failed).toMatchObject({ status: 'not-up-to-date' });
-      expect(JSON.stringify(failed)).toContain(OLD_KIND_DROPPED);
-      expect(
-        await inStoreAsItIs(name, (sql) => ({
-          seriesPanels: sql.exec('SELECT * FROM series_panels ORDER BY series_id, panel_id').toArray(),
-          series: sql.exec('SELECT * FROM series ORDER BY id').toArray(),
-          items: sql.exec('SELECT * FROM items ORDER BY id').toArray(),
-        })),
-      ).toEqual(before);
-      expect((await leftOfTheOldKind(name)).recorded).toBe(0);
-      vi.restoreAllMocks();
-
-      await inStoreAsItIs(name, (sql) => sql.exec('DROP INDEX refuse_the_drop'));
-      await abortAllDurableObjects();
-
-      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
-      expect(await leftOfTheOldKind(name)).toMatchObject({ tables: [], column: false, recorded: 1 });
+      // Left for the issue's second release to drop: the recurring item and the Panels it files on, byte for byte.
+      expect(after.series).toEqual(before.series);
+      expect(after.seriesPanels).toEqual(before.seriesPanels);
     });
   });
 });

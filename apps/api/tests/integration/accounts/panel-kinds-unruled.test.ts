@@ -68,6 +68,7 @@ const NAMING_A_PANEL: Record<string, string> = {
   panels: 'id',
   panel_items: 'panel_id, item_id',
   panel_placements: 'layout_id, panel_id',
+  series_panels: 'series_id, panel_id',
   items: 'id',
   decision_history: 'id',
   rewrite_history: 'id',
@@ -138,6 +139,9 @@ function filled(sql: SqlStorage): void {
   sql.exec('DELETE FROM panel_placements WHERE layout_id = ?', layout);
   insert(sql, 'panel_placements', { tenant_id: ACCOUNT_NAME, layout_id: layout, panel_id: 'p-items', row_index: 0, position: 0, span: 6 });
   insert(sql, 'panel_placements', { tenant_id: ACCOUNT_NAME, layout_id: layout, panel_id: 'p-filter', row_index: 0, position: 1, span: 6 });
+
+  insert(sql, 'series', { id: 's-1', tenant_id: ACCOUNT_NAME, frequency: 'weekly', next_on: '2026-11-27', time_zone: 'Europe/Brussels', created_at: AT, updated_at: AT });
+  insert(sql, 'series_panels', { tenant_id: ACCOUNT_NAME, series_id: 's-1', panel_id: 'p-items', position: 0, created_at: AT });
 
   const decision = { tenant_id: ACCOUNT_NAME, workspace_id: WORKSPACE_ID, item_id: 'i-filed', decided_at: AT };
   insert(sql, 'decision_history', { ...decision, id: 'd-both', proposed_panel_id: 'p-items', chosen_panel_id: 'p-gone' });
