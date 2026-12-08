@@ -120,7 +120,7 @@ export default defineConfig({
             };
           },
         ],
-        // Prefixes the shell must never answer for. All but the last two are
+        // Prefixes the shell must never answer for. All but the last three are
         // this service's own: they are requests for data, or the consent page
         // an app opens, and a cached page is not an answer to either.
         //
@@ -139,7 +139,7 @@ export default defineConfig({
         // navigations the shell answers.
         //
         // Note this list is **not** the same as `run_worker_first` in
-        // apps/api/wrangler.jsonc, though every entry but the last two matches
+        // apps/api/wrangler.jsonc, though every entry but the last three matches
         // it. `/cdn-cgi/` must bypass the service worker and must *not* reach
         // the Worker: it belongs to Cloudflare's edge, which handles it before
         // either. `/privacy` is a static asset, and must not reach the Worker
@@ -160,6 +160,9 @@ export default defineConfig({
           // A static page, not the shell's: answered from the network so a
           // changed policy is read at once rather than after the next update.
           /^\/privacy(\.html)?([?#]|$)/,
+          // Download icon's file (issue 2272): not precached, so a download
+          // handled as a navigation would otherwise be answered with the page.
+          /^\/cockpit-icon\.png([?#]|$)/,
           // The share address, which the Worker answers with a redirect; the
           // service worker's own handling is of the POST. Anchored so the
           // script beside it is not caught.

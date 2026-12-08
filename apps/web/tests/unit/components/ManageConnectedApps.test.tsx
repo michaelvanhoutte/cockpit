@@ -126,16 +126,91 @@ describe('MCP connections', () => {
     });
   });
 
-  describe('the address to paste into claude.ai is this environment’s own', () => {
-    it('is the origin the page is on followed by /mcp, and Copy puts exactly that on the clipboard', async () => {
+  describe('the Connect an app panel offers the address, the name and the description, each copied by its own Copy', () => {
+    const DESCRIPTION =
+      'Your list of things to follow up on, from mail, Teams and your own notes. Add to it, look things up, change or close them.';
+    const copyButtons = async () => await screen.findAllByRole('button', { name: /^Copy/ });
+
+    it('puts this environment’s /mcp address on the clipboard from the Copy beside the address', async () => {
       const user = userEvent.setup();
       showWindow();
       const written = vi.spyOn(navigator.clipboard, 'writeText');
 
-      await user.click(await screen.findByRole('button', { name: 'Copy' }));
+      await user.click((await copyButtons())[0]!);
 
       expect(written).toHaveBeenCalledWith(`${window.location.origin}/mcp`);
-      expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    });
+
+    it('puts Cockpit on the clipboard from the Copy beside the name, and only that button reads Copied', async () => {
+      const user = userEvent.setup();
+      showWindow();
+      const written = vi.spyOn(navigator.clipboard, 'writeText');
+
+      await user.click((await copyButtons())[1]!);
+
+      expect(written).toHaveBeenCalledWith('Cockpit');
+      expect(screen.getAllByRole('button', { name: 'Copied' })).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(2);
+    });
+
+    it('keeps each button’s Copied once another line is copied', async () => {
+      const user = userEvent.setup();
+      showWindow();
+
+      await user.click((await copyButtons())[0]!);
+      await user.click(screen.getAllByRole('button', { name: 'Copy' })[0]!);
+
+      expect(screen.getAllByRole('button', { name: 'Copied' })).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(1);
+    });
+
+    it('puts the description word for word on the clipboard from the Copy beside the description', async () => {
+      const user = userEvent.setup();
+      showWindow();
+      const written = vi.spyOn(navigator.clipboard, 'writeText');
+
+      await user.click((await copyButtons())[2]!);
+
+      expect(written).toHaveBeenCalledWith(DESCRIPTION);
+    });
+
+    it('shows all three lines and Download icon beside No connected apps', async () => {
+      showWindow();
+
+      expect(await screen.findByText('No connected apps')).toBeInTheDocument();
+      expect(screen.getByText(`${window.location.origin}/mcp`)).toBeInTheDocument();
+      expect(screen.getByText('Cockpit')).toBeInTheDocument();
+      expect(screen.getByText(DESCRIPTION)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Download icon' })).toBeInTheDocument();
+    });
+
+    it('leaves the line on screen and its button reading Copy when the clipboard refuses', async () => {
+      const user = userEvent.setup();
+      showWindow();
+      vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('refused'));
+
+      await user.click((await copyButtons())[1]!);
+
+      expect(screen.getByText('Cockpit')).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(3);
+      expect(screen.queryByRole('button', { name: 'Copied' })).not.toBeInTheDocument();
+    });
+
+    it('is headed Connect an app and hinted to paste these into the app you want to connect', async () => {
+      showWindow();
+
+      expect(await screen.findByText('Connect an app')).toBeInTheDocument();
+      expect(screen.getByText('Paste these into the app you want to connect.')).toBeInTheDocument();
+    });
+
+    it('has a Download icon link that points at the shipped PNG and downloads it', async () => {
+      showWindow();
+
+      const link = await screen.findByRole('link', { name: 'Download icon' });
+
+      expect(link).toHaveAttribute('href', '/cockpit-icon.png');
+      expect(link).toHaveAttribute('download');
     });
   });
 
