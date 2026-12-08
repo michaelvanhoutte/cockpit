@@ -198,13 +198,13 @@ describe('Across the app', () => {
       expect(within(panel).getByRole('radio', { name: /^Dark/ })).toBeChecked();
     });
 
-    it('draws the MCP address with its Copy in the Address panel, and the apps in Connected apps', async () => {
+    it('draws the MCP address with its Copy in the Connect an app panel, and the apps in Connected apps', async () => {
       held.mcpCodeHeld = false;
       held.releaseMcpCode();
       open('mcp');
 
-      const address = await screen.findByRole('group', { name: 'Address' });
-      expect(within(address).getByRole('button', { name: 'Copy' })).toBeVisible();
+      const address = await screen.findByRole('group', { name: 'Connect an app' });
+      expect(within(address).getAllByRole('button', { name: 'Copy' })[0]!).toBeVisible();
       expect(within(address).getByText(`${window.location.origin}/mcp`)).toBeVisible();
       const apps = screen.getByRole('group', { name: 'Connected apps' });
       expect(await within(apps).findByText('No connected apps')).toBeVisible();

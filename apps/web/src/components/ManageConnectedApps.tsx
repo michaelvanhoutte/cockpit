@@ -13,6 +13,13 @@ import { SettingsPanel } from './SettingsPanel';
 /** Where an app is pointed to reach this Cockpit: this environment's own origin, then `/mcp`. */
 export const connectAddress = () => `${window.location.origin}/mcp`;
 
+/** The name and description an app's connect form asks for besides the address (issue 2272). */
+export const CONNECT_NAME = 'Cockpit';
+export const CONNECT_DESCRIPTION =
+  'Your list of things to follow up on, from mail, Teams and your own notes. Add to it, look things up, change or close them.';
+/** Cockpit's icon as a PNG of 256 x 256 px under 10 KB, which the icon field of ChatGPT's form accepts. */
+export const CONNECT_ICON = '/cockpit-icon.png';
+
 const when = dateTimeLabel;
 
 /** What a row says under the app's name: when it was connected, what it may do, and when it last did it. */
@@ -25,16 +32,17 @@ function whatItDid(app: ConnectedApp): string {
 }
 
 /**
- * The apps allowed into your Cockpit, and the address to paste into claude.ai
- * ("See the apps connected to your Cockpit, and disconnect one", issue 600) -
+ * The apps allowed into your Cockpit, and what to paste into an app to connect it: the
+ * address, a name, a description and a downloadable icon, each line with its own Copy
+ * ("Connect an app", issue 2272; "See the apps connected to your Cockpit, and disconnect one", issue 600) -
  * each saying what it may do: capture, read, change and dismiss items, or only read your Panels
  * (issues 1445, 1810 and 1811).
  *
  * **Yours, not the account's**: an app somebody else allowed is not listed,
  * and Disconnect ends exactly the access you gave. The Items it captured stay.
  *
- * **The address is shown whether or not anything is connected**, because the
- * first app is connected by pasting it, which is when this is wanted most.
+ * **Connect an app is shown whether or not anything is connected**, because the
+ * first app is connected by pasting these, which is when they are wanted most.
  *
  * **A disconnect shows at the click** ("Show a connected app or user change the
  * moment you make it", issue 1371): the question closes and the row is gone
@@ -54,7 +62,7 @@ export default function ManageConnectedApps({
   const disconnect = useDisconnectApp();
   const offerToUndo = useUndo();
   const [asking, setAsking] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<readonly string[]>([]);
   const askedFrom = useRef<HTMLElement | null>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -66,16 +74,21 @@ export default function ManageConnectedApps({
   const stopAsking = () => setAsking(null);
   const close = () => {
     stopAsking();
-    setCopied(false);
+    setCopied([]);
     onClose();
   };
-  const copy = () => {
-    // Clipboard access can be refused; the address is on screen to select.
-    void navigator.clipboard?.writeText(address).then(
-      () => setCopied(true),
-      () => setCopied(false),
+  const copy = (line: string, text: string) => {
+    // Clipboard access can be refused; the line is on screen to select.
+    void navigator.clipboard?.writeText(text).then(
+      () => setCopied((was) => (was.includes(line) ? was : [...was, line])),
+      () => setCopied((was) => was.filter((one) => one !== line)),
     );
   };
+  const lines = [
+    { label: 'Address', text: address },
+    { label: 'Name', text: CONNECT_NAME },
+    { label: 'Description', text: CONNECT_DESCRIPTION },
+  ];
   const startAsking = (app: ConnectedApp, openedFrom: HTMLElement | null) => {
     askedFrom.current = openedFrom;
     setAsking(app.id);
@@ -100,17 +113,27 @@ export default function ManageConnectedApps({
         Apps you allowed into your Cockpit: to capture items into it, read your items in every workspace, change them and dismiss them, or
         only to read your Panels.
       </p>
-      <SettingsPanel name="Address" hint="Paste it into claude.ai to connect Claude.">
-        <div className="flex items-center gap-3">
-          <code className="min-w-0 flex-1 select-all break-all text-sm">{address}</code>
-          <button
-            type="button"
-            onClick={copy}
-            className="shrink-0 rounded-md border border-shade/20 px-2 py-1 text-xs text-ink hover:bg-accent-tint"
-          >
-            {copied ? 'Copied' : 'Copy'}
-          </button>
+      <SettingsPanel name="Connect an app" hint="Paste these into the app you want to connect.">
+        <div className="space-y-3">
+          {lines.map(({ label, text }) => (
+            <div key={label} className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-ink-faint">{label}</p>
+                <code className="block select-all break-words text-sm">{text}</code>
+              </div>
+              <button
+                type="button"
+                onClick={() => copy(label, text)}
+                className="shrink-0 rounded-md border border-shade/20 px-2 py-1 text-xs text-ink hover:bg-accent-tint"
+              >
+                {copied.includes(label) ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+          ))}
         </div>
+        <a href={CONNECT_ICON} download="cockpit-icon.png" className="mt-3 inline-block text-sm text-accent-deep underline">
+          Download icon
+        </a>
       </SettingsPanel>
 
       <SettingsPanel className="mt-6" name="Connected apps" hint="Only the ones you allowed are listed." flush>
