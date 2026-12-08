@@ -949,7 +949,7 @@ describe('Backup', () => {
       };
       const older: AccountFile = {
         ...taken,
-        changesApplied: taken.changesApplied.filter((name) => !['0148-recurring-items-onto-their-items', '0149-old-recurring-items-dropped'].includes(name)),
+        changesApplied: taken.changesApplied.filter((name) => !['0148-recurring-items-onto-their-items', '0150-old-recurring-items-dropped'].includes(name)),
         tables: {
           ...taken.tables,
           series: [old],
@@ -963,7 +963,7 @@ describe('Backup', () => {
       expect({ status: restored.status, body: await restored.text() }).toMatchObject({ status: 200 });
 
       const now = await backUp(ACCOUNT_NAME);
-      expect(now.changesApplied).toEqual(expect.arrayContaining(['0148-recurring-items-onto-their-items', '0149-old-recurring-items-dropped']));
+      expect(now.changesApplied).toEqual(expect.arrayContaining(['0148-recurring-items-onto-their-items', '0150-old-recurring-items-dropped']));
       const item = now.tables.items!.find((row) => row.id === open.id);
       expect(item).toMatchObject({
         repeat_frequency: 'monthly',

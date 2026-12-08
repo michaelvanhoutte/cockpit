@@ -104,7 +104,7 @@ function withoutLaterColumns(row: Record<string, SqlStorageValue>): Record<strin
 
 /**
  * An Item's row without the link to its old recurring item, which
- * `0149-old-recurring-items-dropped` drops on the same open ("Recurring items:
+ * `0150-old-recurring-items-dropped` drops on the same open ("Recurring items:
  * the old recurring tables and the Item's link to them are stored but no longer
  * read…", issue 2237).
  */
@@ -611,7 +611,7 @@ const rowsFor: {
     params: (name) => [name],
   },
   {
-    // The table `0098-account-email-address` creates ("Get an Email to Cockpit address, and receive mail at it", issue 1466): an account's address, for the next update to meet.
+    // The table `0098-account-email-address` creates ("Get an Email to Cockpit address, and receive mail at it", issue 1466): an account's address, for the updates after it to meet and `0149-drop-account-email-address` to drop.
     table: 'account_email_address',
     sql: "INSERT INTO account_email_address (tenant_id, local_part, held_at) VALUES (?, 'k7f3q9xwk7f3q9xwk7f3', ?)",
     params: (name) => [name, AT],
@@ -742,7 +742,10 @@ const rowsFor: {
  *   Tasks' rows under the second, tombstoned by `0117-panels-items-dismissed`
  *   ("Brainstorming: Panels still carry a hidden Item each", issue 1833). The
  *   fixture's own Panels arrive after `0109` and have none.
- * - `0149-old-recurring-items-dropped`: both tables of the old recurring items
+ * - `0149-drop-account-email-address`: the whole table ("Email to Cockpit
+ *   removal: two address tables stay in the register and every account store
+ *   after the feature is gone", issue 2266), which `rowsFor` gives one row.
+ * - `0150-old-recurring-items-dropped`: both tables of the old recurring items
  *   ("Recurring items: the old recurring tables and the Item's link to them are
  *   stored but no longer read…", issue 2237), which `rowsFor` gives one row
  *   each.
@@ -770,7 +773,10 @@ const DECLARED_LOSSES: Record<string, Record<string, number>> = {
     items: 2,
     item_children: 9,
   },
-  '0149-old-recurring-items-dropped': {
+  '0149-drop-account-email-address': {
+    account_email_address: 1,
+  },
+  '0150-old-recurring-items-dropped': {
     series: 1,
     series_panels: 1,
   },
@@ -3733,7 +3739,7 @@ describe('Item editing', () => {
       const before = await inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM items WHERE id NOT IN (SELECT id FROM panels) ORDER BY id').toArray());
       expect(before.length).toBeGreaterThan(0);
 
-      // This change alone: `0149-old-recurring-items-dropped` drops the table and the column again.
+      // This change alone: `0150-old-recurring-items-dropped` drops the table and the column again.
       await applyChange(name, SERIES);
 
       const after = await itemsIn(name);
@@ -4351,7 +4357,7 @@ const kindAsBefore = <T extends Record<string, unknown>>(row: T): T =>
   row.kind === 'filter' ? { ...row, kind: 'items' } : row;
 
 /** Every filing as it was, with `0105-panel-items-filed-at`'s column null: when it landed is unknown for every filing made before it. */
-/** The rows of an account kept before `0149-old-recurring-items-dropped`, as the same open leaves them: no old recurring items, and no Item linked to one. */
+/** The rows of an account kept before `0150-old-recurring-items-dropped`, as the same open leaves them: no old recurring items, and no Item linked to one. */
 const withoutTheOldRecurringItems = <T extends Record<string, unknown[]>>(kept: T): T => {
   const { series: _series, series_panels: _seriesPanels, ...rest } = kept;
   return { ...rest, ...(kept.items ? { items: (kept.items as Record<string, SqlStorageValue>[]).map(withoutTheLink) } : {}) } as unknown as T;
@@ -4390,11 +4396,11 @@ describe('Triage', () => {
       // Left out: the change ledger, the Agent that every open marks retired
       // whatever change it applies (`retire-agents.ts`), and
       // the tables later changes add empty on the same open
-      // (`0098-account-email-address`, `0099-item-additions`,
-      // `0100-item-conversations`).
+      // (`0099-item-additions`, `0100-item-conversations`).
+      // `0098-account-email-address`'s table is added and dropped again by
+      // `0149-drop-account-email-address` on the same open.
       const {
         account_follow_ups: _added,
-        account_email_address: _later,
         item_additions: _laterStill,
         item_conversations: _laterYet,
         account_changes: changesAfter,
@@ -4488,7 +4494,8 @@ describe('Capture', () => {
       // Left out: the change ledger, the Agent every open marks retired
       // whatever change it applies (`retire-agents.ts`),
       // and the table a later change adds empty on the same open
-      // (`0100-item-conversations`).
+      // (`0100-item-conversations`), and the address table
+      // `0149-drop-account-email-address` drops on the same open.
       const {
         item_additions: _added,
         item_conversations: _later,
@@ -4497,7 +4504,7 @@ describe('Capture', () => {
         remembered_sentences: _r,
         ...keptAfter
       } = after;
-      const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, ...keptBefore } = before;
+      const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, account_email_address: _dropped, ...keptBefore } = before;
       expect(withoutPanelsAsItems(keptAfter)).toEqual(withTheStartAdded(keptBefore));
       expect(changesAfter!.slice(0, changesBefore!.length)).toEqual(changesBefore);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
@@ -4543,10 +4550,11 @@ describe('Capture', () => {
 
       const after = await everyRowIn(name);
       expect(after.item_conversations).toEqual([]);
-      // Left out: the change ledger, and the Agent every open marks retired
-      // whatever change it applies (`retire-agents.ts`).
+      // Left out: the change ledger, the Agent every open marks retired
+      // whatever change it applies (`retire-agents.ts`), and the address table
+      // `0149-drop-account-email-address` drops on the same open.
       const { item_conversations: _added, account_changes: changesAfter, agents: _a, remembered_sentences: _r, ...keptAfter } = after;
-      const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, ...keptBefore } = before;
+      const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, account_email_address: _dropped, ...keptBefore } = before;
       expect(withoutPanelsAsItems(keptAfter)).toEqual(withTheStartAdded(keptBefore));
       expect(changesAfter!.slice(0, changesBefore!.length)).toEqual(changesBefore);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
@@ -4599,10 +4607,11 @@ describe('Triage', () => {
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
 
       const after = await everyRowIn(name);
-      // Every row as it was, with the new column null; the change ledger and the
-      // Agent every open marks retired (`retire-agents.ts`) aside.
+      // Every row as it was, with the new column null; the change ledger, the
+      // Agent every open marks retired (`retire-agents.ts`) and the address
+      // table `0149-drop-account-email-address` drops on the same open aside.
       const { account_changes: changesAfter, agents: _a, remembered_sentences: _r, ...keptAfter } = after;
-      const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, ...keptBefore } = before;
+      const { account_changes: changesBefore, agents: _b, remembered_sentences: _s, account_email_address: _dropped, ...keptBefore } = before;
       expect(withoutPanelsAsItems(keptAfter)).toEqual({
         ...withFilingsUnstamped(withoutTheOldRecurringItems(keptBefore)),
         item_conversations: keptBefore.item_conversations!.map((row) => ({ ...(row as object), claude_draft_digest: null })),
@@ -5916,7 +5925,7 @@ async function holdingOldKind(name: string, held: readonly OldRecurringItem[]): 
 
 /**
  * Every Item, as the store holds it. The rows of the old kind are not read: opening the store runs
- * `0149-old-recurring-items-dropped` straight after the carry-over, so they are gone by the time a case looks.
+ * `0150-old-recurring-items-dropped` straight after the carry-over, so they are gone by the time a case looks.
  */
 const oldKindIn = (name: string) =>
   inStoreAsItIs(name, (sql) => ({
@@ -5936,7 +5945,7 @@ const schedulesIn = (name: string) =>
     ),
   );
 
-/** An Item's row without its schedule, and without the link `0149-old-recurring-items-dropped` drops: what the carry-over must leave as it was. */
+/** An Item's row without its schedule, and without the link `0150-old-recurring-items-dropped` drops: what the carry-over must leave as it was. */
 const withoutSchedule = ({ repeat_frequency: _f, repeat_anchor_on: _a, repeat_time_zone: _t, series_id: _s, ...row }: Record<string, SqlStorageValue>) => row;
 
 /** A store just before the carry-over holding `held`, opened as the first request of the day opens it; what was logged comes back. */
@@ -6154,7 +6163,7 @@ describe('Item editing', () => {
  * `items.series_id` go while every Item reads as before. Only a real store
  * over real rows can say what a dropped table takes with it.
  */
-const OLD_KIND_DROPPED = '0149-old-recurring-items-dropped';
+const OLD_KIND_DROPPED = '0150-old-recurring-items-dropped';
 
 /** What is left of the old kind: whether each table and the column are still there, and every Item. */
 const leftOfTheOldKind = (name: string) =>
@@ -6307,6 +6316,70 @@ describe('Item editing', () => {
 
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
       expect(await leftOfTheOldKind(name)).toMatchObject({ tables: [], column: false, recorded: 1 });
+    });
+  });
+});
+
+/**
+ * "Email to Cockpit removal: two address tables stay in the register and every
+ * account store after the feature is gone" (issue 2266): a store holding an
+ * Email to Cockpit address is brought up to date with the table gone, and
+ * nothing else in it moves. Integration because whether a table exists is a
+ * fact about a real store, and a drop meeting an empty one proves nothing
+ * about its rows.
+ */
+describe('Accounts', () => {
+  describe('an account that once got an Email to Cockpit address opens without it, and keeps everything else', () => {
+    const DROP = '0149-drop-account-email-address';
+    const everyRowIn = (name: string) =>
+      inStoreAsItIs(name, (sql) => {
+        const tables = sql
+          .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+          .toArray()
+          .map((row) => row.name);
+        return Object.fromEntries(tables.map((table) => [table, sql.exec(`SELECT * FROM \`${table}\` ORDER BY rowid`).toArray()]));
+      });
+
+    /** A store aged to just before the drop, holding an address, then opened. */
+    async function droppedFrom(name: string) {
+      await agedTo(name, justBefore(DROP));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await everyRowIn(name);
+      expect(before.account_email_address).toHaveLength(1);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      return { before, after: await everyRowIn(name) };
+    }
+
+    it('the table is gone, and every other table keeps its rows', async () => {
+      const { before, after } = await droppedFrom('aged-store-before-email-address-drop');
+
+      expect(after).not.toHaveProperty('account_email_address');
+      // Left out: the change ledger, compared below, and the Agent that every
+      // open marks retired whatever change it applies (`retire-agents.ts`).
+      const { account_email_address: _dropped, account_changes: changesBefore, agents: _a, ...keptBefore } = before;
+      const { account_changes: changesAfter, agents: _b, ...keptAfter } = after;
+      // The same open runs `0150-old-recurring-items-dropped` after it, which takes the old recurring items.
+      expect(keptAfter).toEqual(withoutTheOldRecurringItems(keptBefore));
+      expect(changesAfter!.slice(0, changesBefore!.length)).toEqual(changesBefore);
+      expect(changesAfter!.filter((change) => change.name === DROP)).toHaveLength(1);
+    });
+
+    it('the drop met again finishes and changes nothing', async () => {
+      const name = 'aged-store-email-address-dropped-twice';
+      const { after } = await droppedFrom(name);
+
+      // Its statements run again over what the first run left, as a change whose record was lost would be.
+      await inStoreAsItIs(name, (sql) => {
+        for (const statement of accountChanges(name).find((change) => change.name === DROP)!.statements) runStep(sql, statement);
+      });
+      expect(await everyRowIn(name)).toEqual(after);
+
+      // And opened again, it is not applied a second time.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await everyRowIn(name)).toEqual(after);
     });
   });
 });

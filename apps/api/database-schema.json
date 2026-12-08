@@ -238,53 +238,6 @@
           ]
         },
         {
-          "name": "email_addresses",
-          "strict": true,
-          "queriedAs": "emailAddresses",
-          "columns": [
-            {
-              "name": "local_part",
-              "type": "TEXT",
-              "required": true,
-              "default": null,
-              "primaryKey": 1,
-              "references": null,
-              "queriedAs": "localPart"
-            },
-            {
-              "name": "account_id",
-              "type": "TEXT",
-              "required": true,
-              "default": null,
-              "primaryKey": null,
-              "references": {
-                "table": "tenants",
-                "column": "id",
-                "onDelete": "NO ACTION"
-              },
-              "queriedAs": "accountId"
-            },
-            {
-              "name": "held_at",
-              "type": "TEXT",
-              "required": true,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": "heldAt"
-            }
-          ],
-          "indexes": [
-            {
-              "name": "email_addresses_account",
-              "unique": false,
-              "columns": [
-                "account_id"
-              ]
-            }
-          ]
-        },
-        {
           "name": "items",
           "strict": true,
           "queriedAs": null,
@@ -1167,42 +1120,6 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "askClaudeEnabled"
-            }
-          ],
-          "indexes": []
-        },
-        {
-          "name": "account_email_address",
-          "strict": true,
-          "queriedAs": "accountEmailAddress",
-          "noLongerUsed": "Removed with Email to Cockpit (issue 2264); dropped by issue 2266.",
-          "columns": [
-            {
-              "name": "tenant_id",
-              "type": "TEXT",
-              "required": true,
-              "default": null,
-              "primaryKey": 1,
-              "references": null,
-              "queriedAs": "tenantId"
-            },
-            {
-              "name": "local_part",
-              "type": "TEXT",
-              "required": true,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": "localPart"
-            },
-            {
-              "name": "held_at",
-              "type": "TEXT",
-              "required": true,
-              "default": null,
-              "primaryKey": null,
-              "references": null,
-              "queriedAs": "heldAt"
             }
           ],
           "indexes": []

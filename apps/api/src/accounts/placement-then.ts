@@ -45,7 +45,7 @@ import type { AccountDb } from './client.js';
  * **Two things are read as they are now, because the log does not hold them**:
  * each Panel's kind, and the Panels a copy an old recurring item brought back
  * was filed on, read from the copy's own filings: the recurring item's Panels
- * went with its table (`0149-old-recurring-items-dropped`, "Recurring items:
+ * went with its table (`0150-old-recurring-items-dropped`, "Recurring items:
  * the old recurring tables and the Item's link to them are stored but no
  * longer read…", issue 2237). A
  * Panel's stage list is replayed from `set_panel_stages`, since a list changed
