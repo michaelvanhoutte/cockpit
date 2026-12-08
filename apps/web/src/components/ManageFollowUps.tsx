@@ -94,8 +94,8 @@ export default function ManageFollowUps({
       </SettingsPanel>
 
       <p className="mt-4 text-xs text-ink-faint">
-        It counts for every Item you set to Waiting for reply, and for mail you Cc or Bcc to your Email to Cockpit
-        address. To wait a different time for one Item, change its due date on the Item.
+        It counts for every Item you set to Waiting for reply, and for mail you Cc or Bcc to your Cockpit alias in
+        Outlook. To wait a different time for one Item, change its due date on the Item.
       </p>
     </section>
   );

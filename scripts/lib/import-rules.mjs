@@ -334,13 +334,15 @@ export function shrinkFailures(allowlist, baseAllowlist) {
  * Additions are fine (a source, a core folder, an area anywhere that keeps every
  * "above" relation the base had); removing a source or core folder, changing the
  * registry, widening the root lists or breaking a relation is not. A source removed
- * with its package is the exception: no code is left for its rule to guard.
+ * with its package is the exception: no code is left for its rule to guard. So is
+ * an area removed with its folder.
  * @param {Rules} rules
  * @param {Rules} base
  * @param {Set<string>} [packages] the package names in the tree; a removed source whose package is not among them was deleted with it
+ * @param {Set<string>} [areaFolders] the folders under the areas folder in the tree; an area dropped from the order whose folder is not among them was deleted with it
  * @returns {string[]}
  */
-export function relaxations(rules, base, packages) {
+export function relaxations(rules, base, packages, areaFolders) {
   const out = [];
   for (const id of Object.keys(base.sources)) {
     if (!(id in rules.sources)) {
@@ -362,9 +364,11 @@ export function relaxations(rules, base, packages) {
   const before = rank(base);
   const now = rank(rules);
   const areas = [...before.keys()];
+  const deleted = (area) => areaFolders && !now.has(area) && !areaFolders.has(area);
   for (const a of areas) {
     for (const b of areas) {
       if (a >= b) continue;
+      if (deleted(a) || deleted(b)) continue;
       const wasAbove = before.get(a) < before.get(b);
       const wasLevel = before.get(a) === before.get(b);
       const holds = now.has(a) && now.has(b) && (wasAbove ? now.get(a) < now.get(b) : wasLevel ? now.get(a) === now.get(b) : now.get(a) > now.get(b));
@@ -530,6 +534,17 @@ export function readRules(root) {
 }
 
 /**
+ * The folders in the tree under the areas folder.
+ * @param {string} root
+ * @param {Rules} rules
+ * @returns {Set<string>}
+ */
+function areaFolders(root, rules) {
+  const folder = join(root, rules.areas.folder);
+  return new Set(existsSync(folder) ? readdirSync(folder).filter((name) => statSync(join(folder, name)).isDirectory()) : []);
+}
+
+/**
  * The name of every package under `apps/`, `packages/` and `packages/connectors/`.
  * @param {string} root
  * @returns {Set<string>}
@@ -560,7 +575,7 @@ export function checkTree(root, base) {
     ...readNamedSources(root, rules).map(namedSourceFailure),
   ];
   if (base.error) failures.push(`cannot read the merge base's copy of the rules, so the relaxation check cannot run: ${base.error}`);
-  else if (base.rules) failures.push(...shrinkFailures(rules.allowlist, base.rules.allowlist), ...relaxations(rules, base.rules, packageNames(root)));
+  else if (base.rules) failures.push(...shrinkFailures(rules.allowlist, base.rules.allowlist), ...relaxations(rules, base.rules, packageNames(root), areaFolders(root, rules)));
   return failures;
 }
 

@@ -5,7 +5,6 @@ import { attachmentSchema } from '../domain/attachment.js';
 import { conversationSchema, mailboxSchema } from '../domain/conversation.js';
 import { possibleDuplicateSchema } from '../domain/duplicate.js';
 import { phoneLinkSchema } from '../domain/phone-link.js';
-import { emailToCockpitSchema } from '../domain/email-address.js';
 import {
   FOLLOW_UP_DAYS,
   REPLY_DAYS,
@@ -157,21 +156,11 @@ export const workspaceSnapshotSchema = z.object({
    */
   replyDays: replyDaysSchema.default(REPLY_DAYS),
   /**
-   * The account's Email to Cockpit address, and where this environment
-   * receives mail ("Get an Email to Cockpit address, and receive mail at it",
-   * issue 1466). Account-wide, carried here as `followUpDays` is, so the *Your
-   * account* panel draws it offline and *Get an address* causes no read of its
-   * own. Null where the environment receives no mail; optional rather than
-   * defaulted, as `sourceNames` below is, so a copy saved by a release that did
-   * not send it draws no panel until it is read again.
-   */
-  emailToCockpit: emailToCockpitSchema.nullable().optional(),
-  /**
    * Every guide the account has settled ("Getting started: nothing remembers
    * which tours an account has finished…", issue 2190): at most one row per
    * guide, the same on every Workspace of the account, so a hint settled on
    * one device starts nowhere else. Account-wide, carried as `followUpDays`
-   * is. **Optional rather than defaulted**, as `emailToCockpit` is: a copy saved
+   * is. **Optional rather than defaulted**, as `sourceNames` is: a copy saved
    * by a release that did not send it knows nothing either way, and must not
    * read as an account that has settled nothing, which would show a hint to
    * an account that already settled it.

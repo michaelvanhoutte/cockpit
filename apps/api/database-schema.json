@@ -1175,6 +1175,7 @@
           "name": "account_email_address",
           "strict": true,
           "queriedAs": "accountEmailAddress",
+          "noLongerUsed": "Removed with Email to Cockpit (issue 2264); dropped by issue 2266.",
           "columns": [
             {
               "name": "tenant_id",

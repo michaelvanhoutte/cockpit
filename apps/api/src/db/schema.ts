@@ -259,26 +259,10 @@ export const connectorDirectory = sqliteTable(
 );
 
 /**
- * Which account an Email to Cockpit address belongs to ("Get an Email to
- * Cockpit address, and receive mail at it", issue 1466): the random part
- * before the `@`, and the account to ask.
- *
- * **In the register because a mail arrives naming only its address**, the
- * question `connector_directory` above answers for a push: nothing else can
- * say whose store to open.
- *
- * **A hint, never the authority.** The account's own store holds the address
- * (`account_email_address`), and a row here it does not confirm is treated as
- * an address nobody holds and swept (`email/register.ts`). So a row left by a
- * renewal or a turning off stopped halfway rejects mail rather than reaching
- * the account.
- *
- * **One row per random part, account-wide unique**, so two accounts can never
- * share one: a collision is refused as any duplicate is. `held_at` names the
- * row that was read, so a sweep never deletes one written since.
- *
- * **A register backup does not carry it**, as it carries no connection
- * (`connector_directory` above): a restored account has to make a new address.
+ * Which account an Email to Cockpit address belonged to, which was removed
+ * (issue 2264). Nothing reads or writes it any more except account deletion,
+ * which deletes the account's row because of the foreign key to `tenants`
+ * (`removeFromRegister`). Issue 2266 drops it and that statement together.
  */
 export const emailAddresses = sqliteTable(
   'email_addresses',

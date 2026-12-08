@@ -463,8 +463,9 @@ export async function endSignInsOf(env: Env, userId: string): Promise<void> {
  * rather than an old one: `connector_directory` holds `tenants` under a
  * foreign key too, so an account with a connected source account could not be
  * removed at all without this ("Save a Teams message to Cockpit", issue 486).
- * So is its Email to Cockpit address (`email_addresses`, issue 1466), for the
- * same reason.
+ * So is its row in `email_addresses`, left from the removed Email to Cockpit
+ * (issue 2264), for the same reason: the release that drops that table (issue
+ * 2266) takes this statement with it.
  *
  * **So are the account's rows in D1's four old tables**, children first. An
  * account older than the stores can still have some (architecture, "D1 still

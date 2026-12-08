@@ -20,8 +20,6 @@ const held = vi.hoisted(() => ({
   pending: false,
   /** The Follow-ups number each Workspace's snapshot carries, where one does. */
   followUpDays: {} as Record<string, number>,
-  /** What every Workspace's copy says of the account's Email to Cockpit address: none where the environment receives no mail. */
-  mail: null as { domain: string; localPart: string | null } | null,
 }));
 held.arrived = new Promise<void>((resolve) => {
   held.releaseMcpCode = resolve;
@@ -50,7 +48,7 @@ vi.mock('../../../src/api/queries', () => ({
   },
   snapshotQuery: (workspaceId: string) => ({
     queryKey: ['snapshot', workspaceId],
-    queryFn: () => Promise.resolve({ items: [], followUpDays: held.followUpDays[workspaceId], emailToCockpit: held.mail }),
+    queryFn: () => Promise.resolve({ items: [], followUpDays: held.followUpDays[workspaceId] }),
   }),
 }));
 
@@ -178,26 +176,14 @@ describe('Across the app', () => {
         .map((button) => button.textContent)
         .filter((name) => name !== 'Close');
 
-    it('lists the sections without Types or Agent settings, and without Email to Cockpit where the environment receives no mail', async () => {
-      open('connections');
+    it.each([
+      { situation: 'a desk', on: false, listed: ['Appearance', 'Connections', 'MCP connections', 'Follow-ups'] },
+      { situation: 'a phone', on: true, listed: ['Appearance', 'Connections'] },
+    ])('lists no Email to Cockpit, nor Types or Agent settings, on $situation', async ({ on, listed }) => {
+      open('connections', { onAPhone: on });
       await screen.findByRole('heading', { name: 'Connections' });
 
-      expect(sectionsListed()).toEqual(['Appearance', 'Connections', 'MCP connections', 'Follow-ups']);
-    });
-
-    it.each([
-      { situation: 'a desk', on: false, listed: ['Appearance', 'Connections', 'Email to Cockpit', 'MCP connections', 'Follow-ups'] },
-      { situation: 'a phone', on: true, listed: ['Appearance', 'Connections', 'Email to Cockpit'] },
-    ])('lists Email to Cockpit after Connections on $situation where the environment receives mail', async ({ on, listed }) => {
-      held.mail = { domain: 'in.cockpit.example', localPart: null };
-      try {
-        open('connections', { onAPhone: on });
-
-        await within(screen.getByRole('navigation', { name: 'Settings' })).findByRole('button', { name: 'Email to Cockpit' });
-        expect(sectionsListed()).toEqual(listed);
-      } finally {
-        held.mail = null;
-      }
+      expect(sectionsListed()).toEqual(listed);
     });
   });
 
@@ -242,35 +228,6 @@ describe('Across the app', () => {
       await user.selectOptions(within(panel).getByRole('combobox', { name: 'Workspace' }), 'ws-beta');
 
       expect(await within(screen.getByRole('group', { name: 'Workspace' })).findByText('Bea Teams')).toBeVisible();
-    });
-  });
-
-  describe('Email to Cockpit is a section of its own, with the address panel in it', () => {
-    it('is headed by its name and a line on what it is, and holds the Your account panel', async () => {
-      held.mail = { domain: 'in.cockpit.example', localPart: null };
-      try {
-        const user = userEvent.setup();
-        open('connections');
-        await user.click(await within(screen.getByRole('navigation', { name: 'Settings' })).findByRole('button', { name: 'Email to Cockpit' }));
-
-        const panel = await screen.findByRole('group', { name: 'Your account' });
-        expect(screen.getAllByRole('heading', { name: 'Email to Cockpit' })).toHaveLength(1);
-        expect(screen.getByText(/mail it to add a note/)).toBeVisible();
-        expect(within(panel).getByRole('button', { name: 'Get an address' })).toBeVisible();
-      } finally {
-        held.mail = null;
-      }
-    });
-
-    it('is listed with no Workspace open, off the first Workspace’s copy, as Follow-ups is', async () => {
-      held.mail = { domain: 'in.cockpit.example', localPart: 'k7f3q9xwk7f3q9xwk7f3' };
-      try {
-        open('connections', { startsIn: undefined });
-
-        await within(screen.getByRole('navigation', { name: 'Settings' })).findByRole('button', { name: 'Email to Cockpit' });
-      } finally {
-        held.mail = null;
-      }
     });
   });
 

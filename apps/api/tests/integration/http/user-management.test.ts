@@ -743,6 +743,23 @@ describe('User management', () => {
         (await env.DB.prepare('SELECT account_id FROM connector_directory').all()).results,
       ).toEqual([]);
     });
+
+    /**
+     * The same wall again, left by Email to Cockpit (removed in issue 2264):
+     * its table stays until issue 2266 drops it, holding `tenants` under a
+     * restricting foreign key, so an account that ever got an address must
+     * still be removable.
+     */
+    it('deletes somebody who once got an Email to Cockpit address', async () => {
+      await env.DB.prepare('INSERT INTO email_addresses (local_part, account_id, held_at) VALUES (?, ?, ?)')
+        .bind('k7f3q9xwk7f3q9xwk7f3', OTHER_ACCOUNT_NAME, '2026-11-01T00:00:00.000Z')
+        .run();
+
+      expect((await remove(OTHER_USER_ID)).status).toBe(200);
+
+      expect((await listedBy(USER_ID)).map((user) => user.id)).toEqual([USER_ID]);
+      expect((await env.DB.prepare('SELECT account_id FROM email_addresses').all()).results).toEqual([]);
+    });
   });
 
   describe('a name given back carries nothing of the person who had it', () => {

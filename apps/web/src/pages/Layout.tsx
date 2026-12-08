@@ -975,7 +975,7 @@ function TheShell() {
                 <DropdownMenu.Label className="px-2 py-1 text-xs text-ink-faint">
                   {me ? `Signed in as ${me.user.name}` : 'Signed in'}
                 </DropdownMenu.Label>
-                {/* On a phone it opens on Appearance, and holds Connections (and Email to Cockpit, where mail is received) beside it: the rest is for a desk (the room the Inbox column asks for). */}
+                {/* On a phone it opens on Appearance, and holds Connections beside it: the rest is for a desk (the room the Inbox column asks for). */}
                 <DropdownMenu.Item onSelect={() => openSettings(roomForTheInbox ? 'connections' : 'appearance')} className={menuItemClass}>
                   Settings…
                 </DropdownMenu.Item>

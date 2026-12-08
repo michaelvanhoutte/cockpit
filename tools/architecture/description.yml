@@ -139,9 +139,6 @@ layers:
       - path: apps/api/src/connectors
         name: 'connectors'
         description: 'The composition root where the core meets connectors, with the host connectors run against and the credential crypto.'
-      - path: apps/api/src/email
-        name: 'email'
-        description: 'Email to Cockpit: the register of addresses and the email event that rejects mail to an address nobody holds.'
       - path: apps/api/src/*
         name: 'env.ts, worker.ts'
         description: 'The Worker entry points (worker.ts, index.ts), its bindings type (env.ts) and the share target.'
@@ -197,7 +194,6 @@ design:
           - { id: widget, kind: client, href: service-android-widget-design.html, tip: Open the widget's own diagram }
           - { id: agents, caller: 'MCP clients (Claude.ai, Claude Code)', name: MCP clients, sub: 'Claude.ai, Claude Code', kind: client }
           - { id: msteams, caller: Microsoft Teams, name: Microsoft Teams, sub: a message action, kind: client }
-          - { id: mail, caller: Mail senders, name: Mail senders, sub: Email Routing, kind: client }
           - { id: monitor, caller: Harness Monitor, name: Harness Monitor, sub: a service of its own, kind: client }
           - { id: staging, caller: 'Staging, CI', name: 'Staging, CI', sub: Claude call records, kind: client }
 
@@ -208,7 +204,6 @@ design:
         - - { id: http }
           - { id: auth }
           - { id: mcp }
-          - { id: email }
           - { id: jobs }
 
     - id: logic
@@ -263,7 +258,6 @@ design:
     - { caller: Android widget, from: widget, code: { folder: apps/android-widget/app/src/main/java/com/conselit/cockpit/widget, marker: '/apps/v1|/oauth/', extensions: ['.kt'] } }
     - { caller: 'MCP clients (Claude.ai, Claude Code)', from: agents }
     - { caller: Microsoft Teams, from: msteams }
-    - { caller: Mail senders, from: mail }
     - { caller: Harness Monitor, from: monitor, code: { folder: apps/harness-monitor/src, marker: usage-records } }
     - { caller: 'Staging, CI', from: staging, code: { folder: apps/api/src, marker: '\bPRODUCTION\b' } }
     - { caller: the queue, from: queue }
@@ -381,7 +375,6 @@ otherServices:
             - - { id: ctx-http, name: Application API, sub: 'REST /v1, live updates', folders: [apps/api/src/http] }
               - { id: ctx-auth, name: 'Sign-in & gate', sub: 'sessions, the gate', folders: [apps/api/src/auth] }
               - { id: ctx-mcp, name: 'OAuth, MCP, apps API', sub: '/oauth, /mcp, /apps/v1', folders: [apps/api/src/mcp] }
-              - { id: ctx-email, name: Email in, sub: the email handler, folders: [apps/api/src/email] }
               - { id: ctx-jobs, name: Jobs, sub: 'queue consumer, cron', folders: [apps/api/src/jobs] }
 
         - id: phone
@@ -426,7 +419,6 @@ serviceMap:
     - { id: people, name: People, sub: 'a browser, a phone' }
     - { id: agents, name: MCP clients, sub: 'Claude.ai, Claude Code' }
     - { id: teams, name: Microsoft Teams, sub: a message action }
-    - { id: mail, name: Mail senders, sub: Email Routing }
     - { id: sessions, name: Claude Code sessions, sub: a Stop hook }
     - { id: ci, name: 'CI, nightly jobs', sub: GitHub Actions }
   services:
@@ -449,7 +441,6 @@ serviceMap:
     - { from: people, to: cockpit, how: 'web app, widget' }
     - { from: agents, to: cockpit, how: MCP · OAuth }
     - { from: teams, to: cockpit, how: Bot Framework }
-    - { from: mail, to: cockpit, how: an email event }
     - { from: sessions, to: harness-monitor, how: POST /v1/usage }
     - { from: ci, to: harness-monitor, how: POST results }
     - { from: ci, to: cockpit, how: POST /v1/usage-records }
