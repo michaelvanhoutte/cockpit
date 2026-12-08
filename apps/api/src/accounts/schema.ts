@@ -120,7 +120,6 @@ export const NO_LONGER_USED: Readonly<Record<string, string | Readonly<Record<st
   account_agent_settings: 'Created and never read: the built-in Agent it switched on and off no longer exists.',
   account_text_rules: 'Nothing reads or writes it since the two learning settings screens were removed.',
   pinned_text_examples: 'Nothing reads or writes it since the two learning settings screens were removed.',
-  account_email_address: 'Removed with Email to Cockpit (issue 2264); dropped by issue 2266.',
 };
 
 /**
@@ -2199,21 +2198,6 @@ export const accountGuides = sqliteTable(
     check('account_guides_how_is_known', oneOf('how', GUIDE_HOWS)),
     check('account_guides_settled_at_is_timestamp', isTimestamp('settled_at')),
   ],
-);
-
-/**
- * The account's Email to Cockpit address, which was removed (issue 2264). No
- * code reads or writes this table any more; see `NO_LONGER_USED`. Issue 2266
- * drops it.
- */
-export const accountEmailAddress = sqliteTable(
-  'account_email_address',
-  {
-    tenantId: text('tenant_id').primaryKey(),
-    localPart: text('local_part').notNull(),
-    heldAt: text('held_at').notNull(),
-  },
-  (t) => [check('account_email_address_held_at_is_timestamp', isTimestamp('held_at'))],
 );
 
 /**

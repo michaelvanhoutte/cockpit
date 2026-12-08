@@ -1,0 +1,30 @@
+-- The register's Email to Cockpit table and its index are dropped ("Email to
+-- Cockpit removal: two address tables stay in the register and every account
+-- store after the feature is gone", issue 2266), the contract half of "Email
+-- to Cockpit removal: remove it all, leaving its two tables unused" (issue
+-- 2265). Nothing reads or writes the table since that release except account
+-- deletion, which deleted the account's row because of the foreign key to
+-- `tenants`; this release takes that statement with the table.
+--
+-- **Stops halfway:** pure DDL in one file, so a failure leaves it unapplied,
+-- the deploy fails, and the previous release carries on.
+--
+-- **Runs twice:** each `DROP` is `IF EXISTS`, so a deploy that repeats the file
+-- finishes and drops nothing further.
+--
+-- **Rows already there:** counted from production before the drop and named
+-- on the pull request: none. A backup keeps any row there was.
+--
+-- **Environments:** staging and production both hold real data, and neither
+-- could ever receive mail, so a row is an address that never got any.
+--
+-- **Interruption points:** before the migration nothing has changed. Between
+-- it and the new code going live, the previous release runs, and deleting an
+-- account then fails on the missing table and can be retried once the deploy
+-- is done. Promoting back to a release before this one breaks deleting an
+-- account the same way, and is recovered by a restore.
+--
+-- Written by hand, since drizzle-kit asks interactively whether the four old
+-- tables it would drop were renamed, the same as 0012 to 0018.
+DROP INDEX IF EXISTS `email_addresses_account`;--> statement-breakpoint
+DROP TABLE IF EXISTS `email_addresses`;
