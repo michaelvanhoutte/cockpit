@@ -2381,6 +2381,9 @@ describe('Capture', () => {
 
       const { payload } = await captured();
       expect(payload).toMatchObject({ message: 'Ask Ada about the backup window', files: [{ name: 'photo.png' }] });
+      // The file goes up after the capture answers. Wait for it here, or on a
+      // loaded runner it lands in the next case's count of uploads.
+      await waitFor(() => expect(uploadAttachment).toHaveBeenCalledTimes(1));
     });
   });
 
