@@ -6130,7 +6130,7 @@ describe('Item editing', () => {
       // An alarm the release before armed for a recurring item, with the account it is for beside it.
       await runInDurableObject(storeNamed(name), async (_instance, state) => {
         state.storage.kv.put('gmail-check-account', name);
-        await state.storage.setAlarm(Date.now() + 60_000);
+        await state.storage.setAlarm(Date.parse('2027-01-04T09:00:00.000Z'));
       });
 
       expect(await runDurableObjectAlarm(storeNamed(name))).toBe(true);
