@@ -8030,10 +8030,10 @@ function recurringItemsOntoTheirItems(accountId: string): Change {
  * - **Interruption points:** before it, the release already reads neither
  *   table nor the column (`placement-then.ts` places an old copy by its
  *   current filings). During, whole or not at all. After, they are gone.
- * - **Rolled back after it has run:** this release is the rollback floor. The
- *   release before it ("Recurring items: nothing reads or copies the old
- *   recurring link any more…", pull request 2268) reads none of the three and
- *   stays promotable after it. A release from before that one selects the
+ * - **Rolled back after it has run:** the rollback floor is the release before
+ *   this one ("Recurring items: nothing reads or copies the old recurring link
+ *   any more…", pull request 2268), which reads none of the three and stays
+ *   promotable after it. A release from before that one selects the
  *   column on every Item read and fails, so going back past it takes a
  *   restore.
  * - **A backup restored from before it:** the restore replays the changes the
