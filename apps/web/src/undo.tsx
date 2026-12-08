@@ -66,13 +66,21 @@ export interface Undoable {
    * to.
    */
   saidAfter?: Promise<{ what: string; split?: { title: string; rest: string }; nothingLanded?: true } | undefined>;
+  /**
+   * For a line that adds to the last change rather than replacing it: the Item it is about, whose way back the bar keeps, so
+   * saying where the next Item of a repeating Item is does not take Undo of the finish that made it ("Recurring items:
+   * the next Item can be hidden as later the moment it is made, so it looks lost", issue 2235). Kept only where the
+   * line the bar holds names this Item (`“Pay the rent” marked done`), so an unrelated change is never put back under it,
+   * and only its Undo: its other buttons go, and the ten seconds start again.
+   */
+  keepsUndoOf?: string;
 }
 
 const Remembering = createContext<((change: Undoable) => void) | null>(null);
 
 /**
  * Offers this change as the one that can be undone, replacing whatever was
- * offered before.
+ * offered before (but for `keepsUndoOf`, which keeps its Undo).
  *
  * Answers with a function that does nothing outside an `UndoWhatJustHappened`,
  * rather than throwing: a list rendered in a test harness or on a screen with
@@ -167,7 +175,7 @@ export function UndoWhatJustHappened({ children }: { children: React.ReactNode }
       if (goesAt.current) clearTimeout(goesAt.current);
       offer.current += 1;
       const mine = offer.current;
-      setHeld(change);
+      setHeld((was) => (change.keepsUndoOf && !change.undo && was?.undo && was.what.includes(`“${change.keepsUndoOf}”`) ? { ...change, undo: was.undo } : change));
       setFailure(null);
       setUndoing(false);
       goesAt.current = setTimeout(forgetNow, THE_BAR_LASTS_MS);
