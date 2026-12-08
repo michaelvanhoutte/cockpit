@@ -1187,19 +1187,6 @@ export const items = sqliteTable(
      */
     dueDateChosenAt: text('due_date_chosen_at'),
     /**
-     * The series this Item is an occurrence of ("Repeat an Item on a schedule,
-     * so it comes back every Monday or every quarter", issue 1405), and NULL for
-     * an Item that has never repeated - every Item from before it. **No longer
-     * read or written** ("Recurring items: the old recurring tables and the
-     * Item's link to them are stored but no longer read…", issue 2237): the next
-     * Item does not copy it, the Item read does not select it, and a new Item
-     * leaves it NULL. Declared still because the column is still stored, until
-     * the same issue's second release drops it. Nullable with a REFERENCES
-     * clause, the only shape SQLite accepts for a new column on a table not
-     * rebuilt for it; no CHECK, for the reason `proposed_panel_id` has none.
-     */
-    seriesId: text('series_id').references(() => series.id, { onDelete: 'restrict' }),
-    /**
      * How often this Item repeats ("Recurring items: there is no way to make an
      * Item repeat from the Item itself", issue 2234): one of daily, weekly,
      * monthly, quarterly or yearly, and NULL for an Item that does not repeat -
@@ -2432,109 +2419,6 @@ export const itemConversations = sqliteTable(
     check('item_conversations_last_at_is_timestamp', isTimestamp('last_at')),
     check('item_conversations_started_at_is_timestamp', isTimestamp('started_at')),
     check('item_conversations_stopped_at_is_timestamp', isTimestamp('stopped_at')),
-  ],
-);
-
-/**
- * A recurring item ("Repeat an Item on a schedule, so it comes back every
- * Monday or every quarter", issue 1405): one row per series, its rule and the
- * content each copy is made from, named by every Item that is one of its
- * occurrences (`items.series_id`). **Unused, every column: no longer read or
- * written** since `0148-recurring-items-onto-their-items` carried each running
- * one onto its open Item ("Recurring items: ones made in the Recurring items
- * window do not follow the new chip…", issue 2236); left byte for byte as it
- * was, for the second release of "Recurring items: the old recurring tables
- * and the Item's link to them are stored but no longer read…" (issue 2237) to
- * drop.
- *
- * - **`next_on` is the day the next occurrence is due**, a calendar day on the
- *   series' own `time_zone` - the browser's when the rule was last set, so a day
- *   starts at midnight there. Never a day already passed when a person moves
- *   it, and moved on by the account's alarm each time the series comes round.
- * - **`due_after_days`** is the calendar days from an occurrence appearing to its
- *   due date, NULL for none.
- * - **`stopped_at` is set by deleting the recurring item**: the series stays and
- *   the Items keep naming it; it is never started again.
- * - **`frequency` carries no CHECK**: the set the product may extend is guarded
- *   by its Zod enum alone, as this file's header says of panel kinds.
- */
-export const series = sqliteTable(
-  'series',
-  {
-    id: text('id').primaryKey(),
-    tenantId: text('tenant_id').notNull(),
-    frequency: text('frequency').$type<RepeatFrequency>().notNull(),
-    nextOn: text('next_on').notNull(),
-    dueAfterDays: integer('due_after_days'),
-    timeZone: text('time_zone').notNull(),
-    stoppedAt: text('stopped_at'),
-    createdAt: text('created_at').notNull(),
-    /** When the rule was last set: what a stale command is told apart by. Coming round leaves it alone. */
-    updatedAt: text('updated_at').notNull(),
-    /**
-     * The *Next on* a person last set, which every later day is counted from
-     * ("Bring a repeating Item back on its day", issue 1407): monthly from the
-     * 31st falls on a shorter month's last day and is the 31st again after.
-     * Read as `next_on` wherever `next_on` is not one of the days counted from
-     * it (`countedFrom`), NULL among them: a series from before
-     * `0093-series-days` is given one the first time it comes round.
-     */
-    anchorOn: text('anchor_on'),
-    /** The day the series last came round, an Item written or not; NULL until it has. */
-    lastOn: text('last_on'),
-    /**
-     * What each copy is made from ("Make each copy of a recurring item from its
-     * own series", issue 1448): the Workspace it belongs to, its title,
-     * description and priority, beside the Panels in `series_panels`. **NULL
-     * `title` is a series that holds nothing yet** - one from before
-     * `0094-series-masters` that `0095-series-masters-from-latest-copy` left
-     * stopped - and it stays so: no screen sets a repeat on an Item any more.
-     */
-    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'restrict' }),
-    title: text('title'),
-    description: text('description'),
-    priority: text('priority').$type<Priority>(),
-  },
-  (t) => [
-    check('series_next_on_is_date', isDate('next_on')),
-    check('series_anchor_on_is_date', isDate('anchor_on')),
-    check('series_last_on_is_date', isDate('last_on')),
-    check('series_due_after_days_is_not_negative', sql`due_after_days >= 0`),
-    check('series_stopped_at_is_timestamp', isTimestamp('stopped_at')),
-    check('series_created_at_is_timestamp', isTimestamp('created_at')),
-    check('series_updated_at_is_timestamp', isTimestamp('updated_at')),
-    check('series_priority_is_known', oneOf('priority', prioritySchema.options)),
-  ],
-);
-
-/**
- * The Panels a series files each copy on, top first ("Make each copy of a
- * recurring item from its own series", issue 1448): none is the Inbox. A Panel
- * deleted since is skipped when a copy is made, so a row outlives its Panel
- * rather than being cleaned up. `(series_id, panel_id)` is the key for the
- * reason `panel_items` has one. **Unused, every column**, as `series` is:
- * `placement-then.ts` places an old copy on the Panels it is filed on now
- * ("Recurring items: the old recurring tables and the Item's link to them are
- * stored but no longer read…", issue 2237), whose second release drops both
- * tables.
- */
-export const seriesPanels = sqliteTable(
-  'series_panels',
-  {
-    tenantId: text('tenant_id').notNull(),
-    seriesId: text('series_id')
-      .notNull()
-      .references(() => series.id, { onDelete: 'restrict' }),
-    panelId: text('panel_id')
-      .notNull()
-      .references(() => panels.id, { onDelete: 'restrict' }),
-    position: integer('position').notNull(),
-    createdAt: text('created_at').notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.seriesId, t.panelId] }),
-    check('series_panels_position_is_an_order', sql.raw('position >= 0')),
-    check('series_panels_created_at_is_timestamp', isTimestamp('created_at')),
   ],
 );
 

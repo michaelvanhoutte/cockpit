@@ -349,7 +349,7 @@ describe('Triage', () => {
       inStoreAsItIs(ACCOUNT_NAME, (sql) => {
         const change = accountChanges(ACCOUNT_NAME).find((one) => one.name === CHANGE)!;
         const statements = [...Object.values(change.reports!.counts), ...change.statements].map((step) => {
-          if ('rebuild' in step) throw new Error('the change rebuilds no table');
+          if (!('sql' in step)) throw new Error('the change rebuilds no table and drops no column');
           return step;
         });
         let read = 0;
