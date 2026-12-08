@@ -456,7 +456,7 @@ describe('MCP connections', () => {
     });
   });
 
-  describe('Settings › Connected apps lists each app you allowed with what it may do', () => {
+  describe('Settings › MCP connections lists each app you allowed with what it may do', () => {
     /** The apps `userId` sees listed, as the settings window reads them. */
     async function listed(userId: string = USER_ID) {
       const answer = await asUser(`${ORIGIN}/v1/connected-apps`, {}, userId);

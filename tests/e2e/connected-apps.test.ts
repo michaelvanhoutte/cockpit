@@ -291,7 +291,7 @@ test.describe('MCP connections', () => {
       test.skip(isMobile, 'a phone’s Settings has no window');
       const app = uniqueTitle('Claude');
       const { token, row } = await connectedWithACapture(page, context, isMobile, app);
-      const window = await openSettings(page, 'Connected apps', isMobile);
+      const window = await openSettings(page, 'MCP connections', isMobile);
       await expect(window.getByText(new URL(page.url()).origin + '/mcp')).toBeVisible();
       const listed = window.getByRole('listitem').filter({ hasText: app });
       await expect(listed).toContainText(/last captured/);

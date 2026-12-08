@@ -89,7 +89,7 @@ export default function SettingsWindow({
         appearance,
         connections,
         ...withMail,
-        { key: 'mcp', label: 'Connected apps', content: <ManageConnectedApps open onClose={onClose} /> },
+        { key: 'mcp', label: 'MCP connections', content: <ManageConnectedApps open onClose={onClose} /> },
         { key: 'followups', label: 'Follow-ups', content: <FollowUpsOf startsIn={startsIn} /> },
       ]}
     />
