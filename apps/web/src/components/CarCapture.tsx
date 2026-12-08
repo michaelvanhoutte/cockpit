@@ -237,7 +237,8 @@ function Driving({
     // The phone's status bar takes the night header's colour too (`--color-night-card`, styles.css), and gets back the app's on the way out.
     const meta = document.querySelector('meta[name="theme-color"]');
     const before = meta?.getAttribute('content') ?? null;
-    meta?.setAttribute('content', '#1a1b20');
+    const night = getComputedStyle(document.documentElement).getPropertyValue('--color-night-card').trim();
+    if (night) meta?.setAttribute('content', night);
     return () => {
       document.documentElement.removeAttribute(CAR_DARK_FLAG);
       if (meta && before !== null) meta.setAttribute('content', before);
