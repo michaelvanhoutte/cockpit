@@ -57,14 +57,14 @@ describe('Dashboards', () => {
       const { result, rerender } = renderHook(({ snapshot }) => useFindIndex(snapshot, '2026-09-01'), {
         initialProps: { snapshot: first },
       });
-      for (const typed of ['r', 're', 'ren', 'rent', 'rent ']) findItems(result.current, typed, 2, 'today');
+      for (const typed of ['r', 're', 'ren', 'rent', 'rent ']) findItems(result.current, typed, 'today');
       rerender({ snapshot: first });
       expect(reads).toBe(1);
 
       const edited = aSnapshot([anItem('a', { title: 'Pay the VAT' })]);
       rerender({ snapshot: edited });
-      expect(findItems(result.current, 'vat', 2, 'today').rows).toHaveLength(1);
-      expect(findItems(result.current, 'rent', 2, 'today').rows).toHaveLength(0);
+      expect(findItems(result.current, 'vat', 'today').rows).toHaveLength(1);
+      expect(findItems(result.current, 'rent', 'today').rows).toHaveLength(0);
     });
   });
 });

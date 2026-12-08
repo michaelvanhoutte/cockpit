@@ -44,8 +44,8 @@ function aSnapshot(items: Item[], filed: [string, string][] = []): WorkspaceSnap
   } as unknown as WorkspaceSnapshot;
 }
 
-const rowsFor = (snapshot: WorkspaceSnapshot, query: string, scope: 1 | 2 = 2) =>
-  findItems(indexForFind(snapshot, '2026-09-01'), query, scope, 'today');
+const rowsFor = (snapshot: WorkspaceSnapshot, query: string) =>
+  findItems(indexForFind(snapshot, '2026-09-01'), query, 'today');
 
 describe('Dashboards', () => {
 
@@ -64,24 +64,23 @@ describe('Dashboards', () => {
       expect(rowsFor(snapshot, 'CONSELIT.BE').rows.map((row) => row.itemId)).toEqual(['a']);
     });
 
-    it('keeps no finished Item in either scope', () => {
+    it('keeps no finished Item', () => {
       const snapshot = aSnapshot([anItem('done-o', { completedAt: '2026-08-31T09:00:00.000Z' })], [['done-o', 'plan']]);
-      expect(rowsFor(snapshot, 'o', 1).rows).toEqual([]);
-      expect(rowsFor(snapshot, 'o', 2).rows).toEqual([]);
+      expect(rowsFor(snapshot, 'o').rows).toEqual([]);
     });
 
-    it('keeps every open one in Workspace, the Inbox’s included', () => {
+    it('keeps every open one in the Workspace, the Inbox’s included', () => {
       const snapshot = aSnapshot([anItem('here-o'), anItem('away-o'), anItem('inbox-o')], [['here-o', 'plan'], ['away-o', 'review']]);
-      expect(rowsFor(snapshot, 'o', 2).rows.map((row) => row.itemId).toSorted()).toEqual(['away-o', 'here-o', 'inbox-o']);
+      expect(rowsFor(snapshot, 'o').rows.map((row) => row.itemId).toSorted()).toEqual(['away-o', 'here-o', 'inbox-o']);
     });
 
-    it('names an Item filed on a Filter panel only as the Inbox’s in Workspace', () => {
+    it('names an Item filed on a Filter panel only as the Inbox’s', () => {
       const snapshot = aSnapshot([anItem('a')], [['a', 'gather']]);
-      expect(rowsFor(snapshot, 'a', 2).rows.map((row) => [row.where, row.panel])).toEqual([['Inbox', null]]);
+      expect(rowsFor(snapshot, 'a').rows.map((row) => [row.where, row.panel])).toEqual([['Inbox', null]]);
     });
   });
 
-  describe('Find on Dashboard lists the open Items drawn on this Dashboard and the Inbox’s, and never one only on another Dashboard', () => {
+  describe('Find puts the Items drawn on this Dashboard and the Inbox’s first, then the Items only on another Dashboard', () => {
     const dueToday = { sets: [[[{ field: 'dueDate', window: 'today', orOverdue: false }]]], groupBy: 'none' };
     const filterPanel = (id: string, dashboardId: string, name: string): Panel =>
       ({ id, dashboardId, name, kind: 'filter', filter: dueToday }) as unknown as Panel;
@@ -108,9 +107,9 @@ describe('Dashboards', () => {
         expected: [['Inbox', null]],
       },
       {
-        situation: 'filed only on a Panel of another Dashboard',
+        situation: 'filed only on a Panel of another Dashboard, which is the second group',
         snapshot: () => aSnapshot([invoice], [['invoice', 'review']]),
-        expected: [],
+        expected: [['Later ▸ Review', 'review']],
       },
       {
         situation: 'filed on a Panel here',
@@ -118,18 +117,22 @@ describe('Dashboards', () => {
         expected: [['Plan', 'plan']],
       },
     ])('$situation', ({ snapshot, expected }) => {
-      const rows = rowsFor(snapshot(), 'invoice', 1).rows;
+      const rows = rowsFor(snapshot(), 'invoice').rows;
       expect(rows.map((row) => [row.where, row.panel?.panelId ?? null])).toEqual(expected);
     });
   });
 
   describe('a row says what the Item is and where, most recently changed first', () => {
-    it('names the Panel in Dashboard, and Dashboard ▸ Panel with +n in Workspace, once for an Item on two Panels', () => {
+    it('names the Panel here with +1 for an Item on a Panel here and one elsewhere, and the Inbox for one filed nowhere', () => {
       const snapshot = aSnapshot([anItem('a'), anItem('b')], [['a', 'plan'], ['a', 'review']]);
-      expect(rowsFor(snapshot, 'a', 1).rows[0]?.where).toBe('Plan');
-      expect(rowsFor(snapshot, 'a', 2).rows).toHaveLength(1);
-      expect(rowsFor(snapshot, 'a', 2).rows[0]?.where).toBe('Today ▸ Plan +1');
-      expect(rowsFor(snapshot, 'b', 2).rows[0]?.where).toBe('Inbox');
+      expect(rowsFor(snapshot, 'a').rows).toHaveLength(1);
+      expect(rowsFor(snapshot, 'a').rows[0]).toMatchObject({ where: 'Plan +1', here: true });
+      expect(rowsFor(snapshot, 'b').rows[0]?.where).toBe('Inbox');
+    });
+
+    it('names Dashboard ▸ Panel for an Item only elsewhere, with +n for more Panels there', () => {
+      const snapshot = aSnapshot([anItem('a'), anItem('b')], [['a', 'review'], ['b', 'review']]);
+      expect(rowsFor(snapshot, 'a').rows[0]).toMatchObject({ where: 'Later ▸ Review', here: false });
     });
 
     it('names where its parent is drawn for an Item held only by an Item, in the Inbox or on a Panel', () => {
@@ -140,13 +143,13 @@ describe('Dashboards', () => {
           { parentId: 'act', childId: 'beat', position: 0 },
         ],
       };
-      expect(rowsFor(snapshot, 'scene', 2).rows[0]?.where).toBe('Inbox');
-      expect(rowsFor(snapshot, 'beat', 2).rows[0]?.where).toBe('Today ▸ Plan');
+      expect(rowsFor(snapshot, 'scene').rows[0]?.where).toBe('Inbox');
+      expect(rowsFor(snapshot, 'beat').rows[0]?.where).toBe('Plan');
     });
 
-    it('puts the Dashboard on screen’s Panel first for an Item on another Dashboard too', () => {
+    it('goes to the Panel on the Dashboard on screen for an Item filed there and elsewhere', () => {
       const snapshot = aSnapshot([anItem('a')], [['a', 'review'], ['a', 'urgent']]);
-      expect(rowsFor(snapshot, 'a', 2).rows[0]?.panel?.panelId).toBe('urgent');
+      expect(rowsFor(snapshot, 'a').rows[0]?.panel?.panelId).toBe('urgent');
     });
 
     it('lists the one changed last first', () => {
@@ -155,6 +158,24 @@ describe('Dashboards', () => {
         anItem('new', { title: 'rent new', updatedAt: '2026-08-30T00:00:00.000Z' }),
       ]);
       expect(rowsFor(snapshot, 'rent').rows.map((row) => row.itemId)).toEqual(['new', 'old']);
+    });
+
+    it('keeps each group most recently changed first and never interleaves them', () => {
+      const snapshot = aSnapshot(
+        [
+          anItem('away-new', { title: 'rent away new', updatedAt: '2026-08-30T00:00:00.000Z' }),
+          anItem('here-old', { title: 'rent here old', updatedAt: '2026-08-01T00:00:00.000Z' }),
+          anItem('away-old', { title: 'rent away old', updatedAt: '2026-08-02T00:00:00.000Z' }),
+          anItem('here-new', { title: 'rent here new', updatedAt: '2026-08-20T00:00:00.000Z' }),
+        ],
+        [['away-new', 'review'], ['here-old', 'plan'], ['away-old', 'review'], ['here-new', 'plan']],
+      );
+      expect(rowsFor(snapshot, 'rent').rows.map((row) => [row.itemId, row.here])).toEqual([
+        ['here-new', true],
+        ['here-old', true],
+        ['away-new', false],
+        ['away-old', false],
+      ]);
     });
   });
 
@@ -172,11 +193,8 @@ describe('Dashboards', () => {
         [['open-old', 'plan'], ['done-new', 'plan']],
       );
 
-    it.each([
-      { situation: 'Dashboard', scope: 1 as const },
-      { situation: 'Workspace', scope: 2 as const },
-    ])('lists the open Item and not the finished one it matches with, in $situation', ({ scope }) => {
-      const { rows, more } = findItems(indexForFind(snapshot(), '2026-09-01'), 'rent', scope, 'today');
+    it('lists the open Item and not the finished one it matches with', () => {
+      const { rows, more } = rowsFor(snapshot(), 'rent');
 
       expect(rows.map((row) => row.itemId)).toEqual(['open-old']);
       expect(more).toBe(0);
@@ -192,6 +210,17 @@ describe('Dashboards', () => {
       expect(rowsFor(many(FIND_LIMIT + 1), 'item')).toMatchObject({ more: 1 });
       expect(rowsFor(many(FIND_LIMIT + 1), 'item').rows).toHaveLength(50);
     });
+
+    it('fills the first group first: 3 here and 60 elsewhere draw the 3, then 47 others, and 13 more', () => {
+      const here = Array.from({ length: 3 }, (_, at) => anItem(`here-${at}`));
+      const away = Array.from({ length: 60 }, (_, at) => anItem(`away-${at}`));
+      const filed: [string, string][] = [...here.map((item): [string, string] => [item.id, 'plan']), ...away.map((item): [string, string] => [item.id, 'review'])];
+      const { rows, more } = rowsFor(aSnapshot([...away, ...here], filed), '-');
+      expect(rows.filter((row) => row.here)).toHaveLength(3);
+      expect(rows.filter((row) => !row.here)).toHaveLength(47);
+      expect(rows.slice(0, 3).every((row) => row.here)).toBe(true);
+      expect(more).toBe(13);
+    });
   });
 
   describe('Find on Dashboard matches every open Item drawn on this Dashboard, filed on a Panel here or gathered by a Filter panel here', () => {
@@ -205,14 +234,14 @@ describe('Dashboards', () => {
       return { ...base, panels: [...(base.panels ?? []).filter((panel) => panel.id !== 'gather'), ...panels], ...extra } as WorkspaceSnapshot;
     };
     const found = (snapshot: WorkspaceSnapshot, day = '2026-09-01') =>
-      findItems(indexForFind(snapshot, day), 'invoice', 1, 'today').rows;
+      findItems(indexForFind(snapshot, day), 'invoice', 'today').rows.filter((row) => row.here);
 
     it.each([
       {
         situation: 'filed on another Dashboard, gathered by a Filter panel here',
         panels: [filterPanel('gather', 'today', 'Due today', dueToday)],
         item: { dueDate: '2026-09-01' },
-        expected: ['Due today'],
+        expected: ['Due today +1'],
       },
       {
         situation: 'filed on another Dashboard, gathered only by a Filter panel on that Dashboard',
@@ -242,7 +271,7 @@ describe('Dashboards', () => {
       const panels = [filterPanel('gather', 'today', 'Busy', running)];
       const open = [{ itemId: 'invoice', status: 'running' }] as unknown as AgentRun[];
       const closed: AgentRun[] = [];
-      expect(found(snapshotWith(panels, {}, { agentRuns: open })).map((row) => row.where)).toEqual(['Busy']);
+      expect(found(snapshotWith(panels, {}, { agentRuns: open })).map((row) => row.where)).toEqual(['Busy +1']);
       expect(found(snapshotWith(panels, {}, { agentRuns: closed }))).toEqual([]);
     });
 
@@ -256,30 +285,30 @@ describe('Dashboards', () => {
     const dueToday = { sets: [[[{ field: 'dueDate', window: 'today', orOverdue: false }]]], groupBy: 'none' };
     const filterPanel = (id: string, name: string): Panel =>
       ({ id, dashboardId: 'today', name, kind: 'filter', filter: dueToday }) as unknown as Panel;
-    const rowsFor2 = (filedOn: string, filters: Panel[], scope: 1 | 2) => {
+    const rowsFor2 = (filedOn: string, filters: Panel[]) => {
       const base = aSnapshot([anItem('invoice', { dueDate: '2026-09-01' } as Partial<Item>)], [['invoice', filedOn]]);
       const snapshot = { ...base, panels: [...(base.panels ?? []).filter((panel) => panel.id !== 'gather'), ...filters] } as WorkspaceSnapshot;
-      return findItems(indexForFind(snapshot, '2026-09-01'), 'invoice', scope, 'today').rows;
+      return findItems(indexForFind(snapshot, '2026-09-01'), 'invoice', 'today').rows;
     };
 
     it('names the Panel it is filed on here with +1, and goes to it', () => {
-      const rows = rowsFor2('urgent', [filterPanel('f1', 'Due today')], 1);
+      const rows = rowsFor2('urgent', [filterPanel('f1', 'Due today')]);
       expect(rows.map((row) => [row.where, row.panel?.panelId])).toEqual([['Urgent +1', 'urgent']]);
     });
 
     it('names the first Filter panel with +1 for an Item filed elsewhere and gathered by two here', () => {
-      const rows = rowsFor2('review', [filterPanel('f1', 'First'), filterPanel('f2', 'Second')], 1);
-      expect(rows.map((row) => [row.where, row.panel?.panelId])).toEqual([['First +1', 'f1']]);
+      const rows = rowsFor2('review', [filterPanel('f1', 'First'), filterPanel('f2', 'Second')]);
+      expect(rows.map((row) => [row.where, row.panel?.panelId])).toEqual([['First +2', 'f1']]);
     });
   });
 
-  describe('Find on Workspace still names where an Item is filed, never a Filter panel that gathers it', () => {
-    it('reads Dashboard ▸ Panel of the Panel it is filed on, though a Filter panel on the Dashboard on screen gathers it', () => {
+  describe('an Item on another Dashboard is listed there, even when a Filter panel here gathers it', () => {
+    it('names the Filter panel here in the first group, with the Panel elsewhere counted', () => {
       const base = aSnapshot([anItem('invoice', { dueDate: '2026-09-01' } as Partial<Item>)], [['invoice', 'review']]);
       const gathering = { id: 'f1', dashboardId: 'today', name: 'Due today', kind: 'filter', filter: { sets: [[[{ field: 'dueDate', window: 'today', orOverdue: false }]]], groupBy: 'none' } };
       const snapshot = { ...base, panels: [...(base.panels ?? []).filter((panel) => panel.id !== 'gather'), gathering] } as unknown as WorkspaceSnapshot;
-      const rows = findItems(indexForFind(snapshot, '2026-09-01'), 'invoice', 2, 'today').rows;
-      expect(rows.map((row) => [row.where, row.panel?.panelId])).toEqual([['Later ▸ Review', 'review']]);
+      const rows = findItems(indexForFind(snapshot, '2026-09-01'), 'invoice', 'today').rows;
+      expect(rows.map((row) => [row.where, row.panel?.panelId, row.here])).toEqual([['Due today +1', 'f1', true]]);
     });
   });
 });

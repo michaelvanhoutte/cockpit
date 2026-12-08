@@ -21,11 +21,16 @@ import { isLaterShown } from './laterItems';
 import type { PanelListEntry, PanelListSection } from './panelList';
 
 /**
- * Where Go to panel searches: 1 this Dashboard, 2 every Dashboard of this
- * Workspace, 3 every Workspace ("Go to a Panel on any Dashboard or Workspace,
- * the screen following the highlight", issue 814).
+ * Where Go to panel searches: every Dashboard of this Workspace, or every
+ * Workspace ("Go to a Panel on any Dashboard or Workspace, the screen following
+ * the highlight", issue 814). There is no scope narrower than the Workspace
+ * ("Go to panel and Find item: a Panel or Item on another Dashboard is missed
+ * unless Workspace scope is picked first…", issue 2257).
  */
-export type Scope = 1 | 2 | 3;
+export type Scope = 'workspace' | 'all';
+
+/** What the column asks to have listed: a scope's Panels, or `none` while it lists no Panels (hidden, or finding an Item). */
+export type Asked = Scope | 'none';
 
 /** `entries` are its Panels in reading order, each Section standing in its place among them. */
 export type ReachDashboard = { id: string; name: string; entries: readonly (PanelListEntry | PanelListSection)[] };
@@ -54,8 +59,8 @@ export type Reach = {
   workspaces: readonly ReachWorkspace[];
   /** The Workspace on screen as its snapshot holds it, which Find item searches; undefined until it has been read. */
   snapshot?: WorkspaceSnapshot | undefined;
-  /** Says how wide the list is searching, so no Workspace is read before a wider scope is chosen. */
-  ask: (scope: Scope) => void;
+  /** Says how wide the list is searching, so no other Workspace is read before *All* is chosen. */
+  ask: (asked: Asked) => void;
   /** `push` adds a history entry, `replace` swaps the current one, `back` returns to the one before. */
   go: (to: { workspaceId: string; dashboardId: string }, how: 'push' | 'replace' | 'back') => void;
 };
@@ -115,12 +120,12 @@ export function dashboardsOf(snapshot: WorkspaceSnapshot, store: Storage | undef
 }
 
 /**
- * What the list searches beyond the Dashboard on screen. **A Workspace's
- * snapshot is read only once a scope that needs it is chosen**: the one on
- * screen for *Workspace*, every one for *All*; at *Dashboard* the cache is read
- * and nothing is asked for.
+ * What the list searches beyond the Dashboard on screen. **The Workspace on
+ * screen is drawn from the copy the board already holds and never asked for**,
+ * so opening the list causes no read; **another Workspace's snapshot is read
+ * only once *All* is chosen**.
  */
-export function useReach(asked: Scope, ask: (scope: Scope) => void): Reach {
+export function useReach(asked: Asked, ask: (asked: Asked) => void): Reach {
   const params = useParams({ strict: false });
   const router = useRouter();
   const navigate = useNavigate();
@@ -135,17 +140,16 @@ export function useReach(asked: Scope, ask: (scope: Scope) => void): Reach {
     queries: workspaces.map((workspace) => ({
       ...snapshotQuery(workspace.id),
       select,
-      enabled: asked === 3 || (asked === 2 && workspace.id === workspaceId),
+      enabled: asked === 'all' && workspace.id !== workspaceId,
     })),
   });
 
   // Worked out each render, since a Dashboard's filter lives in the browser's
-  // storage and says nothing when another board changes it; only the wider
-  // scopes pay for it.
+  // storage and says nothing when another board changes it; only while Panels are listed.
   const reaching = workspaces.map((workspace, at): ReachWorkspace => {
     const read = snapshots[at];
     const snapshot = read?.data;
-    const wanted = asked === 3 || (asked === 2 && workspace.id === workspaceId);
+    const wanted = asked === 'all' || (asked === 'workspace' && workspace.id === workspaceId);
     return {
       id: workspace.id,
       name: workspace.name,

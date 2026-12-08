@@ -866,8 +866,12 @@ test.describe('Dashboards', () => {
       const scrolledTo = await scrollTop();
       expect(scrolledTo, 'the Dashboard is scrolled before G').toBeGreaterThan(50);
 
-      // ↓ onto the other Dashboard's Panel shows that Dashboard, its header at the top; Esc is back where G was pressed.
-      await page.keyboard.press('Shift+G');
+      // A column left shown is hidden by G, as the Inbox is by I; the next G opens it in its mode.
+      await expect(list).toBeVisible();
+      await page.keyboard.press('g');
+      await expect(list).toHaveCount(0);
+      // G lists this Dashboard's Panels first, then the others; ↓ onto the other Dashboard's Panel shows that Dashboard, its header at the top; Esc is back where G was pressed.
+      await page.keyboard.press('g');
       const pinned = list.getByRole('heading', { name: elsewhere, level: 4 });
       await expect(pinned).toBeVisible();
       const under = (name: string) =>
@@ -908,7 +912,7 @@ test.describe('Dashboards', () => {
       await page.goBack();
       await expect(page).toHaveURL(startAt);
 
-      // **Find item** (issue 828): Shift+F, a word, Enter lands keyboard focus on the Item's row on another
+      // **Find item** (issue 828): F, a word, Enter lands keyboard focus on the Item's row on another
       // Dashboard - a real router switch and a real layout, which only a browser has - leaving no form and no column.
       const itemId = randomUUID();
       const itemPanelId = randomUUID();
@@ -924,11 +928,12 @@ test.describe('Dashboards', () => {
       await asCommand('add_item_to_panel', { itemId, panelId: itemPanelId, order: [itemId] });
       await page.reload();
       await expect(page.getByRole('button', { name: 'Open Find item' })).toBeVisible();
-      await page.keyboard.press('Shift+F');
+      await page.keyboard.press('f');
       const find = page.getByRole('complementary', { name: 'Find item' });
       await expect(find).toBeVisible();
-      await expect(page.getByRole('searchbox', { name: 'Find an Item' })).toBeFocused();
+      await expect(page.getByRole('searchbox', { name: /^Find an Item/ })).toBeFocused();
       await page.keyboard.type(word);
+      await expect(find.getByRole('heading', { name: 'Other Dashboards' })).toBeVisible();
       await expect(find.getByRole('listitem')).toHaveCount(1);
       await page.keyboard.press('Enter');
       await expect(find).toHaveCount(0);
@@ -942,10 +947,10 @@ test.describe('Dashboards', () => {
       await asCommand('set_done', { itemId, done: true });
       await page.reload();
       await expect(page.getByRole('button', { name: 'Open Find item' })).toBeVisible();
-      await page.keyboard.press('Shift+F');
-      await expect(page.getByRole('searchbox', { name: 'Find an Item' })).toBeFocused();
+      await page.keyboard.press('f');
+      await expect(page.getByRole('searchbox', { name: /^Find an Item/ })).toBeFocused();
       await page.keyboard.type(word);
-      await expect(find.getByText('No Item matches.')).toBeVisible();
+      await expect(find.getByText(`No open Item in`, { exact: false })).toBeVisible();
       await expect(find.getByRole('checkbox', { name: 'Include done' })).toHaveCount(0);
     });
   });

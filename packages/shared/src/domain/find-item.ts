@@ -10,8 +10,10 @@ import { panelGathers } from './panel.js';
 
 /**
  * Find item, the column's second mode ("Find an open Item with F and Shift+F,
- * and land on its row", issue 828): the open Items of this Dashboard and the Inbox, or
- * of this Workspace, that match what is typed, each with where it is.
+ * and land on its row", issue 828; "Go to panel and Find item: a Panel or Item on
+ * another Dashboard is missed unless Workspace scope is picked first…", issue 2257): the open Items of this
+ * Workspace that match what is typed, this Dashboard's and the Inbox's first,
+ * each with where it is.
  *
  * **Matching is over a snapshot**, and **each Item's search text is derived
  * once per snapshot**, not per keystroke: the browser's `useFindIndex`
@@ -35,26 +37,25 @@ export type FindEntry = {
   places: readonly FoundPlace[];
   /**
    * The Filter panels that gather it, on the Dashboards in tab order and each
-   * Dashboard's Panels in their order. Only *Dashboard* scope reads these:
-   * *Workspace* names where an Item is filed.
+   * Dashboard's Panels in their order. Only the first group reads these: the
+   * second names where an Item is filed.
    */
   gatheredOn: readonly FoundPlace[];
 };
 
 export type FindIndex = readonly FindEntry[];
 
-/** Where Find searches: this Dashboard (and the Inbox beside it) or this Workspace. */
-export type FindScope = 1 | 2;
-
 /** One row of the result. */
 export type FoundItem = {
   itemId: string;
   /** What the row is called: the Item's label, its next action or its title. */
   title: string;
-  /** Where the Item is, as the row says it: its Panel, "Dashboard ▸ Panel" (+n for more), or *Inbox*. */
+  /** Where the Item is, as the row says it: its Panel (+n for more) on this Dashboard, "Dashboard ▸ Panel" (+n) on another, or *Inbox*. */
   where: string;
   /** The Panel the screen goes to, or null for the Inbox. */
   panel: FoundPlace | null;
+  /** Whether it is in the first group: on this Dashboard (filed or gathered) or in the Inbox. */
+  here: boolean;
 };
 
 /**
@@ -146,39 +147,40 @@ export function indexForFind(snapshot: WorkspaceSnapshot, today: Day): FindIndex
 }
 
 /**
- * The open Items matching what is typed, in scope, and how many more there are
- * past the limit. Nothing typed matches nothing. *Dashboard* keeps the Items
- * drawn on `dashboardId` - filed on a Panel of it or gathered by a Filter panel
- * of it - and the Inbox's, which sits beside the Dashboard; *Workspace* keeps every one. An Item in several
- * places is one row, going to the first - in *Dashboard* the Panels it is filed
- * on here, then the Filter panels here; in *Workspace* only where it is filed,
- * the Dashboard on screen's own first, then the others in tab order.
+ * The open Items of this Workspace matching what is typed, in two groups, and
+ * how many more there are past the limit. Nothing typed matches nothing.
+ * **The first group is this Dashboard's**: filed on a Panel of `dashboardId` or
+ * gathered by a Filter panel of it, and the Inbox's, which sits beside the
+ * Dashboard; **the second is the rest**. Each is most recently changed first,
+ * and the rows hold the first group then the second. An Item in both is one row,
+ * in the first, naming its Panel here (the Panels it is filed on here, then the
+ * Filter panels here), with the places it is elsewhere counted in +n. **The limit
+ * fills the first group first.**
  */
 export function findItems(
   index: FindIndex,
   query: string,
-  scope: FindScope,
   dashboardId: string,
   limit = FIND_LIMIT,
 ): { rows: FoundItem[]; more: number } {
   const needle = needleOf(query);
   if (needle === '') return { rows: [], more: 0 };
-  const rows: FoundItem[] = [];
-  let matched = 0;
+  const here: FoundItem[] = [];
+  const elsewhere: FoundItem[] = [];
   for (const entry of index) {
     if (!entry.text.includes(needle)) continue;
-    const here = entry.places.filter((place) => place.dashboardId === dashboardId);
+    const filedHere = entry.places.filter((place) => place.dashboardId === dashboardId);
     const gatheredHere = entry.gatheredOn.filter((place) => place.dashboardId === dashboardId);
-    // *Dashboard* also keeps the Inbox's Items: one filed on no Panel (nowhere, or only on a Filter panel).
-    if (scope === 1 && here.length + gatheredHere.length === 0 && entry.places.length > 0) continue;
-    matched += 1;
-    if (rows.length >= limit) continue;
-    const places = scope === 1 ? [...here, ...gatheredHere] : [...here, ...entry.places.filter((place) => place.dashboardId !== dashboardId)];
+    const elsewherePlaces = entry.places.filter((place) => place.dashboardId !== dashboardId);
+    // An Item filed on no Panel (nowhere, or only on a Filter panel) is the Inbox's, which is beside every Dashboard.
+    const onThisDashboard = filedHere.length + gatheredHere.length > 0 || entry.places.length === 0;
+    const places = onThisDashboard ? [...filedHere, ...gatheredHere, ...elsewherePlaces] : elsewherePlaces;
     const first = places[0] ?? null;
     const more = places.length > 1 ? ` +${places.length - 1}` : '';
     const where =
-      first === null ? 'Inbox' : scope === 1 ? `${first.panelName}${more}` : `${first.dashboardName} ▸ ${first.panelName}${more}`;
-    rows.push({ itemId: entry.item.id, title: itemLabel(entry.item), where, panel: first });
+      first === null ? 'Inbox' : onThisDashboard ? `${first.panelName}${more}` : `${first.dashboardName} ▸ ${first.panelName}${more}`;
+    (onThisDashboard ? here : elsewhere).push({ itemId: entry.item.id, title: itemLabel(entry.item), where, panel: first, here: onThisDashboard });
   }
-  return { rows, more: matched - rows.length };
+  const rows = [...here.slice(0, limit), ...elsewhere.slice(0, Math.max(limit - here.length, 0))];
+  return { rows, more: here.length + elsewhere.length - rows.length };
 }
