@@ -33,8 +33,6 @@ import {
   type MostUsedPanel,
   type Panel,
   type PossibleDuplicate,
-  type RecurringItem,
-  type Series,
   prioritySchema,
   refinementScopeSchema,
   type RewriteAttemptStatus,
@@ -48,7 +46,6 @@ import type { AccountDb } from './client.js';
 import { statusBeforeDraftIn } from '../domain/conversations.js';
 import type { AttachmentForDownload, AttachmentRow } from '../domain/attachments.js';
 import type { LayoutRowRow, PlacementRow } from '../domain/panels.js';
-import type { MasterRow, SeriesRow } from '../domain/series.js';
 import type { FilingChoice, FilingKind } from '../domain/filing-decisions.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import {
@@ -100,8 +97,6 @@ import {
   panels,
   pulledLinks,
   rewriteHistory,
-  series,
-  seriesPanels,
   textCorrections,
   workspaces,
 } from './schema.js';
@@ -1301,164 +1296,6 @@ export function splitSources(db: AccountDb, tenantId: string, itemId: string): S
     additions,
     attachments: listAttachmentsOfItem(db, tenantId, itemId),
   };
-}
-
-/** One series as its row holds it, with what each copy is made from, or null where the account has none by that id. */
-export function getSeries(db: AccountDb, tenantId: string, seriesId: string): MasterRow | null {
-  return (
-    db
-      .select({
-        ...seriesRowColumns(),
-        workspaceId: series.workspaceId,
-        title: series.title,
-        description: series.description,
-        priority: series.priority,
-      })
-      .from(series)
-      .where(and(eq(series.tenantId, tenantId), eq(series.id, seriesId)))
-      .get() ?? null
-  );
-}
-
-/**
- * The Panels a series files each copy on, top first, live or not - the caller
- * asks which still are ("Make each copy of a recurring item from its own
- * series", issue 1448).
- */
-export function masterPanelIdsOf(db: AccountDb, tenantId: string, seriesId: string): string[] {
-  return db
-    .select({ panelId: seriesPanels.panelId })
-    .from(seriesPanels)
-    .where(and(eq(seriesPanels.tenantId, tenantId), eq(seriesPanels.seriesId, seriesId)))
-    .orderBy(asc(seriesPanels.position), asc(seriesPanels.panelId))
-    .all()
-    .map((row) => row.panelId);
-}
-
-/**
- * The recurring items of one Workspace - the series that run and hold what each
- * copy is made from - soonest *Next on* first ("Make, change and delete
- * recurring items from the Recurring items modal", issue 1449). **Every one,
- * with no page**: a person's handful. Each carries the Panels it files on that
- * are still live in the Workspace and take Items, top first, since a Panel
- * deleted since is skipped when a copy is made and so is not offered again.
- * Read in three statements however many there are: a list of ids to look the
- * Panels up by would meet the store's limit on bound values.
- */
-export function listRecurringItems(db: AccountDb, tenantId: string, workspaceId: string): RecurringItem[] {
-  const running = and(
-    eq(series.tenantId, tenantId),
-    eq(series.workspaceId, workspaceId),
-    isNull(series.stoppedAt),
-    isNotNull(series.title),
-  );
-  const rows = db
-    .select({ ...seriesColumns, workspaceId: series.workspaceId, title: series.title, description: series.description, priority: series.priority })
-    .from(series)
-    .where(running)
-    .orderBy(series.nextOn, series.title, series.id)
-    .all();
-  const live = new Set(listPanelsInWorkspace(db, tenantId, workspaceId).filter(panelTakesItems).map((panel) => panel.id));
-  const filedOn = new Map<string, string[]>();
-  const filings = db
-    .select({ seriesId: seriesPanels.seriesId, panelId: seriesPanels.panelId })
-    .from(seriesPanels)
-    .innerJoin(series, eq(series.id, seriesPanels.seriesId))
-    .where(and(running, eq(seriesPanels.tenantId, tenantId)))
-    .orderBy(asc(seriesPanels.position), asc(seriesPanels.panelId))
-    .all();
-  for (const { seriesId, panelId } of filings) {
-    if (live.has(panelId)) filedOn.set(seriesId, [...(filedOn.get(seriesId) ?? []), panelId]);
-  }
-  return rows.map((row) => ({
-    id: row.id,
-    workspaceId,
-    title: row.title ?? '',
-    description: row.description ?? '',
-    priority: row.priority,
-    frequency: row.frequency,
-    nextOn: row.nextOn,
-    dueAfterDays: row.dueAfterDays,
-    panelIds: filedOn.get(row.id) ?? [],
-  }));
-}
-
-function seriesRowColumns() {
-  return {
-    ...seriesColumns,
-    anchorOn: series.anchorOn,
-    lastOn: series.lastOn,
-    createdAt: series.createdAt,
-    updatedAt: series.updatedAt,
-  };
-}
-
-/**
- * Every series not yet stopped by deleting its recurring item ("Bring a repeating Item back on its day",
- * issue 1407) - what the account's alarm is set by and brings back. A handful
- * per account, so the day each is due on is worked out by the caller rather than
- * stored beside it.
- */
-export function listRunningSeries(db: AccountDb, tenantId: string): SeriesRow[] {
-  return db
-    .select(seriesRowColumns())
-    .from(series)
-    .where(and(eq(series.tenantId, tenantId), isNull(series.stoppedAt)))
-    .orderBy(series.createdAt, series.id)
-    .all();
-}
-
-/**
- * The latest Item of a series, dismissed or not - what says whether the
- * previous one is still open when the next is due ("Make each copy of a
- * recurring item from its own series", issue 1448). Latest by when it was
- * made, which each occurrence is after the one before it (`occurrenceOf`).
- * Null where no Item names it yet.
- */
-export function latestOccurrence(db: AccountDb, tenantId: string, seriesId: string): Item | null {
-  return (
-    db
-      .select(itemColumns)
-      .from(items)
-      .where(and(eq(items.tenantId, tenantId), eq(items.seriesId, seriesId)))
-      .orderBy(desc(items.createdAt), desc(items.id))
-      .limit(1)
-      .get() ?? null
-  );
-}
-
-const seriesColumns = {
-  id: series.id,
-  tenantId: series.tenantId,
-  frequency: series.frequency,
-  nextOn: series.nextOn,
-  dueAfterDays: series.dueAfterDays,
-  timeZone: series.timeZone,
-  stoppedAt: series.stoppedAt,
-};
-
-/**
- * Every series the Items of one Workspace name ("Repeat an Item on a schedule",
- * issue 1405), stopped ones included: an Item still names the series
- * deleting its recurring item stopped. **The same Items `listOpenItems` returns**, which is why this carries
- * the same `or`: an Item belonging to no Workspace is drawn in every one.
- */
-export function listSeriesInWorkspace(db: AccountDb, tenantId: string, workspaceId: string): Series[] {
-  return db
-    // With the recurring item's own title and Workspace, which a copy's line and mark say ("Point a copy at its master, and retire the Repeats chip", issue 1450); null on a series never made into one.
-    .selectDistinct({ ...seriesColumns, title: series.title, workspaceId: series.workspaceId })
-    .from(series)
-    .innerJoin(items, eq(items.seriesId, series.id))
-    .where(
-      and(
-        eq(series.tenantId, tenantId),
-        eq(items.tenantId, tenantId),
-        or(eq(items.workspaceId, workspaceId), eq(items.workspaceDecided, false)),
-        isNull(items.deletedAt),
-      ),
-    )
-    .orderBy(series.createdAt)
-    .all();
 }
 
 export function listAssociationsForWorkspace(

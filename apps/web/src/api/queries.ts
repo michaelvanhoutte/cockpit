@@ -386,7 +386,6 @@ async function sendChange(args: CommandArgs, queryClient: QueryClient, behind?: 
       },
       undefined,
       undefined,
-      undefined,
       behind,
     );
   if (!ASKS_ABOUT_WHITEBOARDS.has(args.name)) return enqueue(args);

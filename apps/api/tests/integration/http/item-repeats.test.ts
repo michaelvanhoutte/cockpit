@@ -43,6 +43,26 @@ async function anItem(extra: Record<string, unknown> = {}, workspaceId = WORKSPA
   return itemId;
 }
 
+/**
+ * Links an Item to a running recurring item of the old kind, written as its
+ * row, since no command makes one any more, and answers its id.
+ */
+async function ofAnOldRecurringItem(itemId: string): Promise<string> {
+  const seriesId = nextId();
+  await inTheStore((sql) => {
+    sql.exec(
+      `INSERT INTO series (id, tenant_id, frequency, next_on, due_after_days, time_zone, stopped_at, created_at, updated_at,
+                           anchor_on, last_on, workspace_id, title, description, priority)
+       SELECT ?, tenant_id, 'weekly', '2026-12-28', NULL, 'UTC', NULL, created_at, created_at, '2026-12-28', NULL, workspace_id, title, NULL, NULL
+       FROM items WHERE id = ?`,
+      seriesId,
+      itemId,
+    );
+    sql.exec('UPDATE items SET series_id = ? WHERE id = ?', seriesId, itemId);
+  });
+  return seriesId;
+}
+
 type Row = {
   id: string;
   title: string;
@@ -161,28 +181,39 @@ describe('Item editing', () => {
       expect((await rowOf(itemId)).repeat_frequency).toBeNull();
     });
 
-    it('an Item made by a running recurring item of the old kind is refused with its sentence', async () => {
-      const seriesId = nextId();
-      expect(
-        (
-          await send('create_recurring_item', {
-            seriesId,
-            title: 'Weekly review',
-            description: '',
-            priority: null,
-            panelIds: [],
-            repeat: { frequency: 'weekly', nextOn: '2026-12-28', dueAfterDays: null, timeZone: 'UTC' },
-          })
-        ).status,
-      ).toBe(200);
-      const itemId = await anItem();
-      await inTheStore((sql) => void sql.exec('UPDATE items SET series_id = ? WHERE id = ?', seriesId, itemId));
+    it('set on an Item a running recurring item of the old kind made, it is accepted and written', async () => {
+      const itemId = await anItem({ dueDate: '2026-12-24' });
+      await ofAnOldRecurringItem(itemId);
 
-      const refused = await send('set_repeat', { itemId, repeat: weekly });
+      expect((await send('set_repeat', { itemId, repeat: weekly })).status).toBe(200);
 
-      expect(refused.status).toBe(400);
-      expect(((await refused.json()) as { error: string }).error).toBe('Make recurring items from the Workspace menu');
-      expect((await rowOf(itemId)).repeat_frequency).toBeNull();
+      expect(await rowOf(itemId)).toMatchObject({ repeat_frequency: 'weekly', repeat_anchor_on: '2026-12-24' });
+    });
+  });
+
+  describe('an Item carried over from a recurring item of the old kind repeats on its own schedule', () => {
+    it('finished, it makes one next Item, which keeps the old link so an older release holds back while it is open', async () => {
+      const itemId = await anItem({ dueDate: MONDAY });
+      const seriesId = await ofAnOldRecurringItem(itemId);
+      // As the carry-over leaves it: the old link, and a schedule of its own.
+      await inTheStore(
+        (sql) =>
+          void sql.exec(
+            "UPDATE items SET repeat_frequency = 'weekly', repeat_anchor_on = ?, repeat_time_zone = 'UTC' WHERE id = ?",
+            MONDAY,
+            itemId,
+          ),
+      );
+
+      expect((await send('set_done', { itemId, done: true })).status).toBe(200);
+
+      const next = await othersThan(itemId);
+      expect(next).toHaveLength(1);
+      expect(next[0]).toMatchObject({ due_date: '2026-12-28', completed_at: null, repeat_frequency: 'weekly' });
+      const linked = await inTheStore((sql) =>
+        sql.exec<{ series_id: string | null }>('SELECT series_id FROM items WHERE id = ?', next[0]!.id).one(),
+      );
+      expect(linked.series_id).toBe(seriesId);
     });
   });
 

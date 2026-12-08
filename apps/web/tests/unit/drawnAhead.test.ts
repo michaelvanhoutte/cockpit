@@ -1428,55 +1428,6 @@ describe('Item editing', () => {
   });
 });
 
-/**
- * "Point a copy at its master, and retire the Repeats chip" (issue 1450): a
- * recurring item written or deleted is its series as the server will hold it,
- * drawn on every copy's line and mark at once.
- */
-describe('Item editing', () => {
-  describe('a recurring item written or deleted shows on its copies the moment it is, before the server has answered', () => {
-    const SERIES = '11111111-1111-7111-8111-0000000000aa';
-    const rule: { frequency: 'weekly' | 'monthly'; nextOn: string; dueAfterDays: number; timeZone: string } = { frequency: 'weekly', nextOn: '2026-11-02', dueAfterDays: 5, timeZone: 'Europe/Brussels' };
-    const own = { id: SERIES, tenantId: 'tenant', frequency: 'weekly' as const, nextOn: '2026-11-02', dueAfterDays: 5, timeZone: 'Europe/Brussels', stoppedAt: null, title: 'Weekly review', workspaceId: 'ws-work' };
-    const written = (title: string, repeat: typeof rule = rule, seriesId = SERIES): CommandArgs => ({
-      name: 'write_recurring_item',
-      payload: { commandId: 'c', issuedAt: AT, workspaceId: 'ws-work', seriesId, title, description: '', priority: null, panelIds: [], repeat },
-    });
-    const deleted = (seriesId = SERIES): CommandArgs => ({
-      name: 'delete_recurring_item',
-      payload: { commandId: 'c', issuedAt: AT, workspaceId: 'ws-work', seriesId },
-    });
-    const held = (series: WorkspaceSnapshot['series']) =>
-      ({ ...workspace([anItem(BART, { seriesId: SERIES })]), workspace: { tenantId: 'tenant' }, series }) as unknown as WorkspaceSnapshot;
-
-    it('carries the title and rule it was written with', () => {
-      const copy = held([own]);
-
-      const drawn = drawnAhead(copy, written('Friday review', { ...rule, frequency: 'monthly' }));
-
-      expect(drawn.series).toEqual([{ ...own, title: 'Friday review', frequency: 'monthly' }]);
-      expect(read(drawn, BART)?.seriesId).toBe(SERIES);
-      expect(copy.series).toEqual([own]);
-    });
-
-    it('stops the series on a delete and leaves its title and its copies naming it', () => {
-      const drawn = drawnAhead(held([own]), deleted());
-
-      expect(drawn.series).toEqual([{ ...own, stoppedAt: AT }]);
-      expect(read(drawn, BART)?.seriesId).toBe(SERIES);
-    });
-
-    it.each([
-      { situation: 'a write to a recurring item no copy here names', change: written('Other', rule, 'series-other') },
-      { situation: 'a delete of a recurring item no copy here names', change: deleted('series-other') },
-    ])('leaves the Workspace as it is for $situation', ({ change }) => {
-      const copy = held([own]);
-
-      expect(drawnAhead(copy, change).series).toEqual(copy.series);
-    });
-  });
-});
-
 describe('Agents', () => {
   describe('ending a Claude run shows the chip gone the moment it is chosen, and its Undo shows it back', () => {
     const RUN = '11111111-1111-7111-8111-0000000000b1';

@@ -505,34 +505,46 @@ describe('Triage', () => {
       const cleaned = await made('cleaned', 'p');
       await cleanedUpOnto(cleaned, delta, 'Delta', '09:58:00');
 
-      // A repeating Item's copy, filed on the Panel its series names.
+      // A repeating Item's copy the alarm of an older release brought back, filed on the Panel its series names:
+      // written as that release left its rows and its log line, since nothing brings one back now ("Recurring
+      // items: ones made in the Recurring items window do not follow the new chip…", issue 2236).
+      const copy = await made('copy', 'q');
       const series = nextId();
-      expect(
-        (
-          await postChange('create_recurring_item', {
-            commandId: nextId(),
-            issuedAt: at('08:00:00'),
-            workspaceId: WORKSPACE_ID,
-            seriesId: series,
-            title: 'Weekly review',
-            description: '',
-            priority: 'high',
-            panelIds: [alpha],
-            repeat: { frequency: 'weekly', nextOn: '2026-09-10', dueAfterDays: null, timeZone: 'Europe/Brussels' },
-          })
-        ).status,
-      ).toBe(200);
-      const copy = nextId();
-      const brought = await storeNamed(ACCOUNT_NAME).applyChange(ACCOUNT_NAME, 'bring_back_occurrence', {
-        commandId: nextId(),
-        issuedAt: '2026-09-10T08:00:00.000Z',
-        workspaceId: ACCOUNT_WIDE,
-        seriesId: series,
-        day: '2026-09-10',
-        itemId: copy,
+      const brought = nextId();
+      const broughtAt = '2026-09-10T08:00:00.000Z';
+      await inTheStore((sql) => {
+        // The copy was the alarm's to make, never a capture.
+        sql.exec("DELETE FROM commands WHERE name = 'capture_item' AND json_extract(payload, '$.itemId') = ?", copy);
+        sql.exec(
+          `INSERT INTO series (id, tenant_id, frequency, next_on, due_after_days, time_zone, stopped_at, created_at, updated_at,
+                               anchor_on, last_on, workspace_id, title, description, priority)
+           SELECT ?, tenant_id, 'weekly', '2026-09-17', NULL, 'Europe/Brussels', NULL, ?, ?, '2026-09-10', '2026-09-10', workspace_id, 'Weekly review', NULL, 'high'
+           FROM items WHERE id = ?`,
+          series,
+          at('08:00:00'),
+          at('08:00:00'),
+          copy,
+        );
+        sql.exec('INSERT INTO series_panels (tenant_id, series_id, panel_id, position, created_at) SELECT tenant_id, ?, ?, 0, ? FROM items WHERE id = ?', series, alpha, at('08:00:00'), copy);
+        sql.exec('UPDATE items SET series_id = ? WHERE id = ?', series, copy);
+        sql.exec(
+          'INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) SELECT tenant_id, ?, id, (SELECT coalesce(max(position), -1) + 1 FROM panel_items WHERE panel_id = ?), ? FROM items WHERE id = ?',
+          alpha,
+          alpha,
+          broughtAt,
+          copy,
+        );
+        sql.exec(
+          `INSERT INTO commands (command_id, tenant_id, workspace_id, name, payload, issued_at, received_at)
+           SELECT ?, tenant_id, ?, 'bring_back_occurrence', ?, ?, ? FROM items WHERE id = ?`,
+          brought,
+          ACCOUNT_WIDE,
+          JSON.stringify({ commandId: brought, issuedAt: broughtAt, workspaceId: ACCOUNT_WIDE, seriesId: series, day: '2026-09-10', itemId: copy }),
+          broughtAt,
+          broughtAt,
+          copy,
+        );
       });
-      expect(brought.status).toBe('ok');
-      await inTheStore((sql) => sql.exec('UPDATE items SET category = ? WHERE id = ?', 'q', copy));
 
       const now = '2026-09-11T00:00:00.000Z';
       const live = await offeredFor(note, undefined);

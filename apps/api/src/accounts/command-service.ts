@@ -1,6 +1,6 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, startRefusal, isAskLabel, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
-import { REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeFolderRefusal, claudeResultLink, claudeSessionLink, repositoryOf, firstDayAfter, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
+import { REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeFolderRefusal, claudeResultLink, claudeSessionLink, repositoryOf, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
@@ -49,8 +49,6 @@ import {
   panels,
   pulledConnections,
   pulledLinks,
-  series,
-  seriesPanels,
   textCorrections,
   workspaces,
 } from './schema.js';
@@ -66,7 +64,6 @@ import {
   getItem,
   getLayout,
   getPanel,
-  getSeries,
   getFollowUpDays,
   getReplyDays,
   getSourceAccount,
@@ -78,9 +75,7 @@ import {
   withNoLiveParent,
   lastDashboardPosition,
   lastWorkspacePosition,
-  latestOccurrence,
   livePanelIdsOf,
-  masterPanelIdsOf,
   listDashboards,
   answerOffer,
   changeStartLine,
@@ -142,7 +137,6 @@ import {
   panelHoldsRows,
   panelTakesItems,
   panelsAnAutomaticFilingKeeps,
-  secondListRefusal,
 } from '@cockpit/shared';
 import { foldName } from '../domain/names.js';
 import { decideSourceConnection } from '../domain/connections.js';
@@ -188,7 +182,7 @@ import {
 } from '../domain/workspaces.js';
 import { decideClaudeSend } from '../domain/claude-sends.js';
 import { textCorrectionFor } from '../domain/text-corrections.js';
-import { UNKNOWN_TIME_ZONE, countedFrom, decideRepeat, decideStop, occurrenceDueAt, occurrenceOf, type MasterRow } from '../domain/series.js';
+import { UNKNOWN_TIME_ZONE } from '../domain/series.js';
 import {
   applyProposedFields,
   type FieldsSet,
@@ -1276,122 +1270,6 @@ function writePanelOrders(tx: InATransaction, tenantId: string, panels: readonly
       tx.insert(panelItems).values(batch).run();
     }
   }
-}
-
-/** What a series' day comes to, read from the store before anything is written (`bring_back_occurrence`). */
-type OccurrenceBrought =
-  /** Stopped, or its Next on moved, since the alarm read it. */
-  | { kind: 'not due' }
-  /** A series holding nothing to copy, or whose Workspace is gone: it stops rather than write an Item. */
-  | { kind: 'stops'; because: string; workspaceId: string | null }
-  /**
-   * The previous occurrence still open, or this day's Item already written:
-   * Next on moves on, and nothing is added.
-   */
-  | { kind: 'passes over'; nextOn: string; anchorOn: string; workspaceId: string | null }
-  | {
-      kind: 'writes';
-      nextOn: string;
-      anchorOn: string;
-      /** Where it is told: null for every Workspace. */
-      workspaceId: string | null;
-      item: Item;
-      panels: { panelId: string; rows: FilingRow[] }[];
-      /** The Panels it was not filed on, as they follow another stage list than the first one named. */
-      skipped: string[];
-    };
-
-/**
- * Reads what a series' day comes to ("Make each copy of a recurring item from
- * its own series", issue 1448), for `bring_back_occurrence` to write in one
- * transaction.
- *
- * **A copy is made from the series, never from an earlier copy**: its title,
- * description, priority and Workspace, **at the top of each of its Panels
- * still live in that Workspace, or in the Inbox where none is**, and no files.
- * **Never more than one open**: the latest copy still To do, In progress or
- * Waiting for reply means nothing is added; finished with or dismissed, it counts as handled.
- * Either way Next on moves to the first day the series comes round after today
- * on its own calendar, so a store asleep for a week brings back one
- * occurrence, not seven, and none on a day already passed. **A day whose Item
- * is already written is passed over** - its Next on put back on it after it
- * came round - so it is never written twice. The day it is counted from is
- * kept as it was read (`countedFrom`), so a series set before it was stored
- * counts from the same day ever after.
- */
-function decideOccurrence(db: AccountDb, tenantId: string, cmd: CommandPayload<'bring_back_occurrence'>): OccurrenceBrought {
-  const own = getSeries(db, tenantId, cmd.seriesId);
-  if (!own || own.stoppedAt !== null || own.nextOn !== cmd.day) return { kind: 'not due' };
-  if (occurrenceDueAt(own) > Date.parse(cmd.issuedAt)) return { kind: 'not due' };
-  const today = captureDay(cmd.issuedAt, own.timeZone);
-  const { workspaceId, title } = own;
-  const previous = latestOccurrence(db, tenantId, own.id);
-  // Told to the series' Workspace, where its copies land, unless the latest is
-  // drawn elsewhere too - filed in another, or in every Inbox - when every one is.
-  const toldIn =
-    previous === null || (previous.workspaceDecided && previous.workspaceId === workspaceId) ? workspaceId : null;
-  if (today === null) return { kind: 'stops', because: 'its time zone cannot be read', workspaceId: toldIn };
-  // Only a series an older release set after the store changed over holds nothing.
-  if (title === null || workspaceId === null) {
-    return { kind: 'stops', because: 'it holds nothing to copy', workspaceId: toldIn };
-  }
-  if (!getWorkspace(db, tenantId, workspaceId)) return { kind: 'stops', because: 'its Workspace is gone', workspaceId: toldIn };
-  const anchorOn = countedFrom(own);
-  const nextOn = firstDayAfter(anchorOn, own.frequency, today.date);
-  // A latest copy left in a Workspace deleted since can no longer be finished, so it counts as handled.
-  const previousOpen =
-    previous !== null &&
-    couldStillBeActedOn(previous) &&
-    (!previous.workspaceDecided || previous.workspaceId === workspaceId || getWorkspace(db, tenantId, previous.workspaceId) !== null);
-  if (getItem(db, tenantId, cmd.itemId) || previousOpen) {
-    return { kind: 'passes over', nextOn, anchorOn, workspaceId: toldIn };
-  }
-
-  const copied = occurrenceOf({ ...own, workspaceId, title }, previous, {
-    itemId: cmd.itemId,
-    at: cmd.issuedAt,
-    today: today.date,
-  });
-  const named = masterPanelIdsOf(db, tenantId, own.id).flatMap((panelId) => {
-    const panel = panelNamedFor(db, tenantId, workspaceId, panelId);
-    return panel && panelTakesItems(panel) ? [panel] : [];
-  });
-  // Saved settings from before one flow per Item may name two lists: the first one named files, the rest are said (issue 1992).
-  const { kept, skipped } = panelsAnAutomaticFilingKeeps(named);
-  const panels = kept.map((panel) => {
-    const order = [copied.id, ...panel.held.map((filing) => filing.itemId)];
-    // The recurring item's own filing, not a person's: the copy's row is not counted as a Panel used.
-    const rows = filingRows(tenantId, { itemId: copied.id, panelId: panel.id, order, issuedAt: cmd.issuedAt }, panel.held, null);
-    return { panelId: panel.id, rows };
-  });
-  return { kind: 'writes', nextOn, anchorOn, workspaceId: toldIn, item: copied, panels, skipped: skipped.map((panel) => panel.name) };
-}
-
-/**
- * The Panels a recurring item is to file each copy on, as the modal asked for
- * them: each one live in the Workspace and taking Items, once, in the order
- * given ("Make, change and delete recurring items from the Recurring items
- * modal", issue 1449). Null where any is not, which refuses the whole write
- * rather than dropping the one the person chose.
- */
-function recurringPanelsOf(db: AccountDb, tenantId: string, workspaceId: string, panelIds: readonly string[]): string[] | null {
-  const once = [...new Set(panelIds)];
-  for (const panelId of once) {
-    // Only its kind and its Dashboard's Workspace matter: not the filings `panelNamedFor` loads.
-    const panel = getPanel(db, tenantId, panelId);
-    if (!panel || !getDashboard(db, tenantId, workspaceId, panel.dashboardId) || !panelTakesItems(panel)) return null;
-  }
-  return once;
-}
-
-/**
- * Where a change to a recurring item is told: its Workspace, or every one where
- * its latest copy is drawn outside it - the copy's ↻ is drawn from the series
- * wherever the copy is (as `decideOccurrence` tells a day passed over).
- */
-function recurringItemSeenIn(db: AccountDb, tenantId: string, own: MasterRow | null, commandRow: { workspaceId: string }): void {
-  const previous = own === null ? null : latestOccurrence(db, tenantId, own.id);
-  if (previous !== null && !(previous.workspaceDecided && previous.workspaceId === own?.workspaceId)) everyWorkspaceSees(commandRow);
 }
 
 /**
@@ -5094,11 +4972,6 @@ export function runCommand<N extends CommandName>(
       // Refused for an Item of another Workspace, as the category's is.
       const existing = getItem(db, tenantId, cmd.itemId);
       if (!existing || (existing.workspaceDecided && existing.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
-      // An Item a running recurring item of the old kind made has that schedule already: until the ones made in the
-      // Recurring items window are carried onto their Items, no Item has two ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234).
-      if (existing.seriesId !== null && getSeries(db, tenantId, existing.seriesId)?.stoppedAt === null) {
-        throw new RepeatRefusedError(RECURRING_REFUSALS.useTheMenu);
-      }
       if (cmd.repeat !== null && captureDay(cmd.issuedAt, cmd.repeat.timeZone) === null) throw new RepeatRefusedError(UNKNOWN_TIME_ZONE);
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
       const updated = applySetRepeat(existing, cmd, dayOn(cmd.issuedAt, cmd.repeat?.timeZone ?? null));
@@ -5111,123 +4984,13 @@ export function runCommand<N extends CommandName>(
       break;
     }
     case 'create_recurring_item':
-    case 'write_recurring_item': {
-      const cmd = payload as CommandPayload<'create_recurring_item' | 'write_recurring_item'>;
-      const creating = name === 'create_recurring_item';
-      const own = getSeries(db, tenantId, cmd.seriesId);
-      if (!getWorkspace(db, tenantId, cmd.workspaceId)) throw new WorkspaceNotFoundError(cmd.workspaceId);
-      // A retried create under a new command id is the recurring item already made, not a second.
-      if (creating && own !== null) throw new RepeatRefusedError(RECURRING_REFUSALS.alreadyMade);
-      // A write to one that is gone, deleted since, or of another Workspace has nothing to write over.
-      if (!creating && (own === null || own.stoppedAt !== null || own.title === null || own.workspaceId !== cmd.workspaceId)) {
-        throw new RepeatRefusedError(RECURRING_REFUSALS.gone);
-      }
-      const filedOn = recurringPanelsOf(db, tenantId, cmd.workspaceId, cmd.panelIds);
-      if (filedOn === null) throw new RepeatRefusedError(RECURRING_REFUSALS.panelGone);
-      // Panels of two stage lists are refused at save, with the reason: each copy is one Item, on one list at most (issue 1992).
-      const crossing = secondListRefusal(
-        cmd.title,
-        [],
-        filedOn.map((id) => getPanel(db, tenantId, id)!),
-      );
-      if (crossing) throw new RepeatRefusedError(crossing);
-      const decision = decideRepeat(own, cmd, tenantId);
-      if (decision.kind === 'refused') throw new RepeatRefusedError(decision.why);
-      if (decision.kind !== 'write') {
-        // Made against an older version of it than the one stored: logged, nothing changed.
-        db.insert(commands).values(commandRow).run();
-        applied = false;
-        break;
-      }
-      const { row } = decision;
-      const content = {
-        workspaceId: cmd.workspaceId,
-        title: cmd.title,
-        description: cmd.description === '' ? null : cmd.description,
-        priority: cmd.priority,
-      };
-      recurringItemSeenIn(db, tenantId, own, commandRow);
-      db.transaction((tx) => {
-        if (decision.isNew) tx.insert(series).values({ ...row, ...content }).run();
-        else {
-          tx.update(series)
-            .set({ ...row, ...content })
-            .where(and(eq(series.tenantId, tenantId), eq(series.id, row.id)))
-            .run();
-        }
-        tx.delete(seriesPanels)
-          .where(and(eq(seriesPanels.tenantId, tenantId), eq(seriesPanels.seriesId, row.id)))
-          .run();
-        filedOn.forEach((panelId, position) =>
-          tx.insert(seriesPanels).values({ tenantId, seriesId: row.id, panelId, position, createdAt: cmd.issuedAt }).run(),
-        );
-        tx.insert(commands).values(commandRow).run();
-      });
-      break;
-    }
-    case 'delete_recurring_item': {
-      const cmd = payload as CommandPayload<'delete_recurring_item'>;
-      const own = getSeries(db, tenantId, cmd.seriesId);
-      if (!getWorkspace(db, tenantId, cmd.workspaceId)) throw new WorkspaceNotFoundError(cmd.workspaceId);
-      if (own === null || own.title === null || own.workspaceId !== cmd.workspaceId) throw new RepeatRefusedError(RECURRING_REFUSALS.gone);
-      const decision = decideStop(own, cmd.issuedAt);
-      // Already deleted, or made against an older version than the one stored: logged, nothing changed.
-      if (decision.kind !== 'write' || own.stoppedAt !== null) {
-        db.insert(commands).values(commandRow).run();
-        applied = false;
-        break;
-      }
-      recurringItemSeenIn(db, tenantId, own, commandRow);
-      db.transaction((tx) => {
-        tx.update(series)
-          .set({ stoppedAt: decision.row.stoppedAt, updatedAt: decision.row.updatedAt })
-          .where(and(eq(series.tenantId, tenantId), eq(series.id, cmd.seriesId)))
-          .run();
-        tx.insert(commands).values(commandRow).run();
-      });
-      break;
-    }
-    case 'bring_back_occurrence': {
-      const cmd = payload as CommandPayload<'bring_back_occurrence'>;
-      const brought = decideOccurrence(db, tenantId, cmd);
-      if (brought.kind === 'not due') {
-        // Stopped or moved since the alarm read it: nothing happened, so nothing is logged.
-        applied = false;
-        break;
-      }
-      // Logged against the Workspace whose tabs draw the series, or every one
-      // where its latest copy is drawn outside the series' own.
-      if (brought.workspaceId !== null) commandRow.workspaceId = brought.workspaceId;
-      // Only a written Item spends the series' day: a day passed over leaves it
-      // for a Next on moved back to it, under an id of the log's own.
-      if (brought.kind !== 'writes') commandRow.commandId = uuidv7();
-      db.transaction((tx) => {
-        if (brought.kind === 'writes') {
-          tx.insert(items).values({ ...asStored(brought.item), status: DEAD_STATUS_VALUE }).run();
-          writePanelOrders(tx, tenantId, brought.panels);
-        }
-        tx.update(series)
-          .set(
-            brought.kind === 'stops'
-              ? { stoppedAt: cmd.issuedAt, lastOn: cmd.day }
-              : { nextOn: brought.nextOn, anchorOn: brought.anchorOn, lastOn: cmd.day },
-          )
-          .where(and(eq(series.tenantId, tenantId), eq(series.id, cmd.seriesId)))
-          .run();
-        tx.insert(commands).values(commandRow).run();
-      });
-      if (brought.kind === 'writes') panelsSkipped.push(...brought.skipped);
-      if (brought.kind === 'stops') {
-        console.warn(
-          JSON.stringify({
-            level: 'warn',
-            message: 'a series stopped, as it had nothing left to bring back',
-            data: { seriesId: cmd.seriesId, because: brought.because },
-          }),
-        );
-      }
-      break;
-    }
+    case 'write_recurring_item':
+    case 'delete_recurring_item':
+    case 'bring_back_occurrence':
+      // The Recurring items window and the alarm's copies are gone: a schedule is the Item's own, and the next Item comes
+      // from finishing it. A tab opened before is told so and nothing is written ("Recurring items: ones made in the
+      // Recurring items window do not follow the new chip…", issue 2236).
+      throw new RepeatRefusedError(RECURRING_REFUSALS.setOnTheItem);
     case 'send_item_to_claude': {
       const cmd = payload as CommandPayload<'send_item_to_claude'>;
       // Decided here, inside the one call the object runs at a time, so two

@@ -3,27 +3,11 @@ import { captureTimeZoneSchema, itemDescriptionSchema, itemTitleSchema, priority
 import { repeatRuleSchema } from './series.js';
 
 /**
- * A recurring item as the Recurring items modal reads it ("Make, change and
- * delete recurring items from the Recurring items modal", issue 1449): a running
- * series with what each copy is made from. `description` is empty where it has
- * none, and `panelIds` are the Panels each copy is filed on that are still live
- * in its Workspace, top first - none is the Inbox.
+ * What the Recurring items window sent to make, or write whole, a recurring
+ * item: the shape its two commands still carry, so a tab opened before the
+ * window went is answered rather than refused unread ("Recurring items: ones
+ * made in the Recurring items window do not follow the new chip…", issue 2236).
  */
-export const recurringItemSchema = repeatRuleSchema.extend({
-  id: z.uuid(),
-  workspaceId: z.string(),
-  title: z.string(),
-  description: z.string(),
-  priority: prioritySchema.nullable(),
-  panelIds: z.array(z.uuid()),
-});
-export type RecurringItem = z.infer<typeof recurringItemSchema>;
-
-/** The Workspace's recurring items, soonest *Next on* first. */
-export const recurringItemListSchema = z.object({ recurringItems: z.array(recurringItemSchema) });
-export type RecurringItemList = z.infer<typeof recurringItemListSchema>;
-
-/** What a recurring item is made, or written whole, from: the same in both commands. */
 export const recurringItemContentSchema = z.object({
   title: itemTitleSchema.refine((title) => title.length > 0, { message: 'A recurring item needs a title' }),
   description: itemDescriptionSchema,
@@ -32,15 +16,8 @@ export const recurringItemContentSchema = z.object({
   repeat: repeatRuleSchema.extend({ timeZone: captureTimeZoneSchema }),
 });
 
-/**
- * Why a recurring item is refused, in the words the person is told beside the
- * field. The screen tells them apart by these, so the words are one definition.
- */
+/** Why a change to a recurring item is refused, in the words the person is told. */
 export const RECURRING_REFUSALS = {
-  nextOnPassed: 'Next on cannot be before today.',
-  panelGone: 'A Panel it files on is no longer in this Workspace.',
-  gone: 'That recurring item is no longer there.',
-  alreadyMade: 'That recurring item is already made.',
-  /** What `set_repeat` is refused with on an Item a running recurring item of the old kind made, which already has its schedule. */
-  useTheMenu: 'Make recurring items from the Workspace menu',
+  /** What the three commands of the Recurring items window are refused with, now that a schedule is set on the Item. */
+  setOnTheItem: 'Recurring items are set on the Item now: open the Item and use ↻ Repeats.',
 } as const;

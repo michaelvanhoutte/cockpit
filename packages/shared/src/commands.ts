@@ -965,8 +965,6 @@ export type SetDueDateCommand = z.infer<typeof setDueDateSchema>;
  * stop. **The day it counts from is the store's to decide**: the Item's due
  * date, or the day it was made to repeat where it has none, kept when only the
  * frequency changes. Finishing or dismissing the Item makes the next one.
- * Refused for an Item made by a running recurring item of the old kind
- * (`RECURRING_REFUSALS.useTheMenu`), which already has a schedule.
  */
 export const setRepeatSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
@@ -975,16 +973,12 @@ export const setRepeatSchema = commandEnvelopeSchema.extend({
 export type SetRepeatCommand = z.infer<typeof setRepeatSchema>;
 
 /**
- * create_recurring_item / write_recurring_item / delete_recurring_item - a
- * recurring item made, written whole and deleted from the Recurring items modal.
- * **`seriesId` is the recurring item's id**, made up by the tab so it is drawn
- * before the server answers; `workspaceId` is the Workspace it belongs to, which
- * a write never moves. **A write is the whole of it**: its texts, priority, the
- * Panels each copy is filed on and its rule, the later of two tabs' winning. A
- * *Next on* before today on `repeat.timeZone`'s calendar, or a Panel that is not
- * live in the Workspace, is refused with its reason (`RECURRING_REFUSALS`).
- * Deleting is the stop a series already has: its copies keep naming it and no
- * more are made.
+ * create_recurring_item / write_recurring_item / delete_recurring_item - what
+ * the Recurring items window sent, which is gone ("Recurring items: ones made in
+ * the Recurring items window do not follow the new chip…", issue 2236). Each is
+ * refused with `RECURRING_REFUSALS.setOnTheItem` and writes nothing; the shapes
+ * stay so a tab opened before the window went is answered with that sentence
+ * rather than a request it cannot read.
  */
 const recurringItemWholeSchema = commandEnvelopeSchema.extend({
   seriesId: z.uuid(),
@@ -1002,12 +996,11 @@ export const deleteRecurringItemSchema = commandEnvelopeSchema.extend({
 export type DeleteRecurringItemCommand = z.infer<typeof deleteRecurringItemSchema>;
 
 /**
- * bring_back_occurrence - a repeating Item's next occurrence, which the account's
- * store sends itself when its series' day comes ("Bring a repeating Item back on
- * its day, as a fresh copy", issue 1407). **Its id and the new Item's are derived
- * from the series and `day`**, the Next on it is due on, so the alarm firing twice
- * writes one Item. The envelope's `workspaceId` is `ACCOUNT_WIDE`; the change is
- * logged against the Workspace the previous occurrence is in.
+ * bring_back_occurrence - a copy of a recurring item, which the account's store
+ * sent itself on the recurring item's day until "Recurring items: ones made in
+ * the Recurring items window do not follow the new chip…" (issue 2236). Nothing
+ * sends it now and the store refuses it; the shape stays so the command log's
+ * earlier lines still read.
  */
 export const bringBackOccurrenceSchema = commandEnvelopeSchema.extend({
   seriesId: z.uuid(),
@@ -1751,7 +1744,7 @@ export type SelfSentCommandName =
   | 'connect_source_account'
   // Sent by the `report_run` MCP tool (see `reportClaudeRunSchema` above).
   | 'report_claude_run'
-  // Sent by the account's store when a series' day comes (see `bringBackOccurrenceSchema` above).
+  // Sent by nothing now, and refused by the store; kept so the command log's earlier lines still read (see `bringBackOccurrenceSchema` above).
   | 'bring_back_occurrence'
   // Sent by the account's store on a pulled check (see `followConversationSchema` above).
   | 'follow_conversation'

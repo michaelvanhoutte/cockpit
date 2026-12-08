@@ -16,7 +16,6 @@ import type {
   PossibleDuplicate,
   Priority,
   RewriteHistoryEntry,
-  Series,
   WorkspaceSnapshot,
 } from '@cockpit/shared';
 import { dayOf, daysOnFrom } from '@cockpit/shared';
@@ -33,7 +32,6 @@ import { DESCRIPTION_TEXT_CLASS } from '../../../src/description/textClass';
 import { DEADLINE_PILLS, dueDateLabel } from '../../../src/dueDate';
 import { dueSevenDaysOut, dueToday, dueTomorrow } from '../../../src/dueDateShortcuts';
 import { THE_BAR_LASTS_MS, UndoWhatJustHappened } from '../../../src/undo';
-import { takeRecurringRequest } from '../../../src/recurringModal';
 import { forgetEverySavedRead, restoreSavedReads, saveRead } from '../../../src/persistence';
 import { resetStanding, stand } from '../../../src/offline';
 import { aHistoryEntrySavedBeforePanelsFiledOn } from '../support/savedReads';
@@ -100,7 +98,6 @@ const held = vi.hoisted(() => ({
   phoneLinks: undefined as Record<string, unknown> | undefined,
   /** Sources the Workspace names beyond the usual three, where a case needs one. */
   alsoNamed: {} as Record<string, string>,
-  series: [] as Series[],
   agentRuns: [] as { id: string; itemId: string }[],
   itemFormPresentation: 'centered' as 'centered' | 'docked',
   followUpDays: 3,
@@ -280,7 +277,6 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
       held.additions,
       held.conversations,
       held.mailboxes,
-      held.series,
       held.itemFormPresentation,
       held.whiteboards,
       held.stageLists,
@@ -299,7 +295,6 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         additions: held.additions,
         conversations: held.conversations,
         mailboxes: held.mailboxes,
-        series: held.series,
         agentRuns: held.agentRuns,
         itemFormPresentation: held.itemFormPresentation,
         followUpDays: held.followUpDays,
@@ -517,7 +512,6 @@ beforeEach(() => {
   held.mailboxes = [];
   held.alsoNamed = {};
   held.phoneLinks = undefined;
-  held.series = [];
   held.itemFormPresentation = 'centered';
   held.openItemId = 'item-1';
   held.params = { workspaceId: 'ws-work' };
@@ -5216,12 +5210,11 @@ describe('Item editing', () => {
       expect(await chip(/Repeats/)).toBeVisible();
     });
 
-    it('on an Item a running recurring item of the old kind made, there is no chip', async () => {
-      held.series = [{ id: '018f0000-0000-7000-8000-0000000000aa', frequency: 'weekly', nextOn: MONDAY, dueAfterDays: null, tenantId: 'tenant', timeZone: 'UTC', stoppedAt: null, title: 'Weekly review', workspaceId: 'ws-work' }];
-      await theForm(anItem({ dueDate: MONDAY, seriesId: '018f0000-0000-7000-8000-0000000000aa' }));
+    it('on an Item carried over from a recurring item of the old kind, reads the schedule it was given, and no line names where it came from', async () => {
+      await theForm(anItem({ dueDate: MONDAY, seriesId: '018f0000-0000-7000-8000-0000000000aa', repeatFrequency: 'weekly', repeatAnchorOn: MONDAY, repeatTimeZone: 'UTC' }));
 
-      await screen.findByRole('group', { name: 'Fields' });
-      expect(screen.queryByRole('button', { name: /Repeats/ })).toBeNull();
+      expect(await chip(/Weekly/)).toBeVisible();
+      expect(screen.queryByText(/From recurring item/)).toBeNull();
     });
 
     it('on a phone, sits among the chips, right after the due date, opens the same box and is sent on Save', async () => {
@@ -6440,94 +6433,6 @@ describe('Item editing', () => {
       expect(await screen.findByText("Couldn't copy the link")).toBeInTheDocument();
       expect(held.send).not.toHaveBeenCalled();
       expect(held.close).not.toHaveBeenCalled();
-    });
-  });
-});
-
-/**
- * "Point a copy at its master, and retire the Repeats chip" (issue 1450): a copy's
- * form says which recurring item it came from and opens it; no form sets a repeat.
- */
-describe('Item editing', () => {
-  const SERIES = '018f0000-0000-7000-8000-0000000000aa';
-  const aSeries = (over: Partial<Series> = {}): Series => ({
-    id: SERIES,
-    tenantId: 'tenant',
-    frequency: 'weekly',
-    nextOn: '2026-11-02',
-    dueAfterDays: null,
-    timeZone: 'Europe/Brussels',
-    stoppedAt: null,
-    title: 'Weekly review',
-    workspaceId: 'ws-work',
-    ...over,
-  });
-  const theLine = () => document.querySelector('[data-recurring-origin]');
-
-  describe('a copy’s form names the recurring item it came from, and opens it', () => {
-    it('reads From recurring item with its name as a link, and pressing it closes the form and asks for the recurring item’s form', async () => {
-      held.series = [aSeries()];
-      const user = await theForm(anItem({ seriesId: SERIES }));
-
-      expect(theLine()?.textContent).toBe('↻ From recurring item Weekly review ›');
-      await user.click(screen.getByRole('button', { name: 'Weekly review ›' }));
-
-      expect(held.close).toHaveBeenCalledTimes(1);
-      expect(takeRecurringRequest()).toEqual({ workspaceId: 'ws-work', seriesId: SERIES });
-    });
-
-    it('asks for the Workspace the recurring item is listed in, where the copy was moved to another', async () => {
-      held.series = [aSeries({ workspaceId: 'ws-home' })];
-      const user = await theForm(anItem({ seriesId: SERIES }));
-
-      await user.click(screen.getByRole('button', { name: 'Weekly review ›' }));
-
-      expect(takeRecurringRequest()).toEqual({ workspaceId: 'ws-home', seriesId: SERIES });
-    });
-
-    it('reads (since deleted), with no link, once the recurring item is deleted', async () => {
-      held.series = [aSeries({ stoppedAt: '2026-10-22T10:00:00.000Z' })];
-      await theForm(anItem({ seriesId: SERIES }));
-
-      expect(theLine()?.textContent).toBe('↻ From recurring item Weekly review (since deleted)');
-      expect(screen.queryByRole('button', { name: /Weekly review/ })).toBeNull();
-    });
-
-    it.each([
-      { situation: 'an Item that is no copy', item: anItem(), series: [aSeries()] },
-      { situation: 'a copy of a series that was never made into a recurring item', item: anItem({ seriesId: SERIES }), series: [aSeries({ title: null, workspaceId: null })] },
-      { situation: 'a copy whose series the Workspace does not carry', item: anItem({ seriesId: SERIES }), series: [] },
-    ])('has no such line for $situation', async ({ item, series }) => {
-      held.series = series;
-      await theForm(item);
-
-      expect(theLine()).toBeNull();
-    });
-  });
-
-  describe('an Item a running recurring item made has no Repeats chip, at a desk and on a phone, since that recurring item is its schedule', () => {
-    it('is not on the desk’s line of fields', async () => {
-      held.series = [aSeries()];
-      await theForm(anItem({ seriesId: SERIES }));
-
-      expect(screen.getByRole('group', { name: 'Fields' })).toBeInTheDocument();
-      expect(screen.queryByTitle('Repeats')).toBeNull();
-      expect(screen.queryByRole('button', { name: /Repeats/ })).toBeNull();
-    });
-
-    it('is not among a phone’s chips', async () => {
-      const original = window.innerWidth;
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
-      try {
-        held.series = [aSeries()];
-        await theEditingPhonePage(anItem({ seriesId: SERIES }));
-
-        expect(await screen.findByRole('button', { name: '+ Attach' })).toBeInTheDocument();
-        expect(screen.queryByTitle('Repeats')).toBeNull();
-        expect(screen.queryByRole('button', { name: /Repeats/ })).toBeNull();
-      } finally {
-        Object.defineProperty(window, 'innerWidth', { configurable: true, value: original });
-      }
     });
   });
 });

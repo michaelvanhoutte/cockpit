@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
-import { applyD1Migrations, env, runDurableObjectAlarm } from 'cloudflare:test';
-import { ACCOUNT_NAME, OTHER_ACCOUNT_NAME, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, seedRegister, startFromEmpty, storeNamed, withoutTheGuide } from '../seed.js';
+import { applyD1Migrations, env } from 'cloudflare:test';
+import { ACCOUNT_NAME, OTHER_ACCOUNT_NAME, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, seedRegister, startFromEmpty, withoutTheGuide } from '../seed.js';
 import { connected, mcp } from './connected-apps.support.js';
 
 /**
@@ -315,51 +315,6 @@ describe('Panels', () => {
       expect(res.status).toBe(200);
       expect(await filedOn(merged)).toEqual([quiz.panelId, plain.panelId].sort());
       expect(((await res.json()) as { panelsSkipped?: string[] }).panelsSkipped).toBeUndefined();
-    });
-
-    it('a repeat’s new copy, its series saved on two lists before the rule, files on the first and the rest is skipped', async () => {
-      const quiz = await aPanel('Quiz', ['Beslist']);
-      const tasks = await aPanel('Tasks', ['Open']);
-      const seriesId = nextId();
-      const rule = { frequency: 'weekly', nextOn: '2090-01-09', dueAfterDays: null, timeZone: 'Europe/Brussels' };
-      const make = await send('create_recurring_item', { seriesId, title: 'Weekly review', description: '', priority: null, panelIds: [quiz.panelId], repeat: rule }, WORKSPACE_ID);
-      expect(make.status).toBe(200);
-      // Settings saved before this release: a second list the save would now refuse.
-      await inTheStore((sql) => sql.exec("INSERT INTO series_panels (tenant_id, series_id, panel_id, position, created_at) VALUES (?, ?, ?, 1, '2090-01-01T00:00:00.000Z')", ACCOUNT_NAME, seriesId, tasks.panelId));
-
-      vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2090-01-09T08:00:00.000Z') });
-      try {
-        await runDurableObjectAlarm(storeNamed(ACCOUNT_NAME));
-      } finally {
-        vi.useRealTimers();
-      }
-
-      const copy = await inTheStore((sql) => sql.exec<{ id: string }>('SELECT id FROM items WHERE series_id = ?', seriesId).toArray().map((row) => row.id));
-      expect(copy).toHaveLength(1);
-      expect(await filedOn(copy[0]!)).toEqual([quiz.panelId]);
-    });
-  });
-
-  describe('a connection’s or a repeat’s Panels can’t be saved across two lists', () => {
-    const rule = { frequency: 'weekly', nextOn: '2090-01-09', dueAfterDays: null, timeZone: 'Europe/Brussels' };
-
-    it('a repeat naming Quiz and Tasks is refused, with the reason', async () => {
-      const quiz = await aPanel('Quiz', ['Beslist']);
-      const tasks = await aPanel('Tasks', ['Open']);
-
-      const res = await send('create_recurring_item', { seriesId: nextId(), title: 'Weekly review', description: '', priority: null, panelIds: [quiz.panelId, tasks.panelId], repeat: rule });
-
-      expect(res.status).toBe(400);
-      expect(await reason(res)).toContain('Quiz and Tasks follow different stages');
-    });
-
-    it('a repeat naming Quiz and a Panel without stages is saved', async () => {
-      const quiz = await aPanel('Quiz', ['Beslist']);
-      const plain = await aPanel('Plain', null);
-
-      const res = await send('create_recurring_item', { seriesId: nextId(), title: 'Weekly review', description: '', priority: null, panelIds: [quiz.panelId, plain.panelId], repeat: rule });
-
-      expect(res.status).toBe(200);
     });
   });
 });

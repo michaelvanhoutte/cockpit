@@ -13,7 +13,6 @@ import type {
   ReadableSnapshot,
   ReadableWorkspace,
   ServerEvent,
-  RecurringItem,
   SourceAccount,
   Workspace,
 } from '@cockpit/shared';
@@ -347,12 +346,6 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    */
   sourceAccounts(accountName: string, workspaceId: string): Awaitable<Answer<SourceAccount[]>>;
   /**
-   * One Workspace's recurring items, soonest first ("Make, change and delete
-   * recurring items from the Recurring items modal", issue 1449). `missing`
-   * where there is no such Workspace.
-   */
-  recurringItems(accountName: string, workspaceId: string): Awaitable<Answer<RecurringItem[]>>;
-  /**
    * The connection one Workspace holds to an account at a source, by the key
    * that source names it with, or null ("Save a Teams message to Cockpit",
    * issue 486) - identifiers only, and never the credential sealed in it.
@@ -487,11 +480,9 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
    */
   destroy(): Awaitable<void>;
   /**
-   * Arms the account's alarm where it holds a pulled connection to check or a
-   * series to bring back and nothing has it armed ("Check a pulled connector
-   * on its cadence through the generic host", issue 891; "Bring a repeating
-   * Item back on its day", issue 1407) - what the nightly run asks of every
-   * account.
+   * Arms the account's alarm where it holds a pulled connection to check and
+   * nothing has it armed ("Check a pulled connector on its cadence through the
+   * generic host", issue 891) - what the nightly run asks of every account.
    */
   keepTheAlarmArmed(accountName: string): Awaitable<Answer<'armed' | 'already armed' | 'nothing to arm'>>;
   /**

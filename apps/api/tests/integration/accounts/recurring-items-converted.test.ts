@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
-import { abortAllDurableObjects, applyD1Migrations, env, runDurableObjectAlarm } from 'cloudflare:test';
-import type { CommandName, Item, Series } from '@cockpit/shared';
+import { abortAllDurableObjects, applyD1Migrations, env } from 'cloudflare:test';
+import type { CommandName, Item } from '@cockpit/shared';
 import { accountChanges } from '../../../src/accounts/changes.js';
 import { runStep } from '../../../src/accounts/rebuild.js';
 import {
@@ -26,8 +26,8 @@ import {
  * **Arranged as a store from before the change over**: series set through the
  * real Worker, then put back the way the release before left them - holding
  * nothing but their rule, and the change unrecorded - and opened the way the
- * first request of the day opens it. Dated in 2090, as repeating-items.test.ts
- * explains, so no alarm fires by itself while a case runs.
+ * first request of the day opens it. Dated in 2090, so no day a series names
+ * has come.
  */
 
 const CHANGE_OVER = '0095-series-masters-from-latest-copy';
@@ -73,7 +73,6 @@ async function fileOn(itemId: string, panelId: string): Promise<void> {
 interface Read {
   items: Item[];
   filings: { panelId: string; itemId: string; position: number }[];
-  series: Series[];
 }
 
 async function workspace(): Promise<Read> {
@@ -84,26 +83,30 @@ async function workspace(): Promise<Read> {
 
 /**
  * A series `first` is the first Item of, with `later` Items of it made after - each the latest in turn -
- * and its id. Made as a recurring item and linked to its Items, which is all a series the retired Repeats
- * chip set was; `asBeforeTheChangeOver` then takes the content off it again.
+ * and its id. Written as a row with its rule and linked to its Items, which is all a series the retired
+ * Repeats chip set was: no command makes one any more ("Recurring items: ones made in the Recurring items
+ * window do not follow the new chip…", issue 2236). `asBeforeTheChangeOver` takes the content off it.
  */
 async function aSeries(first: string, ...later: string[]): Promise<string> {
   const seriesId = nextId();
-  const { workspace_id } = await inTheStore((sql) =>
-    sql.exec<{ workspace_id: string }>('SELECT workspace_id FROM items WHERE id = ?', first).one(),
-  );
-  await change('create_recurring_item', {
-    seriesId,
-    workspaceId: workspace_id,
-    title: 'Made before the change over',
-    description: '',
-    priority: null,
-    panelIds: [],
-    repeat: WEEKLY,
+  await inTheStore((sql) => {
+    sql.exec(
+      `INSERT INTO series (id, tenant_id, frequency, next_on, due_after_days, time_zone, stopped_at, created_at, updated_at,
+                           anchor_on, last_on, workspace_id, title, description, priority)
+       SELECT ?, tenant_id, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, workspace_id, 'Made before the change over', NULL, NULL
+       FROM items WHERE id = ?`,
+      seriesId,
+      WEEKLY.frequency,
+      WEEKLY.nextOn,
+      WEEKLY.dueAfterDays,
+      WEEKLY.timeZone,
+      SET,
+      SET,
+      WEEKLY.nextOn,
+      first,
+    );
+    for (const itemId of [first, ...later]) sql.exec('UPDATE items SET series_id = ? WHERE id = ?', seriesId, itemId);
   });
-  for (const itemId of [first, ...later]) {
-    await inTheStore((sql) => sql.exec('UPDATE items SET series_id = ? WHERE id = ?', seriesId, itemId));
-  }
   return seriesId;
 }
 
@@ -239,7 +242,7 @@ describe('Item editing', () => {
     it('leaves a stopped series stopped and holding nothing', async () => {
       const itemId = await anItem('Weekly review');
       const seriesId = await aSeries(itemId);
-      await change('delete_recurring_item', { seriesId }, STOPPED_BY_WHOEVER);
+      await inTheStore((sql) => sql.exec('UPDATE series SET stopped_at = ? WHERE id = ?', STOPPED_BY_WHOEVER, seriesId));
       await asBeforeTheChangeOver();
 
       expect(await mastersOnceOpened()).toMatchObject([{ title: null, workspace_id: null, stopped_at: STOPPED_BY_WHOEVER, panels: [] }]);
@@ -355,30 +358,6 @@ describe('Item editing', () => {
       });
 
       expect(await mastersAsTheyAre()).toEqual(converted);
-    });
-
-    it('runs before the first copy when the alarm is the first to open the store, so the copy carries the latest Item’s content', async () => {
-      const older = await anItem('Weekly review, first week');
-      const latest = await anItem('Weekly review', '2090-01-01T09:30:00.000Z');
-      await change('set_description', { itemId: latest, description: 'Go through the open items' });
-      const reviews = await aPanel('Reviews');
-      await fileOn(latest, reviews);
-      await change('set_done', { itemId: latest, done: true });
-      await change('set_done', { itemId: older, done: true });
-      await aSeries(older, latest);
-      await asBeforeTheChangeOver();
-
-      vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(`${FIRST}T08:00:00.000Z`) });
-      try {
-        await runDurableObjectAlarm(storeNamed(ACCOUNT_NAME));
-      } finally {
-        vi.useRealTimers();
-      }
-
-      const read = await workspace();
-      const fresh = read.items.find((item) => item.seriesId !== null && item.id !== older && item.id !== latest);
-      expect(fresh).toMatchObject({ title: 'Weekly review', description: 'Go through the open items', completedAt: null });
-      expect(read.filings.filter((one) => one.panelId === reviews).sort((a, b) => a.position - b.position)[0]?.itemId).toBe(fresh?.id);
     });
   });
 });

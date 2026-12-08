@@ -915,6 +915,60 @@ describe('Backup', () => {
       expect(now.changesApplied).toContain('0124-text-panels-deleted');
       expect(now.tables.panels!.find((row) => row.id === panel.id)).toMatchObject({ kind: 'text', body: 'Weekly agenda', deleted_at: expect.any(String) });
     });
+
+    /**
+     * A backup taken while an account still had a running recurring item of
+     * the old kind with an open Item ("Recurring items: ones made in the
+     * Recurring items window do not follow the new chip…", issue 2236): taken
+     * now and made to predate the carry-over, one open Item linked to it.
+     */
+    it('puts back a backup holding a recurring item of the old kind, then carries it onto its open Item', async () => {
+      await useAccount(USER_ID);
+      await captureInto(USER_ID, 'Pay the rent');
+      const taken = await backUp(ACCOUNT_NAME);
+      const open = taken.tables.items!.find((row) => row.title === 'Pay the rent')!;
+      const seriesId = '018f0000-0000-7000-8000-00000000f148';
+      const old = {
+        id: seriesId,
+        tenant_id: open.tenant_id,
+        frequency: 'monthly',
+        next_on: '2027-01-31',
+        due_after_days: null,
+        time_zone: 'Europe/Brussels',
+        stopped_at: null,
+        created_at: AT,
+        updated_at: AT,
+        anchor_on: '2027-01-31',
+        last_on: null,
+        workspace_id: open.workspace_id,
+        title: 'Pay the rent',
+        description: null,
+        priority: null,
+      };
+      const older: AccountFile = {
+        ...taken,
+        changesApplied: taken.changesApplied.filter((name) => name !== '0148-recurring-items-onto-their-items'),
+        tables: {
+          ...taken.tables,
+          series: [...(taken.tables.series ?? []), old],
+          items: taken.tables.items!.map((row) => (row.id === open.id ? { ...row, series_id: seriesId } : row)),
+        },
+      };
+      await emptyTheStore(ACCOUNT_NAME);
+
+      const restored = await restore(ACCOUNT_NAME, older);
+      expect({ status: restored.status, body: await restored.text() }).toMatchObject({ status: 200 });
+
+      const now = await backUp(ACCOUNT_NAME);
+      expect(now.changesApplied).toContain('0148-recurring-items-onto-their-items');
+      expect(now.tables.items!.find((row) => row.id === open.id)).toMatchObject({
+        series_id: seriesId,
+        repeat_frequency: 'monthly',
+        repeat_anchor_on: open.due_date ?? '2027-01-31',
+        repeat_time_zone: 'Europe/Brussels',
+      });
+      expect(now.tables.series).toEqual([old]);
+    });
   });
 
   describe('a restored user can sign in', () => {

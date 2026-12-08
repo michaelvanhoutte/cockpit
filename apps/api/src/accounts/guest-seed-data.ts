@@ -93,11 +93,10 @@ export interface SeedItem {
   /** Days before the day it is written that it was finished, at noon of that day, which makes it Done. At least 1: the reset runs after the day began. Not with `sent`: a Done Item has no open run. */
   readonly finished?: number;
   /**
-   * That this Item is the one occurrence of a repeating Item that exists: it
-   * names a series made from its own title, description and priority, filed on
-   * the Panel it is, which comes back `next` days after the day it is written (1 or more: the account's alarm brings back a series due the day it is written, a second copy straight after the reset).
+   * That this Item repeats, as its ↻ Repeats chip sets it: counted from its due
+   * date, or the day it is written, so finishing it makes the next Item.
    */
-  readonly repeats?: { readonly frequency: RepeatFrequency; readonly next: number; readonly dueAfter?: number };
+  readonly repeats?: { readonly frequency: RepeatFrequency };
   /**
    * The name of the stage of its Panel this started Item is in. Only an Item
    * with `started` has one, and only on a Panel with `stages` that holds the name.
@@ -494,7 +493,7 @@ export const GUEST_DEMO: readonly SeedWorkspace[] = [
                     due: 3,
                     priority: 'normal',
                     topics: ['Security'],
-                    repeats: { frequency: 'quarterly', next: 20, dueAfter: 14 },
+                    repeats: { frequency: 'quarterly' },
                   },
                   {
                     title: 'Remove the shared service account from the database',

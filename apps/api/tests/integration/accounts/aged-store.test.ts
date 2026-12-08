@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, inject, it, vi } from 'vitest';
-import { abortAllDurableObjects, applyD1Migrations, env } from 'cloudflare:test';
+import { abortAllDurableObjects, applyD1Migrations, env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import type { SqlStorage } from '@cloudflare/workers-types';
 import { GMAIL_RECONNECT_REASON, accountChanges, filterRowsStatements } from '../../../src/accounts/changes.js';
 import { runStep } from '../../../src/accounts/rebuild.js';
@@ -3724,7 +3724,6 @@ describe('Item editing', () => {
       expect(after.items.map((row) => row.series_id)).toEqual(before.map(() => null));
       expect(after.items.map(withoutLaterColumns)).toEqual(before.map(withoutLaterColumns));
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
-      expect(snapshot.status === 'ok' ? snapshot.value.series : 'unread').toEqual([]);
       expect(snapshot.status === 'ok' ? snapshot.value.items.map((item) => item.seriesId) : []).toEqual(
         before.filter((row) => row.workspace_id === 'ws-before').map(() => null),
       );
@@ -5776,6 +5775,397 @@ describe('Triage', () => {
       expect(followed).toMatchObject({ status: 'ok' });
       const kept = await inStoreAsItIs(name, (sql) => sql.exec<{ addresses: string | null }>('SELECT addresses FROM items WHERE id = ?', open.id).one().addresses);
       expect(JSON.parse(kept!)).toEqual(['bart@cubigo.com']);
+    });
+  });
+});
+
+/**
+ * "Recurring items: ones made in the Recurring items window do not follow the
+ * new chip: carry each onto its open Item…" (issue 2236): a store holding
+ * recurring items of the old kind - `series` rows, the Panels they file on, and
+ * Items naming them by `series_id` - is brought up to date, and each running one
+ * becomes a schedule on its open Item. The rule is the store's own change, so
+ * only a real store over real rows can prove it.
+ */
+const CARRY_OVER = '0148-recurring-items-onto-their-items';
+const CARRIED_LOG = 'carried running recurring items onto their open Items as schedules';
+const NO_OPEN_COPY = 'running recurring items with no open Item, or a frequency outside the five, were left as they are, and repeat no more';
+
+/** One recurring item of the old kind, and the Items made from it. */
+interface OldRecurringItem {
+  id: string;
+  frequency: string;
+  nextOn: string;
+  timeZone: string;
+  stopped?: boolean;
+  copies: {
+    id: string;
+    made: string;
+    due?: string;
+    finished?: boolean;
+    dismissed?: boolean;
+    /** A schedule the Item already holds, as `[frequency, anchor, time zone]`. */
+    schedule?: [string, string, string];
+    /** The Workspace it is in, `ws-before` where absent. */
+    workspace?: string;
+    /** That it is in every Inbox rather than one Workspace's. */
+    everyInbox?: boolean;
+  }[];
+}
+
+const OLD_KIND: OldRecurringItem[] = [
+  { id: 'se-weekly', frequency: 'weekly', nextOn: '2026-12-28', timeZone: 'Europe/Brussels', copies: [{ id: 'it-weekly', made: AT, due: '2026-12-21' }] },
+  { id: 'se-undated', frequency: 'monthly', nextOn: '2027-01-31', timeZone: 'America/New_York', copies: [{ id: 'it-undated', made: AT }] },
+  {
+    id: 'se-twice',
+    frequency: 'quarterly',
+    nextOn: '2027-06-01',
+    timeZone: 'Europe/Brussels',
+    copies: [
+      { id: 'it-twice-older', made: AT, due: '2026-12-01', finished: true },
+      { id: 'it-twice-open', made: LATER, due: '2027-03-01' },
+    ],
+  },
+  {
+    id: 'se-two-open',
+    frequency: 'daily',
+    nextOn: '2026-12-22',
+    timeZone: 'Asia/Tokyo',
+    copies: [
+      { id: 'it-two-open-older', made: AT, due: '2026-12-20' },
+      { id: 'it-two-open-latest', made: LATER, due: '2026-12-21' },
+    ],
+  },
+  {
+    id: 'se-ended',
+    frequency: 'yearly',
+    nextOn: '2027-04-01',
+    timeZone: 'Europe/Brussels',
+    copies: [
+      { id: 'it-ended-finished', made: AT, due: '2026-04-01', finished: true },
+      { id: 'it-ended-dismissed', made: LATER, dismissed: true },
+    ],
+  },
+  { id: 'se-stopped', frequency: 'weekly', nextOn: '2026-12-28', timeZone: 'Europe/Brussels', stopped: true, copies: [{ id: 'it-stopped', made: AT, due: '2026-12-21' }] },
+  {
+    id: 'se-scheduled',
+    frequency: 'weekly',
+    nextOn: '2026-12-28',
+    timeZone: 'Europe/Brussels',
+    copies: [{ id: 'it-scheduled', made: AT, due: '2026-12-21', schedule: ['yearly', '2027-05-05', 'UTC'] }],
+  },
+];
+
+/** Writes recurring items of the old kind as the Recurring items window and the account's alarm left them. */
+async function holdingOldKind(name: string, held: readonly OldRecurringItem[]): Promise<void> {
+  await inStoreAsItIs(name, (sql) => {
+    for (const one of held) {
+      sql.exec(
+        `INSERT INTO series (id, tenant_id, frequency, next_on, due_after_days, time_zone, stopped_at, created_at, updated_at,
+                             anchor_on, last_on, workspace_id, title, description, priority)
+           VALUES (?, ?, ?, ?, 3, ?, ?, ?, ?, ?, '2026-12-14', 'ws-before', ?, 'Made in the Recurring items window', 'high')`,
+        one.id,
+        name,
+        one.frequency,
+        one.nextOn,
+        one.timeZone,
+        one.stopped ? LATEST : null,
+        AT,
+        AT,
+        one.nextOn,
+        `Recurring ${one.id}`,
+      );
+      sql.exec(`INSERT INTO series_panels (tenant_id, series_id, panel_id, position, created_at) VALUES (?, ?, 'pn-before', 0, ?)`, name, one.id, AT);
+      for (const copy of one.copies) {
+        sql.exec(
+          `INSERT INTO items (id, tenant_id, workspace_id, workspace_decided, source, title, status, unseen, created_at, updated_at,
+                              due_date, completed_at, deleted_at, series_id, repeat_frequency, repeat_anchor_on, repeat_time_zone)
+             VALUES (?, ?, ?, ?, 'internal', ?, 'to_process', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          copy.id,
+          name,
+          copy.workspace ?? 'ws-before',
+          copy.everyInbox ? 0 : 1,
+          `Recurring ${one.id}`,
+          copy.made,
+          copy.made,
+          copy.due ?? null,
+          copy.finished ? FINISHED_AT : null,
+          copy.dismissed ? FINISHED_AT : null,
+          one.id,
+          ...(copy.schedule ?? [null, null, null]),
+        );
+      }
+    }
+  });
+}
+
+/** Every row of the old kind and every Item, as the store holds them. */
+const oldKindIn = (name: string) =>
+  inStoreAsItIs(name, (sql) => ({
+    series: sql.exec('SELECT * FROM series ORDER BY id').toArray(),
+    seriesPanels: sql.exec('SELECT * FROM series_panels ORDER BY series_id, panel_id').toArray(),
+    items: sql.exec('SELECT * FROM items ORDER BY id').toArray(),
+  }));
+
+/** Each Item's schedule, as `[frequency, anchor, time zone]`, by id. */
+const schedulesIn = (name: string) =>
+  inStoreAsItIs(name, (sql) =>
+    Object.fromEntries(
+      sql
+        .exec<{ id: string; repeat_frequency: string | null; repeat_anchor_on: string | null; repeat_time_zone: string | null }>(
+          'SELECT id, repeat_frequency, repeat_anchor_on, repeat_time_zone FROM items ORDER BY id',
+        )
+        .toArray()
+        .map((row) => [row.id, [row.repeat_frequency, row.repeat_anchor_on, row.repeat_time_zone]]),
+    ),
+  );
+
+/** An Item's row without its schedule: what the carry-over must leave as it was. */
+const withoutSchedule = ({ repeat_frequency: _f, repeat_anchor_on: _a, repeat_time_zone: _t, ...row }: Record<string, SqlStorageValue>) => row;
+
+/** A store just before the carry-over holding `held`, opened as the first request of the day opens it; what was logged comes back. */
+async function carriedOver(name: string, held: readonly OldRecurringItem[] = OLD_KIND, also?: (sql: SqlStorage) => void) {
+  await agedTo(name, justBefore(CARRY_OVER));
+  await fillWithWhatIsAlreadyThere(name);
+  await holdingOldKind(name, held);
+  if (also) await inStoreAsItIs(name, also);
+  const before = await oldKindIn(name);
+  const warn = vi.spyOn(console, 'warn');
+  const info = vi.spyOn(console, 'info');
+  try {
+    expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+    return {
+      before,
+      after: await oldKindIn(name),
+      schedules: await schedulesIn(name),
+      endedLogged: leftAloneIn(warn.mock.calls, NO_OPEN_COPY),
+      carriedLogged: info.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.includes(CARRIED_LOG))
+        .map((line) => (JSON.parse(line) as { data: { itemsGivenASchedule: number } }).data.itemsGivenASchedule),
+    };
+  } finally {
+    warn.mockRestore();
+    info.mockRestore();
+  }
+}
+
+describe('Item editing', () => {
+  describe('a running recurring item with an open copy becomes a schedule on that Item, and nothing else changes', () => {
+    it.each([
+      {
+        situation: 'weekly, open copy due Mon 21 Dec: that Item repeats weekly, counted from 21 Dec, in the recurring item’s time zone',
+        expected: { 'it-weekly': ['weekly', '2026-12-21', 'Europe/Brussels'] },
+      },
+      {
+        situation: 'open copy with no due date: counted from the recurring item’s next day',
+        expected: { 'it-undated': ['monthly', '2027-01-31', 'America/New_York'] },
+      },
+      {
+        situation: 'two copies, the older finished: only the open one gets the schedule',
+        expected: { 'it-twice-older': [null, null, null], 'it-twice-open': ['quarterly', '2027-03-01', 'Europe/Brussels'] },
+      },
+      {
+        situation: 'two open copies: only the latest made gets the schedule, so finishing makes one next Item',
+        expected: { 'it-two-open-older': [null, null, null], 'it-two-open-latest': ['daily', '2026-12-21', 'Asia/Tokyo'] },
+      },
+      {
+        situation: 'a stopped recurring item: nothing written',
+        expected: { 'it-stopped': [null, null, null] },
+      },
+      {
+        situation: 'an open copy that already has a schedule: left as it is',
+        expected: { 'it-scheduled': ['yearly', '2027-05-05', 'UTC'] },
+      },
+    ])('$situation', async ({ situation, expected }) => {
+      const { schedules } = await carriedOver(`aged-store-carry-over-${Object.keys(expected).join('-')}`);
+      expect(Object.fromEntries(Object.keys(expected).map((id) => [id, schedules[id]])), situation).toEqual(expected);
+    });
+
+    it('no open copy: nothing written, nothing made, and counted in the log', async () => {
+      const { before, after, schedules, endedLogged } = await carriedOver('aged-store-carry-over-no-open-copy');
+
+      expect([schedules['it-ended-finished'], schedules['it-ended-dismissed']]).toEqual([
+        [null, null, null],
+        [null, null, null],
+      ]);
+      expect(after.items.map((row) => row.id)).toEqual(before.items.map((row) => row.id));
+      expect(after.series.find((row) => row.id === 'se-ended')).toEqual(before.series.find((row) => row.id === 'se-ended'));
+      // se-ended, and the fixture's own se-before, which no Item names.
+      expect(endedLogged).toEqual([2]);
+    });
+
+    it('an open copy in a Workspace deleted since is not open, as the old alarm judged it; a frequency outside the five is not carried', async () => {
+      const held: OldRecurringItem[] = [
+        {
+          id: 'se-moved',
+          frequency: 'weekly',
+          nextOn: '2026-12-28',
+          timeZone: 'Europe/Brussels',
+          copies: [
+            { id: 'it-moved-live', made: AT, due: '2026-12-14' },
+            { id: 'it-moved-gone', made: LATER, due: '2026-12-21', workspace: 'ws-after' },
+          ],
+        },
+        { id: 'se-gone', frequency: 'weekly', nextOn: '2026-12-28', timeZone: 'Europe/Brussels', copies: [{ id: 'it-gone-only', made: AT, workspace: 'ws-after' }] },
+        {
+          id: 'se-every-inbox',
+          frequency: 'monthly',
+          nextOn: '2027-01-31',
+          timeZone: 'Europe/Brussels',
+          copies: [{ id: 'it-every-inbox', made: AT, due: '2026-12-31', workspace: 'ws-after', everyInbox: true }],
+        },
+        { id: 'se-fortnightly', frequency: 'fortnightly', nextOn: '2026-12-28', timeZone: 'Europe/Brussels', copies: [{ id: 'it-fortnightly', made: AT, due: '2026-12-21' }] },
+      ];
+      const { before, after, schedules, endedLogged, carriedLogged } = await carriedOver('aged-store-carry-over-not-open', held, (sql) =>
+        sql.exec(`UPDATE workspaces SET deleted_at = ? WHERE id = 'ws-after'`, LATEST),
+      );
+
+      expect({
+        'it-moved-live': schedules['it-moved-live'],
+        'it-moved-gone': schedules['it-moved-gone'],
+        'it-gone-only': schedules['it-gone-only'],
+        'it-every-inbox': schedules['it-every-inbox'],
+        'it-fortnightly': schedules['it-fortnightly'],
+      }).toEqual({
+        'it-moved-live': ['weekly', '2026-12-14', 'Europe/Brussels'],
+        'it-moved-gone': [null, null, null],
+        'it-gone-only': [null, null, null],
+        'it-every-inbox': ['monthly', '2026-12-31', 'Europe/Brussels'],
+        'it-fortnightly': [null, null, null],
+      });
+      // se-gone, se-fortnightly, and the fixture's own se-before, which no Item names.
+      expect(endedLogged).toEqual([3]);
+      expect(carriedLogged).toEqual([2]);
+      expect(after.series).toEqual(before.series);
+      expect(after.items.map(withoutSchedule)).toEqual(before.items.map(withoutSchedule));
+    });
+
+    it('the old rows after it: byte for byte what they were, and each Item changed in its schedule alone', async () => {
+      const { before, after, carriedLogged } = await carriedOver('aged-store-carry-over-old-rows');
+
+      expect(before.series.length).toBeGreaterThanOrEqual(OLD_KIND.length);
+      expect(after.series).toEqual(before.series);
+      expect(after.seriesPanels).toEqual(before.seriesPanels);
+      expect(after.items.map(withoutSchedule)).toEqual(before.items.map(withoutSchedule));
+      // it-weekly, it-undated, it-twice-open and it-two-open-latest.
+      expect(carriedLogged).toEqual([4]);
+    });
+
+    it.each([
+      { situation: 'an account with none', count: 0 },
+      { situation: 'an account with two hundred', count: 200 },
+    ])('$situation opens cleanly, in one transaction', async ({ situation, count }) => {
+      const many: OldRecurringItem[] = Array.from({ length: count }, (_, nth) => ({
+        id: `se-many-${String(nth).padStart(3, '0')}`,
+        frequency: 'weekly',
+        nextOn: '2026-12-28',
+        timeZone: 'Europe/Brussels',
+        copies: [{ id: `it-many-${String(nth).padStart(3, '0')}`, made: AT, due: '2026-12-21' }],
+      }));
+      const name = `aged-store-carry-over-${count}`;
+      const { before, after, schedules, carriedLogged } = await carriedOver(name, many);
+
+      expect(Object.values(schedules).filter(([frequency]) => frequency !== null), situation).toHaveLength(count);
+      expect(after.items.map(withoutSchedule)).toEqual(before.items.map(withoutSchedule));
+      expect(carriedLogged).toEqual(count === 0 ? [] : [count]);
+      const recorded = await inStoreAsItIs(name, (sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM account_changes WHERE name = ?', CARRY_OVER).one().n);
+      expect(recorded).toBe(1);
+    });
+  });
+
+  describe('the carry-over survives being interrupted or repeated', () => {
+    it('it fails partway: nothing of it is written or recorded, and the next opening runs it whole', async () => {
+      const name = 'aged-store-carry-over-fails-partway';
+      await agedTo(name, justBefore(CARRY_OVER));
+      await fillWithWhatIsAlreadyThere(name);
+      await holdingOldKind(name, OLD_KIND);
+      // Refuses the schedule on one Item, so the Items written before it in the same statement have to be put back.
+      await inStoreAsItIs(name, (sql) =>
+        sql.exec(`CREATE TRIGGER refuse_one BEFORE UPDATE OF repeat_frequency ON items WHEN NEW.id = 'it-undated' BEGIN SELECT RAISE(ABORT, 'refused'); END`),
+      );
+      const before = await oldKindIn(name);
+
+      const failed = await storeNamed(name).workspaces(name);
+
+      expect(failed).toMatchObject({ status: 'not-up-to-date' });
+      expect(JSON.stringify(failed)).toContain(CARRY_OVER);
+      expect(await oldKindIn(name)).toEqual(before);
+      const recorded = () => inStoreAsItIs(name, (sql) => sql.exec('SELECT name FROM account_changes WHERE name = ?', CARRY_OVER).toArray().length);
+      expect(await recorded()).toBe(0);
+
+      await inStoreAsItIs(name, (sql) => sql.exec('DROP TRIGGER refuse_one'));
+      await abortAllDurableObjects();
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await recorded()).toBe(1);
+      const schedules = await schedulesIn(name);
+      expect([schedules['it-weekly'], schedules['it-undated']]).toEqual([
+        ['weekly', '2026-12-21', 'Europe/Brussels'],
+        ['monthly', '2027-01-31', 'America/New_York'],
+      ]);
+    });
+
+    it('it runs a second time: nothing changes', async () => {
+      const name = 'aged-store-carry-over-twice';
+      const { after } = await carriedOver(name);
+
+      // Its statements run again over what the first run left, as a change whose record was lost would be.
+      await inStoreAsItIs(name, (sql) => {
+        for (const statement of accountChanges(name).find((change) => change.name === CARRY_OVER)!.statements) runStep(sql, statement);
+      });
+      expect(await oldKindIn(name)).toEqual(after);
+
+      // And opened again, it is not applied a second time.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await oldKindIn(name)).toEqual(after);
+    });
+
+    it('the alarm fires before anything reads it: the store is brought up to date first, so the carry-over has run', async () => {
+      const name = 'aged-store-carry-over-alarm-first';
+      await agedTo(name, justBefore(CARRY_OVER));
+      await fillWithWhatIsAlreadyThere(name);
+      await holdingOldKind(name, OLD_KIND);
+      // An alarm the release before armed for a recurring item, with the account it is for beside it.
+      await runInDurableObject(storeNamed(name), async (_instance, state) => {
+        state.storage.kv.put('gmail-check-account', name);
+        await state.storage.setAlarm(Date.parse('2027-01-04T09:00:00.000Z'));
+      });
+
+      expect(await runDurableObjectAlarm(storeNamed(name))).toBe(true);
+
+      const recorded = await inStoreAsItIs(name, (sql) => sql.exec('SELECT name FROM account_changes WHERE name = ?', CARRY_OVER).toArray().length);
+      expect(recorded).toBe(1);
+      expect((await schedulesIn(name))['it-weekly']).toEqual(['weekly', '2026-12-21', 'Europe/Brussels']);
+    });
+  });
+
+  describe('rolled back after it has run, an older release reads what it always read', () => {
+    it('a carried-over Item finished makes one next Item that keeps series_id, and the old rows stay as they were', async () => {
+      const name = 'aged-store-carry-over-rolled-back';
+      const carriedId = '018f0000-0000-7000-8000-0000000c0148';
+      const { before } = await carriedOver(name, [
+        { id: 'se-rolled-back', frequency: 'weekly', nextOn: '2026-12-28', timeZone: 'Europe/Brussels', copies: [{ id: carriedId, made: AT, due: '2026-12-21' }] },
+      ]);
+
+      const finished = await storeNamed(name).applyChange(name, 'set_done', {
+        commandId: '018f0000-0000-7000-8000-0000000d0148',
+        issuedAt: '2026-12-21T09:00:00.000Z',
+        workspaceId: 'ws-before',
+        itemId: carriedId,
+        done: true,
+      });
+      expect(finished).toMatchObject({ status: 'ok', value: { applied: true } });
+
+      const after = await oldKindIn(name);
+      const made = after.items.filter((row) => row.series_id === 'se-rolled-back' && row.id !== carriedId);
+      expect(made).toEqual([
+        expect.objectContaining({ completed_at: null, deleted_at: null, repeat_frequency: 'weekly', due_date: '2026-12-28' }),
+      ]);
+      // What the release before reads: its recurring item and the Panels it files on, byte for byte.
+      expect(after.series).toEqual(before.series);
+      expect(after.seriesPanels).toEqual(before.seriesPanels);
     });
   });
 });

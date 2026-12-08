@@ -12,7 +12,7 @@ import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inTheStore, seedRegis
  * ("Capture: offer today's and this week's most-used Panels…", issue 1743) -
  * neither holds below a real store. Which three of them Capture offers is
  * apps/web/tests/unit/mostUsedPanels.test.ts; a source's filing is
- * pulled-names.test.ts, a recurring item's copy repeating-items.test.ts.
+ * pulled-names.test.ts, a repeating Item's next one item-repeats.test.ts.
  *
  * The clock is the store's: fixed for every case, and a filing landed as long
  * before it as the change that made it says, as a device's own clock stamps one.

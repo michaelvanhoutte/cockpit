@@ -258,6 +258,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     guidesSettledForExisting(accountId),
     firstPanelGoneWhereUnused(accountId),
     ITEM_REPEAT,
+    recurringItemsOntoTheirItems(accountId),
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -1350,7 +1351,7 @@ const SERIES_MASTERS: Change = {
   ],
 };
 
-/** The latest Item of the series aliased `s`, dismissed or not - the order `latestOccurrence` (repo.ts) reads. */
+/** The latest Item of the series aliased `s`, dismissed or not - the order the account's alarm read it in until "Recurring items: ones made in the Recurring items window do not follow the new chip…" (issue 2236) removed the bring-back. */
 const LATEST_COPY_OF = (s: string) =>
   `(SELECT i.id FROM items AS i WHERE i.tenant_id = ${s}.tenant_id AND i.series_id = ${s}.id
      ORDER BY i.created_at DESC, i.id DESC LIMIT 1)`;
@@ -7902,6 +7903,100 @@ const ITEM_REPEAT: Change = {
 };
 
 /**
+ * Each recurring item made in the Recurring items window becomes a schedule on
+ * its open Item ("Recurring items: ones made in the Recurring items window do
+ * not follow the new chip: carry each onto its open Item, and remove the
+ * window, its commands and the daily bring-back", issue 2236). Expand only.
+ *
+ * For each running recurring item (a `series` row with no `stopped_at`) that
+ * has an open copy (an Item naming it by `series_id`, neither finished nor
+ * dismissed, in a Workspace still there or in every Inbox, as the old alarm
+ * judged a copy open), that Item gets the schedule: `repeat_frequency` from its
+ * `frequency`, `repeat_time_zone` from its `time_zone`, and as
+ * `repeat_anchor_on` the Item's own due date, or the recurring item's
+ * `next_on` where the Item has no due date. Where a recurring item has more
+ * than one open copy, only the latest made gets it, so finishing makes one next
+ * Item and never two. **It writes those three columns on Items that hold no
+ * schedule, and nothing else**: not `updated_at`, not a `series`,
+ * `series_panels` or `series_id` value. The old rows stay exactly as they
+ * were, for an older release to read.
+ *
+ * Its failure modes, from the issue:
+ *
+ * - **Stops halfway:** the change is one transaction with its own record, so
+ *   every recurring item of the account is carried over or none is, and an
+ *   unrecorded change runs again at the next opening.
+ * - **Runs twice:** it sets a schedule only on an Item that has none and writes
+ *   nothing else, so a second run finds nothing to do.
+ * - **Rows that break the rule:** a running recurring item with no open copy,
+ *   or with a frequency outside the five an Item can hold, is left alone,
+ *   counted and logged (`leavesAlone`), never stopped or blanked, so the count
+ *   says how many ended this way. A stopped one is left alone.
+ * - **Each environment:** staging holds recurring items made since they
+ *   shipped. Production held none on 23 Oct 2026 by the product owner's word,
+ *   not checked since: before promoting, run
+ *   `pnpm backup:export --env production` and count the running rows in it.
+ * - **Interruption points:** before it runs, nothing reads the new columns,
+ *   since the store applies its changes before any read or alarm. During, the
+ *   transaction lands whole or not at all. After, the old rows are never read
+ *   again.
+ * - **Rolled back after it has run:** the older release reads the old rows,
+ *   which are untouched, and brings copies back by its alarm again, holding
+ *   back while a copy carrying `series_id` is open. Schedules made on the chip
+ *   since are plain Items to it. An Item the older release makes has no
+ *   schedule once the newer one is back: so a rollback past this release is a
+ *   decision, not a routine promotion.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so the carry-over applies at the next opening.
+ */
+function recurringItemsOntoTheirItems(accountId: string): Change {
+  const running = (alias: string) => `${alias}.tenant_id = ? AND ${alias}.stopped_at IS NULL`;
+  // Written out rather than read from `REPEAT_FREQUENCIES`, so this change says the same thing whatever a later release adds.
+  const carriedAs = (alias: string) => `${alias}.frequency IN ('daily', 'weekly', 'monthly', 'quarterly', 'yearly')`;
+  // Open as the old alarm judged it: neither finished nor dismissed, and in a Workspace still there, or in every Inbox.
+  // A copy left in a Workspace deleted since can no longer be finished, so it is not the one to carry the schedule.
+  const open = (alias: string) =>
+    `${alias}.completed_at IS NULL AND ${alias}.deleted_at IS NULL
+     AND (${alias}.workspace_decided = 0
+          OR EXISTS (SELECT 1 FROM workspaces w WHERE w.id = ${alias}.workspace_id AND w.tenant_id = ${alias}.tenant_id AND w.deleted_at IS NULL))`;
+  // The latest made of a recurring item's open copies, as `i`: no open copy of it was made after.
+  const latestOpen = `NOT EXISTS (SELECT 1 FROM items later
+                                   WHERE later.series_id = i.series_id AND later.tenant_id = i.tenant_id AND ${open('later')}
+                                     AND (later.created_at > i.created_at OR (later.created_at = i.created_at AND later.id > i.id)))`;
+  const carried = `SELECT i.id FROM items i JOIN series s ON s.id = i.series_id AND ${running('s')} AND ${carriedAs('s')}
+                    WHERE i.tenant_id = ? AND ${open('i')} AND i.repeat_frequency IS NULL AND ${latestOpen}`;
+  const ofItsSeries = (column: string) => `(SELECT s.${column} FROM series s WHERE s.id = items.series_id)`;
+
+  return {
+    name: '0148-recurring-items-onto-their-items',
+    leavesAlone: {
+      count: {
+        sql: `SELECT count(*) AS n FROM series s
+               WHERE ${running('s')}
+                 AND (NOT ${carriedAs('s')}
+                      OR NOT EXISTS (SELECT 1 FROM items i WHERE i.series_id = s.id AND i.tenant_id = s.tenant_id AND ${open('i')}))`,
+        params: [accountId],
+      },
+      because: 'running recurring items with no open Item, or a frequency outside the five, were left as they are, and repeat no more',
+    },
+    reports: {
+      message: 'carried running recurring items onto their open Items as schedules',
+      counts: { itemsGivenASchedule: { sql: `SELECT count(*) AS n FROM (${carried})`, params: [accountId, accountId] } },
+    },
+    statements: [
+      {
+        sql: `UPDATE items
+                 SET repeat_frequency = ${ofItsSeries('frequency')},
+                     repeat_anchor_on = COALESCE(due_date, ${ofItsSeries('next_on')}),
+                     repeat_time_zone = ${ofItsSeries('time_zone')}
+               WHERE id IN (${carried})`,
+        params: [accountId, accountId],
+      },
+    ],
+  };
+}
+
+/**
  * The ids the demonstration's Layouts, Panels, Items and Associations carry.
  *
  * **Real uuids rather than readable strings**, for the reason `FIRST_PANEL_ID`
@@ -7927,7 +8022,6 @@ const DEMO_STAGE = '12000000';
 const DEMO_BOX = '13000000';
 const DEMO_CARD = '14000000';
 const DEMO_LINK = '15000000';
-const DEMO_SERIES = '16000000';
 const DEMO_ATTACHMENT = '17000000';
 
 /** A readable, stable id for the things whose ids are not uuids: `Day to day` -> `day-to-day`. */
@@ -7989,9 +8083,9 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
     }
     for (const item of workspace.inbox) {
       if (item.stage !== undefined) wrong(`"${item.title}" is in the Inbox, which has no stages`);
-      // Items inside an Item, a story and a series are written for an Item filed on a Panel only.
-      if (item.inside !== undefined || item.story !== undefined || item.repeats !== undefined) {
-        wrong(`"${item.title}" is in the Inbox, which holds nothing inside an Item, no story and no repeat`);
+      // Items inside an Item and a story are written for an Item filed on a Panel only.
+      if (item.inside !== undefined || item.story !== undefined) {
+        wrong(`"${item.title}" is in the Inbox, which holds nothing inside an Item and no story`);
       }
       if (!item.suggest) continue;
       const named = workspace.dashboards
@@ -8088,13 +8182,8 @@ function checkTheItem(item: SeedItem | SeedChildItem, wrong: Wrong): void {
   if (item.finished !== undefined && item.started !== undefined && item.finished > item.started) {
     wrong(`"${item.title}" was finished before it was started`);
   }
-  if (full.repeats) {
-    // Not 0: the account's alarm brings back the day a series is due, so a series due on the day it is written would add a second copy straight after the reset.
-    if (!whole(full.repeats.next, 1, 366)) wrong(`"${item.title}" repeats on a day that is not 1 to 366 days from the day it is written`);
-    if (full.repeats.dueAfter !== undefined && !whole(full.repeats.dueAfter, 0, 366)) {
-      wrong(`"${item.title}" repeats with a due date that is not 0 to 366 days after it appears`);
-    }
-  }
+  // Only finishing makes the next Item, so a repeating Item seeded Done would never be followed by one.
+  if (full.repeats !== undefined && item.finished !== undefined) wrong(`"${item.title}" repeats and is finished, so no next Item would ever follow it`);
   if (full.story !== undefined && (full.inside ?? []).length === 0) wrong(`"${item.title}" has a story and holds no Item to tell it of`);
   if (full.story !== undefined && item.description !== undefined) wrong(`"${item.title}" has a story and a description, and the story is its description`);
   for (const section of item.sections ?? []) {
@@ -8361,7 +8450,6 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
   let boxesSoFar = 0;
   let cardsSoFar = 0;
   let linksSoFar = 0;
-  let seriesSoFar = 0;
   let attachmentsSoFar = 0;
   const files: GuestDemoFile[] = [];
   /** Every Item a whiteboard card or link can name - one on a Panel, or inside one - by its Workspace and title. */
@@ -8766,6 +8854,8 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
     const stored = { source: 'internal', sourceConnector: item.via?.source ?? null };
     // Noon of the day it was started, except on the day before, where noon of the day itself would be later than the reset.
     const startedAt = item.started === undefined ? null : item.started === 0 ? hoursBefore(2) : hoursBefore(item.started * 24 - 12);
+    // A wait gives its due date, counted from the day it started (`applyWaitForReply`): the day before this one.
+    const dueOn = item.waiting ? dateIn(item.waiting.days - WAITING_FOR_DAYS) : item.due === undefined ? null : dateIn(item.due);
     statements.push({
       sql: `INSERT INTO items (id, tenant_id, workspace_id, workspace_decided, captured_message, source, source_connector,
                                source_link, sender, source_timestamp, title,
@@ -8790,8 +8880,7 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
         descriptionOf(whole),
         item.note ? noteType : taskType,
         item.priority ?? null,
-        // A wait gives its due date, counted from the day it started (`applyWaitForReply`): the day before this one.
-        item.waiting ? dateIn(item.waiting.days - WAITING_FOR_DAYS) : item.due === undefined ? null : dateIn(item.due),
+        dueOn,
         startedAt,
         suggestion?.why ?? null,
         suggestion?.panelId ?? null,
@@ -8850,43 +8939,11 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
       setTo.push(value);
     };
 
-    if (whole.repeats && filed) {
-      seriesSoFar += 1;
-      const seriesId = demoId(DEMO_SERIES, seriesSoFar);
-      const next = dateIn(whole.repeats.next);
-      statements.push({
-        sql: `INSERT INTO series (id, tenant_id, frequency, next_on, due_after_days, time_zone, stopped_at, created_at, updated_at,
-                                  anchor_on, last_on, workspace_id, title, description, priority)
-                SELECT ?, ?, ?, ?, ?, 'UTC', NULL, ?, ?, ?, NULL, ?, ?, ?, ?
-                WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND tenant_id = ?)
-                  AND NOT EXISTS (SELECT 1 FROM series WHERE id = ?)`,
-        params: [
-          seriesId,
-          accountId,
-          whole.repeats.frequency,
-          next,
-          whole.repeats.dueAfter ?? null,
-          madeAt,
-          madeAt,
-          next,
-          workspaceId,
-          item.title,
-          descriptionOf(whole),
-          item.priority ?? null,
-          itemId,
-          accountId,
-          seriesId,
-        ],
-      });
-      statements.push({
-        sql: `INSERT INTO series_panels (tenant_id, series_id, panel_id, position, created_at)
-                SELECT ?, ?, ?, 0, ?
-                WHERE EXISTS (SELECT 1 FROM series WHERE id = ? AND tenant_id = ?)
-                  AND EXISTS (SELECT 1 FROM panels WHERE id = ? AND tenant_id = ?)
-                  AND NOT EXISTS (SELECT 1 FROM series_panels WHERE series_id = ? AND panel_id = ?)`,
-        params: [accountId, seriesId, filed.panelId, madeAt, seriesId, accountId, filed.panelId, accountId, seriesId, filed.panelId],
-      });
-      change('series_id', seriesId);
+    if (whole.repeats) {
+      // The Item's own schedule, as the ↻ Repeats chip sets it: counted from its due date, or the day it is written.
+      change('repeat_frequency', whole.repeats.frequency);
+      change('repeat_anchor_on', dueOn ?? dateIn(0));
+      change('repeat_time_zone', 'UTC');
     }
 
     if (item.image) {

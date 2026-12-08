@@ -839,11 +839,11 @@ describe('Accounts', () => {
         says: 'the wait gives its due date',
       },
       {
-        why: 'a repeating Item comes back on a day before the one it is written',
+        why: 'a repeating Item is finished, which no next Item would ever follow, since only finishing makes one',
         edit: (demo) => {
-          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Water the plants')!, { repeats: { frequency: 'weekly', next: -1 } });
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Water the plants')!, { repeats: { frequency: 'weekly' }, finished: 1 });
         },
-        says: 'repeats on a day that is not 1 to 366 days',
+        says: 'repeats and is finished',
       },
       {
         why: 'an Item is finished and sent to Claude, which would leave a run open on a Done Item',
@@ -875,13 +875,6 @@ describe('Accounts', () => {
         says: 'whose file name the app would not keep as it is',
       },
       {
-        why: 'a repeating Item comes back on the day it is written, which would add a second copy straight after the reset',
-        edit: (demo) => {
-          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Water the plants')!, { repeats: { frequency: 'weekly', next: 0 } });
-        },
-        says: 'repeats on a day that is not 1 to 366 days',
-      },
-      {
         why: 'an Inbox Item suggests a whiteboard, which nothing can be filed on',
         edit: (demo) => {
           Object.assign(studio(demo).inbox[0]!, { suggest: { panel: 'Ideas', why: 'x' } });
@@ -901,13 +894,6 @@ describe('Accounts', () => {
           Object.assign(studio(demo).inbox[0]!, { story: 'x', inside: [{ title: 'Inner' }] });
         },
         says: 'no story',
-      },
-      {
-        why: 'an Inbox Item repeats',
-        edit: (demo) => {
-          Object.assign(studio(demo).inbox[0]!, { repeats: { frequency: 'daily', next: 1 } });
-        },
-        says: 'no repeat',
       },
       {
         why: 'a stage name has spaces around it, which the app trims',

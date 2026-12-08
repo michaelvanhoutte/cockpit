@@ -8,7 +8,6 @@ import { changes } from '../../../src/api/changes';
 import { useSendCommand } from '../../../src/api/queries';
 import { WorkspaceTabs } from '../../../src/components/WorkspaceTabs';
 import { readAllItemsTab, setAllItemsTab } from '../../../src/allItemsTab';
-import { askForRecurringItem, takeRecurringRequest } from '../../../src/recurringModal';
 
 /**
  * F1: what is under test is the strip's own behaviour - what its menu offers,
@@ -188,17 +187,12 @@ describe('Workspace management', () => {
   describe('what can be done to a workspace is on the tab it is', () => {
     // The list this replaces was two presses away in the header's menu, and
     // then a row to find. What each entry does is the rules below.
-    it('offers editing, the All items tab, Recurring items and deleting on the tab itself', async () => {
+    it('offers editing, the All items tab and deleting on the tab itself, and no Recurring items', async () => {
       showTabs(['Work', 'Personal', 'Acme']);
 
       await menuOf('Personal');
 
-      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual([
-        'Edit…',
-        'Show All items tab',
-        'Recurring items',
-        'Delete',
-      ]);
+      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Edit…', 'Show All items tab', 'Delete']);
     });
 
     it('opens the menu of the tab you are already on when it is pressed', async () => {
@@ -230,15 +224,15 @@ describe('Workspace management', () => {
 
       await user.click(await screen.findByRole('button', { name: 'Actions for Personal' }));
 
-      expect(entriesOfTheOpenMenu()).toEqual(['Edit…', '---', 'Show All items tab', 'Recurring items', '---', 'Delete']);
+      expect(entriesOfTheOpenMenu()).toEqual(['Edit…', '---', 'Show All items tab', '---', 'Delete']);
     });
 
-    it('is exactly Edit…, the All items tab, Recurring items, then Delete, in groups, on the open workspace’s tab as well', async () => {
+    it('is exactly Edit…, the All items tab, then Delete, in groups, on the open workspace’s tab as well', async () => {
       showTabs(['Work', 'Personal'], { here: 'ws-work' });
 
       await menuOf('Work');
 
-      expect(entriesOfTheOpenMenu()).toEqual(['Edit…', '---', 'Show All items tab', 'Recurring items', '---', 'Delete']);
+      expect(entriesOfTheOpenMenu()).toEqual(['Edit…', '---', 'Show All items tab', '---', 'Delete']);
     });
 
     it('is not offered for a workspace you are not on', async () => {
@@ -259,46 +253,6 @@ describe('Workspace management', () => {
       await waitFor(() => expect(button).toHaveFocus());
     });
 
-    it('returns the focus to it once the Recurring items modal is closed', async () => {
-      const { user } = showTabs(['Work', 'Personal'], { here: 'ws-personal' });
-      const button = await screen.findByRole('button', { name: 'Actions for Personal' });
-
-      await user.click(button);
-      await user.click(screen.getByRole('menuitem', { name: 'Recurring items' }));
-      await user.click(await screen.findByRole('button', { name: 'Close' }));
-
-      await waitFor(() => expect(button).toHaveFocus());
-    });
-  });
-
-  describe('a copy’s link opens the Recurring items modal from outside the menu', () => {
-    it('opens it over whatever is on screen, once, when a copy’s form asks for a recurring item', async () => {
-      showTabs(['Work', 'Personal'], { here: 'ws-work' });
-      await screen.findByRole('button', { name: 'Actions for Work' });
-      expect(screen.queryByRole('dialog')).toBeNull();
-
-      act(() => askForRecurringItem({ workspaceId: 'ws-personal', seriesId: '018f0000-0000-7000-8000-0000000000aa' }));
-
-      expect(await screen.findByRole('dialog')).toBeVisible();
-      expect(screen.getByText('Recurring items')).toBeVisible();
-      expect(takeRecurringRequest()).toBeNull();
-    });
-
-    it('does not send the focus back to the tab the modal was last opened from by its menu', async () => {
-      const { user } = showTabs(['Work', 'Personal'], { here: 'ws-personal' });
-      const button = await screen.findByRole('button', { name: 'Actions for Personal' });
-      await user.click(button);
-      await user.click(screen.getByRole('menuitem', { name: 'Recurring items' }));
-      await user.click(await screen.findByRole('button', { name: 'Close' }));
-      await waitFor(() => expect(button).toHaveFocus());
-
-      act(() => askForRecurringItem({ workspaceId: 'ws-personal', seriesId: '018f0000-0000-7000-8000-0000000000aa' }));
-      await screen.findByRole('dialog');
-      await user.keyboard('{Escape}');
-
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      expect(button).not.toHaveFocus();
-    });
   });
 
   describe('a workspace’s menu switches that workspace’s All items tab', () => {

@@ -1166,7 +1166,6 @@ describe('Sign-in', () => {
         layouts: [],
         associations: [],
         attachments: [],
-        series: [],
     itemFormPresentation: 'centered',
     followUpDays: 3,
     replyDays: 1,

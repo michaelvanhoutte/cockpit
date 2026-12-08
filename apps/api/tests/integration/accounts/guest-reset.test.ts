@@ -342,25 +342,13 @@ describe('Accounts', () => {
 
     it.each(WAYS)('arms the account’s alarm for what it seeded, clearing one the guests left behind, when $situation', async ({ reset }) => {
       await openAsGuest();
-      // An alarm nothing seeded explains: the shipped demo holds no pulled check, and one repeating Item.
+      // An alarm nothing seeded explains: the shipped demo holds no pulled check, and its repeating Item needs no alarm.
       await runInDurableObject(storeNamed(GUEST_ACCOUNT_NAME), (_instance, state) => state.storage.setAlarm(Date.parse('2099-01-01T00:00:00.000Z')));
 
       await reset();
 
-      const cookie = await continueAsGuest();
-      const series = (
-        await Promise.all(
-          (await workspacesOf(cookie)).map(async (workspace) => {
-            const res = await SELF.fetch(`http://cockpit.test/v1/workspaces/${workspace.id}/snapshot`, { headers: { cookie } });
-            return ((await res.json()) as WorkspaceSnapshot).series;
-          }),
-        )
-      ).flat();
-      expect(series).toHaveLength(1);
-      // The start of the day the one seeded series comes back, not the far one the guests left.
-      expect(await runInDurableObject(storeNamed(GUEST_ACCOUNT_NAME), (_instance, state) => state.storage.getAlarm())).toBe(
-        Date.parse(`${series[0]!.nextOn}T00:00:00.000Z`),
-      );
+      await continueAsGuest();
+      expect(await runInDurableObject(storeNamed(GUEST_ACCOUNT_NAME), (_instance, state) => state.storage.getAlarm())).toBeNull();
     });
 
     it('leaves the same pictures once each after two resets in a row', async () => {

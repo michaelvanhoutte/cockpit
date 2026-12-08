@@ -13,12 +13,10 @@ import type {
   ReadableSnapshot,
   ReadableWorkspace,
   ServerEvent,
-  RecurringItem,
   SourceAccount,
   Workspace,
 } from '@cockpit/shared';
 import {
-  ACCOUNT_WIDE,
   CLOSED_PAGE_SIZE,
   endingNamed,
   itemStatus,
@@ -29,12 +27,8 @@ import {
   panelIsBoard,
   panelTakesItems,
   placesFiledOn,
-  uuidv7,
 } from '@cockpit/shared';
 import { liveEndings } from '@cockpit/shared/stages';
-import { derivedUuid } from '../domain/derived-uuid.js';
-import { occurrenceDueAt, type SeriesRow } from '../domain/series.js';
-import { nextOccurrenceDueAt, occurrenceNotBroughtBack } from './occurrences.js';
 import type { Env } from '../env.js';
 import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
 import { inGroupsOf, thumbnailR2Key } from '../domain/attachments.js';
@@ -190,8 +184,6 @@ import {
   listAttachmentsInWorkspace,
   listAdditionsInWorkspace,
   listConversationsInWorkspace,
-  listSeriesInWorkspace,
-  listRunningSeries,
   listDuplicatesInWorkspace,
   listDashboards,
   listLayoutsInWorkspace,
@@ -201,7 +193,6 @@ import {
   listItemsToSearch,
   listOpenItems,
   listPanelsInWorkspace,
-  listRecurringItems,
   listFinishedItems,
   listMostUsedPanels,
   listWorkspaces,
@@ -328,9 +319,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * The read model for one workspace, or `missing` when there is no such
    * workspace: its open Items and those finished in the last day, with their
    * rows, and how many finished ones it leaves out ("Open a Workspace without
-   * its finished Items", issue 1435). The series stay whole: a copy finished
-   * long ago still names its series when its form is opened from *All items*,
-   * and they number one per series, not one per finished Item.
+   * its finished Items", issue 1435).
    */
   snapshot(accountName: string, workspaceId: string): Answer<AccountSnapshot> {
     return this.#answer(accountName, (db) => {
@@ -373,7 +362,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
           displayName,
           follows: follows ?? null,
         })),
-        series: listSeriesInWorkspace(db, accountName, workspaceId),
         itemFormPresentation: getItemFormPresentation(db, accountName),
         followUpDays: getFollowUpDays(db, accountName),
         replyDays: getReplyDays(db, accountName),
@@ -471,7 +459,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
   /**
    * What one Panel is read from: its Workspace's rows without the ones a Panel
-   * never draws (associations, attachments, series, duplicates and the Item
+   * never draws (associations, attachments, duplicates and the Item
    * form's presentation), so a widget's refresh every half hour does not pay
    * for the whole snapshot. `missing` for a Panel that is deleted, one never
    * held, and one in a deleted Workspace, which are the same answer.
@@ -1021,21 +1009,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /**
-   * One Workspace's recurring items, soonest first ("Make, change and delete
-   * recurring items from the Recurring items modal", issue 1449): its own read
-   * rather than a slice of the Workspace's snapshot, since the modal that shows
-   * them is opened now and then and every read of the Workspace would carry them.
-   * A Workspace that is not there is `missing`, not an empty list that reads as
-   * "nothing recurs".
-   */
-  recurringItems(accountName: string, workspaceId: string): Answer<RecurringItem[]> {
-    return this.#answer(accountName, (db) => {
-      if (!getWorkspace(db, accountName, workspaceId)) throw new WorkspaceNotFoundError(workspaceId);
-      return listRecurringItems(db, accountName, workspaceId);
-    });
-  }
-
-  /**
    * The connection one Workspace holds to an account at a source, by the key
    * that source names it with - what an inbound push is matched against ("Save
    * a Teams message to Cockpit", issue 486). Null where this Workspace holds
@@ -1292,11 +1265,10 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
   /**
    * Applies one change to the account, idempotently - and keeps the account's
-   * alarm armed exactly while it holds a pulled connection to check or a
-   * series to bring back: a connection just made is due at once, a repeat set
-   * moves the alarm to its day, and the last of both going takes the alarm with
-   * it ("Check a pulled connector on its cadence through the generic host",
-   * issue 891; "Bring a repeating Item back on its day", issue 1407).
+   * alarm armed exactly while it holds a pulled connection to check: a
+   * connection just made is due at once, and the last one going takes the alarm
+   * with it ("Check a pulled connector on its cadence through the generic host",
+   * issue 891).
    */
   async applyChange<N extends CommandName>(
     accountName: string,
@@ -1413,18 +1385,15 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /**
-   * Arms the alarm where the account holds a pulled connection to check or a
-   * series to bring back and nothing has it armed - the nightly guard against
-   * a lost alarm, which would otherwise stop the checks and the occurrences
-   * without a word ("Check a pulled connector on its cadence through the
-   * generic host", issue 891; "Bring a repeating Item back on its day", issue 1407).
+   * Arms the alarm where the account holds a pulled connection to check and
+   * nothing has it armed - the nightly guard against a lost alarm, which would
+   * otherwise stop the checks without a word ("Check a pulled connector on its
+   * cadence through the generic host", issue 891).
    */
   async keepTheAlarmArmed(accountName: string): Promise<Answer<'armed' | 'already armed' | 'nothing to arm'>> {
     const wanted = this.#answer(
       accountName,
-      (db) =>
-        schedulePulledChecks(db, accountName, this.pulledConnectorIds(), new Date()) !== null ||
-        nextOccurrenceDueAt(db, accountName) !== null,
+      (db) => schedulePulledChecks(db, accountName, this.pulledConnectorIds(), new Date()) !== null,
     );
     if (wanted.status !== 'ok') return wanted;
     if (!wanted.value) return { status: 'ok', value: 'nothing to arm' };
@@ -1735,18 +1704,16 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   /**
    * The account's one alarm: it queues a check of each pulled connection that
    * is due ("Check a pulled connector on its cadence through the generic host",
-   * issue 891), which the Worker's queue consumer then runs, brings back each
-   * series whose day has come ("Bring a repeating Item back on its day", issue
-   * 1407), and is set for whichever of the two is due next. **It opens no
-   * credential**: the Worker running the
-   * check does (docs/architecture.md, "Connectors").
+   * issue 891), which the Worker's queue consumer then runs, and is set for the
+   * next one due. **It opens no credential**: the Worker running the check does
+   * (docs/architecture.md, "Connectors"). It looks at no schedule: the next
+   * Item of a repeating one is made when it is finished or dismissed.
    *
    * **A check is due by when the alarm was set for, not by when it fired**, so
-   * a run forced early does what the alarm was armed to do. **A series is due
-   * by now**, since an Item is written on the day it appears.
+   * a run forced early does what the alarm was armed to do.
    *
-   * **Always re-armed while a connection or a series remains, whatever the run
-   * did**, since an alarm nobody sets again stops silently.
+   * **Always re-armed while a connection remains, whatever the run did**, since
+   * an alarm nobody sets again stops silently.
    */
   async alarm(): Promise<void> {
     const accountName = this.ctx.storage.kv.get<string>(CHECKS_ACCOUNT);
@@ -1754,59 +1721,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     const setFor = this.ctx.storage.kv.get<number>(ALARM_SET_FOR);
     const dueBy = new Date(Math.max(Date.now(), setFor ?? 0));
     await this.#queueDuePulledChecks(accountName, dueBy);
-    const triedAt = Date.now();
-    await this.#bringBackDueOccurrences(accountName, triedAt);
-    await this.#arm(accountName, { occurrencesTriedAt: triedAt });
-  }
-
-  /**
-   * Brings back every series whose day has come, each as its own self-sent
-   * change under ids derived from the series and the day ("Bring a repeating
-   * Item back on its day, as a fresh copy", issue 1407): the Item made from its
-   * series, its filings and the Next on moved on are one transaction, so a run
-   * that stops leaves the series due and the next one writes it once. The
-   * store is brought up to date first, so no copy is made from a series an
-   * unapplied change has still to fill.
-   *
-   * **A day whose Item is already written is passed over**: that change is in
-   * the log, so it writes nothing again, and it is sent once more under an id
-   * of its own, which moves Next on on - logged and announced like any other
-   * change - instead of the alarm firing straight back at it. One series
-   * failing is logged and costs only itself.
-   */
-  async #bringBackDueOccurrences(accountName: string, at: number): Promise<void> {
-    const now = new Date(at);
-    let due: SeriesRow[] = [];
-    try {
-      this.#bringUpToDate(accountName);
-      due = listRunningSeries(this.#database(), accountName).filter((one) => occurrenceDueAt(one) <= now.getTime());
-    } catch (error) {
-      occurrenceNotBroughtBack(`the series of account ${accountName} were not looked at, and are next time`, error);
-      return;
-    }
-    for (const one of due) {
-      try {
-        const day = one.nextOn;
-        const occurrence = {
-          issuedAt: now.toISOString(),
-          workspaceId: ACCOUNT_WIDE,
-          seriesId: one.id,
-          day,
-          itemId: await derivedUuid(`occurrence-item:${one.id}:${day}`),
-        };
-        const bringBack = (commandId: string) =>
-          runCommand(
-            this.#database(),
-            accountName,
-            'bring_back_occurrence',
-            { commandId, ...occurrence },
-            { mirroring: this.mirroringConnectorIds() },
-          );
-        if (!bringBack(await derivedUuid(`occurrence:${one.id}:${day}`)).applied) bringBack(uuidv7());
-      } catch (error) {
-        occurrenceNotBroughtBack(`series ${one.id} was not brought back, and is tried again`, error);
-      }
-    }
+    await this.#arm(accountName);
   }
 
   /**
@@ -1845,30 +1760,18 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /**
-   * Sets the alarm for the earlier of the next pulled connection's check - a
-   * connection just made being due now - and the start of the next series'
-   * day, and clears it where there is neither. **A series due by
-   * `occurrencesTriedAt` and still due is one the alarm could not bring back**,
-   * and waits `OCCURRENCE_RETRY_MS` rather than firing the alarm straight back,
-   * while every other series - one whose day began after it was tried among
-   * them - keeps its own day. Where the store cannot be read just now, it is
-   * tried again at the cadence, so a passing failure costs one run rather than
-   * the check. The account's name is kept beside the alarm, since an alarm
-   * arrives naming nothing.
+   * Sets the alarm for the next pulled connection's check - a connection just
+   * made being due now - and clears it where there is none. Where the store
+   * cannot be read just now, it is tried again at the cadence, so a passing
+   * failure costs one run rather than the check. The account's name is kept
+   * beside the alarm, since an alarm arrives naming nothing.
    */
-  async #arm(accountName: string, { occurrencesTriedAt }: { occurrencesTriedAt?: number } = {}): Promise<void> {
+  async #arm(accountName: string): Promise<void> {
     let next: number | null;
     try {
       this.#bringUpToDate(accountName);
-      const now = Date.now();
-      const pulledDue = schedulePulledChecks(this.#database(), accountName, this.pulledConnectorIds(), new Date(now));
-      const pulled = pulledDue === null ? null : Date.parse(pulledDue);
-      const occurrence = nextOccurrenceDueAt(
-        this.#database(),
-        accountName,
-        occurrencesTriedAt === undefined ? undefined : { triedAt: occurrencesTriedAt, retryAt: now + OCCURRENCE_RETRY_MS },
-      );
-      next = pulled === null ? occurrence : occurrence === null ? pulled : Math.min(pulled, occurrence);
+      const pulledDue = schedulePulledChecks(this.#database(), accountName, this.pulledConnectorIds(), new Date());
+      next = pulledDue === null ? null : Date.parse(pulledDue);
     } catch {
       next = Date.now() + PULLED_CHECK_EVERY_MS;
     }
@@ -2195,8 +2098,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
     // The demo's own pictures, last: the rows that name them have committed.
     await this.#copyDemoPictures(files);
-    // A seeded series is brought back by the account's alarm, which a dropped
-    // store no longer has armed.
+    // The alarm set, or cleared, for what the rebuilt store holds, as a dropped
+    // store no longer has it armed.
     await this.#arm(GUEST_ACCOUNT_NAME);
     return { status: 'ok', value: null };
   }
@@ -2436,24 +2339,13 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 /**
  * The changes after which the alarm is armed, moved or cleared: connecting,
  * disconnecting and a Workspace going with its connections ("Check a pulled
- * connector on its cadence through the generic host", issue 891), and a
- * recurring item made, changed or deleted.
+ * connector on its cadence through the generic host", issue 891).
  */
 const CHANGES_THE_ALARM: ReadonlySet<CommandName> = new Set<CommandName>([
   'connect_source_account',
   'disconnect_source_account',
   'delete_workspace',
-  // A recurring item made, changed or deleted moves the day the alarm is set for ("Make, change and delete recurring items from the Recurring items modal", issue 1449).
-  'create_recurring_item',
-  'write_recurring_item',
-  'delete_recurring_item',
 ]);
-
-/**
- * How long a series whose day has come and could not be brought back waits
- * before it is tried again, rather than the alarm firing straight back at it.
- */
-const OCCURRENCE_RETRY_MS = 60 * 60_000;
 
 /**
  * The changes a person makes that open or close an Item - the ones a pulled
@@ -2467,7 +2359,7 @@ const PERSON_OPENS_OR_CLOSES: ReadonlySet<CommandName> = new Set<CommandName>([
 ]);
 
 /**
- * Where the account the alarm's checks and series are for is kept, in the
+ * Where the account the alarm's checks are for is kept, in the
  * object's key-value storage beside its alarm. Named for the first check,
  * Gmail's own, and kept so: every store armed before the pulled checks holds
  * its name here, and a store whose alarm was armed by that check is checked

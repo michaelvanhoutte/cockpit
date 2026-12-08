@@ -23,7 +23,6 @@ import {
 import { settledGuideSchema } from '../domain/guides.js';
 import { filingSchema, layoutSchema, panelSchema } from '../domain/panel.js';
 import { childRowSchema } from '../domain/item-children.js';
-import { seriesSchema } from '../domain/series.js';
 import type { Whiteboards } from '../domain/board.js';
 import type { StageList } from '../domain/stages.js';
 
@@ -121,13 +120,12 @@ export const workspaceSnapshotSchema = z.object({
    */
   checkable: z.array(z.object({ sourceAccountId: z.string(), name: z.string() })).optional(),
   /**
-   * The series the Items above name ("Repeat an Item on a schedule, so it
-   * comes back every Monday or every quarter", issue 1405) - stopped ones too,
-   * since an Item still names the series deleting its recurring item stopped. Defaulted for the
-   * reason `attachments` above is: a stored copy taken before this field
-   * existed is an app with nothing repeating.
+   * The old recurring items every snapshot carried until "Recurring items: ones
+   * made in the Recurring items window do not follow the new chip…" (issue
+   * 2236), which the server no longer sends: accepted and never read, so a
+   * Workspace this device saved before then is still drawn offline.
    */
-  series: z.array(seriesSchema).default([]),
+  series: z.array(z.unknown()).optional(),
   /**
    * How the account has the Item's form drawn - centered, or docked to the
    * side ("Let the item's form dock to the side of the screen instead of

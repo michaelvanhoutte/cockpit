@@ -286,7 +286,7 @@ export const itemSchema = z.object({
   dueDateSetAt: z.iso.datetime().nullable(),
   /** When the person first set or cleared `dueDate` - by a capture that carried one or by an edit - and null while Cockpit may still set it from what the note said ("Read a due date you say when you capture, on your own calendar", issue 1077). Unlike `dueDateSetAt`, never cleared, so a deliberate clear still counts as set. */
   dueDateChosenAt: z.iso.datetime().nullable(),
-  /** The series this Item is an occurrence of, and null for one that has never repeated ("Repeat an Item on a schedule", issue 1405). The rule is the series', in the Workspace snapshot's `series`; a stopped series is still named. */
+  /** The old recurring item this Item came from, and null for one that never did ("Repeat an Item on a schedule", issue 1405). Nothing reads it now: the schedule is the Item's own, and the next Item carries it on so an older release holds back while one is open ("Recurring items: ones made in the Recurring items window do not follow the new chip…", issue 2236). */
   seriesId: z.uuid().nullable().default(null),
   /**
    * How often this Item repeats, and null for one that does not ("Recurring items: there is no way to make an Item repeat

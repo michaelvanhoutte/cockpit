@@ -71,7 +71,6 @@ export interface ChangeQueue {
     answered?: (result: CommandResult) => void,
     scope?: string,
     request?: (signal: AbortSignal) => Promise<CommandResult>,
-    alsoDrawnOn?: readonly string[],
     /**
      * An earlier change this one is built on: sent only if that one was answered, and refused with its
      * reason if it was not ("Board view: a card only drags between its own board's columns: drag it as a row onto other Panels and Items, and take rows onto a column", issue 1930).
@@ -149,16 +148,6 @@ interface Entry {
    * that scope ends it. Absent, the change is a Workspace's or the list of them.
    */
   scope?: string | undefined;
-  /**
-   * The Workspaces whose own read also ends this change, beside the `scope`'s: a
-   * change a window draws over its list that its Workspace's snapshot is drawn
-   * over with too ("Point a copy at its master, and retire the Repeats chip", issue
-   * 1450). **Every one of those reads must land**, so neither shows the change
-   * undone while the other still waits. Absent, the `scope`'s read ends it alone.
-   */
-  alsoDrawnOn?: readonly string[] | undefined;
-  /** The reads of `scope` and `alsoDrawnOn` still to land, once the first has. */
-  stillToRead?: Set<string | null> | undefined;
   /** The change this one is built on, which has to be answered for this one to be sent. */
   behind?: Promise<unknown> | undefined;
   /** That `behind` has settled, which is what lets this one be sent. */
@@ -365,9 +354,9 @@ export function createChangeQueue(options: {
   }
 
   return {
-    enqueue(change, answered, scope, request, alsoDrawnOn, behind) {
+    enqueue(change, answered, scope, request, behind) {
       return new Promise<CommandResult>((resolve, reject) => {
-        const entry: Entry = { change, scope, alsoDrawnOn, request, behind, state: 'waiting', answeredAt: 0, stamp: undefined, answered, settle: { resolve, reject } };
+        const entry: Entry = { change, scope, request, behind, state: 'waiting', answeredAt: 0, stamp: undefined, answered, settle: { resolve, reject } };
         entries.push(entry);
         // Held out of the queue's turns until the one it is built on settles, so that one can be re-asked or resent behind it.
         behind?.then(
@@ -405,20 +394,13 @@ export function createChangeQueue(options: {
         (entry) =>
           entry.state === 'answered' &&
           (scopeOf(entry) === scope ||
-            (scope !== null && entry.alsoDrawnOn?.includes(scope) === true) ||
             // An account-wide change is in every Workspace's read, so a read of any of them covers it - and no
             // other read, such as a window's own list, does.
             (ofAWorkspace && scopeOf(entry) === ACCOUNT_WIDE)) &&
           (entry.answeredAt < startedAt || (entry.stamp !== undefined && upTo !== undefined && upTo >= entry.stamp)),
       );
-      const ended = covered.filter((entry) => {
-        if (!entry.alsoDrawnOn) return true;
-        entry.stillToRead ??= new Set([scopeOf(entry), ...entry.alsoDrawnOn]);
-        entry.stillToRead.delete(scope);
-        return entry.stillToRead.size === 0;
-      });
-      if (ended.length === 0) return;
-      ended.forEach(drop);
+      if (covered.length === 0) return;
+      covered.forEach(drop);
       changed();
     },
     captures(shown) {

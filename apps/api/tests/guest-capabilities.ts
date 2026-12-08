@@ -36,7 +36,7 @@ export const CAPABILITIES: readonly SeedWorkspace[] = [
                   },
                   { title: 'Ask Sam for the quote', waiting: { days: 3 } },
                   { title: 'Archive last year', finished: 2 },
-                  { title: 'Water the plants', repeats: { frequency: 'weekly', next: 2, dueAfter: 1 } },
+                  { title: 'Water the plants', due: 2, repeats: { frequency: 'weekly' } },
                   {
                     title: 'Write the brief',
                     description: 'For the whole team.',

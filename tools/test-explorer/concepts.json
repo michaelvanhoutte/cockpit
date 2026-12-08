@@ -371,7 +371,7 @@
     {
       "key": "Item editing",
       "label": "Item editing",
-      "browserWalks": 32,
+      "browserWalks": 31,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/web/src/components/ItemForm.tsx",
@@ -414,7 +414,7 @@
     {
       "key": "Workspace management",
       "label": "Workspace management",
-      "browserWalks": 9,
+      "browserWalks": 8,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/api/src/domain/workspaces.ts",
@@ -436,11 +436,6 @@
         "apps/web/src/tabDrag.ts",
         "apps/web/src/components/Menu.tsx",
         "apps/web/src/components/DeleteQuestion.tsx",
-        "apps/web/src/components/RecurringModal.tsx",
-        "apps/web/src/components/RecurringForm.tsx",
-        "apps/web/src/recurringModal.ts",
-        "apps/web/src/api/recurringItems.ts",
-        "apps/web/src/recurringItemsDrawnAhead.ts",
         "packages/shared/src/domain/recurring-item.ts"
       ]
     },

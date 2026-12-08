@@ -34,7 +34,6 @@ import {
   registeredConnectorListSchema,
   closedItemsSchema,
   finishedItemsSchema,
-  recurringItemListSchema,
   sourceAccountListSchema,
   DUE_IN_DAYS_MAX,
   DUE_IN_DAYS_MIN,
@@ -845,28 +844,6 @@ const sourceAccountsRoute = createRoute({
 });
 
 /**
- * The recurring items one Workspace holds, soonest first ("Make, change and
- * delete recurring items from the Recurring items modal", issue 1449) - read
- * when the modal opens, never part of the Workspace snapshot, which every
- * navigation reads.
- */
-const recurringItemsRoute = createRoute({
-  method: 'get',
-  path: '/v1/workspaces/{workspaceId}/recurring-items',
-  request: { params: z.object({ workspaceId: z.string() }) },
-  responses: {
-    200: {
-      description: "The Workspace's running recurring items, soonest first",
-      content: { 'application/json': { schema: recurringItemListSchema } },
-    },
-    404: {
-      description: 'Unknown workspace',
-      content: { 'application/json': { schema: errorSchema } },
-    },
-  },
-});
-
-/**
  * One connection's history, newest line first ("See when a pulled connection
  * was checked, and why it failed, from its row's History…", issue 1140) - read
  * when *History…* opens it, never part of the Workspace snapshot, which would
@@ -1648,11 +1625,6 @@ const routes = app
       },
       200,
     );
-  })
-  .openapi(recurringItemsRoute, async (c) => {
-    const { workspaceId } = c.req.valid('param');
-    const account = await openAccount(c.env, c.get('visitor').accountName);
-    return c.json({ recurringItems: await account.recurringItems(workspaceId) }, 200);
   })
   .openapi(connectionHistoryRoute, async (c) => {
     const { workspaceId, sourceAccountId } = c.req.valid('param');

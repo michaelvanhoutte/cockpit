@@ -35,7 +35,6 @@ export function FileOnLine({
   onAdd,
   onRemove,
   inTheItemForm = false,
-  labelled,
   offered = [],
 }: {
   /** The Workspace chosen, or null for *Any workspace*. */
@@ -49,8 +48,6 @@ export function FileOnLine({
   onRemove: (panelId: string) => void;
   /** Drawn as the Item form's *On panels* field, under its description, in place of Capture's line (issue 1106). */
   inTheItemForm?: boolean;
-  /** The label to draw in place of the default: the Recurring items form's *Files on* ("Make, change and delete recurring items from the Recurring items modal", issue 1449). */
-  labelled?: string;
   /**
    * The most-used Panels offered as buttons under the field, ranked
    * (`mostUsedPanels.ts`); none draws no row. A button puts its Panel on the
@@ -66,7 +63,7 @@ export function FileOnLine({
     if (!disabled) setArmed({ opened: true });
   };
   const placeholder = filed.length === 0 ? 'Inbox — or find a Panel…' : 'Add another Panel…';
-  const label = labelled ?? (inTheItemForm ? 'On panels' : 'File on');
+  const label = inTheItemForm ? 'On panels' : 'File on';
   // Two chosen Panels that follow different stage lists cannot both be had: said under the line, and held against Keep or Save by the form.
   const conflict = useFilingConflict(filed);
   return (
