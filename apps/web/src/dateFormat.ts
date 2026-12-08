@@ -40,6 +40,7 @@ const SHAPES = {
   time: { hour: '2-digit', minute: '2-digit' },
   timeToTheSecond: { hour: '2-digit', minute: '2-digit', second: '2-digit' },
   weekdayAndDay: { weekday: 'short', day: 'numeric', month: 'short' },
+  weekdayAndDayAndYear: { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' },
   dayAndMonth: { day: 'numeric', month: 'short' },
   dayAndMonthAndYear: { day: 'numeric', month: 'short', year: '2-digit' },
   weekdayAndDate: { weekday: 'long', day: 'numeric', month: 'long' },
@@ -109,6 +110,9 @@ export const momentWeekdayDayLabel = (instant: string | number | Date) => at('we
 
 /** A day with its weekday (*Mon 2 Nov*), as a repeating rule's read-back says its days. */
 export const weekdayDayLabel = (day: string) => onTheDay('weekdayAndDay', day) ?? day;
+
+/** A day with its weekday and year (*Thu 7 Jan 2027*), for a date far enough out that the year matters. */
+export const weekdayDayYearLabel = (day: string) => onTheDay('weekdayAndDayAndYear', day) ?? day;
 
 /**
  * A day as a phone's narrow strip shows it: day and month, with a two-digit

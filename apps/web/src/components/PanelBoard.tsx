@@ -47,6 +47,7 @@ import { scrollWhileDragging } from '../dragScroll';
 import { filtersUsingPanel, isGrouped, joinedBy } from '../filters';
 import { browserStore } from '../lastVisited';
 import { setLaterShown, useLaterShown } from '../laterItems';
+import { idsOf, nextIsDue, type ItemsSeen } from '../nextIsDue';
 import { clearDashboardFilter, useDashboardFilter } from '../dashboardFilter';
 import { DashboardFilterBar } from './DashboardFilterBar';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
@@ -482,6 +483,24 @@ export function PanelBoard({
       hideLater,
       children: childRows,
     });
+  /**
+   * The next Item of a repeating Item that a Panel on screen sets aside as later is said in the bar, with Show
+   * ("Recurring items: the next Item can be hidden as later the moment it is made, so it looks lost", issue 2235).
+   * Decided over this read of the Workspace and the one before it (`nextIsDue`), so it is said once per read.
+   */
+  const itemsSeen = useRef<ItemsSeen | null>(null);
+  useEffect(() => {
+    const said = nextIsDue({
+      seen: itemsSeen.current,
+      items,
+      panels,
+      today,
+      isShown: laterShownOn,
+      rowsOf,
+    });
+    itemsSeen.current = idsOf(items);
+    if (said) offerToUndo({ what: said.what, split: said.split, show: () => setLaterShown(said.panelId, true) });
+  });
   /** What a board's Done is worked out from, by the board itself, which is fetched only once one is drawn. */
   const boardContents = { items, filings, panelsInWorkspace, dashboards, filter: dashboardFilter, withAttachments, withRun, today };
   /**
