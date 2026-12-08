@@ -16,6 +16,7 @@
 //
 
 import { mergeFailedTests } from './failed-tests.mjs';
+import { TEST_RUNNERS, runnersOf } from './test-shards.mjs';
 import { isNonProduct } from './what-changed.mjs';
 
 /** `unit`, `integration` or `contract` from a test file's place under `tests/`, `other` for anywhere else. */
@@ -77,7 +78,7 @@ function packageEntry(pkg, report, changed) {
  * name to its report (absent for a package that wrote none), `changedFiles`
  * what the diff named - empty where it could not be read.
  */
-export function buildRecord({ event, baseCommit, changedFiles, plan, reports }) {
+export function buildRecord({ event, baseCommit, changedFiles, plan, reports, runner = null }) {
   const changed = changedFiles.filter((path) => !isNonProduct(path));
   return {
     event,
@@ -86,6 +87,81 @@ export function buildRecord({ event, baseCommit, changedFiles, plan, reports }) 
     packages: plan.packages.map((pkg) => packageEntry(pkg, reports[pkg.name] ?? null, changed)),
     // Every package's failed tests, capped together (failed-tests.mjs).
     ...mergeFailedTests(plan.packages.map((pkg) => reports[pkg.name])),
+    // A runner of the Test matrix (test-shards.mjs) says which it is and what was slow in it, for mergeTestRecords.
+    ...(runner === null ? {} : { runner, slowTests: slowTests(plan.packages.map((pkg) => pkg.name), reports) }),
+  };
+}
+
+const RANK = { 'not run': 0, passed: 1, failed: 2 };
+
+/**
+ * The runners' records as the one record the selection report, the cycle-time
+ * report and Test Explorer read: a test file ran if any runner ran it and failed
+ * if any failed, so the API across its parts is one package entry whose test
+ * files count once. The event, the base commit and the changed files are
+ * carried once, from the first runner's, and a runner whose own differs is named
+ * in `disagreements`, since every runner plans the same diff.
+ *
+ * A runner that left no record makes the packages it owns (`runnersOf`) say so,
+ * `report: 'none'` as a run with no report does, rather than say nothing ran:
+ * what the other runners reported cannot say how its share ended. `runners`
+ * names each one's own state: `missing`, `none` where one of its packages wrote
+ * no report, else `written`.
+ *
+ * `null` where no runner left a record, for a diff that ran none.
+ */
+export function mergeTestRecords(records, total = TEST_RUNNERS) {
+  const byIndex = new Map();
+  for (const record of records) if (Number.isInteger(record?.runner) && !byIndex.has(record.runner)) byIndex.set(record.runner, record);
+  if (byIndex.size === 0) return null;
+  const ordered = [...byIndex.entries()].sort(([a], [b]) => a - b);
+  const first = ordered[0][1];
+
+  const runners = Array.from({ length: total }, (_, at) => {
+    const record = byIndex.get(at + 1);
+    if (!record) return { index: at + 1, report: 'missing' };
+    return { index: at + 1, report: record.packages.some((pkg) => pkg.report === 'none') ? 'none' : 'written' };
+  });
+
+  const disagreements = [];
+  for (const [, record] of ordered.slice(1)) {
+    for (const field of ['event', 'baseCommit', 'changedFiles']) {
+      if (JSON.stringify(record[field]) !== JSON.stringify(first[field]) && !disagreements.includes(field)) disagreements.push(field);
+    }
+  }
+
+  const names = [...new Set(ordered.flatMap(([, record]) => record.packages.map((pkg) => pkg.name)))];
+  const packages = names.map((name) => {
+    const entries = ordered.flatMap(([index, record]) => record.packages.filter((pkg) => pkg.name === name).map((pkg) => ({ index, pkg })));
+    const [{ pkg: head }] = entries;
+    if (entries.some(({ pkg }) => pkg.mode !== head.mode || JSON.stringify(pkg.reason) !== JSON.stringify(head.reason)) && !disagreements.includes(`${name} mode`)) disagreements.push(`${name} mode`);
+    const complete = runnersOf(name).every((index) => entries.some((entry) => entry.index === index && entry.pkg.report === 'written'));
+    const merged = new Map();
+    if (complete) {
+      for (const { pkg } of entries) {
+        for (const file of pkg.files) {
+          const known = merged.get(file.path);
+          if (!known) merged.set(file.path, { ...file });
+          else {
+            if (RANK[file.status] > RANK[known.status]) known.status = file.status;
+            if (!known.selectedBy && file.selectedBy) known.selectedBy = file.selectedBy;
+          }
+        }
+      }
+    }
+    return { name: head.name, dir: head.dir, mode: head.mode, reason: head.reason, report: complete ? 'written' : 'none', files: [...merged.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) };
+  });
+
+  const slow = ordered.map(([, record]) => record.slowTests).filter(Boolean);
+  const { runner: _runner, slowTests: _slow, ...rest } = first;
+  return {
+    ...rest,
+    packages,
+    // The failed tests of every runner, whether or not the whole is complete: a runner that did write one names what failed in it.
+    ...mergeFailedTests(ordered.map(([, record]) => record)),
+    runners,
+    ...(disagreements.length > 0 ? { disagreements } : {}),
+    slowTests: { slow: slow.flatMap((part) => part.slow ?? []), unread: [...new Set(slow.flatMap((part) => part.unread ?? []))] },
   };
 }
 
@@ -104,6 +180,10 @@ function chainText(selectedBy) {
 export function renderSummary(record) {
   const lines = ['## Test selection', ''];
   lines.push(record.baseCommit ? `Base commit \`${record.baseCommit.slice(0, 7)}\` · event \`${record.event || 'unknown'}\`` : `No base commit · event \`${record.event || 'unknown'}\``, '');
+
+  const left = (record.runners ?? []).filter((runner) => runner.report !== 'written').map((runner) => `Runner ${runner.index} left no ${runner.report === 'missing' ? 'record' : 'report'}`);
+  if (left.length > 0) lines.push(`${left.join(', ')}, so what its packages ran and how they ended is not recorded.`, '');
+  if (record.disagreements?.length > 0) lines.push(`The runners disagree on ${record.disagreements.join(', ')}; the first runner's is shown.`, '');
 
   if (record.changedFiles.length > 0) {
     lines.push('**Changed files**', '');

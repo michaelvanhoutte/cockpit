@@ -670,7 +670,7 @@ describe('the mechanical checks', () => {
     assert.match(classifier, /product_changed:\s+description:.*\s+value: \$\{\{ steps\.classify\.outputs\.product_changed \}\}/, 'the classifier action publishes no answer');
     assert.match(classifier, /node scripts\/what-changed\.mjs/, 'the classifier action does not run the classifier on a push');
     assert.match(classifier, /node "\$base\/what-changed\.mjs"/, "the classifier action does not run the base commit's own copy");
-    for (const id of ['checks', 'test', 'e2e']) assert.ok(job(yaml, id).includes(useClassifier), `ci.yml's ${id} job does not run the classifier`);
+    for (const id of ['checks', 'test-runner', 'test', 'e2e']) assert.ok(job(yaml, id).includes(useClassifier), `ci.yml's ${id} job does not run the classifier`);
     const checks = job(yaml, 'checks');
     for (const step of ['Typecheck', 'Lint', 'Verify the lint config', 'Build']) {
       assert.ok(stepNamed(checks, step).includes(stepGate), `checks' ${step} step does not carry the gate: ${stepGate}`);
@@ -685,9 +685,9 @@ describe('the mechanical checks', () => {
     );
   });
 
-  it('skip every step of a shard or Test on a documentation-only diff, so no Chromium is installed', () => {
+  it('skip every step of a shard or Test runner on a documentation-only diff, so no Chromium is installed', () => {
     const yaml = workflow('ci.yml');
-    for (const id of ['test', 'e2e']) {
+    for (const id of ['test-runner', 'e2e']) {
       const steps = stepsAfterClassifier(job(yaml, id));
       assert.ok(steps.length >= 3, `${id} has too few steps after its classifier to be real`);
       for (const step of steps) {
@@ -732,10 +732,10 @@ describe('the mechanical checks', () => {
     assert.match(release, /\(0\|\[1-9\]\[0-9\]\*\)\\\.\(0\|\[1-9\]\[0-9\]\?\)\\\.\(0\|\[1-9\]\[0-9\]\?\)/, 'a leading zero or a three-digit part would make a wrong version code');
   });
 
-  it('start Test and the shards with the run, not when Checks ends', () => {
+  it('start the Test runners and the shards with the run, not when Checks ends', () => {
     const yaml = workflow('ci.yml');
-    for (const id of ['checks', 'test', 'e2e']) assert.deepEqual(needsOf(job(yaml, id)), [], `ci.yml's ${id} job waits for another`);
-    for (const id of ['test', 'e2e']) assert.doesNotMatch(job(yaml, id), /\$\{\{[^}]*needs\./, `ci.yml's ${id} job reads another job's output`);
+    for (const id of ['checks', 'test-runner', 'e2e']) assert.deepEqual(needsOf(job(yaml, id)), [], `ci.yml's ${id} job waits for another`);
+    for (const id of ['test-runner', 'e2e']) assert.doesNotMatch(job(yaml, id), /\$\{\{[^}]*needs\./, `ci.yml's ${id} job reads another job's output`);
   });
 
   it('decide from the base commit, so a branch cannot rule on its own diff', () => {

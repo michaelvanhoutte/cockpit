@@ -224,6 +224,18 @@ export function jobDurationMs(job) {
 }
 
 /**
+ * How long the Test check took: from the first runner's start to the last one's end where it ran as
+ * runners (`Test (1)` to `Test (4)`, under the fan-in named `Test`, whose own few seconds are no
+ * measure of the tests), else the one `Test` job's own. `null` where a runner never started and finished.
+ */
+export function testDurationMs(jobs) {
+  const runners = jobs.filter((job) => /^Test \(\d+\)$/.test(job.name));
+  if (runners.length === 0) return jobDurationMs(jobs.find((job) => job.name === TEST_JOB));
+  if (runners.some((job) => jobDurationMs(job) === null)) return null;
+  return Math.max(...runners.map((job) => Date.parse(job.completedAt))) - Math.min(...runners.map((job) => Date.parse(job.startedAt)));
+}
+
+/**
  * The newest non-expired artifact named `name` on `runId`, or `null` where the
  * run uploaded none — the ordinary shape of a documentation-only pull
  * request's run, whose Test job never started.
@@ -297,7 +309,7 @@ async function readRun({ repo, run, ...ctx }) {
   ]);
   const download = (artifact) => (artifact ? downloadRecord({ repo, artifactId: artifact.id, ...ctx }) : null);
   const [record, e2eRecord] = await Promise.all([download(artifacts[RECORD_ARTIFACT]), download(artifacts[E2E_RECORD_ARTIFACT])]);
-  return { id: run.id, testDurationMs: jobDurationMs(jobs.find((job) => job.name === TEST_JOB)), record, e2eRecord };
+  return { id: run.id, testDurationMs: testDurationMs(jobs), record, e2eRecord };
 }
 
 /**
