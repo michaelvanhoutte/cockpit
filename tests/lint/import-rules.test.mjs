@@ -380,6 +380,14 @@ describe('relaxing the rules themselves', () => {
     assert.match(relaxations(removed, rules, new Set(['@cockpit/connector-teams'])).join('\n'), /source teams was removed/);
   });
 
+  it('passes an area removed with its folder, and fails one whose folder is still in the tree', () => {
+    const removed = change((r) => {
+      r.areas.order = r.areas.order.filter((tier) => tier[0] !== 'jobs');
+    });
+    assert.deepEqual(relaxations(removed, rules, undefined, new Set(['http', 'accounts', 'db'])), []);
+    assert.match(relaxations(removed, rules, undefined, new Set(['jobs'])).join('\n'), /http no longer stays above jobs/);
+  });
+
   it('fails widening the root lists', () => {
     const failures = relaxations(change((r) => { r.areas.root.push('app.ts'); r.areas.sharedRoot.push('index.ts'); }), rules);
     assert.match(failures.join('\n'), /app\.ts was added to the composition root/);

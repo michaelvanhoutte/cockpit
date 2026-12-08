@@ -628,7 +628,6 @@ secret that leaks from one cannot sign anybody in to the other.
 | Binding | `PRODUCTION` | same, staging's block only: a service binding to production's Worker (`cockpit`), which staging's records go through, since Cloudflare refuses a same-account fetch of production's `workers.dev` address ("Send staging's usage records to production through a service binding, since its workers.dev address refuses them", issue 1618). Renaming production's Worker renames it here |
 | Variable | `USAGE_RECORDING_URL` | same, staging's block only: production's address, which names the route of each record (staging sends it through `PRODUCTION`). `pnpm dev` reads production's from `APP_ORIGIN` and hands it over, and `USAGE_RECORDING_URL` in the shell that starts it points a local Worker at another one |
 | Variable | `WEB_ANALYTICS_URL` | same, production's block only; empty until a person enables Cloudflare Web Analytics for the app and pastes its dashboard address, and an empty value shows no link in Usage |
-| Variable | `EMAIL_DOMAIN` | same, per environment, each its own domain; absent until the one-time setup in "Email to Cockpit" below is done, and absent means the environment receives no mail |
 | Secret | `GOOGLE_CLIENT_SECRET` | `wrangler secret put`, per environment |
 
 **`GUEST_SIGN_IN` is set on production and deliberately absent from staging**
@@ -797,24 +796,6 @@ wrangler secret put MS_BOT_APP_ID --env staging
 
 Saving a message needs no Graph scope and no consent prompt: what is saved
 arrives in the call itself.
-
-### Email to Cockpit
-
-**Not set up in either environment, and parked**: no environment has a domain that can take it, so mail reaches Cockpit through the Outlook connection instead ("Outlook capture: a mail you Cc or Bcc to your Cockpit alias arrives To do: make it wait for a reply, restart the wait on a chasing mail, and cut quoted history", issue 1760). The address of "Get an Email to Cockpit address, and receive mail at it" (issue 1466) stays built and hidden until `EMAIL_DOMAIN` is set. **Each environment needs a whole domain of its own** on the Cloudflare account, because Cloudflare allows neither alternative:
-
-- **A domain whose mail goes elsewhere** (Exchange, Google Workspace, a forward): turning on Email Routing fails with error 2008, "Non-Cloudflare MX records exist", since its MX records must be Cloudflare's.
-- **A subdomain of a shared domain**: a catch-all rule works only on the domain's own name, and a subdomain takes rules for exact addresses only, while every account's address is random.
-
-Done once per environment, by the owner, before the address is offered there:
-
-1. **Add the domain to the Cloudflare account** as a zone, its nameservers moved to Cloudflare, or use one already there that receives no other mail.
-2. **Turn on Email Routing for it** (*Compute* › *Email Service* › *Email Routing*, *Onboard Domain*). Cloudflare adds the MX, SPF and DKIM records.
-3. **Route its catch-all to the environment's Worker**: under *Routing rules*, *Catch-all address*, the action *Send to a Worker*, `cockpit` for production and `cockpit-staging` for staging. Every address on the domain then reaches the Worker's email event, which rejects any address no account holds.
-4. **Set `EMAIL_DOMAIN`** to the domain in that environment's `vars` in `apps/api/wrangler.jsonc` (the table above), production's in the top-level block and staging's in `env.staging`, in a pull request that deploys as any other. From then on Settings lists *Email to Cockpit*, with *Get an address*, there. Not a secret.
-
-**The authenticity spike**, on staging once steps 1 to 4 are done there, before capture from the address is built: get an address in Settings, then send it real mail from a Gmail and an Outlook account. Each arrives in the Worker's log as `mail to an Email to Cockpit address arrived and was dropped`, with the authentication results Email Routing handed over and the name of every header. Then `wrangler secret put EMAIL_EVENT_THROWS --env staging` with the value `true`, which makes the event throw after logging, send one more and record what reaches the sender (a bounce, a retry, nothing) and what Email Routing's own activity log says; then `wrangler secret delete EMAIL_EVENT_THROWS --env staging`. A secret rather than a variable, so a deploy in between does not drop it. Post both findings on the issue that builds that capture.
-
-**Locally**, `pnpm dev` sets `EMAIL_DOMAIN` to `mail.cockpit.localhost`, which nothing routes to. Hand the email event a mail with `POST /cdn-cgi/local/email?from=<sender>&to=<address>` on the API's port, the raw message as the body.
 
 ### A Google Cloud project for Gmail
 

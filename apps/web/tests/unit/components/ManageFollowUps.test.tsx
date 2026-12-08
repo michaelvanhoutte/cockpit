@@ -88,6 +88,16 @@ describe('Settings', () => {
       expect(held.read).not.toHaveBeenCalled();
     });
 
+    it('ends with a line that says Cc or Bcc counts through the Outlook alias, and names no Email to Cockpit', () => {
+      open(3);
+
+      const line = screen.getByText(/It counts for every Item you set to Waiting for reply/);
+      expect(line).toHaveTextContent(
+        'It counts for every Item you set to Waiting for reply, and for mail you Cc or Bcc to your Cockpit alias in Outlook. To wait a different time for one Item, change its due date on the Item.',
+      );
+      expect(screen.queryByText(/Email to Cockpit/)).toBeNull();
+    });
+
     it('shows a number chosen on another device once the tab holds it', async () => {
       const panel = open(3);
 

@@ -120,6 +120,7 @@ export const NO_LONGER_USED: Readonly<Record<string, string | Readonly<Record<st
   account_agent_settings: 'Created and never read: the built-in Agent it switched on and off no longer exists.',
   account_text_rules: 'Nothing reads or writes it since the two learning settings screens were removed.',
   pinned_text_examples: 'Nothing reads or writes it since the two learning settings screens were removed.',
+  account_email_address: 'Removed with Email to Cockpit (issue 2264); dropped by issue 2266.',
 };
 
 /**
@@ -2202,13 +2203,9 @@ export const accountGuides = sqliteTable(
 );
 
 /**
- * One row per account: its Email to Cockpit address's random part ("Get an
- * Email to Cockpit address, and receive mail at it", issue 1466). **The
- * authority**: the register's `email_addresses` only says which store to ask,
- * and a mail reaches this account only where this row names its address.
- * **The shape `accountFollowUps` above takes**: no row until the account gets
- * one, and the row goes when it is turned off. Made from lower-case letters
- * and digits, at least 16, the rule `emailLocalPartSchema` refuses outside.
+ * The account's Email to Cockpit address, which was removed (issue 2264). No
+ * code reads or writes this table any more; see `NO_LONGER_USED`. Issue 2266
+ * drops it.
  */
 export const accountEmailAddress = sqliteTable(
   'account_email_address',

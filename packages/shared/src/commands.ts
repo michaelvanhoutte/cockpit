@@ -41,7 +41,6 @@ import {
 } from './domain/claude-send.js';
 import { CLAUDE_START_LIMIT } from './domain/claude-start.js';
 import { dueInDaysSchema, ownAliasSchema } from './domain/source-account.js';
-import { emailLocalPartSchema } from './domain/email-address.js';
 import { itemFormPresentationSchema } from './domain/item-form-presentation.js';
 import { guideNameSchema, settledByAPersonSchema } from './domain/guides.js';
 import {
@@ -57,7 +56,7 @@ import {
 } from './domain/panel.js';
 import { hexColorSchema } from './domain/workspace-themes.js';
 
-/** What a change to the whole account names instead of a workspace: the Item form's presentation, the Follow-ups number, the Email to Cockpit address, the guides it has settled. */
+/** What a change to the whole account names instead of a workspace: the Item form's presentation, the Follow-ups number, the guides it has settled. */
 export const ACCOUNT_WIDE = 'account';
 
 /**
@@ -1298,18 +1297,6 @@ export const setReplyDaysSchema = commandEnvelopeSchema.extend({
 export type SetReplyDaysCommand = z.infer<typeof setReplyDaysSchema>;
 
 /**
- * set_email_address - the account's Email to Cockpit address ("Get an Email to
- * Cockpit address, and receive mail at it", issue 1466): *Get an address* and
- * *Make a new address…* name a new random part, made in the browser; *Turn
- * off* names none. The address it replaces stops working. Account-scoped:
- * `workspaceId` on the envelope is `ACCOUNT_WIDE`.
- */
-export const setEmailAddressSchema = commandEnvelopeSchema.extend({
-  localPart: emailLocalPartSchema.nullable(),
-});
-export type SetEmailAddressCommand = z.infer<typeof setEmailAddressSchema>;
-
-/**
  * settle_guide - the account has finished, skipped or seen a guide ("Getting
  * started: nothing remembers which tours an account has finished…", issue
  * 2190): one row, and the first settle of a guide stands, so the same guide
@@ -1687,7 +1674,6 @@ export const commandSchemas = {
   set_item_form_presentation: setItemFormPresentationSchema,
   set_follow_up_days: setFollowUpDaysSchema,
   set_reply_days: setReplyDaysSchema,
-  set_email_address: setEmailAddressSchema,
   settle_guide: settleGuideSchema,
   propose_item_texts: proposeItemTextsSchema,
   read_pasted_link: readPastedLinkSchema,
@@ -1816,12 +1802,6 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * 1332). Absent when nothing was logged: a replay of a change already applied.
  * Optional so an answer from a Worker older than this field reads as before.
  *
- * `addressLetGo` is present only for `set_email_address`, and only where it
- * applied and the account held another address before: that address's random
- * part, which the Worker then forgets from the register ("Get an Email to
- * Cockpit address, and receive mail at it", issue 1466). Read off the same
- * atomic call for the reason `settledRouting` is, and never sent to the browser.
- *
  * `textsWritten` is present only for `read_pasted_link` and `propose_story`, and only where it applied: whether the title and description changed too (the texts it
  * carried, else the ones a capture makes of the message read), which they do
  * not where a person made the texts their own first. Read off the same
@@ -1847,7 +1827,6 @@ export const commandResultSchema = z.object({
   splitTexts: z.array(z.object({ itemId: z.string(), description: z.string().nullable() })).optional(),
   notRewritten: z.string().optional(),
   recordedCorrection: z.boolean().optional(),
-  addressLetGo: z.string().optional(),
   textsWritten: z.boolean().optional(),
   panelsSkipped: z.array(z.string()).optional(),
   fieldsSet: z

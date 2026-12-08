@@ -1,4 +1,3 @@
-import email from './marks/email.svg?inline';
 import gmail from './marks/gmail.svg?inline';
 import neutral from './marks/neutral.svg?inline';
 import outlook from './marks/outlook.svg?inline';
@@ -15,12 +14,9 @@ import teams from './marks/teams.svg?inline';
  * (`theme-tokens.mjs` allows a literal colour nowhere but `styles.css`).
  *
  * **A connector with no mark of its own takes a neutral disc** and is still
- * named beside it. **Email to Cockpit takes an envelope**:
- * it is Cockpit's own address rather than a connector, so `email` names no
- * connector.
+ * named beside it.
  */
 const MARKS: Record<string, string> = {
-  email,
   gmail,
   outlook,
   teams,

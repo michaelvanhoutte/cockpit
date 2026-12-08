@@ -2,19 +2,17 @@ import { lazy, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useWorkspaces } from '../api/useWorkspaces';
 import type { ConnectOutcome, RefusedBecause } from '../connections';
-import { useEmailToCockpitHeld } from './ManageEmailToCockpit';
 import { SettingsModal } from './SettingsModal';
 
 // One chunk each, fetched when its section is first shown: only the modal is
 // fetched on opening, and a section still arriving never takes it down.
 const ManageConnections = lazy(() => import('./ManageConnections'));
-const ManageEmailToCockpit = lazy(() => import('./ManageEmailToCockpit'));
 const ManageConnectedApps = lazy(() => import('./ManageConnectedApps'));
 const ManageAppearance = lazy(() => import('./ManageAppearance'));
 const ManageFollowUps = lazy(() => import('./ManageFollowUps'));
 
 /** The sections of Settings. */
-export type SettingsKey = 'connections' | 'email' | 'mcp' | 'followups' | 'appearance';
+export type SettingsKey = 'connections' | 'mcp' | 'followups' | 'appearance';
 
 /** How a trip out to Microsoft or Google ended, and the workspace it was made from. */
 export interface ConnectOutcomeFor {
@@ -25,7 +23,7 @@ export interface ConnectOutcomeFor {
 }
 
 /**
- * Settings: the account's connections, its Email to Cockpit address and the connected apps, each the content of the window it used to have
+ * Settings: the account's connections and the connected apps, each the content of the window it used to have
  * ("Open Settings from the profile menu, with connections, agent settings and
  * MCP as its sections", issue 693). *Agent settings* went with the routines
  * ("Retire the agents' dock and routines, keeping what each agent knew", issue
@@ -56,7 +54,7 @@ export default function SettingsWindow({
   connection?: { workspaceId: string; sourceAccountId: string } | undefined;
   /** Told once that connection's history is drawn, which uses the request up. */
   onConnectionShown?: (() => void) | undefined;
-  /** On a phone, which holds Appearance, Connections and Email to Cockpit (a phone can be the only device someone has): the rest of Settings is for a desk. */
+  /** On a phone, which holds Appearance and Connections (a phone can be the only device someone has): the rest of Settings is for a desk. */
   onAPhone?: boolean | undefined;
   onClose: () => void;
   returnFocusTo?: HTMLElement | null | undefined;
@@ -67,28 +65,15 @@ export default function SettingsWindow({
     label: 'Connections',
     content: <ConnectionsOf startsIn={startsIn} outcome={outcome} guest={guest} connection={connection} onConnectionShown={onConnectionShown} onClose={onClose} />,
   };
-  // Email to Cockpit is listed only where the environment receives mail, which
-  // the open Workspace's held copy says (the first Workspace's where none is
-  // open, as for Follow-ups).
-  const { data: workspaces } = useWorkspaces();
-  const mailWorkspace = startsIn ?? workspaces?.workspaces[0]?.id;
-  const receivesMail = useEmailToCockpitHeld(mailWorkspace, true) !== null;
-  const email = {
-    key: 'email',
-    label: 'Email to Cockpit',
-    content: <ManageEmailToCockpit workspaceId={mailWorkspace} pageHoldsIt={startsIn !== undefined} guest={guest === true} />,
-  };
-  const withMail = receivesMail ? [email] : [];
   return (
     <SettingsModal
       title="Settings"
       initial={on}
       onClose={onClose}
       returnFocusTo={returnFocusTo}
-      sections={onAPhone ? [appearance, connections, ...withMail] : [
+      sections={onAPhone ? [appearance, connections] : [
         appearance,
         connections,
-        ...withMail,
         { key: 'mcp', label: 'MCP connections', content: <ManageConnectedApps open onClose={onClose} /> },
         { key: 'followups', label: 'Follow-ups', content: <FollowUpsOf startsIn={startsIn} /> },
       ]}

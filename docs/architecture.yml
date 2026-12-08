@@ -61,7 +61,6 @@ cockpit:
     - { caller: Android widget, at: mcp, how: 'OAuth, then REST /apps/v1' }
     - { caller: 'MCP clients (Claude.ai, Claude Code)', at: mcp, how: 'MCP over HTTP, OAuth' }
     - { caller: Microsoft Teams, at: http, how: a Bot Framework webhook }
-    - { caller: Mail senders, at: email, how: an email event }
     - { caller: Harness Monitor, at: http, how: GET /v1/usage-records }
     - { caller: 'Staging, CI', at: http, how: POST /v1/usage-records }
     - { caller: the queue, at: jobs, how: consumed by }
@@ -87,7 +86,6 @@ cockpit:
         http: { name: Application API, what: 'REST /v1, live updates', code: apps/api/src/http }
         auth: { name: 'Sign-in & gate', what: 'sessions, the gate', code: apps/api/src/auth }
         mcp: { name: 'OAuth, MCP, apps API', what: '/oauth, /mcp, /apps/v1', code: apps/api/src/mcp }
-        email: { name: Email in, what: the email handler, code: apps/api/src/email }
         jobs: { name: Jobs, what: 'queue consumer, cron', code: apps/api/src/jobs }
       calls:
         logic:
@@ -176,15 +174,15 @@ cockpit:
       source: System shape ("packages/shared is the contract")
       agreed: false
 
-    - rule: 'The API folders import in one direction only: http, mcp, jobs, engines, connectors, email, auth, accounts, db, then ai, embeddings and transcription, then gateway, then domain'
+    - rule: 'The API folders import in one direction only: http, mcp, jobs, engines, connectors, auth, accounts, db, then ai, embeddings and transcription, then gateway, then domain'
       check: import-order
       folder: apps/api/src
       root files: [worker.ts, index.ts, env.ts, share-target.ts]
       shared root files: [env.ts]
-      order: [[http], [mcp], [jobs], [engines], [connectors], [email], [auth], [accounts], [db], [ai, embeddings, transcription], [gateway], [domain]]
+      order: [[http], [mcp], [jobs], [engines], [connectors], [auth], [accounts], [db], [ai, embeddings, transcription], [gateway], [domain]]
       reason: Domain imports nothing from the other layers, which makes its tests a property of the design rather than a mocking exercise.
       source: Hono + Zod on Cloudflare Workers ("The dependency rule is one-directional")
-      question: This order lets engines and connectors import email and auth, which the layers above forbid (Business logic may not call the API layer). Which is right?
+      question: This order lets engines and connectors import auth, which the layers above forbid (Business logic may not call the API layer). Which is right?
       agreed: false
 
     - rule: A connector package imports the connector SDK and nothing else of ours, except that a mail connector (gmail, outlook) may also import `@cockpit/linkedin-mail`
@@ -259,11 +257,6 @@ cockpit:
       to: register
       files: [apps/api/src/mcp/grant.ts]
       question: 'Granting an app reads the users table of the Register directly. Is that sign-in''s reason (before an account is known), or should it go through Business logic?'
-
-    - from: email
-      to: register
-      files: [apps/api/src/email/register.ts]
-      question: 'Email in looks up which account an address belongs to in the Register directly. Is that sign-in''s reason (before an account is known), or should it go through Business logic?'
 
     - from: jobs
       to: queue

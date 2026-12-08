@@ -34,8 +34,6 @@ const held = vi.hoisted(() => ({
   }[],
   /** What the Workspace's snapshot calls each source (issue 927). */
   sourceNames: {} as Record<string, string> | undefined,
-  /** What the Workspace's snapshot says of the account's Email to Cockpit address (issue 1466): none where the environment receives no mail. */
-  emailToCockpit: null as { domain: string; localPart: string | null } | null,
   /** The commands a window sent through the Workspace's command path, and whether it refuses them (issue 2203). */
   commands: [] as { name: string; payload: { workspaceId: string; name: string } }[],
   commandFails: false,
@@ -64,10 +62,10 @@ vi.mock('../../../src/api/queries', () => ({
     held.commands.push(command);
     return held.commandFails ? Promise.reject(new Error('refused')) : Promise.resolve({ ok: true, applied: true });
   },
-  // The Workspace's snapshot, of which the window reads what each source is called and the account's Email to Cockpit address.
+  // The Workspace's snapshot, of which the window reads what each source is called.
   snapshotQuery: (workspaceId: string) => ({
     queryKey: ['snapshot', workspaceId],
-    queryFn: () => Promise.resolve({ sourceNames: held.sourceNames, emailToCockpit: held.emailToCockpit }),
+    queryFn: () => Promise.resolve({ sourceNames: held.sourceNames }),
   }),
 }));
 
@@ -199,7 +197,6 @@ beforeEach(() => {
   checkNowReaches = true;
   pressFinds = 'queued';
   held.sourceNames = { teams: 'Microsoft Teams', gmail: 'Gmail' };
-  held.emailToCockpit = null;
   vi.restoreAllMocks();
 });
 
@@ -1316,22 +1313,6 @@ describe('Connector management', () => {
         expect(within(row).getByText(card.displayName)).toBeInTheDocument();
         expect(within(row).getByText(card.cardText)).toBeInTheDocument();
       }
-    });
-  });
-});
-
-/** "Settings › Connections: opened to connect mail, it leads with Email to Cockpit…", issue 2231: the address has a section of its own, which SettingsWindow.test.tsx covers. */
-describe('Connector management', () => {
-  describe('Connections holds the Workspace’s connections and nothing of Email to Cockpit', () => {
-    it('opens on the Workspace panel, with no Your account panel, where the environment receives mail', async () => {
-      held.emailToCockpit = { domain: 'in.cockpit.example', localPart: null };
-      showWindow();
-
-      // Once the cards are drawn, the Workspace's copy has long been read.
-      await screen.findByRole('heading', { name: 'Add a connection' });
-      expect(screen.queryByRole('group', { name: 'Your account' })).toBeNull();
-      expect(screen.queryByText('Email to Cockpit')).toBeNull();
-      expect(screen.getAllByRole('group').map((panel) => panel.getAttribute('aria-label'))[0]).toBe('Workspace');
     });
   });
 });
