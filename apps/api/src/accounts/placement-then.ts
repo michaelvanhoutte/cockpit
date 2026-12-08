@@ -45,8 +45,9 @@ import type { AccountDb } from './client.js';
  * **Two things are read as they are now, because the log does not hold them**:
  * each Panel's kind, and the Panels a copy an old recurring item brought back
  * was filed on, read from the copy's own filings: the recurring item's Panels
- * went with its table ("Recurring items: the old recurring tables and the
- * Item's link to them are stored but no longer read…", issue 2237). A
+ * are no longer read, so its table can be dropped ("Recurring items: the old
+ * recurring tables and the Item's link to them are stored but no longer
+ * read…", issue 2237). A
  * Panel's stage list is replayed from `set_panel_stages`, since a list changed
  * since would otherwise skip a filing that was made.
  *
@@ -106,7 +107,7 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
       .map((row) => [row.item_id, row.first]),
   );
   // The Panels each copy the alarm of an older release brought back is filed on now, in the order it was filed there:
-  // what its recurring item filed it on is no longer stored. Only the copies' filings are read, not the account's.
+  // what its recurring item filed it on is no longer read. Only the copies' filings are read, not the account's.
   const copyPanels = new Map<string, string[]>();
   for (const row of db.all<{ item_id: string; panel_id: string }>(
     sql`SELECT item_id, panel_id FROM panel_items
