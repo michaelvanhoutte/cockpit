@@ -279,8 +279,8 @@ describe('Item editing', () => {
       const server = aServer();
       const queue = createChangeQueue({ send: server.send });
       const move = queue.enqueue(priority('high'));
-      const built = queue.enqueue(priority('low'), undefined, undefined, undefined, undefined, move);
-      const behind = queue.enqueue(done(true), undefined, undefined, undefined, undefined, move);
+      const built = queue.enqueue(priority('low'), undefined, undefined, undefined,move);
+      const behind = queue.enqueue(done(true), undefined, undefined, undefined,move);
       built.catch(() => {});
       behind.catch(() => {});
       move.catch(() => {});
@@ -300,7 +300,7 @@ describe('Item editing', () => {
       const queue = createChangeQueue({ send: server.send });
       let answerEarlier!: () => void;
       const earlier = new Promise<void>((resolve) => (answerEarlier = resolve));
-      const built = queue.enqueue(priority('low'), undefined, undefined, undefined, undefined, earlier);
+      const built = queue.enqueue(priority('low'), undefined, undefined, undefined,earlier);
       void queue.enqueue(done(true));
       await settle();
 
@@ -320,7 +320,7 @@ describe('Item editing', () => {
       // The move, refused with a question and sent again behind the change built on it: what it is built on is the whole of that.
       const move = queue.enqueue(priority('high'));
       const wholeMove = move.catch(() => queue.enqueue(priority('high', 'ws-again')));
-      const built = queue.enqueue(done(true), undefined, undefined, undefined, undefined, wholeMove);
+      const built = queue.enqueue(done(true), undefined, undefined, undefined,wholeMove);
       await settle();
 
       server.arrived[0]!.refuse(new Error('Take it off there too?'));
@@ -338,7 +338,7 @@ describe('Item editing', () => {
       const server = aServer();
       const queue = createChangeQueue({ send: server.send });
       const move = queue.enqueue(priority('high'));
-      void queue.enqueue(priority('low'), undefined, undefined, undefined, undefined, move);
+      void queue.enqueue(priority('low'), undefined, undefined, undefined,move);
       await settle();
 
       server.arrived[0]!.answer();
@@ -1327,64 +1327,6 @@ describe('MCP connections', () => {
 
       queue.readLanded(scope, queue.readStarted());
       expect(shown(queue)).toEqual(['grant-claude', 'grant-quiet']);
-    });
-  });
-});
-
-describe('Item editing', () => {
-  describe('a change a window draws over its own list and a Workspace shows until both have been read', () => {
-    const listScope = '["aWindowsList","ws-work"]';
-    const written: CommandArgs = {
-      name: 'set_title',
-      payload: { commandId: 'c-write', issuedAt: AT, workspaceId: 'ws-work', itemId: BART, title: 'Friday review' },
-    };
-    const titleShown = (queue: ReturnType<typeof createChangeQueue>) => queue.drawnOver(sent({ title: 'Weekly review' })).items[0]!.title;
-
-    async function answeredAlsoDrawnOn(workspaces: readonly string[]) {
-      const server = aServer();
-      const queue = createChangeQueue({ send: server.send });
-      queue.enqueue(written, undefined, listScope, undefined, workspaces).catch(() => {});
-      await settle();
-      server.arrived[0]!.answer();
-      await settle();
-      return queue;
-    }
-
-    it.each([
-      { situation: 'the list is read first', first: listScope, then: 'ws-work' },
-      { situation: 'the Workspace is read first', first: 'ws-work', then: listScope },
-    ])('draws the new title until both are read, when $situation', async ({ first, then }) => {
-      const queue = await answeredAlsoDrawnOn(['ws-work']);
-      expect(titleShown(queue)).toBe('Friday review');
-
-      queue.readLanded(first, queue.readStarted());
-      expect(titleShown(queue)).toBe('Friday review');
-
-      queue.readLanded(then, queue.readStarted());
-      expect(titleShown(queue)).toBe('Weekly review');
-    });
-
-    it('is ended by the list alone where it is drawn over nothing else', async () => {
-      const queue = await answeredAlsoDrawnOn([]);
-
-      queue.readLanded(listScope, queue.readStarted());
-
-      expect(titleShown(queue)).toBe('Weekly review');
-    });
-
-    it('keeps drawing it under a Workspace read that began before the answer', async () => {
-      const server = aServer();
-      const queue = createChangeQueue({ send: server.send });
-      queue.enqueue(written, undefined, listScope, undefined, ['ws-work']).catch(() => {});
-      await settle();
-      const early = queue.readStarted();
-      server.arrived[0]!.answer();
-      await settle();
-
-      queue.readLanded(listScope, queue.readStarted());
-      queue.readLanded('ws-work', early);
-
-      expect(titleShown(queue)).toBe('Friday review');
     });
   });
 });

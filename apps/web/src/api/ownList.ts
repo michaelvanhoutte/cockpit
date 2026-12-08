@@ -115,7 +115,6 @@ function join(
   change: CommandArgs | Requested,
   request?: (signal: AbortSignal) => Promise<CommandResult>,
   alsoRead: readonly QueryKey[] = [],
-  alsoDrawnOn: readonly string[] = [],
 ): Promise<CommandResult> {
   return changes.enqueue(
     change,
@@ -125,7 +124,6 @@ function join(
     },
     scopeOf(key),
     request,
-    alsoDrawnOn,
   );
 }
 
@@ -133,18 +131,16 @@ function join(
  * Sends a command that changes the list under `key`. It joins the tab's queue and
  * is drawn at once; it settles with the server's answer, or its refusal, which the
  * caller says. `alsoRead` are lists the change also moved, read with the list once the
- * queue has emptied. `alsoDrawnOn` are the Workspaces whose snapshot the change is drawn
- * over as well (`drawnAhead.ts`): it is drawn until their reads have landed too.
+ * queue has emptied.
  */
 export async function changeList(
   client: QueryClient,
   key: QueryKey,
   change: CommandArgs,
   alsoRead: readonly QueryKey[] = [],
-  alsoDrawnOn: readonly string[] = [],
 ): Promise<CommandResult> {
   refuseWhileOffline();
-  return join(client, key, change, undefined, alsoRead, alsoDrawnOn);
+  return join(client, key, change, undefined, alsoRead);
 }
 
 /**
