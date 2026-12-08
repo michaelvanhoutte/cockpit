@@ -1,9 +1,6 @@
 import type { ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { GUEST_USER_ID } from '@cockpit/shared';
-import { meQuery } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
-import { useOpenConnectionHistory } from '../settingsOpener';
+import { useConnect } from '../settingsOpener';
 
 /**
  * What an empty Inbox says, every time it is empty ("Getting started: a new account's empty Inbox and board say nothing
@@ -29,22 +26,14 @@ function openCapture(from: HTMLElement) {
   from.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }));
 }
 
-/** The way to Settings › Connections, absent for the guest, who connects nothing, and outside the shell. */
-function useConnect(): ((workspaceId: string) => void) | null {
-  const { data: me } = useQuery(meQuery);
-  const open = useOpenConnectionHistory();
-  return me?.user.id === GUEST_USER_ID ? null : open;
-}
-
 /**
  * Once the Inbox holds something, the way to connect mail or Teams stays as one quiet line at its foot, for as long as
- * this Workspace has nothing connected. A copy that does not say lists none either way, so it is not read as nothing connected.
+ * this Workspace has nothing connected, mail or chat. A copy that does not say is not read as nothing connected.
  */
 export function ConnectLine({ workspaceId }: { workspaceId: string }) {
   const { data } = useSnapshot(workspaceId);
   const connect = useConnect();
-  const nothingConnected = data?.checkable?.length === 0 && data.mailboxes?.length === 0;
-  if (!nothingConnected || !connect) return null;
+  if (data?.hasConnection !== false || !connect) return null;
   return (
     <div className="border-t border-shade/10 px-4 py-2.5 text-sm">
       <button type="button" onClick={() => connect(workspaceId)} className="font-medium text-accent-deep hover:underline">
@@ -58,7 +47,9 @@ const CAPTURE_BUTTON = 'mt-5 inline-flex items-center gap-2 rounded-md bg-accent
 
 export default function InboxEmpty({ workspaceId, filed }: { workspaceId: string; filed: boolean }) {
   const connect = useConnect();
-  const connectButton = connect && (
+  const { data } = useSnapshot(workspaceId);
+  // Offered only while the Workspace says it has no connection; a held copy that does not say draws none.
+  const connectButton = connect && data?.hasConnection === false && (
     <button type="button" onClick={() => connect(workspaceId)} className="mt-2.5 text-sm text-accent-deep hover:underline">
       Connect mail or Teams
     </button>

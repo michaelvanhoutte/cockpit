@@ -157,15 +157,6 @@ describe('Triage', () => {
       expect(await read({ [KNOWS_REWRITE_ROWS_HEADER]: '1' })).toBe('rewrite');
     });
 
-    it('leaves a rewrite out of the Workspace-wide history, so it does not crowd out what the Inbox’s notes were proposed', async () => {
-      const itemId = await anItem();
-      await ask(itemId);
-
-      const entries = ((await (await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/rewrite-history`, { headers: { [KNOWS_REWRITE_ROWS_HEADER]: '1' } })).json()) as { entries: { itemId: string; looksAt: string | null }[] }).entries;
-
-      expect(entries.filter((row) => row.itemId === itemId && row.looksAt === 'rewrite')).toEqual([]);
-    });
-
     it('writes nothing when the description is edited while Claude is reading it', async () => {
       const itemId = await anItem();
       await ask(itemId);

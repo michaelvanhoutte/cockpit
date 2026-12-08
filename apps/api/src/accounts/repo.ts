@@ -2278,57 +2278,9 @@ function asRewriteHistoryEntry(row: {
 }
 
 /**
- * Every rewrite attempt for one Workspace's items, most recent first, capped
- * at `REWRITE_HISTORY_LIMIT` - the table opened from the Inbox's own menu
- * (issue 444). The same Workspace privacy boundary the Inbox itself already
- * enforces: an item still undecided between Workspaces is included, the same
- * way `recentlyCapturedUnfiled` above includes it.
- *
- * **Matched on the item's current `items.workspace_id`, not the attempt's own
- * frozen one.** An item moved to another Workspace since an attempt was
- * queued is visible where it lives now and nowhere else - the same rule
- * `unfiledItemsInWorkspace` and `recentlyCapturedUnfiled` above already read
- * off `items`, not off whichever row is being joined to it.
- *
- * **A dismissed or completed item's rows are left out**, the same rule
- * `recentlyCapturedUnfiled` above states for the same reason: an item gone
- * from the Inbox has nothing here to identify it by beyond its own id, and
- * without this a dead item's rows can crowd a live one out of the capped
- * result below (found in review).
- */
-export function rewriteHistoryForWorkspace(
-  db: AccountDb,
-  tenantId: string,
-  workspaceId: string,
-): RewriteHistoryEntryRow[] {
-  return db
-    .select(rewriteHistoryColumns)
-    .from(rewriteHistory)
-    .innerJoin(items, eq(rewriteHistory.itemId, items.id))
-    .leftJoin(panelBefore, eq(rewriteHistory.panelBeforeId, panelBefore.id))
-    .leftJoin(panelAfter, eq(rewriteHistory.proposedPanelId, panelAfter.id))
-    .leftJoin(dashboardBefore, eq(panelBefore.dashboardId, dashboardBefore.id))
-    .leftJoin(dashboardAfter, eq(panelAfter.dashboardId, dashboardAfter.id))
-    .where(
-      and(
-        eq(rewriteHistory.tenantId, tenantId),
-        or(eq(items.workspaceId, workspaceId), eq(items.workspaceDecided, false)),
-        isNull(items.deletedAt),
-        isNull(items.completedAt),
-        // A rewrite asked for on an Item's form is that Item's own to read, and would crowd out what the Inbox's notes were proposed (issue 2160).
-        or(isNull(rewriteHistory.looksAt), ne(rewriteHistory.looksAt, 'rewrite')),
-      ),
-    )
-    .orderBy(desc(rewriteHistory.attemptedAt))
-    .limit(REWRITE_HISTORY_LIMIT)
-    .all()
-    .map(asRewriteHistoryEntry);
-}
-
-/**
  * Every rewrite attempt for one item, most recent first, capped at
- * `REWRITE_HISTORY_LIMIT` for the same reason the workspace-wide read above
- * is - the table opened from that item's own menu (issue 444).
+ * `REWRITE_HISTORY_LIMIT`, so the answer stays the same size whatever the item
+ * holds - what the Suggestions tab of its form reads (issues 444, 690).
  */
 export function rewriteHistoryForItem(db: AccountDb, tenantId: string, itemId: string): RewriteHistoryEntryRow[] {
   return db

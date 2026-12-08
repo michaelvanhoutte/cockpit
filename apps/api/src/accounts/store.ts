@@ -205,7 +205,6 @@ import {
   rememberMeaning,
   replaceDuplicatesOf,
   rewriteHistoryForItem,
-  rewriteHistoryForWorkspace,
   sealedCredentialOf,
   sourceAccountsIn,
   connectionsOfConnector,
@@ -974,14 +973,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       recordRewriteOutcome(db, accountName, attemptId, outcome);
       return null;
     });
-  }
-
-  /**
-   * Every rewrite attempt for one Workspace's items, most recent first - the
-   * table opened from the Inbox's own menu (issue 444).
-   */
-  rewriteHistoryForWorkspace(accountName: string, workspaceId: string): Answer<RewriteHistoryEntryRow[]> {
-    return this.#answer(accountName, (db) => rewriteHistoryForWorkspace(db, accountName, workspaceId));
   }
 
   /** Every rewrite attempt for one item, most recent first - the table opened from that item's own menu (issue 444). */

@@ -120,6 +120,11 @@ export const workspaceSnapshotSchema = z.object({
    */
   checkable: z.array(z.object({ sourceAccountId: z.string(), name: z.string() })).optional(),
   /**
+   * Whether the Workspace has any connection at all, Teams included ("Inbox: the ⋮ holds Connections…, and Connect mail or Teams is offered only while nothing is connected", issue 2262): the empty Inbox's *Connect mail or Teams* is drawn only where this is false. Optional, as
+   * `mailboxes` is: a copy saved by a release that did not send it does not say, and draws no link.
+   */
+  hasConnection: z.boolean().optional(),
+  /**
    * The old recurring items every snapshot carried until "Recurring items: ones
    * made in the Recurring items window do not follow the new chip…" (issue
    * 2236), which the server no longer sends: accepted and never read, so a

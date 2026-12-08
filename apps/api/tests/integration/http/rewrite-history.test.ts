@@ -5,7 +5,6 @@ import {
   ACCOUNT_NAME,
   TASK_TYPE_ID,
   WORKSPACE_ID,
-  alsoWorkspaces,
   asUser,
   inStoreAsItIs,
   seedRegister,
@@ -225,13 +224,6 @@ function batchOf(job: EnrichmentJob) {
   };
   const batch = { queue: 'cockpit-enrichment', messages: [message], ackAll: () => {}, retryAll: () => {} };
   return batch as unknown as Parameters<typeof handleQueue>[0];
-}
-
-async function workspaceHistory(workspaceId: string = WORKSPACE_ID): Promise<{ id: string; itemId: string }[]> {
-  const response = await asUser(`http://cockpit.test/v1/workspaces/${workspaceId}/rewrite-history`);
-  expect(response.status).toBe(200);
-  const body = (await response.json()) as { entries: { id: string; itemId: string }[] };
-  return body.entries.map((entry) => ({ id: entry.id, itemId: entry.itemId }));
 }
 
 async function itemHistory(itemId: string): Promise<{ id: string; status: string }[]> {
@@ -709,97 +701,7 @@ describe('Suggestions', () => {
     });
   });
 
-  describe('history is visible exactly where the item it is about is visible', () => {
-    it('includes an item captured but not yet given a workspace', async () => {
-      env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
-      const itemId = await captureANote({ workspaceDecided: false });
-      await vi.waitFor(async () => expect(await statusOf(itemId)).toBeDefined(), {
-        timeout: 15_000,
-        interval: 20,
-      });
-
-      const entries = await workspaceHistory(WORKSPACE_ID);
-      expect(entries.some((entry) => entry.itemId === itemId)).toBe(true);
-    });
-
-    it('never shows an item belonging to a different workspace', async () => {
-      await alsoWorkspaces();
-      env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
-      const itemId = await captureANote({ workspaceId: 'ws-personal' });
-      await vi.waitFor(async () => expect(await statusOf(itemId)).toBeDefined(), {
-        timeout: 15_000,
-        interval: 20,
-      });
-
-      const entries = await workspaceHistory(WORKSPACE_ID);
-      expect(entries.some((entry) => entry.itemId === itemId)).toBe(false);
-    });
-
-    it('follows an item still undecided when it is filed into a workspace, and leaves the others', async () => {
-      await alsoWorkspaces();
-      env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
-      // Undecided, so it shows in every workspace's Inbox until filed
-      // ("Capture something before you know which workspace it belongs to",
-      // issue 165) - the one way an item's workspace genuinely changes after
-      // its attempt was already recorded against a frozen workspace id.
-      const itemId = await captureANote({ workspaceId: 'ws-personal', workspaceDecided: false });
-      await vi.waitFor(async () => expect(await statusOf(itemId)).toBeDefined(), {
-        timeout: 15_000,
-        interval: 20,
-      });
-      expect((await workspaceHistory(WORKSPACE_ID)).some((entry) => entry.itemId === itemId)).toBe(true);
-      expect((await workspaceHistory('ws-personal')).some((entry) => entry.itemId === itemId)).toBe(true);
-
-      const panelId = await aPanel(WORKSPACE_ID, `${WORKSPACE_ID}-dashboard-1`);
-      const moved = await postChange('move_item_to_panel', {
-        commandId: nextId(),
-        issuedAt: '2026-09-16T10:00:02.000Z',
-        workspaceId: WORKSPACE_ID,
-        itemId,
-        panelId,
-        order: [itemId],
-      });
-      expect(moved.status).toBe(200);
-
-      expect((await workspaceHistory('ws-personal')).some((entry) => entry.itemId === itemId)).toBe(false);
-      expect((await workspaceHistory(WORKSPACE_ID)).some((entry) => entry.itemId === itemId)).toBe(true);
-    });
-
-    /**
-     * A dismissed item is gone from the Inbox it was captured into, and its
-     * rewrite-history rows follow it out of the account-wide table - the
-     * same rule `recentlyCapturedUnfiled` already states for the same
-     * reason (found in review): identified only by id, a dead item's rows
-     * have nothing here to open, and would otherwise crowd a live item's
-     * out of the capped result.
-     */
-    it('leaves out an item once it has been dismissed', async () => {
-      env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
-      const itemId = await captureANote();
-      await vi.waitFor(async () => expect(await statusOf(itemId)).toBeDefined(), {
-        timeout: 15_000,
-        interval: 20,
-      });
-      expect((await workspaceHistory(WORKSPACE_ID)).some((entry) => entry.itemId === itemId)).toBe(true);
-
-      const dismissed = await postChange('set_dismissed', {
-        commandId: nextId(),
-        issuedAt: '2026-09-16T10:00:02.000Z',
-        workspaceId: WORKSPACE_ID,
-        itemId,
-        dismissed: true,
-      });
-      expect(dismissed.status).toBe(200);
-
-      expect((await workspaceHistory(WORKSPACE_ID)).some((entry) => entry.itemId === itemId)).toBe(false);
-    });
-  });
-
   describe('an empty account or an empty item is empty, not an error', () => {
-    it('answers an empty list for a workspace nothing has ever been proposed in', async () => {
-      expect(await workspaceHistory(WORKSPACE_ID)).toEqual([]);
-    });
-
     it('answers an empty list for an item nothing has ever been proposed for', async () => {
       const itemId = await anItemWithNoAttemptYet();
       expect(await itemHistory(itemId)).toEqual([]);

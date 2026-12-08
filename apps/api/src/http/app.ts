@@ -804,23 +804,6 @@ const closedItemsRoute = createRoute({
 });
 
 /**
- * Every rewrite attempt for one workspace's items, most recent first - the
- * table opened from the Inbox's own menu ("See the history of what Cockpit
- * proposed for the Inbox's items", issue 444).
- */
-const rewriteHistoryForWorkspaceRoute = createRoute({
-  method: 'get',
-  path: '/v1/workspaces/{workspaceId}/rewrite-history',
-  request: { params: z.object({ workspaceId: z.string() }) },
-  responses: {
-    200: {
-      description: "One workspace's rewrite history, most recent first",
-      content: { 'application/json': { schema: rewriteHistoryResponseSchema } },
-    },
-  },
-});
-
-/**
  * The source accounts one Workspace has connected ("Connect a Microsoft Teams
  * source account", issue 485) - its own route rather than a slice of the
  * Workspace snapshot: the
@@ -1570,6 +1553,8 @@ const routes = app
         mailboxes: mailboxesOf(c.env, connections, claudeMayDraft(c.env, c.get('visitor').accountName)),
         // The ones the Inbox's ↻ checks, which only the registry can say are pulled; the guest's demo connections are never checked ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835).
         checkable: c.get('visitor').accountName === GUEST_ACCOUNT_NAME ? [] : checkableOf(c.env, connections),
+        // Whether any connection exists, Teams included, which neither list above says ("Inbox: the ⋮ holds Connections…, and Connect mail or Teams is offered only while nothing is connected", issue 2262).
+        hasConnection: connections.length > 0,
         sourceNames: sourceNames(c.env),
         messageLinks: messageLinks(c.env),
         phoneLinks: phoneLinks(c.env),
@@ -1770,11 +1755,6 @@ const routes = app
     const { attachmentIds } = c.req.valid('json');
     const accountName = c.get('visitor').accountName;
     return c.json({ links: await attachmentLinksFor(c.env, await openAccount(c.env, accountName), accountName, attachmentIds) }, 200);
-  })
-  .openapi(rewriteHistoryForWorkspaceRoute, async (c) => {
-    const { workspaceId } = c.req.valid('param');
-    const account = await openAccount(c.env, c.get('visitor').accountName);
-    return c.json({ entries: forTheTab(c.req.header(KNOWS_REWRITE_ROWS_HEADER), await account.rewriteHistoryForWorkspace(workspaceId)) }, 200);
   })
   .openapi(rewriteHistoryForItemRoute, async (c) => {
     const { itemId } = c.req.valid('param');

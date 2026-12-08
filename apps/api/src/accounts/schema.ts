@@ -2624,8 +2624,7 @@ export const rewriteHistory = sqliteTable(
     panelsFiledOn: text('panels_filed_on'),
   },
   (t) => [
-    // Read per workspace, most recent first - the account-wide table opened
-    // from the Inbox's own menu.
+    // Per workspace, most recent first. No read uses it; it stays until a contract step drops it.
     index('rewrite_history_tenant_workspace_attempted').on(t.tenantId, t.workspaceId, t.attemptedAt),
     // Read per item, most recent first - the table opened from an item's own
     // menu.

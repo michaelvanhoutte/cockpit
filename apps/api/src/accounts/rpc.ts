@@ -281,14 +281,6 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
     outcome: RewriteOutcome,
   ): Awaitable<Answer<null>>;
   /**
-   * Every rewrite attempt for one Workspace's items, most recent first - the
-   * table opened from the Inbox's own menu (issue 444).
-   */
-  rewriteHistoryForWorkspace(
-    accountName: string,
-    workspaceId: string,
-  ): Awaitable<Answer<RewriteHistoryEntryRow[]>>;
-  /**
    * Every rewrite attempt for one item, most recent first - the table opened
    * from that item's own menu (issue 444).
    */
