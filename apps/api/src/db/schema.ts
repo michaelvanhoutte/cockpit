@@ -260,8 +260,9 @@ export const connectorDirectory = sqliteTable(
 
 /**
  * Which account an Email to Cockpit address belonged to, which was removed
- * (issue 2264). No code reads or writes this table any more, and issue 2266
- * drops it.
+ * (issue 2264). Nothing reads or writes it any more except account deletion,
+ * which deletes the account's row because of the foreign key to `tenants`
+ * (`removeFromRegister`). Issue 2266 drops it and that statement together.
  */
 export const emailAddresses = sqliteTable(
   'email_addresses',
