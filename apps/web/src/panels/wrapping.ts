@@ -47,13 +47,20 @@ export function lastPanelSpan(panels: number, perLine: number): number {
  * dividers gave it, but is never asked to be thinner than `LEAST_PANEL_WIDTH`,
  * and a gap track (a divider, where there is one to take hold of) between each.
  *
+ * **The row fills its width whichever Panels are held at the least width**: a
+ * grid gives the tracks not held at their floor only their flex factors, so
+ * the shares are scaled until the smallest positive one is 1fr, and any
+ * subset of tracks still free then sums to at least 1. A share of zero stays
+ * 0fr, held at the least width.
+ *
  * **A row of one Panel has no floor to keep**, so a row narrower than a Panel
  * is one track that fits rather than one that overflows: a row of several only
  * stays unwrapped where every Panel fits at its least.
  */
 export function tracksOf(shares: readonly number[], gap: number): string {
   const least = shares.length > 1 ? `${LEAST_PANEL_WIDTH}px` : '0';
-  return shares.map((share) => `minmax(${least}, ${share}fr)`).join(` ${gap}px `);
+  const scale = 1 / Math.min(...shares.filter((share) => share > 0), 1);
+  return shares.map((share) => `minmax(${least}, ${share * scale}fr)`).join(` ${gap}px `);
 }
 
 /** The tracks of a row that wraps: `perLine` equal columns. */

@@ -73,4 +73,70 @@ describe('Panels', () => {
       expect(tracksOf(shares, GAP)).toBe(tracks);
     });
   });
+
+  describe('a row that does not wrap fills its width, whichever Panels are held at the least width', () => {
+    /**
+     * What the grid draws for `tracks` in a row `width` wide: Panels whose
+     * share of the free room falls under 240 px are held at 240 px, and the
+     * rest share what is left by their flex factors (CSS Grid's "find the size
+     * of an fr", where factors adding to less than 1 count as 1).
+     */
+    function widthsDrawn(tracks: string, width: number): number[] {
+      const factors = [...tracks.matchAll(/minmax\((?:\d+px|0), ([\d.]+)fr\)/g)].map((match) => Number(match[1]));
+      const least = tracks.includes('240px') ? LEAST_PANEL_WIDTH : 0;
+      let held = new Set<number>();
+      for (;;) {
+        const room = width - GAP * (factors.length - 1) - least * held.size;
+        const free = factors.reduce((sum, factor, at) => (held.has(at) ? sum : sum + factor), 0);
+        const perFactor = room / Math.max(1, free);
+        const more = factors.map((factor, at) => at).filter((at) => !held.has(at) && factors[at]! * perFactor < least);
+        if (more.length === 0) {
+          return factors.map((factor, at) => (held.has(at) ? least : factor * perFactor));
+        }
+        held = new Set([...held, ...more]);
+      }
+    }
+
+    const ROW = 1352;
+    const drawn = (shares: number[]) => widthsDrawn(tracksOf(shares, GAP), ROW);
+    const total = (widths: number[]) => widths.reduce((sum, width) => sum + width, 0) + GAP * (widths.length - 1);
+
+    it('gives the rest of the row to the other two, in their dragged proportion, when the middle Panel is at the least width', () => {
+      const widths = drawn([0.5, 1 / 12, 5 / 12]);
+
+      expect(widths[1]).toBe(LEAST_PANEL_WIDTH);
+      expect(total(widths)).toBeCloseTo(ROW, 6);
+      expect(widths[0]! / widths[2]!).toBeCloseTo(0.5 / (5 / 12), 6);
+    });
+
+    it('gives the rest of the row to the third Panel when two of three are at the least width', () => {
+      const widths = drawn([1 / 12, 1 / 12, 10 / 12]);
+
+      expect(widths[0]).toBe(LEAST_PANEL_WIDTH);
+      expect(widths[1]).toBe(LEAST_PANEL_WIDTH);
+      expect(total(widths)).toBeCloseTo(ROW, 6);
+    });
+
+    it('keeps each Panel exactly its dragged share when none is at the least width', () => {
+      const shares = [0.5, 0.25, 0.25];
+      const widths = drawn(shares);
+
+      expect(total(widths)).toBeCloseTo(ROW, 6);
+      widths.forEach((width, at) => expect(width / (ROW - 2 * GAP)).toBeCloseTo(shares[at]!, 6));
+    });
+
+    it('fills the row with a row of one Panel', () => {
+      expect(tracksOf([1], GAP)).toBe('minmax(0, 1fr)');
+      expect(total(drawn([1]))).toBeCloseTo(ROW, 6);
+    });
+
+    it('holds a Panel whose share is zero at the least width, and never divides by zero', () => {
+      expect(tracksOf([0, 1], GAP)).toBe('minmax(240px, 0fr) 4px minmax(240px, 1fr)');
+      expect(tracksOf([0, 0], GAP)).toBe('minmax(240px, 0fr) 4px minmax(240px, 0fr)');
+
+      const widths = drawn([0, 0.5, 0.5]);
+      expect(widths[0]).toBe(LEAST_PANEL_WIDTH);
+      expect(total(widths)).toBeCloseTo(ROW, 6);
+    });
+  });
 });
