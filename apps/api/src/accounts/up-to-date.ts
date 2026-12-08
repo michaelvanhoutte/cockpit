@@ -59,8 +59,18 @@ export interface TableRebuild {
   readonly drops?: readonly string[];
 }
 
-/** One step of a change: a statement, or a table rebuilt. */
-export type Step = Statement | { readonly rebuild: TableRebuild };
+/**
+ * A column dropped where the table still has it, and nothing done where it is
+ * already gone, which plain SQL cannot say: SQLite has no `DROP COLUMN IF
+ * EXISTS`. `runStep` (rebuild.ts) runs it.
+ */
+export interface ColumnDrop {
+  readonly table: string;
+  readonly column: string;
+}
+
+/** One step of a change: a statement, a table rebuilt, or a column dropped if it is there. */
+export type Step = Statement | { readonly rebuild: TableRebuild } | { readonly dropColumn: ColumnDrop };
 
 /** One change to an account's store: a name it is recorded under, and its steps in order. */
 export interface Change {

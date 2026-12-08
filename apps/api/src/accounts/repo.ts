@@ -809,7 +809,6 @@ const itemColumns = {
   dueDate: items.dueDate,
   dueDateSetAt: items.dueDateSetAt,
   dueDateChosenAt: items.dueDateChosenAt,
-  seriesId: items.seriesId,
   repeatFrequency: items.repeatFrequency,
   repeatAnchorOn: items.repeatAnchorOn,
   repeatTimeZone: items.repeatTimeZone,

@@ -505,9 +505,11 @@ describe('Triage', () => {
       const cleaned = await made('cleaned', 'p');
       await cleanedUpOnto(cleaned, delta, 'Delta', '09:58:00');
 
-      // A repeating Item's copy the alarm of an older release brought back, filed on the Panel its series names:
-      // written as that release left its rows and its log line, since nothing brings one back now ("Recurring
-      // items: ones made in the Recurring items window do not follow the new chip…", issue 2236).
+      // A repeating Item's copy the alarm of an older release brought back, filed on the Panel its recurring item
+      // named: written as that release left its filing and its log line, since nothing brings one back now
+      // ("Recurring items: ones made in the Recurring items window do not follow the new chip…", issue 2236), and
+      // replayed onto the Panels it is filed on now, the recurring item's own being gone ("Recurring items: the old
+      // recurring tables and the Item's link to them are stored but no longer read…", issue 2237).
       const copy = await made('copy', 'q');
       const series = nextId();
       const brought = nextId();
@@ -515,18 +517,6 @@ describe('Triage', () => {
       await inTheStore((sql) => {
         // The copy was the alarm's to make, never a capture.
         sql.exec("DELETE FROM commands WHERE name = 'capture_item' AND json_extract(payload, '$.itemId') = ?", copy);
-        sql.exec(
-          `INSERT INTO series (id, tenant_id, frequency, next_on, due_after_days, time_zone, stopped_at, created_at, updated_at,
-                               anchor_on, last_on, workspace_id, title, description, priority)
-           SELECT ?, tenant_id, 'weekly', '2026-09-17', NULL, 'Europe/Brussels', NULL, ?, ?, '2026-09-10', '2026-09-10', workspace_id, 'Weekly review', NULL, 'high'
-           FROM items WHERE id = ?`,
-          series,
-          at('08:00:00'),
-          at('08:00:00'),
-          copy,
-        );
-        sql.exec('INSERT INTO series_panels (tenant_id, series_id, panel_id, position, created_at) SELECT tenant_id, ?, ?, 0, ? FROM items WHERE id = ?', series, alpha, at('08:00:00'), copy);
-        sql.exec('UPDATE items SET series_id = ? WHERE id = ?', series, copy);
         sql.exec(
           'INSERT INTO panel_items (tenant_id, panel_id, item_id, position, created_at) SELECT tenant_id, ?, id, (SELECT coalesce(max(position), -1) + 1 FROM panel_items WHERE panel_id = ?), ? FROM items WHERE id = ?',
           alpha,

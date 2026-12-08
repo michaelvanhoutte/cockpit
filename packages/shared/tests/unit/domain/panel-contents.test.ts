@@ -47,7 +47,6 @@ function anItem(id: string, dueDate: string | null): Item {
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    seriesId: null,
     sourceResolvedAt: null,
     nextAction: null,
     completedAt: null,

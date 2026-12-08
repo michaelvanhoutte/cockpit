@@ -29,7 +29,7 @@ import type { AccountDb } from './client.js';
  * | `split_item` placed beside | each new Item on every Panel the original sat on |
  * | `combine_under_new_parent` | the new parent on the Panel named, and off the Panels its children leave |
  * | `put_inside` | off the Panels its children leave |
- * | `bring_back_occurrence` that wrote a copy | the copy on the series' Panels as they are now |
+ * | `bring_back_occurrence` that wrote a copy | the copy on the Panels it is filed on now |
  * | `propose_item_fields` filing on Panels the note named | on, where a clean-up recorded that it filed |
  * | `set_panel_stages` | off the filings it takes off |
  * | `delete_panel` | every Item off that Panel |
@@ -43,7 +43,10 @@ import type { AccountDb } from './client.js';
  * `0130-one-flow-per-item`, a one-time clean-up of filings on a second stage list.
  *
  * **Two things are read as they are now, because the log does not hold them**:
- * each Panel's kind, and the Panels a recurring item files its copies on. A
+ * each Panel's kind, and the Panels a copy an old recurring item brought back
+ * was filed on, read from the copy's own filings: the recurring item's Panels
+ * went with its table ("Recurring items: the old recurring tables and the
+ * Item's link to them are stored but no longer read…", issue 2237). A
  * Panel's stage list is replayed from `set_panel_stages`, since a list changed
  * since would otherwise skip a filing that was made.
  *
@@ -102,13 +105,16 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
       )
       .map((row) => [row.item_id, row.first]),
   );
-  // The one read of `series_panels` left, for the copies the alarm brought back before it stopped: dropping the table
-  // ("Recurring items: the old recurring tables and the Item's link to them are stored but no longer read…", issue 2237) has to settle it first.
-  const seriesPanels = new Map<string, string[]>();
-  for (const row of db.all<{ series_id: string; panel_id: string }>(
-    sql`SELECT series_id, panel_id FROM series_panels WHERE tenant_id = ${tenantId} ORDER BY series_id, position`,
+  // The Panels each copy the alarm of an older release brought back is filed on now, in the order it was filed there:
+  // what its recurring item filed it on is no longer stored. Only the copies' filings are read, not the account's.
+  const copyPanels = new Map<string, string[]>();
+  for (const row of db.all<{ item_id: string; panel_id: string }>(
+    sql`SELECT item_id, panel_id FROM panel_items
+         WHERE tenant_id = ${tenantId}
+           AND item_id IN (SELECT json_extract(payload, '$.itemId') FROM commands WHERE tenant_id = ${tenantId} AND name = 'bring_back_occurrence')
+         ORDER BY item_id, created_at, panel_id`,
   )) {
-    seriesPanels.set(row.series_id, [...(seriesPanels.get(row.series_id) ?? []), row.panel_id]);
+    copyPanels.set(row.item_id, [...(copyPanels.get(row.item_id) ?? []), row.panel_id]);
   }
 
   const log = db.all<{ command_id: string; name: CommandName; payload: string; issued_at: string }>(
@@ -205,7 +211,7 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
         // A day passed over or stopped is logged under an id of the log's own, and wrote no copy.
         if (entry.command_id !== cmd.commandId || made.has(cmd.itemId)) break;
         made.add(cmd.itemId);
-        for (const panel of panelsAnAutomaticFilingKeeps(takingItems(seriesPanels.get(cmd.seriesId) ?? [])).kept) putOn(cmd.itemId, panel.id);
+        for (const panel of panelsAnAutomaticFilingKeeps(takingItems(copyPanels.get(cmd.itemId) ?? [])).kept) putOn(cmd.itemId, panel.id);
         break;
       }
       case 'propose_item_fields': {

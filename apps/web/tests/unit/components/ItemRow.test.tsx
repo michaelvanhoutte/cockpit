@@ -77,7 +77,6 @@ function anItem(overrides: Partial<Item> = {}): Item {
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    seriesId: null,
     waitingSince: null,
     stageId: null,
     endingId: null,

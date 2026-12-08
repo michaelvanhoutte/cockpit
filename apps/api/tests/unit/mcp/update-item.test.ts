@@ -46,7 +46,6 @@ function anItem(over: Partial<Item> = {}): Item {
       proposedPanelId: null,
       proposedPanelReason: null,
       proposedPanelFit: null,
-      seriesId: null,
       waitingSince: null,
       nextAction: null,
       completedAt: null,

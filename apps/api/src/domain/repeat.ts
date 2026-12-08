@@ -109,8 +109,6 @@ export function nextItemAfter(finished: Item, asked: NextAsked): Item | null {
     dueDate,
     dueDateSetAt: asked.at,
     dueDateChosenAt: asked.at,
-    // Carried on, so an older release holds back while the next Item is open ("Recurring items: making an Item recur is hidden in the Workspace menu and nobody finds it", issue 2232).
-    seriesId: finished.seriesId,
     repeatFrequency: finished.repeatFrequency as RepeatFrequency,
     repeatAnchorOn: finished.repeatAnchorOn ?? null,
     repeatTimeZone: finished.repeatTimeZone ?? null,

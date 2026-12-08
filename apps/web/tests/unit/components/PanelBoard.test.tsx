@@ -203,7 +203,6 @@ function anItem(id: string, title: string): Item {
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    seriesId: null,
     waitingSince: null,
     stageId: null,
     endingId: null,

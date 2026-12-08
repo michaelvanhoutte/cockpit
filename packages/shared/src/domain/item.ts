@@ -286,8 +286,12 @@ export const itemSchema = z.object({
   dueDateSetAt: z.iso.datetime().nullable(),
   /** When the person first set or cleared `dueDate` - by a capture that carried one or by an edit - and null while Cockpit may still set it from what the note said ("Read a due date you say when you capture, on your own calendar", issue 1077). Unlike `dueDateSetAt`, never cleared, so a deliberate clear still counts as set. */
   dueDateChosenAt: z.iso.datetime().nullable(),
-  /** The old recurring item this Item came from, and null for one that never did ("Repeat an Item on a schedule", issue 1405). Nothing reads it now: the schedule is the Item's own, and the next Item carries it on so an older release holds back while one is open ("Recurring items: ones made in the Recurring items window do not follow the new chip…", issue 2236). */
-  seriesId: z.uuid().nullable().default(null),
+  /**
+   * The old recurring item an Item came from, which the server sent until "Recurring items: the old recurring tables
+   * and the Item's link to them are stored but no longer read…" (issue 2237) dropped it: accepted and never read, so a
+   * Workspace this device saved before then is still drawn offline.
+   */
+  seriesId: z.uuid().nullable().optional(),
   /**
    * How often this Item repeats, and null for one that does not ("Recurring items: there is no way to make an Item repeat
    * from the Item itself", issue 2234). Finishing or dismissing it makes the next Item. Optional, with its two

@@ -198,7 +198,6 @@ function anItem(id: string, title: string): Item {
     proposedPanelReason: null,
     proposedPanelFit: null,
     filingSuggestions: null,
-    seriesId: null,
     waitingSince: null,
     stageId: null,
     endingId: null,

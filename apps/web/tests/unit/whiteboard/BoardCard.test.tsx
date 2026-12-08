@@ -32,7 +32,6 @@ function anItem(over: Partial<Item> = {}): Item {
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    seriesId: null,
     waitingSince: null,
     sourceResolvedAt: null,
     title: 'Ferry scene',
