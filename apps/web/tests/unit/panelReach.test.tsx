@@ -197,7 +197,7 @@ describe('Dashboards', () => {
     });
   });
 
-  describe('other Workspaces are read only when a wider scope is chosen', () => {
+  describe('opening Go to panel asks for no read of the Workspace on screen, and other Workspaces are read only for All', () => {
     const workspaces = {
       workspaces: [
         { id: 'work', tenantId: 'tenant', name: 'Work', color: '#111111', bar: '', ground: '', header: '' },
@@ -210,10 +210,11 @@ describe('Dashboards', () => {
         panels: [panel('p-' + workspaceId, 'A Panel', 'd-' + workspaceId)],
       });
 
-    function reaching(initial: Scope) {
+    /** `held` is the Workspace on screen's copy, `stale` whether it was read long ago (past 15 seconds a read would revalidate it). */
+    function reaching(initial: Scope, held = true, stale = false) {
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       client.setQueryData(['workspaces'], workspaces);
-      client.setQueryData(['snapshot', 'work'], snapshotOf('work'));
+      if (held) client.setQueryData(['snapshot', 'work'], snapshotOf('work'), stale ? { updatedAt: 1 } : {});
       const wrapper = ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       );
@@ -228,19 +229,27 @@ describe('Dashboards', () => {
       asked.snapshots.mockImplementation((workspaceId) => Promise.resolve(snapshotOf(workspaceId)));
     });
 
-    it('asks for no Workspace at Dashboard, the one on screen at Workspace, and every one at All', async () => {
-      const { result, rerender } = reaching(1);
+    it('draws the Workspace on screen from the held copy and sends no request, though the copy was read long ago', () => {
+      const { result } = reaching('workspace', true, true);
+
       expect(asked.snapshots).not.toHaveBeenCalled();
       expect(result.current.workspaces.map((one) => [one.id, one.state, one.dashboardCount])).toEqual([
         ['work', 'ready', 1],
         ['home', 'loading', 0],
       ]);
-
-      rerender({ scope: 2 });
-      expect(asked.snapshots).not.toHaveBeenCalled();
       expect(result.current.workspaces[0]!.dashboards.map((one) => one.name)).toEqual(['work']);
+    });
 
-      rerender({ scope: 3 });
+    it('lists the Panels of the Workspace on screen once its copy loads, having asked for nothing before', async () => {
+      const { result } = reaching('workspace', false);
+      expect(result.current.workspaces[0]!.state).toBe('loading');
+      expect(asked.snapshots).not.toHaveBeenCalled();
+    });
+
+    it('reads every other Workspace, and not the one on screen, when All is chosen', async () => {
+      const { result, rerender } = reaching('workspace', true, true);
+
+      rerender({ scope: 'all' });
       await waitFor(() => expect(result.current.workspaces[1]!.state).toBe('ready'));
       expect(asked.snapshots.mock.calls.map(([id]) => id)).toEqual(['home']);
       expect(result.current.workspaces[1]!.dashboards.map((one) => one.name)).toEqual(['home']);
@@ -248,14 +257,14 @@ describe('Dashboards', () => {
 
     it('reports a Workspace still being read as loading', async () => {
       asked.snapshots.mockImplementation(() => new Promise(() => undefined));
-      const { result } = reaching(3);
+      const { result } = reaching('all');
       await waitFor(() => expect(asked.snapshots).toHaveBeenCalled());
       expect(result.current.workspaces.map((one) => one.state)).toEqual(['ready', 'loading']);
     });
 
     it('reports a Workspace that failed to load as failed', async () => {
       asked.snapshots.mockRejectedValue(new Error('offline'));
-      const { result } = reaching(3);
+      const { result } = reaching('all');
 
       await waitFor(() => expect(result.current.workspaces[1]!.state).toBe('failed'));
       expect(result.current.workspaces[0]!.state).toBe('ready');

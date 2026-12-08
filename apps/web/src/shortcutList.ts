@@ -31,8 +31,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     rows: [
       { does: 'Capture a note', keys: [upper(CAPTURE_KEY)] },
       { does: 'Collapse or open the Inbox', keys: [upper(INBOX_KEY)] },
-      { does: 'Go to a Panel · this Workspace', keys: [upper(PANEL_LIST_KEY), `⇧${upper(PANEL_LIST_KEY)}`] },
-      { does: 'Find an Item · this Workspace', keys: [upper(FIND_ITEM_KEY), `⇧${upper(FIND_ITEM_KEY)}`] },
+      { does: 'Go to a Panel · this Workspace', keys: [upper(PANEL_LIST_KEY)] },
+      { does: 'Find an Item · this Workspace', keys: [upper(FIND_ITEM_KEY)] },
       { does: 'This list', keys: [SHORTCUTS_KEY] },
     ],
   },

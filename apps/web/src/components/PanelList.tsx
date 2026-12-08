@@ -7,12 +7,12 @@ import { useFindIndex } from '../itemFind';
 import { askToLand, forgetLanding } from '../landOnItem';
 import { unfoldAll } from '../unfoldedParents';
 import { entriesIn, FIND_ITEM_KEY, isListedSection, modeOfKeyPress, PANEL_LIST_KEY, rowsLeftBy, rowsOfRun } from '../panelList';
-import type { PanelListEntry, PanelListing, PanelListMode, PanelListRow } from '../panelList';
+import type { PanelListEntry, PanelListing, PanelListMode, PanelListRow, PanelListSection } from '../panelList';
 import { usePanelListWidth } from '../panelListWidth';
 import { KEY_CAP } from './keyCap';
 import { useReach } from '../panelReach';
 import type { Reach, ReachDashboard, ReachWorkspace, Scope } from '../panelReach';
-import { ancestorIdsOf, dayOf, findItems, type FindScope, type FoundItem } from '@cockpit/shared';
+import { ancestorIdsOf, dayOf, findItems, type FoundItem } from '@cockpit/shared';
 
 const KEY_NAME = PANEL_LIST_KEY.toUpperCase();
 const FIND_NAME = FIND_ITEM_KEY.toUpperCase();
@@ -35,37 +35,42 @@ type Start = {
 /** An entry with the Dashboard and Workspace it is on. */
 type Target = PanelListEntry & { workspaceId: string; dashboardId: string };
 
-/** The scope switch, narrowest first. */
+/** The scope switch of Go to panel, drawn only where there is more than one Workspace. */
 const SCOPES: readonly { scope: Scope; label: string }[] = [
-  { scope: 1, label: 'Dashboard' },
-  { scope: 2, label: 'Workspace' },
-  { scope: 3, label: 'All' },
+  { scope: 'workspace', label: 'Workspace' },
+  { scope: 'all', label: 'All' },
 ];
+
+/** The board's rows as one flat run of Panels and Sections, which is how a Workspace's Dashboards hold theirs. */
+const runOf = (rows: readonly PanelListRow[]): (PanelListEntry | PanelListSection)[] =>
+  rows.flatMap((row): (PanelListEntry | PanelListSection)[] => (isListedSection(row) ? [row] : [...row]));
 
 /**
  * Go to panel, the column at a Dashboard's right ("Go to a Panel of this
  * Dashboard from the keyboard with G", issue 813; "Go to a Panel on any
  * Dashboard or Workspace, the screen following the highlight", issue 814): every
- * Panel of the Dashboard on screen, of its Workspace or of every Workspace, to
- * find by name and go to.
+ * Panel of the Workspace on screen, or of every Workspace, to find by name and
+ * go to.
  *
  * **A column of its own beside the Dashboard's scroller** (pages/Layout.tsx),
  * the Inbox's counterpart: it scrolls on its own and takes its width from the
  * Panels. The Dashboard on screen is what its board publishes (`listing`);
  * `null` is a board not yet on screen, which says nothing rather than that there
- * are none. The wider scopes are what `reach` reads from each Workspace's
- * snapshot.
+ * are none. The rest is what `reach` reads from the Workspace's snapshot, which
+ * the board already holds.
  *
- * **G and Shift+G show it on a scope, with the cursor in the search box**
- * ("Type straight into Go to panel, and choose its scope with G and Shift+G",
- * issue 827): G on this Dashboard, Shift+G on its Workspace; the same key again
- * hides it and the other switches scope, keeping the text. Shown by a key, or
- * clicked into, it is in its mode: typing narrows the list with nothing
- * highlighted, the first ↓ highlights the first entry, ↑ and ↓ move it and the
- * screen follows, and Enter goes to the highlight or the top match. Esc puts
- * the screen back where the mode began. Esc and going both hide the column,
- * whatever opened it. The keys are heard from the page, so inside the box G and
- * Shift+G are letters.
+ * **G and F show it with the cursor in the search box**, searching the Workspace
+ * ("Go to panel and Find item: a Panel or Item on another Dashboard is missed
+ * unless Workspace scope is picked first…", issue 2257): this Dashboard's Panels
+ * first under its own heading, then each other Dashboard's in tab order. The same
+ * key again hides it and the other switches mode, keeping the text. With several
+ * Workspaces a scope row offers *All*, which every opening starts without. Shown
+ * by a key, or clicked into, it is in its mode: typing narrows the list with
+ * nothing highlighted, the first ↓ highlights the first entry, ↑ and ↓ move it
+ * and the screen follows, and Enter goes to the highlight or the top match. Esc
+ * puts the screen back where the mode began. Esc and going both hide the column,
+ * whatever opened it. The keys are heard from the page, so inside the box G and F
+ * are letters.
  *
  * **The screen follows the highlight onto another Dashboard or Workspace**
  * through the router, and the history stays what going should leave: the first
@@ -74,12 +79,13 @@ const SCOPES: readonly { scope: Scope; label: string }[] = [
  * goes back, leaves nothing behind.
  * Everything here is the column's own; the shell only holds whether it is shown.
  *
- * **Find item is the same column in a second mode** ("Find an open Item with F
- * and Shift+F, and land on its row", issue 828), under the same rules: F on this
- * Dashboard and the Inbox beside it, Shift+F on its Workspace (there is no *All*), nothing listed until
- * something is typed, then the open Items matching (`find-item.ts` in `@cockpit/shared`). The screen
- * follows the highlight onto the Item's row, and Enter lands focus on it, by a
- * request that outlives the column (`landOnItem.ts`).
+ * **Find item is the same column in a second mode** ("Find an open Item with F,
+ * and land on its row", issue 828), nothing listed until something is typed, then
+ * the open Items of this Workspace matching, this Dashboard's and the Inbox's
+ * first and the rest under *Other Dashboards* (`find-item.ts` in `@cockpit/shared`).
+ * It never searches other Workspaces, so it has no scope row. The screen follows
+ * the highlight onto the Item's row, and Enter lands focus on it, by a request
+ * that outlives the column (`landOnItem.ts`).
  */
 export function PanelList({
   listing,
@@ -97,12 +103,18 @@ export function PanelList({
 }) {
   const resize = usePanelListWidth(browserStore(), rowWidth);
   const [query, setQuery] = useState('');
-  const [scope, setScope] = useState<Scope>(1);
+  const [scope, setScope] = useState<Scope>('workspace');
   const [mode, setMode] = useState<PanelListMode>('panel');
   const finding = mode === 'item';
   /** The highlighted entry; -1 is the cursor in the box with nothing highlighted yet. */
   const [at, setAt] = useState(-1);
   const [active, setActive] = useState(false);
+  /**
+   * The Dashboard the mode began on, which heads the list for as long as the
+   * mode lasts: the screen following the highlight onto another Dashboard
+   * must not reorder the list under it. `null` outside the mode.
+   */
+  const [homeId, setHomeId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const start = useRef<Start | null>(null);
@@ -120,67 +132,63 @@ export function PanelList({
   const restore = useRef<{ dashboardId: string; scrollTop: number } | null>(null);
 
   const here = reach.workspaces.find((workspace) => workspace.id === reach.workspaceId);
-  /** Whether the Workspace adds a Dashboard to go to; Find's Workspace scope adds the Inbox, so it is always there. */
-  const workspaceAddsPanels = (here?.dashboardCount ?? 0) > 1;
-  /** Find searches this Workspace at most, so no other Workspace's snapshot is read. */
-  const available: Record<Scope, boolean> = {
-    1: true,
-    2: finding || workspaceAddsPanels,
-    3: !finding && reach.workspaces.length > 1,
-  };
-  const needle = query.trim().toLowerCase();
+  /** With several Workspaces both modes say which one they search, and Go to panel can widen to all of them. */
+  const several = reach.workspaces.length > 1;
+  const workspaceName = here?.name ?? 'this Workspace';
+  const typed = query.trim();
+  const needle = typed.toLowerCase();
   const matches = (name: string) => needle !== '' && name.toLowerCase().includes(needle);
 
-  // An opened whiteboard draws no board to hand its Panels over, so they are read from the Workspace.
-  const rows = listing?.rows ?? (reach.panelsUnderTheBoard ? rowsOfRun(reach.panelsUnderTheBoard) : []);
-  const total = entriesIn(rows).length;
-  // A Dashboard of Sections alone has nothing to go to, so their titles stand under "No Panels" for nothing.
-  const shownRows = total === 0 ? [] : rowsLeftBy(rows, needle, (entry) => matches(entry.title));
-  const onThisDashboard = (entry: PanelListEntry): Target => ({
-    ...entry,
-    workspaceId: reach.workspaceId,
-    dashboardId: listing?.dashboardId ?? reach.dashboardId,
-  });
+  /** The Dashboard that heads the list: the one the mode began on, or the one on screen before it. */
+  const headId = homeId ?? reach.dashboardId;
+  // The Dashboard on screen is the board's own listing, or while a whiteboard is opened over it the Workspace's copy.
+  const boardRun =
+    headId !== reach.dashboardId
+      ? undefined
+      : listing && listing.dashboardId === reach.dashboardId
+        ? runOf(listing.rows)
+        : reach.panelsUnderTheBoard;
+  /** A Workspace's Dashboards as listed: in *Workspace* scope the one the mode began on first, then the rest in tab order. */
+  const dashboardsListed = (workspace: ReachWorkspace): readonly ReachDashboard[] => {
+    if (scope === 'all' || workspace.id !== reach.workspaceId) return workspace.dashboards;
+    const own = workspace.dashboards.find((dashboard) => dashboard.id === headId);
+    const others = workspace.dashboards.filter((dashboard) => dashboard.id !== headId);
+    const entries = boardRun ?? own?.entries ?? [];
+    if (!entries.some((entry) => 'panelId' in entry)) return others;
+    return [{ id: headId, name: own?.name ?? 'This Dashboard', entries }, ...others];
+  };
 
-  /** The wider scopes: a section per Workspace, a group per Dashboard, narrowed by the search at every level. */
-  const sections =
-    scope === 1 || finding
-      ? []
-      : reach.workspaces
-          .filter((workspace) => scope === 3 || workspace.id === reach.workspaceId)
-          .map((workspace) => {
-            const workspaceMatches = scope === 3 && matches(workspace.name);
-            const groups = workspace.dashboards
-              .map((dashboard) => {
-                const left = rowsLeftBy(
-                  rowsOfRun(dashboard.entries),
-                  needle,
-                  (entry) => matches(entry.title),
-                  needle === '' || workspaceMatches || matches(dashboard.name),
-                );
-                return {
-                  dashboard,
-                  rows: left,
-                  targets: entriesIn(left).map((entry): Target => ({ ...entry, workspaceId: workspace.id, dashboardId: dashboard.id })),
-                };
-              })
-              .filter((group) => group.targets.length > 0);
-            return { workspace, groups, unread: workspace.state !== 'ready' && (needle === '' || workspaceMatches) };
-          })
-          .filter((section) => section.groups.length > 0 || section.unread);
-  const flat: Target[] =
-    scope === 1
-      ? entriesIn(shownRows).map(onThisDashboard)
-      : sections.flatMap((section) => section.groups.flatMap((group) => group.targets));
+  /** A section per Workspace, a group per Dashboard, narrowed by the search at every level. */
+  const sections = finding
+    ? []
+    : reach.workspaces
+        .filter((workspace) => scope === 'all' || workspace.id === reach.workspaceId)
+        .map((workspace) => {
+          const workspaceMatches = scope === 'all' && matches(workspace.name);
+          const groups = dashboardsListed(workspace)
+            .map((dashboard) => {
+              const left = rowsLeftBy(
+                rowsOfRun(dashboard.entries),
+                needle,
+                (entry) => matches(entry.title),
+                needle === '' || workspaceMatches || matches(dashboard.name),
+              );
+              return {
+                dashboard,
+                rows: left,
+                targets: entriesIn(left).map((entry): Target => ({ ...entry, workspaceId: workspace.id, dashboardId: dashboard.id })),
+              };
+            })
+            .filter((group) => group.targets.length > 0);
+          return { workspace, groups, unread: workspace.state !== 'ready' && (needle === '' || workspaceMatches) };
+        })
+        .filter((section) => section.groups.length > 0 || section.unread);
+  const flat: Target[] = sections.flatMap((section) => section.groups.flatMap((group) => group.targets));
   // Find item: the open Items matching, over an index built once per snapshot and only while Find is open.
   const findIndex = useFindIndex(finding ? reach.snapshot : undefined, dayOf(new Date()));
-  const findScope: FindScope = scope === 2 ? 2 : 1;
   const found = useMemo(
-    () =>
-      finding
-        ? findItems(findIndex, query, findScope, reach.dashboardId)
-        : { rows: [] as FoundItem[], more: 0 },
-    [finding, findIndex, query, findScope, reach.dashboardId],
+    () => (finding ? findItems(findIndex, query, reach.dashboardId) : { rows: [] as FoundItem[], more: 0 }),
+    [finding, findIndex, query, reach.dashboardId],
   );
   const size = finding ? found.rows.length : flat.length;
   const current = at < 0 ? -1 : Math.min(at, Math.max(size - 1, 0));
@@ -188,7 +196,7 @@ export function PanelList({
   useEffect(() => setAt(-1), [needle, scope, mode]);
   const { ask } = reach;
   // Find never reads past the Workspace on screen, which the board has already read.
-  useEffect(() => ask(finding ? 1 : scope), [ask, scope, finding]);
+  useEffect(() => ask(finding ? 'workspace' : scope), [ask, scope, finding]);
 
   // A Panel is gone to once the board of its Dashboard, its filter cleared, draws it.
   useEffect(() => {
@@ -214,10 +222,11 @@ export function PanelList({
     if (!collapsed) return;
     start.current = null;
     setActive(false);
+    setHomeId(null);
     setQuery('');
     setMode('panel');
     // Hidden, it asks for no other Workspace's snapshot any more.
-    setScope(1);
+    setScope('workspace');
   }, [collapsed]);
 
   useEffect(() => {
@@ -234,7 +243,7 @@ export function PanelList({
   const scroller = () => document.querySelector<HTMLElement>(SCROLLER);
 
   /** Begins the mode on `chosen`; `keys` puts the cursor in the box, `keepText` leaves what is typed there. */
-  const enter = (keys: boolean, chosenMode: PanelListMode = 'panel', chosen: Scope = 1, keepText = false) => {
+  const enter = (keys: boolean, chosenMode: PanelListMode = 'panel', chosen: Scope = 'workspace', keepText = false) => {
     shownAt.current = { workspaceId: reach.workspaceId, dashboardId: drawnId };
     start.current = {
       scrollTop: scroller()?.scrollTop ?? 0,
@@ -245,6 +254,7 @@ export function PanelList({
     takeKeys.current = keys;
     pending.current = null;
     restore.current = null;
+    setHomeId(reach.dashboardId);
     setActive(true);
     if (!keepText) setQuery('');
     setMode(chosenMode);
@@ -262,8 +272,9 @@ export function PanelList({
     start.current = null;
     pending.current = null;
     setActive(false);
+    setHomeId(null);
     setQuery('');
-    setScope(1);
+    setScope('workspace');
     setMode('panel');
     if (back) {
       // Nothing left to land on: the screen is going back.
@@ -374,15 +385,11 @@ export function PanelList({
     if (entry) show(entry, false);
   };
 
-  const pick = (chosen: Scope) => {
-    if (available[chosen]) setScope(chosen);
-  };
-
-  // G, Shift+G, F and Shift+F show the column in a mode on a scope, hide it, or
-  // switch its mode and scope. Heard here rather than in the shell: this is
-  // mounted whenever the column is on screen, strip or open.
-  const latest = useRef({ collapsed, enter, leave, scope, mode, workspaceAddsPanels });
-  latest.current = { collapsed, enter, leave, scope, mode, workspaceAddsPanels };
+  // G and F show the column in a mode, hide it, or switch its mode. Heard here
+  // rather than in the shell: this is mounted whenever the column is on screen,
+  // strip or open.
+  const latest = useRef({ collapsed, enter, leave, mode });
+  latest.current = { collapsed, enter, leave, mode };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const pressed = modeOfKeyPress(
@@ -391,6 +398,7 @@ export function PanelList({
           ctrlKey: event.ctrlKey,
           altKey: event.altKey,
           metaKey: event.metaKey,
+          shiftKey: event.shiftKey,
           repeat: event.repeat,
           defaultPrevented: event.defaultPrevented,
           typing: isTypedInto(event.target),
@@ -400,19 +408,17 @@ export function PanelList({
       if (!pressed) return;
       event.preventDefault();
       const now = latest.current;
-      // Shift+G where the Workspace adds nothing is G; Shift+F is always the Workspace.
-      const chosen: Scope = event.shiftKey && (pressed === 'item' || now.workspaceAddsPanels) ? 2 : 1;
       if (now.collapsed) {
         onCollapse(false);
-        now.enter(true, pressed, chosen);
-      } else if (now.mode === pressed && now.scope === chosen) {
+        now.enter(true, pressed);
+      } else if (now.mode === pressed) {
         if (start.current) now.leave(true);
         else onCollapse(true);
       } else if (start.current) {
         setMode(pressed);
-        setScope(chosen);
+        setScope('workspace');
         searchRef.current?.focus();
-      } else now.enter(true, pressed, chosen, true);
+      } else now.enter(true, pressed, 'workspace', true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -441,7 +447,7 @@ export function PanelList({
   };
 
   if (collapsed) {
-    /** One half of the strip: a mode, named for what it does and the two keys that open it. */
+    /** One half of the strip: a mode, named for what it does and the key that opens it. */
     const half = (opens: PanelListMode, name: string, key: string, tip?: 'panels') => (
       <button
         type="button"
@@ -449,7 +455,7 @@ export function PanelList({
           onCollapse(false);
           enter(true, opens);
         }}
-        title={`${name}: ${key} on this Dashboard, Shift+${key} on its Workspace`}
+        title={`${name} (${key})`}
         aria-label={`Open ${name}`}
         data-shortcut-tip={tip}
         className="flex flex-col items-center gap-3 py-3 hover:bg-accent-tint/40"
@@ -463,10 +469,7 @@ export function PanelList({
         >
           {name}
         </span>
-        <span className="flex flex-col items-center gap-1">
-          <kbd className={KEY_CAP}>{key}</kbd>
-          <kbd className={KEY_CAP}>⇧{key}</kbd>
-        </span>
+        <kbd className={KEY_CAP}>{key}</kbd>
       </button>
     );
     return (
@@ -547,20 +550,21 @@ export function PanelList({
     );
   };
 
-  const scopeTitle = (chosen: Scope): string => {
-    if (!available[chosen]) {
-      if (finding) return 'Find searches this Workspace at most';
-      return chosen === 2 ? 'Only one Dashboard in this Workspace' : 'Only one Workspace';
-    }
-    const key = finding ? FIND_NAME : KEY_NAME;
-    if (chosen === 1) return finding ? `Search this Dashboard and the Inbox (${key})` : `Search this Dashboard (${key})`;
-    return chosen === 2
-      ? `Search every ${finding ? 'open Item' : 'Dashboard'} of ${here?.name ?? 'this Workspace'} (Shift+${key})`
-      : 'Search every Workspace';
-  };
+  const scopeTitle = (chosen: Scope): string =>
+    chosen === 'workspace' ? `Search every Dashboard of ${workspaceName}` : 'Search every Workspace';
 
-  const noPanels = scope === 1 ? (listing || reach.panelsUnderTheBoard) && total === 0 : false;
-  const noMatch = scope === 1 ? total > 0 && flat.length === 0 : needle !== '' && flat.length === 0 && sections.length === 0;
+  const noPanels = scope === 'workspace' && needle === '' && flat.length === 0 && Boolean(listing || reach.panelsUnderTheBoard);
+  const noMatch = needle !== '' && flat.length === 0 && sections.length === 0;
+  const noMatchText = scope === 'workspace' && several ? `No Panel in ${workspaceName} matches "${typed}"` : 'No Panel matches.';
+  const boxText = finding
+    ? several
+      ? `Find an Item in ${workspaceName}`
+      : 'Find an Item'
+    : scope === 'workspace' && several
+      ? `Go to a Panel in ${workspaceName}`
+      : 'Search Panels';
+  const hereRows = found.rows.filter((item) => item.here);
+  const elsewhereRows = found.rows.filter((item) => !item.here);
 
   return (
     <aside
@@ -594,6 +598,7 @@ export function PanelList({
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
             start.current = null;
             setActive(false);
+            setHomeId(null);
           }
         }}
         className="flex min-h-0 flex-1 flex-col outline-none"
@@ -623,63 +628,69 @@ export function PanelList({
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            aria-label={finding ? 'Find an Item' : 'Search Panels'}
-            placeholder={finding ? 'Find an Item' : 'Search Panels'}
+            aria-label={boxText}
+            placeholder={boxText}
             className="w-full rounded border border-shade/20 bg-ground px-2 py-1 text-sm"
           />
-          <div role="group" aria-label="Search in" className="mt-2 flex min-w-0 items-center gap-1 text-xs">
-            {SCOPES.map(({ scope: chosen, label }) => (
-              <button
-                key={chosen}
-                type="button"
-                tabIndex={-1}
-                aria-pressed={scope === chosen}
-                aria-disabled={!available[chosen]}
-                title={scopeTitle(chosen)}
-                onClick={() => {
-                  pick(chosen);
-                  searchRef.current?.focus();
-                }}
-                className={`truncate rounded px-1.5 py-0.5 ${
-                  scope === chosen
-                    ? 'bg-accent-tint font-semibold text-accent-deep'
-                    : available[chosen]
-                      ? 'text-ink-faint hover:text-ink'
-                      : 'text-ink-faint/40'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {!finding && several && (
+            <div role="group" aria-label="Search in" className="mt-2 flex min-w-0 items-center gap-1 text-xs">
+              {SCOPES.map(({ scope: chosen, label }) => (
+                <button
+                  key={chosen}
+                  type="button"
+                  tabIndex={-1}
+                  aria-pressed={scope === chosen}
+                  title={scopeTitle(chosen)}
+                  onClick={() => {
+                    setScope(chosen);
+                    searchRef.current?.focus();
+                  }}
+                  className={`truncate rounded px-1.5 py-0.5 ${
+                    scope === chosen ? 'bg-accent-tint font-semibold text-accent-deep' : 'text-ink-faint hover:text-ink'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {finding && needle === '' && <p className="px-4 py-1.5 text-sm text-ink-faint">Type to find an Item.</p>}
           {finding && needle !== '' && found.rows.length === 0 && (
-            <p className="px-4 py-1.5 text-sm text-ink-faint">No Item matches.</p>
+            <p className="px-4 py-1.5 text-sm text-ink-faint">
+              {several ? `No open Item in ${workspaceName} matches "${typed}"` : 'No Item matches.'}
+            </p>
           )}
-          {finding && <ul>{found.rows.map(foundButton)}</ul>}
+          {finding && hereRows.length > 0 && <ul>{hereRows.map(foundButton)}</ul>}
+          {finding && elsewhereRows.length > 0 && (
+            <>
+              <h3 className="px-4 pt-2 pb-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-faint">
+                Other Dashboards
+              </h3>
+              <ul>{elsewhereRows.map(foundButton)}</ul>
+            </>
+          )}
           {finding && found.more > 0 && (
             <p className="px-4 py-1.5 text-xs text-ink-faint">and {found.more} more — keep typing</p>
           )}
           {!finding && noPanels && <p className="px-4 py-1.5 text-sm text-ink-faint">No Panels on this Dashboard.</p>}
-          {!finding && noMatch && <p className="px-4 py-1.5 text-sm text-ink-faint">No Panel matches.</p>}
-          {!finding && scope === 1 && listedRows(shownRows, onThisDashboard, true)}
+          {!finding && noMatch && <p className="px-4 py-1.5 text-sm text-ink-faint">{noMatchText}</p>}
           {sections.map(({ workspace, groups, unread }) => (
             <section key={workspace.id}>
-              {scope === 3 && <WorkspaceHeading workspace={workspace} />}
+              {scope === 'all' && <WorkspaceHeading workspace={workspace} />}
               {unread && (
                 <p className="px-4 py-1 text-xs text-ink-faint">
                   {workspace.state === 'failed' ? 'Could not be read.' : 'Loading…'}
                 </p>
               )}
               {groups.map(({ dashboard, rows: groupRows }) => (
-                <DashboardGroup key={dashboard.id} dashboard={dashboard} underWorkspace={scope === 3}>
+                <DashboardGroup key={dashboard.id} dashboard={dashboard} underWorkspace={scope === 'all'}>
                   {listedRows(
                     groupRows,
                     (entry) => ({ ...entry, workspaceId: workspace.id, dashboardId: dashboard.id }),
                     false,
-                    scope === 3 ? 'pl-[1.1rem]' : 'pl-2',
+                    scope === 'all' ? 'pl-[1.1rem]' : 'pl-2',
                   )}
                 </DashboardGroup>
               ))}
@@ -689,9 +700,7 @@ export function PanelList({
         <div className="border-t border-shade/10 px-3 py-2 text-[10px] leading-relaxed text-ink-faint">
           <kbd>↑↓</kbd> move · <kbd>Enter</kbd> go · <kbd>Esc</kbd> back
           <br />
-          <kbd>{KEY_NAME}</kbd> Dashboard Panels · <kbd>⇧{KEY_NAME}</kbd> Workspace Panels
-          <br />
-          <kbd>{FIND_NAME}</kbd> Dashboard Items · <kbd>⇧{FIND_NAME}</kbd> Workspace Items
+          <kbd>{KEY_NAME}</kbd> Panels · <kbd>{FIND_NAME}</kbd> Items
         </div>
       </div>
     </aside>
@@ -753,6 +762,6 @@ function SectionHeading({ title, indent }: { title: string; indent: string }) {
 
 /** What the shell draws: the column, with the Workspaces it can reach read as the scope asks. */
 export default function PanelListReaching(props: Omit<Parameters<typeof PanelList>[0], 'reach'>) {
-  const [asked, setAsked] = useState<Scope>(1);
+  const [asked, setAsked] = useState<Scope>('workspace');
   return <PanelList {...props} reach={useReach(asked, setAsked)} />;
 }

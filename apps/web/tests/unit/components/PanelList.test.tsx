@@ -103,7 +103,7 @@ function Held({ listing, startsHidden = true, onHide, reach = aReach(), rowWidth
 
 const shownList = () => screen.queryByRole('complementary', { name: 'Go to panel' });
 const strip = () => screen.queryByRole('button', { name: 'Open Go to panel' });
-const search = () => screen.getByRole('searchbox', { name: 'Search Panels' });
+const search = () => screen.getByRole('searchbox', { name: /^(Search Panels|Go to a Panel in )/ });
 const entry = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
 /** The entry the keys have highlighted, by its title. */
 const highlighted = () =>
@@ -137,10 +137,10 @@ describe('Dashboards', () => {
       await user.click(hide);
       expect(onHide).toHaveBeenLastCalledWith(true);
 
-      expect(strip()).toHaveAttribute('title', 'Go to panel: G on this Dashboard, Shift+G on its Workspace');
+      expect(strip()).toHaveAttribute('title', 'Go to panel (G)');
       expect(strip()).toHaveTextContent('Go to panel');
       expect(strip()).toHaveTextContent('G');
-      expect(strip()).toHaveTextContent('⇧G');
+      expect(strip()).not.toHaveTextContent('⇧');
       await user.click(strip()!);
       expect(onHide).toHaveBeenLastCalledWith(false);
       expect(shownList()).not.toBeNull();
@@ -151,7 +151,8 @@ describe('Dashboards', () => {
 
       expect(shownList()).toHaveTextContent('Enter');
       expect(shownList()).toHaveTextContent('Esc');
-      expect(shownList()).toHaveTextContent('⇧G');
+      expect(shownList()).toHaveTextContent('G Panels · F Items');
+      expect(shownList()).not.toHaveTextContent('⇧');
       expect(shownList()).not.toHaveTextContent('Space');
       expect(shownList()).not.toHaveTextContent('1 2 3');
     });
@@ -165,7 +166,7 @@ describe('Dashboards', () => {
     });
   });
 
-  describe('G and Shift+G show Go to panel on a scope with the cursor in the box, and the same key hides it', () => {
+  describe('G shows Go to panel on the Workspace with the cursor in the box, and G again hides it', () => {
     const chosen = () =>
       within(screen.getByRole('group', { name: 'Search in' }))
         .getAllByRole('button')
@@ -173,31 +174,33 @@ describe('Dashboards', () => {
         .map((button) => button.textContent);
 
     it.each([
-      { situation: 'G', keys: 'g', reach: wide(), scope: 'Dashboard' },
-      { situation: 'Shift+G on a Workspace with two Dashboards', keys: '{Shift>}G{/Shift}', reach: wide(), scope: 'Workspace' },
-      { situation: 'Shift+G on a Workspace with one Dashboard', keys: '{Shift>}G{/Shift}', reach: aReach(), scope: 'Dashboard' },
-    ])('shows it on the scope $scope for $situation, the cursor in the box, nothing highlighted', async ({ keys, reach, scope }) => {
+      { situation: 'several Workspaces', reach: wide() },
+      { situation: 'one Workspace', reach: aReach() },
+    ])('shows it for $situation with the cursor in the box and nothing highlighted', async ({ reach }) => {
       const user = userEvent.setup();
       render(<Held listing={three()} reach={reach} />);
 
-      await user.keyboard(keys);
+      await user.keyboard('g');
 
       expect(shownList()).not.toBeNull();
-      expect(chosen()).toEqual([scope]);
       expect(search()).toHaveFocus();
       expect(highlighted()).toEqual([]);
     });
 
-    it('keeps Workspace unavailable where its Workspace has one Dashboard', async () => {
+    it('offers Workspace and All with several Workspaces, Workspace chosen, and no scope row with one', async () => {
       const user = userEvent.setup();
-      render(<Held listing={three()} />);
+      const { unmount } = render(<Held listing={three()} reach={wide()} />);
+      await user.keyboard('g');
+      expect(within(screen.getByRole('group', { name: 'Search in' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Workspace', 'All']);
+      expect(chosen()).toEqual(['Workspace']);
+      unmount();
 
-      await user.keyboard('{Shift>}G{/Shift}');
-
-      expect(screen.getByRole('button', { name: 'Workspace' })).toHaveAttribute('aria-disabled', 'true');
+      render(<Held listing={three()} reach={aReach()} />);
+      await user.keyboard('g');
+      expect(screen.queryByRole('group', { name: 'Search in' })).toBeNull();
     });
 
-    it('hides on the key of the scope it is open on, from the page, and ignores P', async () => {
+    it('hides on G from the page, and ignores P', async () => {
       const user = userEvent.setup();
       render(<Held listing={three()} reach={wide()} />);
 
@@ -205,17 +208,27 @@ describe('Dashboards', () => {
       expect(shownList()).toBeNull();
 
       await user.keyboard('g');
+      expect(shownList()).not.toBeNull();
       await user.click(document.body);
       await user.keyboard('g');
       expect(shownList()).toBeNull();
-
-      await user.keyboard('{Shift>}G{/Shift}');
-      await user.click(document.body);
-      await user.keyboard('{Shift>}G{/Shift}');
-      expect(shownList()).toBeNull();
     });
 
-    it('switches scope on the other key from the page, keeping what was typed', async () => {
+    it('opens nothing on Shift+G, and keeps an open column as it is', async () => {
+      const user = userEvent.setup();
+      render(<Held listing={three()} reach={wide()} />);
+
+      await user.keyboard('{Shift>}G{/Shift}');
+      expect(shownList()).toBeNull();
+
+      await user.keyboard('g');
+      await user.click(document.body);
+      await user.keyboard('{Shift>}G{/Shift}');
+      expect(shownList()).not.toBeNull();
+      expect(chosen()).toEqual(['Workspace']);
+    });
+
+    it('switches to Find item on F from the page, keeping what was typed, and back on G', async () => {
       const user = userEvent.setup();
       const reach = wide();
       render(<Held listing={three()} reach={reach} />);
@@ -223,20 +236,20 @@ describe('Dashboards', () => {
       await user.keyboard('adm');
       await user.click(document.body);
 
-      await user.keyboard('{Shift>}G{/Shift}');
+      await user.keyboard('f');
 
-      expect(chosen()).toEqual(['Workspace']);
-      expect(search()).toHaveValue('adm');
-      expect(search()).toHaveFocus();
-      expect(reach.ask).toHaveBeenLastCalledWith(2);
+      expect(screen.getByRole('heading', { name: 'Find item' })).toBeInTheDocument();
+      expect(screen.getByRole('searchbox')).toHaveValue('adm');
+      expect(screen.getByRole('searchbox')).toHaveFocus();
 
       await user.click(document.body);
       await user.keyboard('g');
-      expect(chosen()).toEqual(['Dashboard']);
+      expect(screen.getByRole('heading', { name: 'Go to panel' })).toBeInTheDocument();
       expect(search()).toHaveValue('adm');
+      expect(chosen()).toEqual(['Workspace']);
     });
 
-    it('takes G and Shift+G as letters in the box, and the column stays on its scope', async () => {
+    it('takes G and Shift+G as letters in the box, and the column stays open', async () => {
       const user = userEvent.setup();
       render(<Held listing={aListing([[['Budget', 1], ['Other', 2]]])} reach={wide()} />);
       await user.keyboard('g');
@@ -245,7 +258,7 @@ describe('Dashboards', () => {
 
       expect(search()).toHaveValue('gG');
       expect(shownList()).not.toBeNull();
-      expect(chosen()).toEqual(['Dashboard']);
+      expect(chosen()).toEqual(['Workspace']);
     });
 
     it.each([
@@ -280,7 +293,7 @@ describe('Dashboards', () => {
       expect(search()).toHaveFocus();
       await user.keyboard('123');
 
-      expect(chosen()).toEqual(['Dashboard']);
+      expect(chosen()).toEqual(['Workspace']);
       expect(search()).toHaveValue('123');
     });
   });
@@ -460,14 +473,15 @@ describe('Dashboards', () => {
     it('keeps the text and the scope when the box is clicked into again', async () => {
       const user = userEvent.setup();
       render(<Held listing={three()} reach={wide()} />);
-      await user.keyboard('{Shift>}G{/Shift}');
+      await user.keyboard('g');
+      await user.click(screen.getByRole('button', { name: 'All' }));
       await user.keyboard('pap');
       await user.click(document.body);
 
       await user.click(search());
 
       expect(search()).toHaveValue('pap');
-      expect(screen.getByRole('button', { name: 'Workspace' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     });
   });
 
@@ -574,16 +588,11 @@ describe('Dashboards', () => {
   });
 
   describe('the column draws what the board hands it, a row at a time', () => {
-    it('lists the entries row by row, each with its count, with a hairline between rows only', () => {
+    it('lists the entries under this Dashboard’s heading, each with its count', () => {
       render(<Held listing={aListing([[['One', 3]], [['Two', 0], ['Notes', 0]], [['Three', 12]]])} startsHidden={false} />);
 
-      const rows = screen.getAllByRole('list');
-      expect(rows.map((row) => within(row).getAllByRole('button').map((b) => b.textContent))).toEqual([
-        ['One3'],
-        ['Two0', 'Notes0'],
-        ['Three12'],
-      ]);
-      expect(rows.map((row) => row.className.includes('border-b'))).toEqual([true, true, false]);
+      expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
+      expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(['One3', 'Two0', 'Notes0', 'Three12']);
     });
 
     it('says there are none on a Dashboard with no Panels, and nothing before the board has been read', () => {
@@ -640,32 +649,30 @@ describe('Dashboards', () => {
       await user.click(screen.getByRole('button', { name: 'All' }));
     };
 
-    describe('the scope is chosen by its key or the switch, and one that adds nothing is unavailable', () => {
-      it('shows the chosen scope on the switch, asks the reach to read it, and starts every G on Dashboard', async () => {
+    describe('Workspace is chosen whenever the column opens, and All by a click', () => {
+      it('shows the chosen scope on the switch, asks the reach to read it, and starts every G on Workspace', async () => {
         const user = userEvent.setup();
         const reach = wide();
         render(<Held listing={todays()} reach={reach} />);
 
         await user.keyboard('g');
-        expect(pressed()).toEqual(['Dashboard']);
-        await user.click(document.body);
-        await user.keyboard('{Shift>}G{/Shift}');
         expect(pressed()).toEqual(['Workspace']);
         expect(headings(4)).toEqual(['Today', 'Research']);
-        expect(reach.ask).toHaveBeenLastCalledWith(2);
+        expect(reach.ask).toHaveBeenLastCalledWith('workspace');
         await user.click(screen.getByRole('button', { name: 'All' }));
         expect(pressed()).toEqual(['All']);
-        expect(reach.ask).toHaveBeenLastCalledWith(3);
-        await user.click(document.body);
+        expect(reach.ask).toHaveBeenLastCalledWith('all');
+
+        await user.keyboard('{Escape}');
         await user.keyboard('g');
-        expect(pressed()).toEqual(['Dashboard']);
-        expect(reach.ask).toHaveBeenLastCalledWith(1);
+        expect(pressed()).toEqual(['Workspace']);
+        expect(reach.ask).toHaveBeenLastCalledWith('workspace');
 
         await user.click(screen.getByRole('button', { name: 'All' }));
         await user.keyboard('{Enter}');
         await user.keyboard('g');
-        expect(pressed()).toEqual(['Dashboard']);
-        expect(reach.ask).toHaveBeenLastCalledWith(1);
+        expect(pressed()).toEqual(['Workspace']);
+        expect(reach.ask).toHaveBeenLastCalledWith('workspace');
       });
 
       it('stops asking for other Workspaces once the column is hidden from its own button', async () => {
@@ -673,10 +680,10 @@ describe('Dashboards', () => {
         const reach = wide();
         render(<Held listing={todays()} reach={reach} />);
         await openAll(user);
-        expect(reach.ask).toHaveBeenLastCalledWith(3);
+        expect(reach.ask).toHaveBeenLastCalledWith('all');
 
         await user.click(screen.getByRole('button', { name: 'Hide Go to panel' }));
-        expect(reach.ask).toHaveBeenLastCalledWith(1);
+        expect(reach.ask).toHaveBeenLastCalledWith('workspace');
       });
 
       it('chooses the scope from a click and the box keeps the keys', async () => {
@@ -692,36 +699,66 @@ describe('Dashboards', () => {
         expect(highlighted()).toEqual(['One1']);
       });
 
-      it.each([
-        { situation: 'a Workspace with one Dashboard', open: '{Shift>}G{/Shift}', unavailable: 'Workspace', reason: 'Only one Dashboard in this Workspace' },
-        { situation: 'an account with one Workspace', open: 'g', unavailable: 'All', reason: 'Only one Workspace' },
-      ])('leaves $situation visible, unavailable and saying why, and a click does nothing', async ({ open, unavailable, reason }) => {
-        const user = userEvent.setup();
-        render(<Held listing={todays()} />);
-        await user.keyboard(open);
-
-        const segment = screen.getByRole('button', { name: unavailable });
-        expect(segment).toHaveAttribute('aria-disabled', 'true');
-        expect(segment).toHaveAttribute('title', reason);
-        await user.click(segment);
-
-        expect(pressed()).toEqual(['Dashboard']);
-      });
-
-      it('names each key in its tooltip', () => {
+      it('names no key in its tooltips, since neither scope has one', () => {
         render(<Held listing={todays()} reach={wide()} startsHidden={false} />);
 
-        expect(screen.getByRole('button', { name: 'Dashboard' })).toHaveAttribute('title', 'Search this Dashboard (G)');
-        expect(screen.getByRole('button', { name: 'Workspace' })).toHaveAttribute('title', 'Search every Dashboard of Work (Shift+G)');
+        expect(screen.queryByRole('button', { name: 'Dashboard' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Workspace' })).toHaveAttribute('title', 'Search every Dashboard of Work');
         expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('title', 'Search every Workspace');
       });
     });
 
-    describe('wider scopes group by Dashboard, and by Workspace above it, in tab order', () => {
+    describe('Workspace lists this Dashboard first, then the others in tab order, and All groups by Workspace above that', () => {
+      it('puts the Dashboard the screen is on first under its own heading, then the others, in Workspace', async () => {
+        const user = userEvent.setup();
+        const reach = wide({
+          dashboardId: 'research',
+          workspaces: [
+            aWorkspace('work', 'Work', [
+              ['today', 'Today', [['One', 1]]],
+              ['research', 'Research', [['Papers', 4]]],
+              ['later', 'Later', [['Soon', 0]]],
+            ]),
+            HOME(),
+          ],
+        });
+        render(<Held listing={aListing([[['Papers', 4]]], vi.fn(), 'research')} reach={reach} />);
+        await user.keyboard('g');
+
+        expect(headings(4)).toEqual(['Research', 'Today', 'Later']);
+        expect(within(shownList()!).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Papers4', 'One1', 'Soon0']);
+      });
+
+      it('keeps the list in the order it opened with while the screen follows the highlight onto another Dashboard', async () => {
+        const user = userEvent.setup();
+        const reach = wide();
+        const { rerender } = render(<Held listing={todays()} reach={reach} />);
+        await user.keyboard('g{ArrowDown}{ArrowDown}{ArrowDown}');
+        expect(highlighted()).toEqual(['Papers4']);
+
+        // The router has put the screen on Research, its board now the one publishing.
+        rerender(<Held listing={researchs()} reach={{ ...reach, dashboardId: 'research' }} />);
+
+        expect(headings(4)).toEqual(['Today', 'Research']);
+        expect(highlighted()).toEqual(['Papers4']);
+      });
+
+      it('keeps the highlight in this Dashboard’s Panels before another Dashboard’s, the screen staying on it', async () => {
+        const user = userEvent.setup();
+        const reach = wide();
+        const jumpTo = vi.fn();
+        render(<Held listing={todays(jumpTo)} reach={reach} />);
+        await user.keyboard('g{ArrowDown}');
+
+        expect(highlighted()).toEqual(['One1']);
+        expect(jumpTo).toHaveBeenLastCalledWith('id-One');
+        expect(reach.go).not.toHaveBeenCalled();
+      });
+
       it('draws a pinned heading per Dashboard over its indented Panels, in Workspace', async () => {
         const user = userEvent.setup();
         render(<Held listing={todays()} reach={wide()} />);
-        await user.keyboard('{Shift>}G{/Shift}');
+        await user.keyboard('g');
 
         expect(headings(4)).toEqual(['Today', 'Research']);
         expect(headings(3)).toEqual([]);
@@ -753,7 +790,7 @@ describe('Dashboards', () => {
 
     describe('the search matches a name at every level of the scope', () => {
       it.each([
-        { situation: 'a Dashboard’s name in Workspace', open: '{Shift>}G{/Shift}', typed: 'research', shown: ['Papers4', 'Notes0'] },
+        { situation: 'a Dashboard’s name in Workspace', open: 'g', typed: 'research', shown: ['Papers4', 'Notes0'] },
         { situation: 'a Workspace’s name in All', open: 'all', typed: 'home', shown: ['Bins0'] },
         { situation: 'a Panel’s own name in All', open: 'all', typed: 'papers', shown: ['Papers4'] },
       ])('keeps every Panel under $situation', async ({ open, typed, shown }) => {
@@ -771,14 +808,36 @@ describe('Dashboards', () => {
         ).toEqual(shown);
       });
 
-      it('matches only Panels whose own name matches, in Dashboard', async () => {
+      it('names the Workspace when nothing matches with several Workspaces, and not in All or with one', async () => {
         const user = userEvent.setup();
-        render(<Held listing={todays()} reach={wide()} />);
-
+        const { unmount } = render(<Held listing={todays()} reach={wide()} />);
         await user.keyboard('g');
-        await user.keyboard('today');
-
+        await user.keyboard('day');
+        expect(screen.queryByText('No Panel in Work matches "day"')).toBeNull();
+        await user.keyboard('x');
+        expect(screen.getByText('No Panel in Work matches "dayx"')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'All' }));
         expect(screen.getByText('No Panel matches.')).toBeInTheDocument();
+        unmount();
+
+        render(<Held listing={todays()} reach={aReach()} />);
+        await user.keyboard('g');
+        await user.keyboard('zzz');
+        expect(screen.getByText('No Panel matches.')).toBeInTheDocument();
+      });
+
+      it('names the Workspace in the box with several Workspaces, and not in All or with one', async () => {
+        const user = userEvent.setup();
+        const { unmount } = render(<Held listing={todays()} reach={wide()} />);
+        await user.keyboard('g');
+        expect(search()).toHaveAttribute('placeholder', 'Go to a Panel in Work');
+        await user.click(screen.getByRole('button', { name: 'All' }));
+        expect(search()).toHaveAttribute('placeholder', 'Search Panels');
+        unmount();
+
+        render(<Held listing={todays()} reach={aReach()} />);
+        await user.keyboard('g');
+        expect(search()).toHaveAttribute('placeholder', 'Search Panels');
       });
     });
 
@@ -789,7 +848,7 @@ describe('Dashboards', () => {
         const jumpTo = vi.fn();
         const { rerender } = render(<Held listing={todays()} reach={reach} />);
 
-        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{ArrowDown}{ArrowDown}');
+        await user.keyboard('g{ArrowDown}{ArrowDown}{ArrowDown}');
 
         expect(highlighted()).toEqual(['Papers4']);
         expect(calls(reach.go)).toEqual([['research', 'push']]);
@@ -830,7 +889,7 @@ describe('Dashboards', () => {
         const jumpTo = vi.fn();
         render(<Held listing={researchs(jumpTo)} reach={reach} />);
 
-        await user.keyboard('{Shift>}G{/Shift}');
+        await user.keyboard('g');
         await user.keyboard('{ArrowDown}{ArrowDown}');
 
         expect(jumpTo).toHaveBeenLastCalledWith('id-Notes');
@@ -841,7 +900,7 @@ describe('Dashboards', () => {
         const user = userEvent.setup();
         const reach = wide();
         const { rerender } = render(<Held listing={todays()} reach={reach} />);
-        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{ArrowDown}{ArrowDown}');
+        await user.keyboard('g{ArrowDown}{ArrowDown}{ArrowDown}');
         rerender(<Held listing={researchs()} reach={reach} />);
         scroller.scrollTop = 900;
 
@@ -859,7 +918,7 @@ describe('Dashboards', () => {
         const reach = wide();
         const jumpTo = vi.fn();
         const { rerender } = render(<Held listing={todays()} reach={reach} />);
-        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{ArrowDown}{ArrowDown}');
+        await user.keyboard('g{ArrowDown}{ArrowDown}{ArrowDown}');
 
         await user.keyboard('{Enter}');
         rerender(<Held listing={researchs(jumpTo)} reach={reach} />);
@@ -874,7 +933,7 @@ describe('Dashboards', () => {
         const reach = wide();
         render(<Held listing={todays()} reach={reach} />);
 
-        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}{Enter}');
+        await user.keyboard('g{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}{Enter}');
 
         expect(calls(reach.go)).toEqual([['research', 'push'], ['today', 'replace'], ['today', 'back']]);
       });
@@ -885,7 +944,7 @@ describe('Dashboards', () => {
         const jumpTo = vi.fn();
         const { rerender } = render(<Held listing={null} reach={reach} />);
 
-        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{Enter}');
+        await user.keyboard('g{ArrowDown}{Enter}');
         rerender(<Held listing={todays(jumpTo)} reach={{ ...reach, panelsDrawn: true }} />);
 
         expect(calls(reach.go)).toEqual([['today', 'push']]);
@@ -918,8 +977,8 @@ describe('Dashboards', () => {
         const reach = wide();
         render(<Held listing={todays()} reach={reach} />);
 
-        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
-        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+        await user.keyboard('g{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
+        await user.keyboard('g{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
 
         expect(calls(reach.go).map(([, how]) => how)).toEqual(['push', 'push']);
       });
@@ -941,7 +1000,7 @@ describe('Dashboards', () => {
         const user = userEvent.setup();
         render(<Held listing={todays()} reach={hiding()} />);
 
-        await user.keyboard('{Shift>}G{/Shift}');
+        await user.keyboard('g');
 
         expect(entry('Papers')).toHaveTextContent('filtered');
         expect(entry('Notes')).not.toHaveTextContent('filtered');
@@ -955,7 +1014,7 @@ describe('Dashboards', () => {
         writeDashboardFilter(localStorage, 'research', { ...readDashboardFilter(undefined, 'research'), text: 'zzz' });
         const { rerender } = render(<Held listing={todays()} reach={reach} />);
 
-        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
+        await user.keyboard('g{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
 
         expect(readDashboardFilter(localStorage, 'research').text).toBe('');
         expect(readDashboardFilter(localStorage, 'today').text).toBe('one');
@@ -971,7 +1030,7 @@ describe('Dashboards', () => {
         writeDashboardFilter(localStorage, 'research', { ...readDashboardFilter(undefined, 'research'), text: 'zzz' });
         const { rerender } = render(<Held listing={todays()} reach={reach} />);
 
-        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{ArrowDown}{ArrowDown}');
+        await user.keyboard('g{ArrowDown}{ArrowDown}{ArrowDown}');
         rerender(<Held listing={researchs(jumpTo, true)} reach={reach} />);
 
         expect(calls(reach.go)).toEqual([['research', 'push']]);
@@ -984,7 +1043,7 @@ describe('Dashboards', () => {
       it('moves the highlight to the entry now in the place of one deleted, and to the new last when the last go', async () => {
         const user = userEvent.setup();
         const { rerender } = render(<Held listing={todays()} reach={wide()} />);
-        await user.keyboard('{Shift>}G{/Shift}{ArrowDown}{ArrowDown}{ArrowDown}');
+        await user.keyboard('g{ArrowDown}{ArrowDown}{ArrowDown}');
         expect(highlighted()).toEqual(['Papers4']);
 
         const withoutPapers = wide({
@@ -1039,11 +1098,11 @@ describe('Dashboards', () => {
     const sectioned = (jumpTo = vi.fn()) =>
       aListing([[['Inbound', 1]], [['Triage', 2]], 'This week', [['Reply', 3], ['Call', 4]], 'Later', [['Plan', 5]]], jumpTo);
 
-    it('draws the heading where the hairline between two rows would be, and none above the first Panels', () => {
+    it('draws the heading between the runs of Panels, and none above the first Panels', () => {
       render(<Held listing={sectioned()} startsHidden={false} />);
 
       expect(order()).toEqual(['Inbound', 'Triage', '# This week', 'Reply', 'Call', '# Later', 'Plan']);
-      expect(screen.getAllByRole('list').map((row) => row.className.includes('border-b'))).toEqual([true, false, false, false]);
+      expect(screen.getAllByRole('list')).toHaveLength(3);
     });
 
     it('draws it inside its Dashboard’s group in Workspace', async () => {
@@ -1057,8 +1116,8 @@ describe('Dashboards', () => {
           HOME(),
         ],
       });
-      render(<Held listing={aListing([[['One', 1]]])} reach={reach} />);
-      await user.keyboard('{Shift>}G{/Shift}');
+      render(<Held listing={aListing([[['One', 1]], 'Week', [['Two', 2]]])} reach={reach} />);
+      await user.keyboard('g');
 
       expect(order()).toEqual(['One', '# Week', 'Two', 'Papers']);
       expect(screen.getByRole('heading', { name: 'Week' }).closest('section')).toBe(
@@ -1124,9 +1183,9 @@ describe('Dashboards', () => {
           HOME(),
         ],
       });
-      render(<Held listing={aListing([[['One', 1]]])} reach={reach} />);
+      render(<Held listing={aListing([[['One', 1]], 'Week', [['Two', 2], ['Three', 3]], 'Later', [['Four', 4]]])} reach={reach} />);
 
-      await user.keyboard('{Shift>}G{/Shift}');
+      await user.keyboard('g');
       await user.keyboard('week');
 
       expect(order()).toEqual(['# Week', 'Two', 'Three']);
@@ -1243,7 +1302,7 @@ describe('Dashboards', () => {
 });
 
 describe('Dashboards', () => {
-  describe('F and Shift+F open Find item on a scope, and the four keys close or switch', () => {
+  describe('F opens Find item over the Workspace, and F and G close or switch', () => {
     const snapshot = {
       items: [
         { id: 'rent', title: 'Pay the rent', description: null, nextAction: null, sender: null, completedAt: null, updatedAt: '2026-08-02T00:00:00.000Z' },
@@ -1268,13 +1327,8 @@ describe('Dashboards', () => {
       agentRuns: [],
     } as unknown as WorkspaceSnapshot;
     const finder = (over: Partial<Reach> = {}) => wide({ snapshot, ...over });
-    const chosenScope = () =>
-      within(screen.getByRole('group', { name: 'Search in' }))
-        .getAllByRole('button')
-        .filter((button) => button.getAttribute('aria-pressed') === 'true')
-        .map((button) => button.textContent);
     const findList = () => screen.queryByRole('complementary', { name: 'Find item' });
-    const finderBox = () => screen.getByRole('searchbox', { name: 'Find an Item' });
+    const finderBox = () => screen.getByRole('searchbox', { name: /^Find an Item/ });
     const rows = () => within(findList()!).queryAllByRole('listitem').map((row) => row.textContent);
     const calls = (go: Reach['go']) => vi.mocked(go).mock.calls.map(([to, how]) => [to.dashboardId, how]);
     /** What is waiting to be landed on, as the board that draws the row would read it. */
@@ -1292,32 +1346,30 @@ describe('Dashboards', () => {
 
     afterEach(() => act(() => forgetLanding()));
 
-    it('opens Find on Dashboard with the cursor in the box and nothing listed, and Shift+F on the Workspace even with one Dashboard', async () => {
+    it('opens Find with the cursor in the box and nothing listed, and Shift+F opens nothing', async () => {
       const user = userEvent.setup();
       render(<Held listing={three()} reach={aReach({ snapshot })} />);
+
+      await user.keyboard('{Shift>}F{/Shift}');
+      expect(findList()).toBeNull();
 
       await user.keyboard('f');
       expect(screen.getByRole('heading', { name: 'Find item' })).toBeInTheDocument();
-      expect(chosenScope()).toEqual(['Dashboard']);
       expect(finderBox()).toHaveFocus();
       expect(findList()).toHaveTextContent('Type to find an Item.');
       expect(rows()).toEqual([]);
-
-      await user.click(document.body);
-      await user.keyboard('{Shift>}F{/Shift}');
-      expect(chosenScope()).toEqual(['Workspace']);
     });
 
-    it('says in Find item that Dashboard searches this Dashboard and the Inbox, and in Go to panel only this Dashboard', async () => {
+    it.each([
+      { situation: 'several Workspaces', reach: () => finder() },
+      { situation: 'one Workspace', reach: () => aReach({ snapshot }) },
+    ])('has no scope row, with $situation', async ({ reach }) => {
       const user = userEvent.setup();
-      render(<Held listing={three()} reach={aReach({ snapshot })} />);
+      render(<Held listing={three()} reach={reach()} />);
 
       await user.keyboard('f');
-      expect(screen.getByRole('button', { name: 'Dashboard' })).toHaveAttribute('title', 'Search this Dashboard and the Inbox (F)');
 
-      await user.click(document.body);
-      await user.keyboard('g');
-      expect(screen.getByRole('button', { name: 'Dashboard' })).toHaveAttribute('title', 'Search this Dashboard (G)');
+      expect(screen.queryByRole('group', { name: 'Search in' })).toBeNull();
     });
 
     it('closes on the key of the open mode and scope, and switches keeping the text on another of the four', async () => {
@@ -1336,21 +1388,6 @@ describe('Dashboards', () => {
       expect(findList()).toBeNull();
     });
 
-    it('draws All unavailable with a tooltip saying why, and reads no other Workspace', async () => {
-      const user = userEvent.setup();
-      const reach = finder();
-      render(<Held listing={three()} reach={reach} />);
-
-      await user.keyboard('{Shift>}F{/Shift}');
-
-      const all = screen.getByRole('button', { name: 'All' });
-      expect(all).toHaveAttribute('aria-disabled', 'true');
-      expect(all).toHaveAttribute('title', 'Find searches this Workspace at most');
-      await user.click(all);
-      expect(chosenScope()).toEqual(['Workspace']);
-      expect(vi.mocked(reach.ask)).not.toHaveBeenCalledWith(3);
-    });
-
     it('takes F as a letter in the box', async () => {
       const user = userEvent.setup();
       render(<Held listing={three()} reach={finder()} />);
@@ -1359,23 +1396,26 @@ describe('Dashboards', () => {
       expect(finderBox()).toHaveValue('ff');
     });
 
-    it('is opened from the strip’s Find item, on Dashboard with the cursor in the box', async () => {
+    it('is opened from the strip’s Find item, with the cursor in the box', async () => {
       const user = userEvent.setup();
       render(<Held listing={three()} reach={finder()} />);
 
       const find = screen.getByRole('button', { name: 'Open Find item' });
       expect(find).toHaveTextContent('Find item');
-      expect(find).toHaveTextContent('⇧F');
+      expect(find).toHaveAttribute('title', 'Find item (F)');
+      expect(find).not.toHaveTextContent('⇧');
       expect(find).not.toHaveAttribute('data-shortcut-tip');
       await user.click(find);
 
-      expect(chosenScope()).toEqual(['Dashboard']);
       expect(finderBox()).toHaveFocus();
     });
 
-    it('names all four keys in the legend', () => {
-      render(<Held listing={three()} startsHidden={false} reach={finder()} />);
-      for (const key of ['⇧G', '⇧F']) expect(shownList()).toHaveTextContent(key);
+    it('names G and F in the legend of Find item too', async () => {
+      const user = userEvent.setup();
+      render(<Held listing={three()} reach={finder()} />);
+      await user.keyboard('f');
+      expect(findList()).toHaveTextContent('G Panels · F Items');
+      expect(findList()).not.toHaveTextContent('⇧');
     });
 
     it('lists an Item only a Filter panel here gathers under that Filter panel’s name, and asks to land on its row there', async () => {
@@ -1395,10 +1435,92 @@ describe('Dashboards', () => {
       await user.keyboard('F');
       await user.keyboard('urgent paper{ArrowDown}');
 
-      expect(rows()).toEqual(['Urgent paperDue soon']);
+      expect(rows()).toEqual(['Urgent paperDue soon +1']);
       expect(landing()).toContain('"item":"urgent"');
       expect(landing()).toContain('"panelId":"due"');
       expect(calls(reach.go)).toEqual([]);
+    });
+
+    describe('the matches here come first, the other Dashboards’ under their own sub-heading', () => {
+      /** `rent` here (Today, One), `vat` and `rent2` elsewhere (Research, Papers), and `stray` in the Inbox. */
+      const both = () =>
+        ({
+          ...snapshot,
+          items: [
+            ...snapshot.items,
+            { ...snapshot.items[0]!, id: 'rent2', title: 'Rent on another Dashboard', updatedAt: '2026-08-05T00:00:00.000Z' },
+          ],
+          filings: [...snapshot.filings!, { itemId: 'rent2', panelId: 'papers', position: 1 }],
+        }) as unknown as WorkspaceSnapshot;
+      const subheading = () => within(findList()!).queryByRole('heading', { name: 'Other Dashboards' });
+
+      it('draws this Dashboard’s matches with their Panel, then Other Dashboards over the rest as Dashboard ▸ Panel', async () => {
+        const user = userEvent.setup();
+        render(<Held listing={three()} reach={finder({ snapshot: both() })} />);
+
+        await user.keyboard('f');
+        await user.keyboard('rent');
+
+        expect(rows()).toEqual(['Pay the rentOne', 'Rent on another DashboardResearch ▸ Papers']);
+        const heading = subheading()!;
+        expect(rows().indexOf('Pay the rentOne')).toBeLessThan(rows().indexOf('Rent on another DashboardResearch ▸ Papers'));
+        expect(findList()!.querySelector('h3')).toBe(heading);
+      });
+
+      it.each([
+        { situation: 'matches only here, or the Inbox’s', typed: 'stray', expected: ['Stray VAT noteInbox'], heading: false },
+        { situation: 'matches only elsewhere', typed: 'return', expected: ['VAT returnResearch ▸ Papers'], heading: true },
+      ])('draws the sub-heading only over the second group, for $situation', async ({ typed, expected, heading }) => {
+        const user = userEvent.setup();
+        render(<Held listing={three()} reach={finder({ snapshot: both() })} />);
+
+        await user.keyboard('f');
+        await user.keyboard(typed);
+
+        expect(rows()).toEqual(expected);
+        expect(subheading() !== null).toBe(heading);
+      });
+
+      it('draws no sub-heading in a Workspace of one Dashboard', async () => {
+        const user = userEvent.setup();
+        const one = {
+          ...snapshot,
+          dashboards: [{ id: 'today', name: 'Today' }],
+          panels: [{ id: 'one', dashboardId: 'today', name: 'One', kind: 'items' }],
+          filings: [{ itemId: 'rent', panelId: 'one', position: 0 }],
+        } as unknown as WorkspaceSnapshot;
+        render(<Held listing={three()} reach={finder({ snapshot: one })} />);
+
+        await user.keyboard('f');
+        await user.keyboard('rent');
+
+        expect(rows()).toEqual(['Pay the rentOne']);
+        expect(subheading()).toBeNull();
+      });
+    });
+
+    describe('with several Workspaces, Find item names the Workspace it searches', () => {
+      it('reads Find an Item in Work in the box, and No open Item in Work matches the typed text', async () => {
+        const user = userEvent.setup();
+        render(<Held listing={three()} reach={finder()} />);
+
+        await user.keyboard('f');
+        expect(finderBox()).toHaveAttribute('placeholder', 'Find an Item in Work');
+        await user.keyboard('zebra');
+
+        expect(findList()).toHaveTextContent('No open Item in Work matches "zebra"');
+      });
+
+      it('keeps the plain box and message with one Workspace', async () => {
+        const user = userEvent.setup();
+        render(<Held listing={three()} reach={aReach({ snapshot })} />);
+
+        await user.keyboard('f');
+        expect(finderBox()).toHaveAttribute('placeholder', 'Find an Item');
+        await user.keyboard('zebra');
+
+        expect(findList()).toHaveTextContent('No Item matches.');
+      });
     });
 
     describe('the screen follows the highlight onto the Item’s row, and Enter lands focus on it', () => {
@@ -1407,7 +1529,7 @@ describe('Dashboards', () => {
         const reach = finder();
         render(shown(reach));
 
-        await user.keyboard('{Shift>}F{/Shift}');
+        await user.keyboard('f');
         await user.keyboard('pay{ArrowDown}');
         expect(rows()[0]).toContain('Pay the rent');
         expect(landing()).toContain('"item":"rent"');
@@ -1427,7 +1549,7 @@ describe('Dashboards', () => {
         const reach = finder();
         render(shown(reach));
 
-        await user.keyboard('{Shift>}F{/Shift}');
+        await user.keyboard('f');
         await user.keyboard('stray{ArrowDown}');
 
         expect(rows()[0]).toContain('Inbox');
@@ -1440,7 +1562,7 @@ describe('Dashboards', () => {
         const reach = finder();
         render(shown(reach));
 
-        await user.keyboard('{Shift>}F{/Shift}');
+        await user.keyboard('f');
         await user.keyboard('return{Enter}');
 
         expect(findList()).toBeNull();
@@ -1451,15 +1573,15 @@ describe('Dashboards', () => {
       });
 
       describe('Find searches open Items only', () => {
-        it('offers no Include done in Workspace, and lists the open match but not a finished one', async () => {
+        it('offers no Include done, and lists the open match but not a finished one', async () => {
           const user = userEvent.setup();
           render(shown(finder()));
 
-          await user.keyboard('{Shift>}F{/Shift}');
+          await user.keyboard('f');
           await user.keyboard('rent');
 
           expect(screen.queryByRole('checkbox', { name: 'Include done' })).toBeNull();
-          expect(rows()).toEqual(['Pay the rentToday ▸ One']);
+          expect(rows()).toEqual(['Pay the rentOne']);
         });
       });
 
@@ -1468,7 +1590,7 @@ describe('Dashboards', () => {
         const reach = finder();
         render(shown(reach));
 
-        await user.keyboard('{Shift>}F{/Shift}');
+        await user.keyboard('f');
         await user.keyboard('return{ArrowDown}');
         expect(calls(reach.go)).toEqual([['research', 'push']]);
         await user.keyboard('{Escape}');

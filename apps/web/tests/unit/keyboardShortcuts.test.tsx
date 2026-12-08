@@ -176,7 +176,8 @@ describe('Shortcuts', () => {
       const group = (place: string) => within(screen.getByRole('region', { name: place }));
       const rowOf = (place: string, does: string) => group(place).getByText(does).parentElement!;
 
-      expect(rowOf('Anywhere', 'Go to a Panel · this Workspace')).toHaveTextContent('G⇧G');
+      expect(rowOf('Anywhere', 'Go to a Panel · this Workspace')).toHaveTextContent(/^Go to a Panel · this WorkspaceG$/);
+      expect(rowOf('Anywhere', 'Find an Item · this Workspace')).toHaveTextContent(/^Find an Item · this WorkspaceF$/);
       expect(rowOf('On an Inbox row', 'Next / previous row')).toHaveTextContent('JKor↓↑');
       expect(rowOf('On an Inbox row', 'File its whole group')).toHaveTextContent('⇧Enter');
       expect(rowOf('Capture', 'Capture the note')).toHaveTextContent('Ctrl Enter');

@@ -146,7 +146,7 @@ vi.mock('../../../src/api/queries', () => ({
   // than by each thing reading it; this case is about the tab, so it answers.
   snapshotQuery: (workspaceId: string) => ({
     queryKey: ['snapshot', workspaceId],
-    queryFn: () => Promise.resolve({ items: [], dashboards: [] }),
+    queryFn: () => Promise.resolve({ items: [], dashboards: [], panels: [], layouts: [], filings: [], attachments: [], agentRuns: [] }),
   }),
 }));
 
