@@ -9,9 +9,9 @@ import { dueDateLabel } from '../dueDate';
 /**
  * What Cockpit changed, drawn: a time's words, and the before-and-after it
  * opens to ("Show what Cockpit changed on the item itself, and name it for what
- * it is", issue 690). Shared by the Inbox's window and by an item's own tab, and
- * loaded behind both - the form's initial code holds only what decides whether
- * there is a note (`cockpitChanges.ts`).
+ * it is", issue 690). The item's own tab draws it, loaded behind the form - the
+ * form's initial code holds only what decides whether there is a note
+ * (`cockpitChanges.ts`).
  */
 
 const FIELD_LABEL: Record<ChangedField, string> = {
@@ -24,7 +24,7 @@ const FIELD_LABEL: Record<ChangedField, string> = {
   panels: 'Panels',
 };
 
-export const WHY: Record<RefinementScope, string> = {
+const WHY: Record<RefinementScope, string> = {
   'texts-and-panel': 'When you captured it',
   texts: 'After you edited another item',
   panel: 'After you filed another item',
@@ -95,7 +95,7 @@ function listed(words: string[]): string {
 }
 
 /** What happened, in one sentence. */
-export function whatHappened(entry: RewriteHistoryEntry, changed: ChangedField[]): string {
+function whatHappened(entry: RewriteHistoryEntry, changed: ChangedField[]): string {
   if (entry.status === 'pending') return 'Working on it…';
   if (entry.status === 'failed') return `Failed: ${entry.message ?? 'no reason was given'}`;
   if (changed.length > 0) return `Changed the ${listed(changed.map((field) => FIELD_LABEL[field].toLowerCase()))}`;
@@ -108,7 +108,7 @@ export function whatHappened(entry: RewriteHistoryEntry, changed: ChangedField[]
 }
 
 /** A line per field the attempt looked at: what it was and what it became, or that it is unchanged. */
-export function FieldLines({ entry }: { entry: RewriteHistoryEntry }) {
+function FieldLines({ entry }: { entry: RewriteHistoryEntry }) {
   return (
     <dl aria-label="What changed" className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 py-1">
       {linesFor(entry).map((line) => (

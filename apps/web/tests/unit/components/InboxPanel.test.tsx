@@ -230,7 +230,7 @@ describe('Capture', () => {
   });
 });
 
-describe('Connections', () => {
+describe('Connector management', () => {
   describe("the Inbox's menu holds Connections…, which opens Settings › Connections, and nothing else", () => {
     it('holds that one entry and opens Connections for this Workspace, naming no connection', async () => {
       const user = userEvent.setup();
@@ -247,11 +247,13 @@ describe('Connections', () => {
     it('draws no menu for the guest, who connects nothing', async () => {
       held.userId = 'user-guest';
       await showWorkspace([anItem('Buy milk')]);
-      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
 
-      expect(screen.queryByRole('button', { name: 'Actions for the Inbox' })).toBeNull();
-      held.userId = 'u-1';
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Actions for the Inbox' })).toBeNull());
     });
+  });
+
+  afterEach(() => {
+    held.userId = 'u-1';
   });
 });
 

@@ -2279,8 +2279,8 @@ function asRewriteHistoryEntry(row: {
 
 /**
  * Every rewrite attempt for one item, most recent first, capped at
- * `REWRITE_HISTORY_LIMIT` for the same reason the workspace-wide read above
- * is - the table opened from that item's own menu (issue 444).
+ * `REWRITE_HISTORY_LIMIT`, so the answer stays the same size whatever the item
+ * holds - what the Suggestions tab of its form reads (issues 444, 690).
  */
 export function rewriteHistoryForItem(db: AccountDb, tenantId: string, itemId: string): RewriteHistoryEntryRow[] {
   return db

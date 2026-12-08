@@ -79,12 +79,8 @@ export const rewriteHistoryResponseSchema = z.object({
 export type RewriteHistoryResponse = z.infer<typeof rewriteHistoryResponseSchema>;
 
 /**
- * The account-wide table's cap - the issue's own open question ("pick a
- * reasonable number at build time; nothing in this codebase paginates a list
- * like this yet"), set to `RECENTLY_CAPTURED_LIMIT`'s own number
- * (apps/api/src/accounts/repo.ts) for the same reason that one gives: enough
- * to be useful, small enough that the call this feeds stays the same size
- * whatever the account holds.
+ * How many changes one Item's history answers with: enough to be useful, small
+ * enough that the call this feeds stays the same size whatever the Item holds.
  */
 export const REWRITE_HISTORY_LIMIT = 20;
 
