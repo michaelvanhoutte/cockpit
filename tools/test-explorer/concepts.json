@@ -290,8 +290,8 @@
         "apps/web/src/components/MovePanelToDashboardPicker.tsx",
         "apps/web/src/components/NameQuestion.tsx",
         "apps/web/src/components/ShowMe.tsx",
-        "apps/web/src/components/ShowMeExample.tsx",
-        "apps/web/src/showMe/**",
+        "apps/web/src/components/ShowMeConcept.tsx",
+        "apps/web/src/components/ConceptDrawing.tsx",
         "apps/web/src/components/DashboardBar.tsx",
         "apps/api/src/domain/filings.ts",
         "apps/web/src/filing.ts",
@@ -371,7 +371,7 @@
     {
       "key": "Item editing",
       "label": "Item editing",
-      "browserWalks": 30,
+      "browserWalks": 32,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/web/src/components/ItemForm.tsx",
@@ -471,7 +471,8 @@
         "packages/shared/src/domain/email-address.ts",
         "apps/api/src/email/register.ts",
         "apps/api/src/email/receive.ts",
-        "apps/web/src/components/EmailToCockpit.tsx"
+        "apps/web/src/components/EmailToCockpit.tsx",
+        "apps/web/src/components/ManageEmailToCockpit.tsx"
       ]
     },
     {
@@ -518,10 +519,6 @@
         "packages/connectors/outlook/src/credential.ts",
         "packages/connectors/outlook/src/graph.ts",
         "packages/connectors/outlook/src/mirroring.ts",
-        "packages/connectors/twilio/src/number.ts",
-        "packages/connectors/twilio/src/verify.ts",
-        "apps/api/src/connectors/texted-code.ts",
-        "apps/web/src/components/ConnectPhone.tsx",
         "apps/api/src/connectors/registry.ts",
         "apps/api/src/connectors/directory.ts",
         "packages/connector-sdk/src/index.ts",
@@ -583,7 +580,7 @@
     {
       "key": "Onboarding",
       "label": "Onboarding",
-      "browserWalks": 7,
+      "browserWalks": 3,
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/tour/**",

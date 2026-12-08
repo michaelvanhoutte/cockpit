@@ -1,9 +1,6 @@
 /** The window a caller's calls are counted over: a minute. */
 const WINDOW_MS = 60_000;
 
-/** The window the codes an account asks for are counted over: an hour (issue 1335). */
-export const CODE_WINDOW_MS = 3_600_000;
-
 /**
  * How many `create_item` calls one grant is admitted for in a minute, refused ones included: well above anything a person asking Claude does, and a ceiling on
  * what a runaway loop can write before somebody notices.

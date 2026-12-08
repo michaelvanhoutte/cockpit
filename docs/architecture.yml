@@ -145,7 +145,6 @@ cockpit:
         gmail: { name: gmail, what: implements it, code: packages/connectors/gmail }
         outlook: { name: outlook, what: implements it, code: packages/connectors/outlook }
         teams: { name: teams, what: implements it, code: packages/connectors/teams }
-        twilio: { name: twilio, what: implements it, code: packages/connectors/twilio }
       calls:
         outside:
           reason: "A source's quirks stay inside its connector, so only the connector talks to its source, and the core never learns how a source behaves."
@@ -161,7 +160,6 @@ cockpit:
       parts:
         google: { name: Google, what: 'sign-in, Gmail API' }
         microsoft: { name: Microsoft, what: 'Entra, Graph, Bot' }
-        twilio-verify: { name: Twilio, what: Verify }
         anthropic: { name: Anthropic, what: Claude API }
         workers-ai: { name: Workers AI, what: 'embeddings, Whisper' }
         video-oembed: { name: Video sites, what: 'oEmbed titles: YouTube, Vimeo, Spotify, TikTok' }
@@ -282,7 +280,6 @@ cockpit:
     gmail: { name: Gmail, package: packages/connectors/gmail }
     outlook: { name: Outlook, package: packages/connectors/outlook }
     teams: { name: Microsoft Teams, package: packages/connectors/teams }
-    twilio: { name: Text messages, package: packages/connectors/twilio }
     claude-code: { name: Claude Code, engine: true }
 
 # ---------------------------------------------------------------------------------------------------------------------

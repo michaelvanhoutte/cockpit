@@ -144,6 +144,31 @@ export const registeredConnectorSchema = z.object({
       options: z.object({ value: z.string(), label: z.string() }).array().min(1),
       /** The line under the options, where the connector gives one (issue 1758). */
       note: z.string().optional(),
+      /**
+       * Present where the two options are a mark and the names that sort mail
+       * (issue 2211): the words the Connect window draws its two cards in and
+       * the connection card names the mode in. Absent from a release before
+       * it, which draws the options as buttons.
+       */
+      modes: z
+        .object({
+          mark: z.object({
+            value: z.string(),
+            word: z.string(),
+            marked: z.string(),
+            drawn: z.enum(['star', 'flag']),
+            title: z.string(),
+            fits: z.string(),
+          }),
+          name: z.object({
+            value: z.string(),
+            word: z.string(),
+            drawn: z.enum(['chip', 'tag']),
+            title: z.string(),
+            fits: z.string(),
+          }),
+        })
+        .optional(),
     })
     .optional(),
   /**
@@ -152,7 +177,14 @@ export const registeredConnectorSchema = z.object({
    * the category*), for a connector that reports them (issue 1146): what makes
    * *Change…* offer filing by name, in those words. Absent for one that does not.
    */
-  names: z.object({ noun: z.string(), example: z.string() }).optional(),
+  names: z
+    .object({
+      noun: z.string(),
+      example: z.string(),
+      /** One line the connection card says under its chips, for a source whose names are set in the source itself (issue 2211). */
+      help: z.string().optional(),
+    })
+    .optional(),
   /**
    * What the window says when this connector refuses a grant, by the code the
    * redirect back names: the connector's own sentences, listed here because
@@ -160,13 +192,6 @@ export const registeredConnectorSchema = z.object({
    * it, which reads as none.
    */
   refusals: z.record(z.string(), z.string()).default({}),
-  /**
-   * Present for a connector connected by confirming a code texted to a phone
-   * rather than by signing in at a source (issue 1335): its card asks for a
-   * number instead of leaving, and `textTo` is the number a connected phone
-   * texts, which its rows say.
-   */
-  textedCode: z.object({ textTo: z.string() }).optional(),
   /**
    * What the connector's sign-in may be granted, in the order its card says
    * them (issue 1754): each permission's code, what the card says where it was
@@ -182,25 +207,3 @@ export const registeredConnectorListSchema = z.object({
   connectors: registeredConnectorSchema.array(),
 });
 export type RegisteredConnectorList = z.infer<typeof registeredConnectorListSchema>;
-
-/**
- * What the person typed to connect a phone ("Connect a phone in Settings by
- * confirming a code texted to it", issue 1335): a number as people write one,
- * which the connector reads. Unbounded by the schema on purpose - what is not a
- * number it accepts is refused in the connector's own words, which the form
- * shows, rather than as a validation failure.
- */
-export const sendPhoneCodeSchema = z.object({ number: z.string().max(64) });
-export type SendPhoneCode = z.infer<typeof sendPhoneCodeSchema>;
-
-/** The number a code was texted to, as the connector read it - what the form then asks the code of. */
-export const phoneCodeSentSchema = z.object({ number: z.string() });
-export type PhoneCodeSent = z.infer<typeof phoneCodeSentSchema>;
-
-/** The code typed back, with the number it was texted to. */
-export const confirmPhoneCodeSchema = z.object({ number: z.string().max(64), code: z.string().max(32) });
-export type ConfirmPhoneCode = z.infer<typeof confirmPhoneCodeSchema>;
-
-/** The phone that is now connected, in the form its connection holds it. */
-export const phoneConnectedSchema = z.object({ number: z.string() });
-export type PhoneConnected = z.infer<typeof phoneConnectedSchema>;

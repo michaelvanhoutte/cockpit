@@ -353,23 +353,6 @@ export async function pastCapture(page: Page, isMobile: boolean): Promise<void> 
 }
 
 /**
- * Closes the core tour a new account opens with, on a computer or a phone, for a walk
- * about something else that signs somebody new in: a guest, or an address nobody
- * added ("Getting started: a new account on a computer is left to read the written
- * guide…", issue 2192, and "Getting started on a phone: mail cannot be connected
- * there and nothing explains Capture or the Inbox…", issue 2193). The seeded people
- * have it settled before any walk (`sign-in.setup.ts`).
- *
- * **It waits for the tour**, since it opens a moment after the screen is drawn, and
- * says nothing when none comes.
- */
-export async function skipTheTour(page: Page, isMobile: boolean): Promise<void> {
-  const skip = page.getByRole('button', { name: isMobile ? 'Skip' : 'Skip tour', exact: true });
-  if (await skip.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)) await press(skip, isMobile);
-  await expect(page.getByRole('region', { name: 'Welcome to Cockpit' })).toHaveCount(0);
-}
-
-/**
  * The sign-in, stopping at whichever screen it lands on, for a walk whose
  * subject is what a new account is shown. Everything else wants `signIn`, which
  * goes on into the app.
@@ -487,7 +470,7 @@ export async function deleteWorkspace(page: Page, name: string, isMobile: boolea
  */
 export async function openSettings(
   page: Page,
-  section: 'Connections' | 'Connected apps',
+  section: 'Connections' | 'Email to Cockpit' | 'Connected apps',
   isMobile: boolean,
 ): Promise<Locator> {
   await press(page.getByRole('button', { name: 'Profile' }), isMobile);

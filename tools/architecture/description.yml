@@ -29,7 +29,6 @@ sources:
   - { id: claude-code, name: Claude Code, words: [claude code] }
   - { id: teams, name: Microsoft Teams, words: [teams], package: packages/connectors/teams }
   - { id: outlook, name: Outlook, words: [outlook], package: packages/connectors/outlook }
-  - { id: twilio, name: Text messages, words: [twilio], package: packages/connectors/twilio }
 
 # Parts shipped on their own, outside the Worker's release: each is drawn as a
 # box beside the Worker's outline. `path` is the folder that holds it.
@@ -75,7 +74,6 @@ context:
   services:
     - { name: Google, detail: 'sign-in, Gmail API' }
     - { name: Microsoft, detail: 'Entra sign-in, Teams via Bot Framework, Outlook mail via Graph' }
-    - { name: Twilio, detail: 'Verify texts a code to a phone being connected' }
     - { name: Anthropic, detail: 'Claude API reads captured notes' }
     - { name: Cloudflare Workers AI, detail: 'embeddings, notes that repeat; Whisper, dictation' }
     - { name: GitHub, detail: 'code, CI, deploys, report pages' }
@@ -179,9 +177,6 @@ layers:
       - path: packages/connectors/outlook
         name: 'connectors/outlook'
         description: 'The Outlook connector: messages flagged, or categorised Cockpit, in a Microsoft 365 mailbox arrive as Tasks.'
-      - path: packages/connectors/twilio
-        name: 'connectors/twilio'
-        description: 'The Twilio connector: a phone is connected by confirming a code Twilio Verify texts to it.'
 
 # How the design is drawn. What the design is (each layer's name and parts, what a layer may call, what is not allowed, the
 # accepted deviations, who reaches it) is in docs/architecture.yml, and this file names the same ids: a layer or a part in
@@ -249,7 +244,6 @@ design:
         - - { id: gmail }
           - { id: outlook }
           - { id: teams }
-          - { id: twilio }
 
     - id: outside
       kind: outside
@@ -257,7 +251,6 @@ design:
       items:
         - - { id: google, marker: 'accounts\.google\.com|googleapis\.com', how: HTTPS }
           - { id: microsoft, marker: 'login\.microsoftonline\.com|graph\.microsoft\.com|botframework\.com', how: HTTPS }
-          - { id: twilio-verify, marker: 'verify\.twilio\.com', how: HTTPS }
           - { id: anthropic, marker: '@anthropic-ai/sdk|api\.anthropic\.com', how: Claude API }
           - { id: workers-ai, marker: '\benv\??\.AI\b', how: AI binding }
           - { id: video-oembed, marker: 'youtube\.com/oembed|vimeo\.com/api/oembed|spotify\.com/oembed|tiktok\.com/oembed', how: HTTPS }

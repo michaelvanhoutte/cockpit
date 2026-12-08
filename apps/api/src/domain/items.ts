@@ -94,7 +94,7 @@ export function captureItem(cmd: CaptureItemCommand, tenantId: string): Item {
     /**
      * Decided unless the capture says otherwise ("Capture something before you
      * know which workspace it belongs to", issue 165), so a front door with no
-     * opinion - an SMS, a connector, the Inbox's own row - captures into the
+     * opinion - a connector, the Inbox's own row - captures into the
      * Workspace it named, as it always did.
      */
     workspaceDecided: cmd.workspaceDecided ?? true,
@@ -506,6 +506,8 @@ export function applySetDueDate(item: Item, cmd: SetDueDateCommand, asTheSource 
     dueDate: cmd.dueDate,
     dueDateSetAt: cmd.dueDate === null ? null : cmd.issuedAt,
     dueDateChosenAt: asTheSource ? item.dueDateChosenAt : (item.dueDateChosenAt ?? cmd.issuedAt),
+    // A repeating Item's schedule counts from its due date, so moving the date moves it; clearing the date leaves it where it was ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234).
+    ...(item.repeatFrequency && cmd.dueDate !== null ? { repeatAnchorOn: cmd.dueDate } : {}),
     updatedAt: cmd.issuedAt,
   };
 }

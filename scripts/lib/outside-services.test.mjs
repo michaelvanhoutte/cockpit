@@ -45,8 +45,8 @@ describe('every outside service has a live contract suite, or a gap and its reas
 
   it('refuses a gap with an empty reason, naming the entry', () => {
     for (const gap of ['', '   ']) {
-      const [failure, ...rest] = listFailures({ services: [{ name: 'Twilio Verify', hosts: [], gap }] }, exists);
-      assert.match(failure, /Twilio Verify has a gap with no reason/);
+      const [failure, ...rest] = listFailures({ services: [{ name: 'Stripe', hosts: [], gap }] }, exists);
+      assert.match(failure, /Stripe has a gap with no reason/);
       assert.deepEqual(rest, []);
     }
   });
@@ -81,8 +81,8 @@ describe('every outside service has a live contract suite, or a gap and its reas
   });
 
   it('claims a host whatever case the list writes it in', () => {
-    const shouting = { services: [{ name: 'Twilio Verify', hosts: ['Verify.Twilio.com'], gap: 'a paid text' }] };
-    assert.deepEqual(unclaimedHosts(shouting, [source('packages/connectors/twilio/src/verify.ts', 'verify.twilio.com')]), []);
+    const shouting = { services: [{ name: 'Stripe', hosts: ['API.Stripe.com'], gap: 'a paid call' }] };
+    assert.deepEqual(unclaimedHosts(shouting, [source('apps/api/src/billing/charge.ts', 'api.stripe.com')]), []);
   });
 
   it('passes a host the list marks as not a service, with its reason', () => {
@@ -105,9 +105,9 @@ describe("today's repository", () => {
     assert.deepEqual(checkTree(repo), []);
   });
 
-  it("has Twilio Verify, the GitHub API and Cockpit's production Worker as its gaps, and no other", () => {
+  it("has the GitHub API and Cockpit's production Worker as its gaps, and no other", () => {
     const { services } = JSON.parse(readFileSync(join(repo, LIST_PATH), 'utf8'));
     const gaps = services.filter((service) => service.gap !== undefined).map((service) => service.name);
-    assert.deepEqual(gaps, ['Twilio Verify', 'GitHub API', 'Cockpit production Worker']);
+    assert.deepEqual(gaps, ['GitHub API', 'Cockpit production Worker']);
   });
 });

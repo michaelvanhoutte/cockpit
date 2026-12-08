@@ -8,6 +8,7 @@ import {
   type ItemStatus,
   type StatusPick,
   type Priority,
+  type RepeatFrequency,
   type StatusState,
   type StatusStep,
 } from '@cockpit/shared';
@@ -40,10 +41,15 @@ export interface Draft extends StatusState {
   category: string | null;
   /** The colour chosen in its chip, or `null` for none ("Item colour", issue 2152). */
   colour: Swatch | null;
+  /** How often the Item repeats as its chip holds it, or `null` for not at all ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234). */
+  repeat: RepeatFrequency | null;
 }
 
-/** The fields the item's form edits, in the order they are sent: a wait before the due date, so a date typed after choosing one lands over it. */
-export const FIELDS = ['title', 'nextAction', 'description', 'priority', 'wait', 'dueDate', 'status', 'category', 'colour'] as const;
+/**
+ * The fields the item's form edits, in the order they are sent: a wait before the due date, so a date typed after choosing one lands over it,
+ * and the schedule after the due date it counts from and before the status, so an Item finished in the same Save has its schedule when it closes.
+ */
+export const FIELDS = ['title', 'nextAction', 'description', 'priority', 'wait', 'dueDate', 'repeat', 'status', 'category', 'colour'] as const;
 export type Field = (typeof FIELDS)[number];
 
 /** What each field is called where a person is told it changed. */
@@ -57,6 +63,7 @@ export const FIELD_NAMES: Record<Field, string> = {
   status: 'status',
   category: 'category',
   colour: 'colour',
+  repeat: 'repeat',
 };
 
 /** Where a wait goes back to when it is undone: the status and due date it replaced. */
@@ -175,6 +182,11 @@ export function fieldWrites(
       return one((e) => ({ name: 'set_item_category', payload: { ...e, category: value as string | null } }));
     case 'colour':
       return one((e) => ({ name: 'set_item_colour', payload: { ...e, colour: value as Swatch | null } }));
+    case 'repeat':
+      return one((e) => ({
+        name: 'set_repeat',
+        payload: { ...e, repeat: value === null ? null : { frequency: value as RepeatFrequency, timeZone } },
+      }));
     case 'status':
       return stepped(pickSteps(from, value as StatusPick));
     case 'wait': {

@@ -11,6 +11,7 @@ import { WaitChip, WaitPopover, type WaitChoice } from './WaitForReply';
 import { WaitingPill } from './WaitingPill';
 import { CategoryChip, type CategoryChoice } from './CategoryPicker';
 import { ColourChip } from './ItemColourChip';
+import { RepeatsChip, type RepeatsChoice } from './RepeatsChip';
 import type { Swatch } from '@cockpit/shared/board';
 
 /**
@@ -65,6 +66,8 @@ export interface ItemFormChipsProps {
   category?: CategoryChoice | undefined;
   /** The Colour chip right after Category ("Item colour", issue 2152). */
   colour?: { colour: Swatch | null; onColour: (colour: Swatch | null) => void } | undefined;
+  /** The Repeats chip after the due date, which opens the same box as the desk's ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234); absent where the Item takes no schedule. */
+  repeats?: RepeatsChoice | undefined;
 }
 
 function Ticked({ on }: { on: boolean }) {
@@ -233,6 +236,15 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
+
+      {props.repeats && (
+        <RepeatsChip
+          disabled={disabled}
+          arrow={false}
+          className={(set) => `${CHIP} ${set ? `${SET} bg-accent-tint text-accent-deep` : UNSET}`}
+          {...props.repeats}
+        />
+      )}
 
       {props.wait?.waitingSince && props.onStopWaiting ? (
         // The pill takes the chip's place while the Item waits, and is the wait's control (issue 1953).

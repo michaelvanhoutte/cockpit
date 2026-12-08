@@ -11,6 +11,11 @@ import { guestRememberHint, guestRemembersHint, hintIsDue } from './hints';
  */
 const settledInThisTab = new Set<string>();
 
+/** Whether this tab has already settled the hint for this person, whether or not the server took it. */
+export function hintSettledInThisTab(userId: string, name: GuideName): boolean {
+  return settledInThisTab.has(`${userId}:${name}`);
+}
+
 /** For a test: a fresh tab. */
 export function forgetHintsSettledInThisTab(): void {
   settledInThisTab.clear();

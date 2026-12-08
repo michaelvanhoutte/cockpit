@@ -398,8 +398,6 @@ export interface Account {
   findItems(search: ItemSearch): Promise<FindAnswer>;
   /** A recording sent to be transcribed, counted against the account's 20 a minute (issue 1043). */
   transcriptionArrived(at: string): Promise<'admitted' | 'too-many'>;
-  /** A code asked for a source to text, counted against the account's hour (issue 1335). */
-  textedCodeAsked(connectorId: string, limit: number, at: string): Promise<'admitted' | 'too-many'>;
   /** The guest account about to call the model: admitted, or refused once the UTC day's 300 are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
   guestModelCallArrived(at: string): Promise<'admitted' | 'refused'>;
   /** An admitted guest call that failed, given back to the day's count (the guest's model calls, `jobs/guest-model-calls.ts`). */
@@ -610,7 +608,6 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     appFindArrived: async (grantId, at) => store.appFindArrived(grantId, at),
     findItems: async (search) => unwrap(await store.findItems(accountName, search)),
     transcriptionArrived: async (at) => store.transcriptionArrived(at),
-    textedCodeAsked: async (connectorId, limit, at) => store.textedCodeAsked(connectorId, limit, at),
     guestModelCallArrived: async (at) => store.guestModelCallArrived(at),
     guestModelCallFailed: async (at) => store.guestModelCallFailed(at),
     connectionHistory: async (workspaceId, sourceAccountId) =>

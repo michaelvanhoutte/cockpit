@@ -55,9 +55,9 @@ export interface ConnectorManifest {
   displayName: string;
   /**
    * What one Item the source made is called on screen, where the source's own
-   * name does not read as one ("Text message" for a source called "Text
-   * messages"). Absent: `displayName`. The Connections window keeps naming the
-   * source by `displayName`.
+   * name does not read as one; no connector carried today sets it. Absent:
+   * `displayName`. The Connections window keeps naming the source by
+   * `displayName`.
    */
   itemSourceName?: string;
   /**
@@ -124,8 +124,11 @@ export interface ConnectorManifest {
    * stored tick box says, in every choice it offers ("Connecting mail: a Gmail
    * connection following labels brings in labels that name a Panel", issue
    * 2209). Absent: only while the box is ticked.
+   *
+   * `help` is one faint line the connection card says under its chips, for a
+   * source whose names must be set in the source itself (issue 2211). Absent: no line.
    */
-  names?: { noun: string; example: string; byDashboard?: boolean; filesAlways?: boolean };
+  names?: { noun: string; example: string; byDashboard?: boolean; filesAlways?: boolean; help?: string };
   /**
    * Whether connecting and *Change…* ask for your Cockpit alias on the mailbox
    * ("Outlook capture: a mail you Cc to your Cockpit alias arrives To do…",
@@ -155,42 +158,8 @@ export interface ConnectorManifest {
    * 1708). Absent: no Item starts one, and *Email…* is not offered.
    */
   startsConversations?: { underChoices: readonly string[] };
-  auth: OAuthDescriptor | TextedCodeDescriptor | { kind: 'none' };
+  auth: OAuthDescriptor | { kind: 'none' };
 }
-
-/**
- * A connector's description of connecting by confirming a code texted to a
- * phone, the second way to connect besides OAuth ("Connect a phone in Settings
- * by confirming a code texted to it", issue 1335). The host runs it: it reads
- * the number through `Connector.numberFrom`, has the source text a code
- * (`sendCode`), and connects the number once the person types the code back
- * and `checkCode` approves it.
- *
- * **Only the phone's holder ever sees the code**, which is what makes the
- * number theirs; nothing a sender claims about itself is believed. The
- * connection seals an empty credential, since nothing about the person is
- * secret.
- *
- * Data only, like `OAuthDescriptor`, so a manifest can be listed and compared
- * without running anything.
- */
-export interface TextedCodeDescriptor {
-  kind: 'texted-code';
-  /**
-   * How many codes one account may ask for in an hour, which the host counts in
-   * the account's store and refuses the next beyond. Each code is a text the
-   * operator pays for.
-   */
-  codesPerHour: number;
-  /**
-   * The number a person texts once connected, in the form to show them.
-   * Configuration of the environment, not of the person.
-   */
-  textTo: string;
-}
-
-/** What `Connector.checkCode` answers: the code `approved`, a `wrong` one, or one the source `gone` off accepting (expired, attempts used up, or never sent). */
-export type CodeChecked = 'approved' | 'wrong' | 'gone';
 
 /**
  * What a connector asks of a person once per connection: a question and the
@@ -210,6 +179,40 @@ export interface ConnectionChoice {
   }[];
   /** One faint line under the options, saying what they leave out (*Importance and other categories don't bring mail in.*); absent: no line. */
   note?: string;
+  /**
+   * For a connector whose two options are a mark and the names that sort mail
+   * ("Connecting mail: Connect asks the mark in words a newcomer can't follow",
+   * issue 2211): the window draws them as two pictured cards instead of a row
+   * of buttons, and the connection card names the option held in the same
+   * words. Each `value` is one of `options`. The app reads this and names no
+   * source. Absent: the options are drawn as buttons.
+   */
+  modes?: {
+    /** Mail the person marks (a star, a flag); the card picked to start. */
+    mark: {
+      value: string;
+      /** The mark as the source says it (*star*, *flag*). */
+      word: string;
+      /** A marked mail, said after *not* (*starred*, *flagged*). */
+      marked: string;
+      /** How the window draws the mark. */
+      drawn: 'star' | 'flag';
+      /** The card's title and the connection card's chip (*Mail you star*). */
+      title: string;
+      /** The line under the title (*If you use labels to sort your mail*). */
+      fits: string;
+    };
+    /** Mail carrying a name that names a Panel. */
+    name: {
+      value: string;
+      /** What the source calls the name (*label*, *category*). */
+      word: string;
+      /** How the window draws the name: a grey chip or a coloured tag. */
+      drawn: 'chip' | 'tag';
+      title: string;
+      fits: string;
+    };
+  };
 }
 
 /**
@@ -913,29 +916,6 @@ export interface Connector {
    * with `auth` of `none` is never signed in and is never asked.
    */
   accountFrom?(reply: SignInReply): ConnectedAccountIdentity | SignInRefused | null;
-
-  /**
-   * For a connector whose manifest `auth` is `texted-code`: reads what a
-   * person typed as the number a code may be sent to. Pure. Answers the number
-   * in the one form the connection is keyed on and a push names it by, or
-   * `{ refused }` with the sentence the Connections window shows. Checked
-   * before anything is sent, so a refused number costs nothing.
-   */
-  numberFrom?(typed: string): { number: string } | { refused: string };
-
-  /**
-   * For a `texted-code` connector: has the source text a code to the number
-   * `numberFrom` accepted. Throws `SourceError`, worded for the person, where
-   * it could not.
-   */
-  sendCode?(number: string): Promise<void>;
-
-  /**
-   * For a `texted-code` connector: whether the code typed back is the one the
-   * source texted to that number. Throws `SourceError` where the source could
-   * not be asked, which is neither a right nor a wrong answer.
-   */
-  checkCode?(number: string, code: string): Promise<CodeChecked>;
 
   /**
    * Ends the sign-in at the source, for a connector whose source keeps a grant

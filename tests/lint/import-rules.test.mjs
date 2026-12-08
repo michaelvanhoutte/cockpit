@@ -372,6 +372,14 @@ describe('relaxing the rules themselves', () => {
     assert.match(failures.join('\n'), /registry changed/);
   });
 
+  it('passes a source removed with its package, and fails one whose package is still in the tree', () => {
+    const removed = change((r) => {
+      delete r.sources.teams;
+    });
+    assert.deepEqual(relaxations(removed, rules, new Set()), []);
+    assert.match(relaxations(removed, rules, new Set(['@cockpit/connector-teams'])).join('\n'), /source teams was removed/);
+  });
+
   it('fails widening the root lists', () => {
     const failures = relaxations(change((r) => { r.areas.root.push('app.ts'); r.areas.sharedRoot.push('index.ts'); }), rules);
     assert.match(failures.join('\n'), /app\.ts was added to the composition root/);

@@ -9,7 +9,6 @@ import {
   expect,
   makeWorkspace,
   pastCapture,
-  skipTheTour,
   press,
   signIn,
   signInThroughGoogle,
@@ -139,11 +138,13 @@ test.describe('User management', () => {
       // Found by the address rather than the name, because an account is named
       // after the person who owns it - so "Michael" is in his row twice, and a
       // locator for the name alone matches the Account column as well.
+      // The address is matched whole: a person another walk added can end in "ada"
+      // (tourist.bf544ada@example.com), and contains Ada's address as plain text.
       for (const { who, address } of [
         { who: MICHAEL, address: 'michael@example.com' },
         { who: ADA, address: 'ada@example.com' },
       ]) {
-        const row = usersWindow(page).getByRole('listitem').filter({ hasText: address });
+        const row = usersWindow(page).getByRole('listitem').filter({ has: page.getByText(address, { exact: true }) });
         await expect(row).toHaveCount(1);
         await expect(row).toContainText(who);
       }
@@ -184,7 +185,6 @@ test.describe('User management', () => {
 
       // Asserted here rather than inside the helper: that somebody added a
       // moment ago can get in at all is what this walk claims.
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await expect(dashboardBar(page)).toBeVisible();
       await expect(workspaceTab(page, STARTING_WORKSPACE)).toBeVisible();
@@ -230,7 +230,6 @@ test.describe('User management', () => {
       // Hers now: she is offered the way in rather than having to know the
       // address, and the page answers her.
       await signOutAndIn(page, anna.address, isMobile);
-      await skipTheTour(page, isMobile);
       await openManageUsers(page, isMobile);
 
       // And taken back by the admin who gave it, which is the half that cannot
@@ -270,7 +269,6 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await makeWorkspace(page, HERS, isMobile);
 
@@ -297,7 +295,6 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await expect(workspaceTab(page, HERS)).toBeVisible();
     });
@@ -329,7 +326,6 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await makeWorkspace(page, HERS, isMobile);
 
@@ -351,7 +347,6 @@ test.describe('User management', () => {
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile, anna.name);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await skipTheTour(page, isMobile);
       await pastCapture(page, isMobile);
       await expect(workspaceTab(page, HERS)).toHaveCount(0);
     });

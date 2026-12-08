@@ -288,6 +288,17 @@ export const itemSchema = z.object({
   dueDateChosenAt: z.iso.datetime().nullable(),
   /** The series this Item is an occurrence of, and null for one that has never repeated ("Repeat an Item on a schedule", issue 1405). The rule is the series', in the Workspace snapshot's `series`; a stopped series is still named. */
   seriesId: z.uuid().nullable().default(null),
+  /**
+   * How often this Item repeats, and null for one that does not ("Recurring items: there is no way to make an Item repeat
+   * from the Item itself", issue 2234). Finishing or dismissing it makes the next Item. Optional, with its two
+   * companions, so a saved read from before them still draws and reads as not repeating.
+   */
+  // The five of `REPEAT_FREQUENCIES` (series.ts), which imports this file and so cannot be imported here.
+  repeatFrequency: z.enum(['daily', 'weekly', 'monthly', 'quarterly', 'yearly']).nullable().optional(),
+  /** The day the schedule counts from: the Item's own due date, which moving the due date moves, or the day it was made to repeat where it has none. */
+  repeatAnchorOn: z.iso.date().nullable().optional(),
+  /** The time zone "never before today" is judged in, as the device sent it when the schedule was set. */
+  repeatTimeZone: z.string().nullable().optional(),
   /** The one image attachment of this Item that stands for it, and null while none does ("Item form: there is no way to mark which image stands for an Item", issue 1863). Names an attachment the Item may no longer own after a Merge moved its files, so a reader checks it is among the Item's own. Optional, so a saved read from before it still draws and reads as none. */
   thumbnailAttachmentId: z.uuid().nullable().optional(),
   unseen: z.boolean(),

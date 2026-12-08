@@ -3,7 +3,6 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createStubGraph } from './stub-graph.mjs';
-import { createStubVerify } from './stub-verify.mjs';
 
 //
 // An OpenID Connect issuer, for local development and the browser suite.
@@ -101,7 +100,7 @@ export async function startStubIssuer({ port, seedPath }) {
   /**
    * What a person does in Gmail, for a walk to do it from outside:
    * `POST /gmail-stub/label?email=&subject=&text=` labels a new conversation
-   * Cockpit, and `POST /gmail-stub/reply?email=&thread=` adds a reply to one -
+   * Cockpit (`name=` another label, made in the mailbox if it has none), and `POST /gmail-stub/reply?email=&thread=` adds a reply to one -
    * each leaving the history record Gmail would, and moving the mailbox's
    * position on. `POST /gmail-stub/unlabel?email=&thread=` takes the label
    * off one, `/gmail-stub/trash?email=&thread=` moves it to the bin, and
@@ -134,10 +133,17 @@ export async function startStubIssuer({ port, seedPath }) {
   function actInMailbox(action, url, response) {
     const email = url.searchParams.get('email') ?? '';
     const mailbox = heldMailbox(email);
-    const cockpit = mailbox.labels.find((label) => label.name === 'Cockpit');
+    // `name=` labels with another label, made in the mailbox if it has none, as a person
+    // labels mail with a Panel's name ("Connecting mail: Connect asks the mark in words a newcomer can't follow", issue 2211).
+    const wanted = action === 'label' ? url.searchParams.get('name') : null;
+    let cockpit = mailbox.labels.find((label) => label.name === (wanted ?? 'Cockpit'));
+    if (!cockpit && wanted) {
+      cockpit = { id: `Label_${wanted}`, name: wanted, type: 'user' };
+      mailbox.labels.push(cockpit);
+    }
     const starring = action === 'star' || action === 'unstar';
     // Starring needs no label, as a mailbox followed by star needs none.
-    if (!cockpit && !starring && action !== 'linkedin' && action !== 'send') return json(response, { error: 'that mailbox has no label called Cockpit' }, 409);
+    if (!cockpit && !starring && action !== 'linkedin' && action !== 'send') return json(response, { error: `that mailbox has no label called ${wanted ?? 'Cockpit'}` }, 409);
     mailbox.historyId += 1;
     const at = String(mailbox.historyId);
     const messageOf = (id, threadId, labelIds, subject, from, words) => ({
@@ -281,9 +287,6 @@ export async function startStubIssuer({ port, seedPath }) {
   // access token this issuer issued (stub-graph.mjs).
   const graph = createStubGraph({ mailboxOfToken: (token) => mailboxOf(token, 'access'), json });
 
-  // Twilio Verify's stand-in, at Verify's own paths (stub-verify.mjs).
-  const verify = createStubVerify({ json });
-
   const server = createServer((request, response) => {
     const url = new URL(request.url, issuer);
     if (url.pathname === '/.well-known/openid-configuration') {
@@ -361,7 +364,6 @@ export async function startStubIssuer({ port, seedPath }) {
     }
 
     if (graph.handle(url, request, response, issuer)) return;
-    if (verify.handle(url, request, response)) return;
     if (url.pathname.startsWith('/gmail/v1/users/me/')) return gmail(url, request, response);
     const acting = url.pathname.match(/^\/gmail-stub\/(label|unlabel|trash|reply|star|unstar|linkedin|send)$/);
     if (acting && request.method === 'POST') return actInMailbox(acting[1], url, response);

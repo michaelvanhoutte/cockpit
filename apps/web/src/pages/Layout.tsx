@@ -33,7 +33,6 @@ const TakeOffQuestion = lazy(() => import('../components/TakeOffQuestion'));
 import { useWhiteboardQuestion } from '../whiteboardQuestion';
 import { StageQuestionHost } from '../components/StageQuestionHost';
 import { DashboardBar } from '../components/DashboardBar';
-import { Tour } from '../tour/Tour';
 import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
 import { goOnline, workOffline } from '../opening';
 import { useEndingTheSelection } from '../selection';
@@ -70,7 +69,6 @@ import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useLanding } from '../landOnItem';
 import { usePanelListCollapsed, usePanelListing } from '../panelList';
 import { useConnections } from '../connections';
-import { takeTourTrip, type TourBack, type TourTrip } from '../tour/theStart';
 import { ConnectionHistoryOpener } from '../settingsOpener';
 import type { ConnectOutcomeFor, SettingsKey } from '../components/SettingsWindow';
 import { useScrollWhileDraggingAnItem } from '../dragScroll';
@@ -157,13 +155,6 @@ function TheShell() {
   useEndingTheSelection();
   const roomForTheInbox = useRoomForTheInbox();
   const shortcutTip = useShortcutTip(roomForTheInbox);
-  /**
-   * The Workspace the tour is walked on: at a desk the open one; on a phone always the first, since its Capture page is in no
-   * Workspace and a tour whose Workspace changed on the way there would lose its saved place and start again at Welcome.
-   */
-  const tourWorkspace = roomForTheInbox ? params.workspaceId : data?.workspaces[0]?.id;
-  /** Raised by the phone's profile menu to offer the guide again: a phone has no floating ? beside it. */
-  const [tourAsked, setTourAsked] = useState(0);
 
   /**
    * Whether Capture is open as a window over the screen ("Capture over the
@@ -571,20 +562,10 @@ function TheShell() {
    * this person cannot see gets no window - the parameter is cleared either way.
    */
   const { outcome: backFromTheSource, because: refusedBecause, forget: forgetTheTrip } = useConnections();
-  /** Where the first run on a phone's own trip out came back, until the first run has taken it (`tour/PhoneTourWindow.tsx`). */
-  const [tourBack, setTourBack] = useState<TourBack | null>(null);
-  /** The first run's trip this return was told to be, kept until the address is cleared: taking it twice (a second run of the effect, a newer copy of the account) would take it from itself. */
-  const backFromTourTrip = useRef<TourTrip | null | undefined>(undefined);
   useEffect(() => {
-    if (!backFromTheSource) backFromTourTrip.current = undefined;
     if (!backFromTheSource || !data) return;
     const workspaceId = params.workspaceId;
-    // A trip the first run on a phone started comes back to the first run, with Settings left shut.
-    backFromTourTrip.current ??= takeTourTrip(sessionStorage, Date.now());
-    const tourTrip = backFromTourTrip.current;
-    // Only where the page still has a phone's room: at a desk's width no first run is there to take it, so Settings says how it went.
-    if (tourTrip && !roomForTheInbox) setTourBack({ ...tourTrip, outcome: backFromTheSource, ...(refusedBecause ? { because: refusedBecause } : {}) });
-    else if (workspaceId && data.workspaces.some((ws) => ws.id === workspaceId)) {
+    if (workspaceId && data.workspaces.some((ws) => ws.id === workspaceId)) {
       openSettings('connections', {
         workspaceId,
         outcome: backFromTheSource,
@@ -994,15 +975,10 @@ function TheShell() {
                 <DropdownMenu.Label className="px-2 py-1 text-xs text-ink-faint">
                   {me ? `Signed in as ${me.user.name}` : 'Signed in'}
                 </DropdownMenu.Label>
-                {/* On a phone it opens on Appearance, and holds Connections beside it: the rest is for a desk (the room the Inbox column asks for). */}
+                {/* On a phone it opens on Appearance, and holds Connections (and Email to Cockpit, where mail is received) beside it: the rest is for a desk (the room the Inbox column asks for). */}
                 <DropdownMenu.Item onSelect={() => openSettings(roomForTheInbox ? 'connections' : 'appearance')} className={menuItemClass}>
                   Settings…
                 </DropdownMenu.Item>
-                {!roomForTheInbox && tourWorkspace && me && (
-                  <DropdownMenu.Item onSelect={() => setTourAsked((n) => n + 1)} className={menuItemClass}>
-                    Getting started
-                  </DropdownMenu.Item>
-                )}
                 {/* An admin only, which is a courtesy: the server is what refuses everybody else (auth/admin.ts). */}
                 {roomForTheInbox && me?.user.role === ADMIN && (
                   <DropdownMenu.Item onSelect={() => setManaging('platform')} className={menuItemClass}>
@@ -1309,23 +1285,6 @@ function TheShell() {
       />
 
       <GoOnlineOffer />
-
-      {/* The core tour, at a desk and on a phone ("Getting started: a new account on a computer is left to read the written guide…",
-          issue 2192, and "Getting started on a phone…", issue 2193): one guide, drawn by the room the page has. A phone's page
-          may be one with no Workspace in its address (Capture), so it is given the first. */}
-      {tourWorkspace && me && (
-        <Tour
-          key={`${me.user.id}:${tourWorkspace}`}
-          account={me.user.id}
-          guest={me.user.id === GUEST_USER_ID}
-          workspaceId={tourWorkspace}
-          phone={!roomForTheInbox}
-          askedFor={tourAsked}
-          openConnections={() => openSettings('connections')}
-          back={tourBack}
-          onBackTaken={() => setTourBack(null)}
-        />
-      )}
 
       <DeleteQuestion
         question={whatSigningOutLoses(unsent, untranscribed)}

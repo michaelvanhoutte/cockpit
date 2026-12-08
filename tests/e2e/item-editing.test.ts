@@ -524,6 +524,74 @@ test.describe('Item editing', () => {
    * first person's account makes the Move to… picker of every later walk that
    * files there ambiguous.
    */
+  test.describe('an Item repeats from its own form, and finishing it makes the next one', () => {
+    // The box's sentence, the day the next one is due and what a close of each kind makes are F1 and L2
+    // (RepeatsChip in ItemForm.test.tsx, apps/api/tests/integration/http/item-repeats.test.ts); only a browser shows the whole walk.
+    test('the Repeats chip set to Weekly and Saved, then Done and Saved: the next Item is on the Panel wearing ↻', async ({ page, isMobile }) => {
+      await signIn(page, ADA, isMobile);
+      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every week')]);
+      const panel = dashboard.panels[0]!;
+      const title = uniqueTitle('Pay the rent');
+      await giveToAPanel(page, panel, [title]);
+      await page.reload();
+      await openDashboard(page, dashboard.name, isMobile);
+      await openItem(page, title, isMobile);
+
+      await press(form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Repeats' }), isMobile);
+      await press(page.getByRole('radio', { name: 'Weekly' }), isMobile);
+      await press(page.getByRole('button', { name: 'Repeat', exact: true }), isMobile);
+      await saveTheItem(page, isMobile);
+      await expect(itemRow(page, title).getByRole('img', { name: /^Recurring weekly on \w+$/ })).toBeVisible();
+
+      await openItem(page, title, isMobile);
+      await setFormStatus(page, 'done', isMobile);
+      await saveTheItem(page, isMobile);
+
+      // The finished one leaves the Panel's open Items; the next, due a week on, is there with the same title and ↻.
+      await expect.poll(() => itemsOn(page, panel.name)).toEqual([title]);
+      await expect(itemRow(page, title)).toHaveCount(1);
+      await expect(itemRow(page, title).getByRole('img', { name: /^Recurring weekly on \w+$/ })).toBeVisible();
+      // It had no due date, so it counted from the day it was made to repeat: the next is due a week on.
+      await expect(itemRow(page, title).getByText('Due in 7d', { exact: true })).toBeVisible();
+    });
+  });
+
+  test.describe('the bar says when the next Item is due where its Panel hides it as later, and Show draws it', () => {
+    // When the bar speaks, and what it says, is F1 (apps/web/tests/unit/nextIsDue.test.ts); only a browser has the bar, the Panel's header and Show together.
+    // Quarterly, so the next Item is 89 to 92 days out whichever day this runs: a monthly one could land 28 days out and be drawn at once.
+    test('Quarterly set and the Item finished: the bar names the next Item with Show, and Show draws it and drops it from the header’s later count', async ({ page, isMobile }) => {
+      await signIn(page, ADA, isMobile);
+      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every quarter')]);
+      const panel = dashboard.panels[0]!;
+      const title = uniqueTitle('Pay the rent');
+      await giveToAPanel(page, panel, [title]);
+      await page.reload();
+      await openDashboard(page, dashboard.name, isMobile);
+      await openItem(page, title, isMobile);
+      await press(form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Repeats' }), isMobile);
+      await press(page.getByRole('radio', { name: 'Quarterly' }), isMobile);
+      await press(page.getByRole('button', { name: 'Repeat', exact: true }), isMobile);
+      await saveTheItem(page, isMobile);
+
+      await openItem(page, title, isMobile);
+      await setFormStatus(page, 'done', isMobile);
+      await saveTheItem(page, isMobile);
+
+      // The Panel hides the next Item, so the bar says when it is due, and the header counts it.
+      const bar = page.getByRole('status').filter({ hasText: 'is due' });
+      await expect(bar).toContainText(`Next “${title}” is due`);
+      await expect(bar).toContainText(/is due .*20\d\d/);
+      const region = page.getByRole('region', { name: panel.name });
+      await expect(region.getByRole('button', { name: '· 1 later' })).toBeVisible();
+      await expect.poll(() => itemsOn(page, panel.name)).toEqual([]);
+
+      await press(bar.getByRole('button', { name: 'Show' }), isMobile);
+      await expect.poll(() => itemsOn(page, panel.name)).toEqual([title]);
+      await expect(region.getByRole('button', { name: '· 1 later' })).toHaveCount(0);
+      await expect(bar).toHaveCount(0);
+    });
+  });
+
   test.describe('a recurring item’s copy comes back on its day, and names where it came from', () => {
     /** A recurring item due today, filed on the Panel, and the Dashboard the copy appears on. */
     async function aRecurringItemDueToday(page: Page, isMobile: boolean, title: string) {

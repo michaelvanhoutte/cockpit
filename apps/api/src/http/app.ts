@@ -32,10 +32,6 @@ import {
   setAccessSchema,
   signedInSchema,
   registeredConnectorListSchema,
-  sendPhoneCodeSchema,
-  phoneCodeSentSchema,
-  confirmPhoneCodeSchema,
-  phoneConnectedSchema,
   closedItemsSchema,
   finishedItemsSchema,
   recurringItemListSchema,
@@ -168,7 +164,6 @@ import {
   clientOf,
   refuseConnection,
   signInOf,
-  textedCodeOf,
 } from '../connectors/sign-in.js';
 import { revokeAfterDisconnect } from '../connectors/revoke.js';
 import { guestConnectionGate } from '../auth/guest-connections.js';
@@ -199,7 +194,6 @@ import { emailsSchema, followSentAnswerSchema, followSentAskedSchema, sentEmails
 import { followSentEmail, listEmails, listSentEmails, sentMailCanBeListed } from '../connectors/sent.js';
 import { rememberConnectionAfterStoring } from '../connectors/directory.js';
 import { forgetAddressAfterLettingGo, holdAddress } from '../email/register.js';
-import { confirmTextedCode, sendTextedCode } from '../connectors/texted-code.js';
 import type { Env } from '../env.js';
 
 type AppEnv = GatedEnv;
@@ -1101,78 +1095,6 @@ const registeredConnectorsRoute = createRoute({
 });
 
 /**
- * Connecting a phone by confirming a code texted to it ("Connect a phone in
- * Settings by confirming a code texted to it", issue 1335): two requests from
- * the Connections window, each refusing in the connector's words. Sending a
- * code is refused for a number the connector does not accept, for an account
- * that has asked for its hour's codes, and where the source fails; confirming
- * is refused for a code that is wrong or no longer valid, and connects the
- * number only when it is approved. Behind the guest's gate like every
- * connection change, and 404 where the connector is not registered here.
- */
-const sendPhoneCodeRoute = createRoute({
-  method: 'post',
-  path: '/v1/workspaces/{workspaceId}/connections/{connectorId}/phone/code',
-  request: {
-    params: z.object({ workspaceId: z.string(), connectorId: z.string() }),
-    body: { required: true, content: { 'application/json': { schema: sendPhoneCodeSchema } } },
-  },
-  responses: {
-    200: {
-      description: 'A code was texted to this number',
-      content: { 'application/json': { schema: phoneCodeSentSchema } },
-    },
-    400: {
-      description: 'The number is not one the connector accepts',
-      content: { 'application/json': { schema: errorSchema } },
-    },
-    404: {
-      description: 'Unknown workspace, or no such connector offered here',
-      content: { 'application/json': { schema: errorSchema } },
-    },
-    429: {
-      description: 'The account has asked for as many codes as an hour allows',
-      content: { 'application/json': { schema: errorSchema } },
-    },
-    502: {
-      description: 'The source could not be asked',
-      content: { 'application/json': { schema: errorSchema } },
-    },
-  },
-});
-
-const confirmPhoneCodeRoute = createRoute({
-  method: 'post',
-  path: '/v1/workspaces/{workspaceId}/connections/{connectorId}/phone/confirm',
-  request: {
-    params: z.object({ workspaceId: z.string(), connectorId: z.string() }),
-    body: { required: true, content: { 'application/json': { schema: confirmPhoneCodeSchema } } },
-  },
-  responses: {
-    200: {
-      description: 'The number is now connected to this workspace',
-      content: { 'application/json': { schema: phoneConnectedSchema } },
-    },
-    400: {
-      description: 'The number is not one the connector accepts, or the code is wrong or no longer valid',
-      content: { 'application/json': { schema: errorSchema } },
-    },
-    404: {
-      description: 'Unknown workspace, or no such connector offered here',
-      content: { 'application/json': { schema: errorSchema } },
-    },
-    429: {
-      description: 'The account has asked for as many codes as an hour allows',
-      content: { 'application/json': { schema: errorSchema } },
-    },
-    502: {
-      description: 'The source could not be asked',
-      content: { 'application/json': { schema: errorSchema } },
-    },
-  },
-});
-
-/**
  * The apps the signed-in person has allowed into their Cockpit ("See the apps
  * connected to your Cockpit, and disconnect one", issue 600). Only their own:
  * what somebody else allowed, into the same account or not, is theirs to see.
@@ -1815,14 +1737,12 @@ const routes = app
   })
   .openapi(registeredConnectorsRoute, async (c) => {
     // Listed only where Connect would go through: the sign-in, client and
-    // sealing key the connect route requires - or, for a phone, the key and
-    // the texted-code description the code routes require.
+    // sealing key the connect route requires.
     const sealable = (await sealingKey(c.env.CONNECTOR_CREDENTIAL_KEY)) !== null;
     return c.json(
       {
         connectors: connectors(c.env)
           .filter(({ manifest }) => {
-            if (textedCodeOf(c.env, manifest.id)) return sealable;
             const sign = signInOf(c.env, manifest.id);
             return sealable && sign !== null && clientOf(c.env, sign.auth) !== null;
           })
@@ -1841,39 +1761,28 @@ const routes = app
                     question: manifest.choice.question,
                     options: manifest.choice.options.map((option) => ({ ...option })),
                     ...(manifest.choice.note === undefined ? {} : { note: manifest.choice.note }),
+                    ...(manifest.choice.modes === undefined
+                      ? {}
+                      : { modes: { mark: { ...manifest.choice.modes.mark }, name: { ...manifest.choice.modes.name } } }),
                   },
                 }
               : {}),
-            ...(manifest.names ? { names: { noun: manifest.names.noun, example: manifest.names.example } } : {}),
+            ...(manifest.names
+              ? {
+                  names: {
+                    noun: manifest.names.noun,
+                    example: manifest.names.example,
+                    ...(manifest.names.help === undefined ? {} : { help: manifest.names.help }),
+                  },
+                }
+              : {}),
             refusals: auth?.refusals ?? {},
             ...(auth?.permissions?.length ? { permissions: auth.permissions.map((one) => ({ ...one })) } : {}),
-            ...(manifest.auth.kind === 'texted-code' ? { textedCode: { textTo: manifest.auth.textTo } } : {}),
             };
           }),
       },
       200,
     );
-  })
-  // --- connecting a phone: two requests, nothing pending between them ---------
-  .openapi(sendPhoneCodeRoute, async (c) => {
-    const { workspaceId, connectorId } = c.req.valid('param');
-    const { number } = c.req.valid('json');
-    const sent = await sendTextedCode(c.env, c.get('visitor').accountName, workspaceId, connectorId, number, new Date());
-    return sent.done ? c.json({ number: sent.number }, 200) : c.json({ error: sent.error }, sent.status);
-  })
-  .openapi(confirmPhoneCodeRoute, async (c) => {
-    const { workspaceId, connectorId } = c.req.valid('param');
-    const { number, code } = c.req.valid('json');
-    const connected = await confirmTextedCode(
-      c.env,
-      c.get('visitor').accountName,
-      workspaceId,
-      connectorId,
-      number,
-      code,
-      new Date(),
-    );
-    return connected.done ? c.json({ number: connected.number }, 200) : c.json({ error: connected.error }, connected.status);
   })
   .openapi(connectedAppsRoute, async (c) => {
     return c.json({ apps: await connectedAppsOf(c.env, c.get('visitor').userId) }, 200);

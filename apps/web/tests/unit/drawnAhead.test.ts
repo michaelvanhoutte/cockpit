@@ -195,6 +195,42 @@ describe('Item editing', () => {
         shown: (item: Item) => item.colour,
         expected: null,
       },
+      // "Recurring items: there is no way to make an Item repeat from the Item itself" (issue 2234): the chip and the row's ↻ at once.
+      {
+        situation: 'a schedule on an Item with a due date, counting from it',
+        change: { name: 'set_repeat', payload: { ...envelope(BART), repeat: { frequency: 'weekly', timeZone: 'UTC' } } } as CommandArgs,
+        from: { dueDate: '2026-10-21' },
+        shown: (item: Item) => [item.repeatFrequency, item.repeatAnchorOn],
+        expected: ['weekly', '2026-10-21'],
+      },
+      {
+        situation: 'another frequency on an Item that repeats, still counting from the day it did',
+        change: { name: 'set_repeat', payload: { ...envelope(BART), repeat: { frequency: 'monthly', timeZone: 'UTC' } } } as CommandArgs,
+        from: { dueDate: '2026-11-05', repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-10-21', repeatTimeZone: 'UTC' },
+        shown: (item: Item) => [item.repeatFrequency, item.repeatAnchorOn],
+        expected: ['monthly', '2026-10-21'],
+      },
+      {
+        situation: 'a schedule stopped',
+        change: { name: 'set_repeat', payload: { ...envelope(BART), repeat: null } } as CommandArgs,
+        from: { dueDate: '2026-10-21', repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-10-21', repeatTimeZone: 'UTC' },
+        shown: (item: Item) => [item.repeatFrequency, item.repeatAnchorOn, item.repeatTimeZone],
+        expected: [null, null, null],
+      },
+      {
+        situation: 'a new due date on an Item that repeats, moving the day it counts from',
+        change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: '2026-10-23' } } as CommandArgs,
+        from: { dueDate: '2026-10-21', repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-10-21', repeatTimeZone: 'UTC' },
+        shown: (item: Item) => [item.dueDate, item.repeatAnchorOn],
+        expected: ['2026-10-23', '2026-10-23'],
+      },
+      {
+        situation: 'a due date cleared on an Item that repeats, leaving the day it counts from',
+        change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: null } } as CommandArgs,
+        from: { dueDate: '2026-10-21', repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-10-21', repeatTimeZone: 'UTC' },
+        shown: (item: Item) => [item.dueDate, item.repeatAnchorOn],
+        expected: [null, '2026-10-21'],
+      },
       {
         situation: 'a due date',
         change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: '2026-10-21' } } as CommandArgs,
@@ -1733,20 +1769,20 @@ describe('Settings', () => {
 });
 
 describe('Onboarding', () => {
-  describe('a tour finished or skipped is remembered by every Workspace the moment it is, before the server has answered', () => {
-    const settle = (how: 'finished' | 'skipped') =>
-      ({ name: 'settle_guide', payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'account', name: 'core', how } }) as CommandArgs;
+  describe('a hint settled is remembered by every Workspace the moment it is, before the server has answered', () => {
+    const settle = (how: 'seen') =>
+      ({ name: 'settle_guide', payload: { commandId: 'c1', issuedAt: AT, workspaceId: 'account', name: 'whiteboard', how } }) as CommandArgs;
 
-    it('adds the guide to what the copy holds, so the tour does not start again before the answer', () => {
+    it('adds the guide to what the copy holds, so the hint does not show again before the answer', () => {
       const held = workspace([anItem(BART)]);
 
-      expect(drawnAhead(held, settle('finished')).guides).toEqual([{ name: 'core', how: 'finished', settledAt: AT }]);
+      expect(drawnAhead(held, settle('seen')).guides).toEqual([{ name: 'whiteboard', how: 'seen', settledAt: AT }]);
     });
 
     it('keeps the first one where the copy already holds the guide, as the server does', () => {
-      const held = { ...workspace([anItem(BART)]), guides: [{ name: 'core', how: 'skipped', settledAt: '2026-12-01T09:00:00.000Z' }] } as WorkspaceSnapshot;
+      const held = { ...workspace([anItem(BART)]), guides: [{ name: 'whiteboard', how: 'seen', settledAt: '2026-12-01T09:00:00.000Z' }] } as WorkspaceSnapshot;
 
-      expect(drawnAhead(held, settle('finished')).guides).toEqual([{ name: 'core', how: 'skipped', settledAt: '2026-12-01T09:00:00.000Z' }]);
+      expect(drawnAhead(held, settle('seen')).guides).toEqual([{ name: 'whiteboard', how: 'seen', settledAt: '2026-12-01T09:00:00.000Z' }]);
     });
   });
 });

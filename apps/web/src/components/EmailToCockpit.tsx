@@ -17,7 +17,7 @@ import { SourceMark } from './SourceMark';
 const GUEST_SENTENCE = 'Sign in with Google to get your own';
 
 /**
- * Settings › Connections' *Your account* panel: the account's Email to Cockpit
+ * The *Your account* panel of Settings › Email to Cockpit: the account's
  * address ("Get an Email to Cockpit address, and receive mail at it", issue
  * 1466). *Get an address* until pressed, then the address with *Copy* and a
  * menu of *Make a new address…* and *Turn off*, each asked first.

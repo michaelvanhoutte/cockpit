@@ -20,8 +20,6 @@ test.describe('Onboarding', () => {
     const { name, address } = somebodyNew('Hinter');
     await signInWith(page, address, isMobile, name);
     await dashboardBar(page).waitFor({ state: 'visible' });
-    // The core tour is not what this walk is about.
-    await arrange(page, 'settle_guide', { workspaceId: 'account', name: 'core', how: 'skipped' });
 
     const dashboard = uniqueTitle('Hints');
     const board = await giveADashboard(page, dashboard, ['Applications']);

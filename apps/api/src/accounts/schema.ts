@@ -1195,6 +1195,31 @@ export const items = sqliteTable(
      */
     seriesId: text('series_id').references(() => series.id, { onDelete: 'restrict' }),
     /**
+     * How often this Item repeats ("Recurring items: there is no way to make an
+     * Item repeat from the Item itself", issue 2234): one of daily, weekly,
+     * monthly, quarterly or yearly, and NULL for an Item that does not repeat -
+     * every Item from before it. Written by `set_repeat`, and by the finish or
+     * dismissal that makes the next Item, which carries it on. **No index**: no
+     * store query filters or sorts by it, and the Workspace read carries it with
+     * the Item. **No CHECK**: the command's contract (`repeatFrequencySchema`) is
+     * the lock, so a value outside the five is never written by this release.
+     */
+    repeatFrequency: text('repeat_frequency').$type<RepeatFrequency>(),
+    /**
+     * The day the schedule counts from, a `YYYY-MM-DD` date: the Item's due date
+     * where it has one, moved with it, and the day it was made to repeat where it
+     * has none. Counting every later day from this one is what lets a monthly
+     * 31st fall on a shorter month's last day and return to the 31st. NULL with
+     * `repeat_frequency`. **No index, no CHECK**, for the reason it has none.
+     */
+    repeatAnchorOn: text('repeat_anchor_on'),
+    /**
+     * The time zone "never before today" is judged in, as the device sent it
+     * when the schedule was set, and NULL with `repeat_frequency`. **No index, no
+     * CHECK**: `set_repeat`'s contract (`captureTimeZoneSchema`) is the lock.
+     */
+    repeatTimeZone: text('repeat_time_zone'),
+    /**
      * How many Items this one holds, and how many of those are done ("2 of 3
      * done"; issue 1824): its live `item_children` rows whose Item is not
      * dismissed, counted again in the transaction of every change that files,
