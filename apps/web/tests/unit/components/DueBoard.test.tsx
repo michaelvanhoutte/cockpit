@@ -129,18 +129,27 @@ async function showBoard(over: { rows?: Item[]; gathered?: boolean; elsewhere?: 
   ];
   held.panels = [TASKS, OTHER];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <UndoWhatJustHappened>
         <DueBoard panel={TASKS} workspaceId="ws-work" rows={rows} gathered={over.gathered ?? false} />
         <DragKeyLabel />
       </UndoWhatJustHappened>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(tree());
   // The Workspace's read, which a drop decides from, has landed.
   await waitFor(() => expect(client.getQueryData(['snapshot', 'ws-work'])).toBeDefined());
   await act(async () => {});
+  /** Draws the board again at the width now held, as the Panel being resized does. */
+  return async () => {
+    rerender(tree());
+    await act(async () => {});
+  };
 }
+
+/** A board width that holds this many columns of 220 px, and no more. */
+const widthFor = (columns: number) => columns * 232 + 12;
 
 const column = (name: string) => screen.getByRole('region', { name });
 const columnShown = (name: string) => screen.queryByRole('region', { name }) !== null;
@@ -271,7 +280,7 @@ describe('Panels', () => {
   describe('a board by due date shows every column when they fit and one at a time when they do not', () => {
     it.each([
       { situation: 'a desk Panel with room for seven columns of 220', width: 1700, screen: 1920, oneColumn: false },
-      { situation: 'a desk Panel one column short of room', width: 1620, screen: 1920, oneColumn: true },
+      { situation: 'a desk Panel with room for three columns', width: widthFor(3), screen: 1920, oneColumn: true },
       { situation: 'a narrower desk Panel', width: 600, screen: 1280, oneColumn: true },
       { situation: 'a phone, whatever the Panel’s width', width: 1700, screen: 390, oneColumn: true },
     ])('$situation', async ({ width, screen: screenWidth, oneColumn }) => {
@@ -281,6 +290,51 @@ describe('Panels', () => {
 
       expect(tabsShown().length > 0).toBe(oneColumn);
       expect(columnShown('Today')).toBe(!oneColumn);
+    });
+
+    it.each([
+      { situation: 'room for seven', width: 1636, drawn: ['Overdue', 'Today', 'Tomorrow', 'This week', 'Next week', 'Later', 'No date'] },
+      { situation: 'one pixel less than seven need', width: 1635, drawn: ['Overdue', 'Today', 'Tomorrow', 'This week', 'Later', 'No date'] },
+      { situation: 'room for five', width: widthFor(5), drawn: ['Overdue', 'Today', 'This week', 'Later', 'No date'] },
+      { situation: 'room for four', width: widthFor(4), drawn: ['Overdue and today', 'This week', 'Later', 'No date'] },
+    ])('draws the columns that fit, folded, at $situation, none scrolling sideways', async ({ width, drawn }) => {
+      held.width = width;
+      await showBoard();
+
+      expect([...document.querySelectorAll('[data-due-board] > section h4')].map((one) => one.textContent)).toEqual(drawn);
+      expect(tabsShown()).toHaveLength(0);
+      expect(document.querySelector('[data-due-board]')!.getAttribute('style')).toContain(`repeat(${drawn.length}, minmax(0, 1fr))`);
+    });
+
+    it('holds a folded column’s cards: next week’s in Later, tomorrow’s first in This week, overdue first in Overdue and today', async () => {
+      held.width = widthFor(4);
+      await showBoard();
+
+      const titles = (name: string) => [...column(name).querySelectorAll('[data-card]')].map((one) => one.textContent!.replace(/\s+/g, ' '));
+      expect(titles('Overdue and today').map((one) => /Pay the invoice|Book the dentist/.exec(one)![0])).toEqual(['Pay the invoice', 'Book the dentist']);
+      expect(titles('This week').map((one) => /Send the report|Plan the offsite/.exec(one)![0])).toEqual(['Send the report', 'Plan the offsite']);
+      expect(titles('Later').map((one) => /Renew the passport|File the taxes/.exec(one)![0])).toEqual(['Renew the passport', 'File the taxes']);
+    });
+
+    it('draws seven tabs, none folded, once fewer than four columns fit', async () => {
+      held.width = widthFor(3);
+      await showBoard();
+
+      expect(screen.getAllByRole('tab')).toHaveLength(7);
+    });
+
+    it('draws the same tab again when widened and narrowed', async () => {
+      held.width = 600;
+      const redraw = await showBoard();
+      await userEvent.click(screen.getByRole('tab', { name: /^Today/ }));
+
+      held.width = 1700;
+      await redraw();
+      expect(tabsShown()).toHaveLength(0);
+      held.width = 600;
+      await redraw();
+
+      expect(screen.getByRole('tab', { name: /^Today/ }).getAttribute('aria-selected')).toBe('true');
     });
 
     it('says each column’s count on its tab, none for an empty one, and shows the chosen tab’s cards', async () => {
@@ -466,6 +520,82 @@ describe('Panels', () => {
 
       expect(days()).toEqual(['Wed 9 Dec', 'Thu 10 Dec', 'Fri 11 Dec', 'Sat 12 Dec', 'Sun 13 Dec']);
       expect(sent()).toEqual([]);
+    });
+  });
+
+  describe('a folded column takes the days of both', () => {
+    const menu = () => screen.queryByRole('menu', { name: /^Due which day in/ });
+    const due = () => sent().map(({ payload }) => [payload.itemId, payload.dueDate]);
+    async function letGoOn(grabbed: string, onto: string) {
+      liftItem(grabbed, TASKS.id);
+      const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => grabbed, setData: vi.fn(), dropEffect: '' };
+      const hover = createEvent.dragOver(column(onto), { dataTransfer });
+      fireEvent(column(onto), hover);
+      if (hover.defaultPrevented) {
+        const drop = createEvent.drop(column(onto), { dataTransfer });
+        Object.defineProperty(drop, 'clientX', { value: 120 });
+        Object.defineProperty(drop, 'clientY', { value: 90 });
+        fireEvent(column(onto), drop);
+      }
+      await act(async () => {});
+      return hover.defaultPrevented;
+    }
+
+    it('offers tomorrow in This week’s day menu once Tomorrow is folded into it', async () => {
+      held.width = widthFor(5);
+      await showBoard();
+
+      await letGoOn('today', 'This week');
+
+      expect(within(menu()!).getAllByRole('menuitem').map((one) => one.textContent)).toEqual(['Tue 8 Dec', 'Wed 9 Dec', 'Thu 10 Dec', 'Fri 11 Dec', 'Sat 12 Dec', 'Sun 13 Dec']);
+      expect(sent()).toEqual([]);
+    });
+
+    it('lets Later take Monday 14 December once Next week is folded into it', async () => {
+      held.width = widthFor(6);
+      await showBoard();
+
+      await letGoOn('today', 'Later');
+
+      expect((within(menu()!).getByLabelText('Due date') as HTMLInputElement).min).toBe('2026-12-14');
+    });
+
+    it.each([
+      { situation: 'a card from This week', card: 'wednesday' },
+      { situation: 'an overdue card', card: 'overdue' },
+    ])('makes $situation due today on Overdue and today', async ({ card }) => {
+      held.width = widthFor(4);
+      await showBoard();
+
+      expect(await letGoOn(card, 'Overdue and today')).toBe(true);
+
+      expect(due()).toEqual([[card, '2026-12-07']]);
+    });
+
+    it('says no to a card already due today on Overdue and today', async () => {
+      held.width = widthFor(4);
+      await showBoard();
+
+      expect(await letGoOn('today', 'Overdue and today')).toBe(false);
+
+      expect(sent()).toEqual([]);
+    });
+
+    it('closes the day menu and sends nothing when the Panel is narrowed until the column folds away, and not when it stays', async () => {
+      held.width = 1700;
+      const redraw = await showBoard();
+      await letGoOn('today', 'Next week');
+      expect(menu()).not.toBeNull();
+
+      held.width = widthFor(5);
+      await redraw();
+
+      expect(menu()).toBeNull();
+      expect(sent()).toEqual([]);
+      // Widened again, the question is not asked a second time.
+      held.width = 1700;
+      await redraw();
+      expect(menu()).toBeNull();
     });
   });
 
