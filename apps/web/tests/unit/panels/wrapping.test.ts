@@ -83,7 +83,7 @@ describe('Panels', () => {
      */
     function widthsDrawn(tracks: string, width: number): number[] {
       const factors = [...tracks.matchAll(/minmax\((?:\d+px|0), ([\d.]+)fr\)/g)].map((match) => Number(match[1]));
-      const least = tracks.includes('240px') ? LEAST_PANEL_WIDTH : 0;
+      const least = tracks.includes(`${LEAST_PANEL_WIDTH}px`) ? LEAST_PANEL_WIDTH : 0;
       let held = new Set<number>();
       for (;;) {
         const room = width - GAP * (factors.length - 1) - least * held.size;
