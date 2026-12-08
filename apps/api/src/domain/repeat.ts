@@ -65,7 +65,7 @@ export interface NextAsked {
  * The Item that follows a finished or dismissed repeating Item: its title, next
  * action, description, priority, category and colour, due one period later and
  * never before today on the schedule's own calendar, carrying the schedule on.
- * **A fresh Item, as `occurrenceOf` makes one**: To do, nothing captured, no
+ * **A fresh Item**: To do, nothing captured, no
  * source, no files, no wait for a reply and nothing inside it, and its texts
  * and priority the person's own, so no reading replaces them. Where it is filed
  * is the store's to say.

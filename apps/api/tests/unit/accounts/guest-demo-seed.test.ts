@@ -839,6 +839,13 @@ describe('Accounts', () => {
         says: 'the wait gives its due date',
       },
       {
+        why: 'a repeating Item is finished, which no next Item would ever follow, since only finishing makes one',
+        edit: (demo) => {
+          Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Water the plants')!, { repeats: { frequency: 'weekly' }, finished: 1 });
+        },
+        says: 'repeats and is finished',
+      },
+      {
         why: 'an Item is finished and sent to Claude, which would leave a run open on a Done Item',
         edit: (demo) => {
           Object.assign(itemsOfStudio(demo).find((one) => one.title === 'Archive last year')!, { sent: { to: 'cowork', stage: 'sent' } });

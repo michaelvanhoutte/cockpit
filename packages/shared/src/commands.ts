@@ -1744,7 +1744,7 @@ export type SelfSentCommandName =
   | 'connect_source_account'
   // Sent by the `report_run` MCP tool (see `reportClaudeRunSchema` above).
   | 'report_claude_run'
-  // Sent by the account's store when a series' day comes (see `bringBackOccurrenceSchema` above).
+  // Sent by nothing now, and refused by the store; kept so the command log's earlier lines still read (see `bringBackOccurrenceSchema` above).
   | 'bring_back_occurrence'
   // Sent by the account's store on a pulled check (see `followConversationSchema` above).
   | 'follow_conversation'

@@ -137,7 +137,11 @@ describe('Workspace management', () => {
     it('on the day one names, the alarm makes no Item and leaves its row as it was', async () => {
       await anOldRecurringItem();
       const before = await stored();
-      await runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => state.storage.setAlarm(Date.parse(`${ITS_DAY}T09:00:00.000Z`)));
+      // Armed as the release before armed it, with the account it is for beside it, so the alarm runs rather than returning at once.
+      await runInDurableObject(storeNamed(ACCOUNT_NAME), (_instance, state) => {
+        state.storage.kv.put('gmail-check-account', ACCOUNT_NAME);
+        return state.storage.setAlarm(Date.parse(`${ITS_DAY}T09:00:00.000Z`));
+      });
 
       vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(`${ITS_DAY}T09:00:00.000Z`) });
       try {
