@@ -29,6 +29,9 @@ import type { PanelListEntry, PanelListSection } from './panelList';
  */
 export type Scope = 'workspace' | 'all';
 
+/** What the column asks to have listed: a scope's Panels, or `none` while it lists no Panels (hidden, or finding an Item). */
+export type Asked = Scope | 'none';
+
 /** `entries` are its Panels in reading order, each Section standing in its place among them. */
 export type ReachDashboard = { id: string; name: string; entries: readonly (PanelListEntry | PanelListSection)[] };
 
@@ -57,7 +60,7 @@ export type Reach = {
   /** The Workspace on screen as its snapshot holds it, which Find item searches; undefined until it has been read. */
   snapshot?: WorkspaceSnapshot | undefined;
   /** Says how wide the list is searching, so no other Workspace is read before *All* is chosen. */
-  ask: (scope: Scope) => void;
+  ask: (asked: Asked) => void;
   /** `push` adds a history entry, `replace` swaps the current one, `back` returns to the one before. */
   go: (to: { workspaceId: string; dashboardId: string }, how: 'push' | 'replace' | 'back') => void;
 };
@@ -122,7 +125,7 @@ export function dashboardsOf(snapshot: WorkspaceSnapshot, store: Storage | undef
  * so opening the list causes no read; **another Workspace's snapshot is read
  * only once *All* is chosen**.
  */
-export function useReach(asked: Scope, ask: (scope: Scope) => void): Reach {
+export function useReach(asked: Asked, ask: (asked: Asked) => void): Reach {
   const params = useParams({ strict: false });
   const router = useRouter();
   const navigate = useNavigate();
@@ -142,11 +145,11 @@ export function useReach(asked: Scope, ask: (scope: Scope) => void): Reach {
   });
 
   // Worked out each render, since a Dashboard's filter lives in the browser's
-  // storage and says nothing when another board changes it.
+  // storage and says nothing when another board changes it; only while Panels are listed.
   const reaching = workspaces.map((workspace, at): ReachWorkspace => {
     const read = snapshots[at];
     const snapshot = read?.data;
-    const wanted = asked === 'all' || workspace.id === workspaceId;
+    const wanted = asked === 'all' || (asked === 'workspace' && workspace.id === workspaceId);
     return {
       id: workspace.id,
       name: workspace.name,

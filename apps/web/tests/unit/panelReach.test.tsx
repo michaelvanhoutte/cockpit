@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import type { Dashboard, Filing, Item, Layout, Panel, WorkspaceSnapshot } from '@cockpit/shared';
 import { writeDashboardFilter } from '../../src/dashboardFilter';
 import { dashboardsOf, useReach } from '../../src/panelReach';
-import type { ReachDashboard, Scope } from '../../src/panelReach';
+import type { Asked, ReachDashboard } from '../../src/panelReach';
 import type { PanelListEntry } from '../../src/panelList';
 import { NO_DASHBOARD_FILTER } from '@cockpit/shared';
 
@@ -211,14 +211,14 @@ describe('Dashboards', () => {
       });
 
     /** `held` is the Workspace on screen's copy, `stale` whether it was read long ago (past 15 seconds a read would revalidate it). */
-    function reaching(initial: Scope, held = true, stale = false) {
+    function reaching(initial: Asked, held = true, stale = false) {
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       client.setQueryData(['workspaces'], workspaces);
       if (held) client.setQueryData(['snapshot', 'work'], snapshotOf('work'), stale ? { updatedAt: 1 } : {});
       const wrapper = ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       );
-      return renderHook(({ scope }: { scope: Scope }) => useReach(scope, () => undefined), {
+      return renderHook(({ scope }: { scope: Asked }) => useReach(scope, () => undefined), {
         wrapper,
         initialProps: { scope: initial },
       });
@@ -238,6 +238,15 @@ describe('Dashboards', () => {
         ['home', 'loading', 0],
       ]);
       expect(result.current.workspaces[0]!.dashboards.map((one) => one.name)).toEqual(['work']);
+    });
+
+    it('works out no Panels while the column lists none, hidden or finding an Item', () => {
+      const { result } = reaching('none');
+
+      expect(asked.snapshots).not.toHaveBeenCalled();
+      expect(result.current.workspaces[0]!.state).toBe('ready');
+      expect(result.current.workspaces[0]!.dashboards).toEqual([]);
+      expect(result.current.snapshot).toBeDefined();
     });
 
     it('lists the Panels of the Workspace on screen once its copy loads, having asked for nothing before', async () => {

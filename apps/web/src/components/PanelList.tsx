@@ -11,7 +11,7 @@ import type { PanelListEntry, PanelListing, PanelListMode, PanelListRow, PanelLi
 import { usePanelListWidth } from '../panelListWidth';
 import { KEY_CAP } from './keyCap';
 import { useReach } from '../panelReach';
-import type { Reach, ReachDashboard, ReachWorkspace, Scope } from '../panelReach';
+import type { Asked, Reach, ReachDashboard, ReachWorkspace, Scope } from '../panelReach';
 import { ancestorIdsOf, dayOf, findItems, type FoundItem } from '@cockpit/shared';
 
 const KEY_NAME = PANEL_LIST_KEY.toUpperCase();
@@ -187,8 +187,9 @@ export function PanelList({
   // Find item: the open Items matching, over an index built once per snapshot and only while Find is open.
   const findIndex = useFindIndex(finding ? reach.snapshot : undefined, dayOf(new Date()));
   const found = useMemo(
-    () => (finding ? findItems(findIndex, query, reach.dashboardId) : { rows: [] as FoundItem[], more: 0 }),
-    [finding, findIndex, query, reach.dashboardId],
+    // Grouped around the Dashboard the mode began on, so the screen following the highlight does not regroup the rows under it.
+    () => (finding ? findItems(findIndex, query, headId) : { rows: [] as FoundItem[], more: 0 }),
+    [finding, findIndex, query, headId],
   );
   const size = finding ? found.rows.length : flat.length;
   const current = at < 0 ? -1 : Math.min(at, Math.max(size - 1, 0));
@@ -196,7 +197,8 @@ export function PanelList({
   useEffect(() => setAt(-1), [needle, scope, mode]);
   const { ask } = reach;
   // Find never reads past the Workspace on screen, which the board has already read.
-  useEffect(() => ask(finding ? 'workspace' : scope), [ask, scope, finding]);
+  // Hidden or finding an Item, it lists no Panels, so it asks for none to be worked out.
+  useEffect(() => ask(collapsed || finding ? 'none' : scope), [ask, scope, finding, collapsed]);
 
   // A Panel is gone to once the board of its Dashboard, its filter cleared, draws it.
   useEffect(() => {
@@ -674,7 +676,7 @@ export function PanelList({
           {finding && found.more > 0 && (
             <p className="px-4 py-1.5 text-xs text-ink-faint">and {found.more} more — keep typing</p>
           )}
-          {!finding && noPanels && <p className="px-4 py-1.5 text-sm text-ink-faint">No Panels on this Dashboard.</p>}
+          {!finding && noPanels && <p className="px-4 py-1.5 text-sm text-ink-faint">No Panels in this Workspace.</p>}
           {!finding && noMatch && <p className="px-4 py-1.5 text-sm text-ink-faint">{noMatchText}</p>}
           {sections.map(({ workspace, groups, unread }) => (
             <section key={workspace.id}>
@@ -762,6 +764,6 @@ function SectionHeading({ title, indent }: { title: string; indent: string }) {
 
 /** What the shell draws: the column, with the Workspaces it can reach read as the scope asks. */
 export default function PanelListReaching(props: Omit<Parameters<typeof PanelList>[0], 'reach'>) {
-  const [asked, setAsked] = useState<Scope>('workspace');
+  const [asked, setAsked] = useState<Asked>('none');
   return <PanelList {...props} reach={useReach(asked, setAsked)} />;
 }

@@ -595,20 +595,20 @@ describe('Dashboards', () => {
       expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(['One3', 'Two0', 'Notes0', 'Three12']);
     });
 
-    it('says there are none on a Dashboard with no Panels, and nothing before the board has been read', () => {
+    it('says there are none in a Workspace with no Panels, and nothing before the board has been read', () => {
       const { unmount } = render(<Held listing={aListing([])} startsHidden={false} />);
-      expect(screen.getByText('No Panels on this Dashboard.')).toBeInTheDocument();
+      expect(screen.getByText('No Panels in this Workspace.')).toBeInTheDocument();
       unmount();
 
       render(<Held listing={null} startsHidden={false} />);
-      expect(screen.queryByText('No Panels on this Dashboard.')).toBeNull();
+      expect(screen.queryByText('No Panels in this Workspace.')).toBeNull();
       expect(screen.queryByText('No Panel matches.')).toBeNull();
     });
 
     it('draws no heading on a Dashboard of Sections alone, which has no Panel to go to', () => {
       render(<Held listing={aListing(['Alpha', 'Beta'])} startsHidden={false} />);
 
-      expect(screen.getByText('No Panels on this Dashboard.')).toBeInTheDocument();
+      expect(screen.getByText('No Panels in this Workspace.')).toBeInTheDocument();
       expect(screen.queryByText('Alpha')).toBeNull();
       expect(screen.queryByText('Beta')).toBeNull();
     });
@@ -683,7 +683,7 @@ describe('Dashboards', () => {
         expect(reach.ask).toHaveBeenLastCalledWith('all');
 
         await user.click(screen.getByRole('button', { name: 'Hide Go to panel' }));
-        expect(reach.ask).toHaveBeenLastCalledWith('workspace');
+        expect(reach.ask).toHaveBeenLastCalledWith('none');
       });
 
       it('chooses the scope from a click and the box keeps the keys', async () => {
@@ -1479,6 +1479,19 @@ describe('Dashboards', () => {
 
         expect(rows()).toEqual(expected);
         expect(subheading() !== null).toBe(heading);
+      });
+
+      it('keeps the groups of the Dashboard it began on while the screen follows the highlight onto another', async () => {
+        const user = userEvent.setup();
+        const reach = finder({ snapshot: both() });
+        const { rerender } = render(<Held listing={three()} reach={reach} />);
+
+        await user.keyboard('f');
+        await user.keyboard('rent{ArrowDown}{ArrowDown}');
+        rerender(<Held listing={three()} reach={{ ...reach, dashboardId: 'research' }} />);
+
+        expect(rows()).toEqual(['Pay the rentOne', 'Rent on another DashboardResearch ▸ Papers']);
+        expect(subheading()).not.toBeNull();
       });
 
       it('draws no sub-heading in a Workspace of one Dashboard', async () => {
