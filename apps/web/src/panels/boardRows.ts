@@ -1,7 +1,7 @@
 import type { LayoutRow } from '@cockpit/shared';
 
 /**
- * The arrangement the open board would save, published so **+ Panel**'s
+ * The arrangement the open board would save, published so **Add Panel**'s
  * Section is added to what is on screen ("Add, rename and delete a titled
  * Section on a Dashboard", issue 896). A Dashboard nobody has arranged is drawn
  * to the board's measured width, which only the board knows, and its first

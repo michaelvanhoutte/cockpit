@@ -402,7 +402,7 @@ test.describe("Triage", () => {
       await expect(row.getByText("Gmail · You wrote just now")).toBeVisible();
       // A phone opens Gmail's phone website at the conversation, which ignores the computer link.
       await expect(
-        row.getByRole("link", { name: "Open the latest email in Gmail" }),
+        row.locator('a[title^="Open the latest email in Gmail"]'),
       ).toHaveAttribute(
         "href",
         isMobile ? /\/mail\/mu\/mp\/\?authuser=[^#]+#cv\/All%20Mail\/sent-\d+$/ : /#all\/sent-\d+$/,
@@ -472,15 +472,13 @@ test.describe("Triage", () => {
         row.getByText("Gmail · Steven replied just now"),
       ).toBeVisible();
       await expect(
-        row.getByText("Gmail · Steven replied just now"),
+        row.getByRole("link", { name: "Gmail · Steven replied just now" }),
       ).toHaveAttribute(
         "title",
-        "Steven Noels: Thursday is tricky, how about Friday?",
+        /\nSteven Noels: Thursday is tricky, how about Friday\?$/,
       );
       await expect(row.getByText(/^Waiting since/)).toHaveCount(0);
-      const open = row.getByRole("link", {
-        name: "Open the latest email in Gmail",
-      });
+      const open = row.locator('a[title^="Open the latest email in Gmail"]');
       // His reply itself, not the conversation, whose id is its first email's (issue 1720).
       await expect(open).toHaveAttribute("href", new RegExp(`#all/${reply}$`));
 
@@ -559,7 +557,7 @@ test.describe("Triage", () => {
       await expect(row.getByText("Gmail · Draft started")).toBeVisible();
       // While it is unsent, Open goes to the draft itself (issue 1720).
       await expect(
-        row.getByRole("link", { name: "Open the draft in Gmail" }),
+        row.locator('a[title^="Open the draft in Gmail"]'),
       ).toHaveAttribute("href", /#drafts\?compose=[B-Zb-z]+$/);
       await expect(row.getByText("In progress")).toBeVisible();
       const drafts = (await (
@@ -750,7 +748,7 @@ test.describe("Triage", () => {
         row.getByText("LinkedIn · Steven wrote just now"),
       ).toBeVisible();
       await expect(
-        row.getByRole("link", { name: "Open the conversation in LinkedIn" }),
+        row.locator('a[title^="Open the conversation in LinkedIn"]'),
       ).toHaveAttribute(
         "href",
         `https://www.linkedin.com/messaging/thread/${conversation}/`,
@@ -785,8 +783,8 @@ test.describe("Triage", () => {
         row.getByText("LinkedIn · Steven replied just now"),
       ).toBeVisible();
       await expect(
-        row.getByText("LinkedIn · Steven replied just now"),
-      ).toHaveAttribute("title", "Steven Noels: Friday works too.");
+        row.getByRole("link", { name: "LinkedIn · Steven replied just now" }),
+      ).toHaveAttribute("title", /\nSteven Noels: Friday works too\.$/);
 
       // Its form opens LinkedIn too, and counts nothing it cannot see.
       await press(row.getByRole("button", { name: "Item actions" }), isMobile);
@@ -885,14 +883,14 @@ test.describe("Triage", () => {
         row.getByText("Outlook · Steven replied just now"),
       ).toBeVisible();
       await expect(
-        row.getByText("Outlook · Steven replied just now"),
+        row.getByRole("link", { name: "Outlook · Steven replied just now" }),
       ).toHaveAttribute(
         "title",
-        "Steven Noels: Thursday is tricky, how about Friday?",
+        /\nSteven Noels: Thursday is tricky, how about Friday\?$/,
       );
       await expect(row.getByText(/^Waiting since/)).toHaveCount(0);
       await expect(
-        row.getByRole("link", { name: "Open the latest email in Outlook" }),
+        row.locator('a[title^="Open the latest email in Outlook"]'),
       ).toBeVisible();
 
       // Your reply, sent from the mailbox: waiting for his.

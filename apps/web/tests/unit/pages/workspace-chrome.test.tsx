@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { NEUTRAL_GROUND, NEUTRAL_HEADER, WORKSPACE_THEMES } from '@cockpit/shared';
+import { NEUTRAL_GROUND, WORKSPACE_THEMES } from '@cockpit/shared';
 import { changes } from '../../../src/api/changes';
 import { sendCommand } from '../../../src/api/client';
 import { Layout } from '../../../src/pages/Layout';
@@ -17,9 +17,9 @@ import { WHEN_TO_MAKE_ONE } from '../../../src/whatThingsAre';
  * is the claim a browser is for, and it is covered by the end-to-end workspace
  * walk rather than by a second opinion here.
  *
- * The strip below the tabs is stubbed, so this is about what the shell hands
- * down rather than about what that component then does with it - which is
- * tested where it lives, in tests/unit/components/DashboardBar.test.tsx.
+ * The Dashboard strip is stubbed, so this is about what the shell draws
+ * around it rather than about what that component then does - which is tested
+ * where it lives, in tests/unit/components/DashboardBar.test.tsx.
  */
 
 const VIOLET = WORKSPACE_THEMES[0]!;
@@ -40,19 +40,20 @@ const VIOLET_SURFACES: Surfaces = { bar: VIOLET.bar, ground: VIOLET.ground, head
 const wearing: { violet: Surfaces } = { violet: VIOLET_SURFACES };
 
 vi.mock('@tanstack/react-router', () => ({
+  // The rest is passed on, because a tab is a `Link` rendered `asChild` by its
+  // menu, and what makes it open that menu arrives as props from Radix.
   Link: ({
     children,
-    className,
-    style,
+    to: _to,
+    params: _params,
+    state: _state,
+    ...rest
   }: {
     children?: React.ReactNode;
-    className?: string;
-    style?: React.CSSProperties;
-  }) => (
-    <a className={className} style={style}>
-      {children}
-    </a>
-  ),
+    to?: unknown;
+    params?: unknown;
+    state?: unknown;
+  } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...rest}>{children}</a>,
   Outlet: () => null,
   useParams: () => params,
   useNavigate: () => () => Promise.resolve(),
@@ -73,9 +74,7 @@ vi.mock('../../../src/api/client', async (importOriginal) => ({
 vi.mock('../../../src/api/useServerEvents', () => ({ useServerEvents: () => undefined }));
 
 vi.mock('../../../src/components/DashboardBar', () => ({
-  DashboardBar: ({ tint, ground }: { tint: string; ground: string }) => (
-    <div data-testid="dashboard-strip" data-tint={tint} data-ground={ground} />
-  ),
+  DashboardBar: () => <div data-testid="dashboard-strip" />,
 }));
 
 // The column itself is not what these cases are about; its heading is, because
@@ -199,11 +198,13 @@ describe('Workspace management', () => {
    * the strip offers the control and hands it the words about a workspace.
    */
   describe('the question that makes a workspace says when to make one and offers Show me', () => {
-    it('offers the control at the end of the tabs, and describes the dialog with the line', async () => {
+    it('offers New Workspace… from a tab’s menu, and describes the dialog with the line', async () => {
       const user = userEvent.setup();
-      await theShell();
+      params.workspaceId = 'ws-blue';
+      const { tab } = await theShell();
 
-      await user.click(screen.getByRole('button', { name: 'Add a workspace' }));
+      fireEvent.contextMenu(tab('Blue workspace')!);
+      await user.click(await screen.findByRole('menuitem', { name: 'New Workspace…' }));
 
       // Against the sentence and against it saying anything at all: an emptied
       // constant renders no description, which would otherwise match an
@@ -214,29 +215,30 @@ describe('Workspace management', () => {
     });
   });
 
-  describe('the workspace you are in owns the strips below it', () => {
-    it('fills the tab you are on with the strip’s own color, and leaves the others unfilled', async () => {
+  describe('the workspace you are in paints the header’s stripe and the accent, and the page stays neutral', () => {
+    it('marks the tab you are on with the accent’s tint, and leaves the others as plain text', async () => {
       params.workspaceId = 'ws-blue';
 
       const { tab } = await theShell();
 
-      expect(filledWith(tab('Blue workspace'))).toBe(rgb(BLUE.bar));
-      expect(filledWith(tab('Violet workspace'))).toBe('');
+      expect(tab('Blue workspace')).toHaveClass('bg-accent-tint', 'text-accent-deep');
+      expect(tab('Violet workspace')).not.toHaveClass('bg-accent-tint');
+      // No fill of its own: the colour is the stylesheet's, drawn in the accent the shell sets.
+      expect(filledWith(tab('Blue workspace'))).toBe('');
     });
 
-    it('hands the strip below its own color and the page’s, so both tabs have something to meet', async () => {
+    it('draws the header as a card with the workspace’s tint as its top stripe, and no band of its own', async () => {
+      withRoomForTheInbox();
       params.workspaceId = 'ws-blue';
 
       const { container } = await theShell();
 
-      // The band is the shell's own now, so the colour the workspace tab joins
-      // onto is read from it rather than from the tabs inside it.
-      const band = within(container).getByTestId('dashboard-strip').parentElement!;
-      expect(filledWith(band)).toBe(rgb(BLUE.bar));
-
-      const strip = within(container).getByTestId('dashboard-strip');
-      expect(strip.dataset.tint).toBe(BLUE.tint);
-      expect(strip.dataset.ground).toBe(BLUE.ground);
+      const header = container.querySelector('header') as HTMLElement;
+      expect(header).toHaveClass('bg-card');
+      expect(header.style.borderTopColor).toBe(rgb(BLUE.tint));
+      // At a desk the Dashboards share the header's row, so nothing is drawn under it.
+      expect(container.querySelector('[data-band]')).toBeNull();
+      expect(header.contains(within(container).getByTestId('dashboard-strip'))).toBe(true);
     });
 
     /** What the shell wears, as it is actually painted: the page, the band, the tab and the accent. */
@@ -246,44 +248,40 @@ describe('Workspace management', () => {
       const shell = container.firstElementChild as HTMLElement;
       const worn = {
         page: filledWith(shell),
-        band: filledWith(within(container).getByTestId('dashboard-strip').parentElement),
-        tab: filledWith(tab(name)),
+        stripe: (container.querySelector('header') as HTMLElement).style.borderTopColor,
+        tabIsOn: tab(name)!.classList.contains('bg-accent-tint'),
         accent: shell.style.getPropertyValue('--color-accent'),
         deepAccent: shell.style.getPropertyValue('--color-accent-deep'),
         onAccent: shell.style.getPropertyValue('--color-on-accent'),
-        topBarIsGraphite: container.querySelector('header')!.classList.contains('graphite'),
-        topBarFill: filledWith(container.querySelector('header')),
       };
       unmount();
       return worn;
     };
 
-    it('repaints the band and the accent when the workspace changes, and leaves the page and top bar alone', async () => {
+    it('repaints the stripe and the accent when the workspace changes, and leaves the page alone', async () => {
       const violet = await worn('ws-violet', 'Violet workspace');
       const blue = await worn('ws-blue', 'Blue workspace');
 
       expect(violet).toMatchObject({
-        band: rgb(VIOLET.bar),
-        tab: rgb(VIOLET.bar),
+        stripe: rgb(VIOLET.tint),
+        tabIsOn: true,
         accent: VIOLET.tint,
         deepAccent: VIOLET.deep,
         onAccent: VIOLET.onAccent,
       });
       expect(blue).toMatchObject({
-        band: rgb(BLUE.bar),
-        tab: rgb(BLUE.bar),
+        stripe: rgb(BLUE.tint),
+        tabIsOn: true,
         accent: BLUE.tint,
         deepAccent: BLUE.deep,
         onAccent: BLUE.onAccent,
       });
       for (const shell of [violet, blue]) {
         expect(shell.page).toBe(rgb(NEUTRAL_GROUND));
-        expect(shell.topBarIsGraphite).toBe(true);
-        expect(shell.topBarFill).toBe(rgb(NEUTRAL_HEADER));
       }
     });
 
-    it('paints the band and the accent in a colour picked and not yet answered', async () => {
+    it('paints the stripe and the accent in a colour picked and not yet answered', async () => {
       let answer = () => {};
       vi.mocked(sendCommand).mockImplementationOnce(
         () => new Promise((resolve) => (answer = () => resolve({ ok: true, applied: true }))),
@@ -306,7 +304,7 @@ describe('Workspace management', () => {
       await picked;
       changes.forgetAnswered();
 
-      expect(shell).toMatchObject({ band: rgb(TEAL.bar), tab: rgb(TEAL.bar), accent: TEAL.tint, deepAccent: TEAL.deep });
+      expect(shell).toMatchObject({ stripe: rgb(TEAL.tint), accent: TEAL.tint, deepAccent: TEAL.deep });
     });
 
     it('paints a workspace wearing colours the palette no longer has in the theme its tint belongs to', async () => {
@@ -318,8 +316,7 @@ describe('Workspace management', () => {
 
       expect(shell).toMatchObject({
         page: rgb(NEUTRAL_GROUND),
-        band: rgb(VIOLET.bar),
-        tab: rgb(VIOLET.bar),
+        stripe: rgb(VIOLET.tint),
         accent: VIOLET.tint,
       });
     });
@@ -335,12 +332,12 @@ describe('Workspace management', () => {
       expect(within(container).queryByTestId('dashboard-strip')).not.toBeInTheDocument();
     });
 
-    it('draws the logo as four squares, the fourth in the workspace’s tint and the other three in the chrome’s light ink, and the default tint outside any workspace', async () => {
+    it('draws the logo as four squares, the fourth in the workspace’s tint and the other three in the strong ink, and the default tint outside any workspace', async () => {
       params.workspaceId = 'ws-teal';
       const inTeal = await theShell();
       const squares = [...inTeal.container.querySelectorAll('header svg rect')];
       expect(squares).toHaveLength(4);
-      expect(squares.slice(0, 3).map((square) => square.getAttribute('class'))).toEqual(Array(3).fill('fill-chrome-ink'));
+      expect(squares.slice(0, 3).map((square) => square.getAttribute('class'))).toEqual(Array(3).fill('fill-ink-strong'));
       expect(squares[3]).toHaveAttribute('fill', litForChrome(TEAL.tint));
       inTeal.unmount();
 
@@ -359,27 +356,28 @@ describe('Workspace management', () => {
     });
   });
 
-  describe('the Inbox is headed in the band, above the column it names', () => {
+  describe('the Inbox is headed at the top of its own column, under Capture', () => {
     // F1: where the heading is drawn and what it names are the shell's own
     // arrangement. How many items it counts is the Inbox's, and is asked in
     // tests/unit/components/InboxPanel.test.tsx.
-    it('puts the name in the band beside the dashboard tabs, and names the column with it', async () => {
+    it('puts the name in the column under the Capture button, and names the column with it', async () => {
       withRoomForTheInbox();
       params.workspaceId = 'ws-blue';
 
       const { container } = await theShell();
 
-      // In the band: the same element the dashboard tabs are inside.
-      const band = within(container).getByTestId('dashboard-strip').parentElement!;
-      const heading = within(band).getByRole('heading', { name: 'Inbox' });
-
-      // And it is what the column below answers to, rather than a label of its
-      // own that could drift from the words on screen.
       const column = within(container).getByRole('complementary', { name: 'Inbox' });
+      const heading = within(column).getByRole('heading', { name: 'Inbox' });
+      const capture = within(column).getByRole('button', { name: /^Capture/ });
+
+      // Capture first, then the Inbox: left to right the screen reads Capture, Inbox, Panels.
+      expect(capture.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // And the heading is what the column answers to, rather than a label of
+      // its own that could drift from the words on screen.
       expect(column.getAttribute('aria-labelledby')).toBe(heading.id);
     });
 
-    it('leaves the band unheaded where there is no room for a column', async () => {
+    it('draws no column and no heading where there is no room for one', async () => {
       // A phone: the Inbox is a tab in the bar opening a screen of its own, and
       // that screen carries its own name.
       params.workspaceId = 'ws-blue';

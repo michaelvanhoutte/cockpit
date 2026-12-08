@@ -15,7 +15,7 @@ import { NameQuestion } from './NameQuestion';
  * back where you were and says why in the undo bar**; `openWorkspaceId` is the
  * Workspace you are on, none from the first-Workspace page.
  *
- * Shared by the `+` at the end of the tabs and by that page, which is why it is
+ * Shared by *New Workspace…* and by the first-Workspace page, which is why it is
  * a hook: the two differ in what asks for the name, not in what happens next.
  */
 export function useAddWorkspace(openWorkspaceId: string | null): (name: string) => void {
@@ -62,60 +62,59 @@ export function useAddWorkspace(openWorkspaceId: string | null): (name: string) 
 }
 
 /**
- * The `+` at the end of the workspace tabs, and the dialog it opens.
+ * The window that makes a Workspace, opened from *New Workspace…* on a Workspace's menu
+ * (components/WorkspaceTabs.tsx).
  *
  * **Adding a workspace was reachable only through the header's menu**, two
  * presses in, on the deliberate grounds that you make three or four workspaces
- * in a lifetime and a control for that does not earn a place on the chrome.
- * What changed is that the same dialog now says *what a workspace is*, and an
- * account arrives holding one - so the explanation sat behind a door nobody new
- * would open, which is the one case that reasoning did not cover. It is also
- * the asymmetry that made workspaces feel hidden: the dashboards have a `+` on
- * the strip below this one, and the panels one at its right.
- *
- * **The rest of what can be done to one is on the tab itself**, exactly as it
- * is for dashboards: adding is a one-gesture thing you do from the strip the
- * new tab will appear on, and renaming, recolouring, moving and deleting are
- * the tab's own menu (components/WorkspaceTabs.tsx).
+ * in a lifetime and a control for that does not earn a place on the chrome. It
+ * then had a `+` at the end of the tabs; the header has no `+` any more, and the
+ * entry sits below the divider of a Workspace's menu, apart from what that menu
+ * does to the one it names. The same dialog says *what a workspace is*, so the
+ * explanation is one press from the tab you are on.
  */
-export function AddWorkspace({ openWorkspaceId }: { openWorkspaceId: string | null }) {
-  const [naming, setNaming] = useState<string | null>(null);
+export function NewWorkspaceQuestion({
+  openWorkspaceId,
+  open,
+  onClose,
+  returnFocusTo,
+}: {
+  openWorkspaceId: string | null;
+  open: boolean;
+  onClose: () => void;
+  /** The control the menu was opened from, which the focus goes back to. */
+  returnFocusTo: HTMLElement | null;
+}) {
+  const [name, setName] = useState('');
   const add = useAddWorkspace(openWorkspaceId);
-  const button = useRef<HTMLButtonElement>(null);
 
+  /** Closing empties the field, so the next time it opens it asks for a name nobody has typed yet. */
+  const close = () => {
+    setName('');
+    onClose();
+  };
   const submit = () => {
-    const trimmed = (naming ?? '').trim();
+    const trimmed = name.trim();
     if (!trimmed) return;
     add(trimmed);
     // Closed at the click: whatever the server says arrives in the undo bar.
-    setNaming(null);
+    close();
   };
 
   return (
-    <>
-      <button
-        type="button"
-        ref={button}
-        onClick={() => setNaming('')}
-        aria-label="Add a workspace"
-        className="mb-1 shrink-0 rounded-md px-2.5 py-1 text-sm text-chrome-ink-faint hover:bg-white/10 hover:text-chrome-ink"
-      >
-        +
-      </button>
-      <NameQuestion
-        open={naming !== null}
-        question="What is the new workspace called?"
-        explains={WHEN_TO_MAKE_ONE.workspace}
-        showMe="workspace"
-        fieldLabel="Name of the new workspace"
-        placeholder="Work, Personal, a customer…"
-        submitLabel="Add"
-        name={naming ?? ''}
-        onNameChange={setNaming}
-        onSubmit={submit}
-        onCancel={() => setNaming(null)}
-        returnFocusTo={button.current}
-      />
-    </>
+    <NameQuestion
+      open={open}
+      question="What is the new workspace called?"
+      explains={WHEN_TO_MAKE_ONE.workspace}
+      showMe="workspace"
+      fieldLabel="Name of the new workspace"
+      placeholder="Work, Personal, a customer…"
+      submitLabel="Add"
+      name={name}
+      onNameChange={setName}
+      onSubmit={submit}
+      onCancel={close}
+      returnFocusTo={returnFocusTo}
+    />
   );
 }

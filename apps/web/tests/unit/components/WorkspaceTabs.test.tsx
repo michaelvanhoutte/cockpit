@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Workspace, WorkspaceSnapshot } from '@cockpit/shared';
@@ -135,9 +135,7 @@ function showTabs(
   }
   render(
     <QueryClientProvider client={client}>
-      <WorkspaceTabs bar={THEME.bar} bringIntoView={() => {}}>
-        <button type="button">Add a workspace</button>
-      </WorkspaceTabs>
+      <WorkspaceTabs bringIntoView={() => {}} />
     </QueryClientProvider>,
   );
   return { sent, user: userEvent.setup() };
@@ -192,7 +190,7 @@ describe('Workspace management', () => {
 
       await menuOf('Personal');
 
-      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Edit…', 'Show All items tab', 'Delete']);
+      expect(entriesOfTheOpenMenu()).toEqual(['Edit…', 'Delete', 'Show All items tab', '---', 'New Workspace…']);
     });
 
     it('opens the menu of the tab you are already on when it is pressed', async () => {
@@ -215,44 +213,66 @@ describe('Workspace management', () => {
     });
   });
 
-  describe('the workspace you are in also carries the menu as a visible "…"', () => {
+  describe('the workspace you are in opens its menu when it is pressed, and draws no "…" beside it', () => {
     // "Give the open workspace and dashboard their own "…", and split the
-    // header's menu into settings and you", issue 567: a menu reachable only
-    // by right-click, a long press or the menu key was invisible until found.
-    it('offers the same entries the tab’s own menu offers', async () => {
+    // header's menu into settings and you", issue 567, put a visible "…" on the
+    // open tab; the lighter look draws a small caret on it instead.
+    it('opens a menu headed by the workspace’s name, its own entries indented, and one divider before New Workspace…', async () => {
       const { user } = showTabs(['Work', 'Personal', 'Acme'], { here: 'ws-personal' });
 
-      await user.click(await screen.findByRole('button', { name: 'Actions for Personal' }));
+      await user.click(await screen.findByRole('link', { name: /^Personal/ }));
 
-      expect(entriesOfTheOpenMenu()).toEqual(['Edit…', '---', 'Show All items tab', '---', 'Delete']);
+      expect(within(screen.getByRole('menu')).getByText('Personal')).toBeVisible();
+      expect(entriesOfTheOpenMenu()).toEqual(['Edit…', 'Delete', 'Show All items tab', 'Add Dashboard…', '---', 'New Workspace…']);
+      const entries = screen.getAllByRole('menuitem');
+      // Everything but New Workspace… acts on the workspace the heading names, so it is indented under it.
+      for (const entry of entries.slice(0, -1)) expect(entry.className).toContain('pl-5');
+      expect(entries.at(-1)!.className).not.toContain('pl-5');
     });
 
-    it('is exactly Edit…, the All items tab, then Delete, in groups, on the open workspace’s tab as well', async () => {
+    it('offers Add Dashboard… on the open workspace’s menu and on no other’s, since it adds to the open one', async () => {
       showTabs(['Work', 'Personal'], { here: 'ws-work' });
 
       await menuOf('Work');
+      expect(screen.getByRole('menuitem', { name: 'Add Dashboard…' })).toBeVisible();
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
 
-      expect(entriesOfTheOpenMenu()).toEqual(['Edit…', '---', 'Show All items tab', '---', 'Delete']);
+      await menuOf('Personal');
+      expect(screen.queryByRole('menuitem', { name: 'Add Dashboard…' })).toBeNull();
+      expect(screen.getByRole('menuitem', { name: 'New Workspace…' })).toBeVisible();
     });
 
-    it('is not offered for a workspace you are not on', async () => {
+    it('draws a caret on the open workspace and on no other, and no "…" button anywhere', async () => {
       showTabs(['Work', 'Personal'], { here: 'ws-work' });
 
-      expect(await screen.findByRole('button', { name: 'Actions for Work' })).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Actions for Personal' })).toBeNull();
+      await screen.findByRole('link', { name: /^Work/ });
+      expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
+      expect(within(screen.getByRole('link', { name: /^Work/ })).queryByTestId('caret')).not.toBeNull();
+      expect(within(screen.getByRole('link', { name: /^Personal/ })).queryByTestId('caret')).toBeNull();
     });
 
-    it('returns the focus to it once what it opened is closed', async () => {
+    it('returns the focus to the tab once what it opened is closed', async () => {
       const { user } = showTabs(['Work', 'Personal'], { here: 'ws-personal' });
-      const button = await screen.findByRole('button', { name: 'Actions for Personal' });
+      const tab = await screen.findByRole('link', { name: /^Personal/ });
 
-      await user.click(button);
+      await user.click(tab);
       await user.click(screen.getByRole('menuitem', { name: 'Edit…' }));
       await user.click(await screen.findByRole('button', { name: 'Cancel' }));
 
-      await waitFor(() => expect(button).toHaveFocus());
+      await waitFor(() => expect(tab).toHaveFocus());
     });
 
+    it.each([
+      { entry: 'New Workspace…', asks: 'What is the new workspace called?' },
+      { entry: 'Add Dashboard…', asks: 'What is the new dashboard called?' },
+    ])('opens the question $asks from $entry', async ({ entry, asks }) => {
+      const { user } = showTabs(['Work', 'Personal'], { here: 'ws-work' });
+
+      await user.click(await screen.findByRole('link', { name: /^Work/ }));
+      await user.click(screen.getByRole('menuitem', { name: entry }));
+
+      expect(await screen.findByRole('dialog')).toHaveAccessibleName(asks);
+    });
   });
 
   describe('a workspace’s menu switches that workspace’s All items tab', () => {
@@ -262,11 +282,11 @@ describe('Workspace management', () => {
     it('turns the open workspace’s tab on, and then offers to hide it', async () => {
       const { user } = showTabs(['Work', 'Personal'], { here: 'ws-work' });
 
-      await user.click(await screen.findByRole('button', { name: 'Actions for Work' }));
+      await user.click(await screen.findByRole('link', { name: /^Work/ }));
       await user.click(screen.getByRole('menuitem', { name: 'Show All items tab' }));
 
       expect(readAllItemsTab(localStorage, 'ws-work')).toBe(true);
-      await user.click(await screen.findByRole('button', { name: 'Actions for Work' }));
+      await user.click(await screen.findByRole('link', { name: /^Work/ }));
       expect(screen.getByRole('menuitem', { name: 'Hide All items tab' })).toBeVisible();
       expect(screen.queryByRole('menuitem', { name: 'Show All items tab' })).toBeNull();
     });

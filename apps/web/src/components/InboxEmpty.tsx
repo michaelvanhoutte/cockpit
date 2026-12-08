@@ -5,7 +5,7 @@ import { useConnect } from '../settingsOpener';
 /**
  * What an empty Inbox says, every time it is empty ("Getting started: a new account's empty Inbox and board say nothing
  * about what to do…", issue 2239): it names every kind of thing that lands here, so it does not read as a mail client, and
- * gives the two ways to fill it. Right after a new account's first filing it says *Filed* instead (`useFirstFiled`).
+ * gives the way to connect mail or Teams. Capture is not here: it is the button above the Inbox, or first on a phone's second row. Right after a new account's first filing it says *Filed* instead (`useFirstFiled`).
  * Everything is drawn from the held Workspace, and waits on nothing.
  */
 function Source({ label, children }: { label: string; children: ReactNode }) {
@@ -19,11 +19,6 @@ function Source({ label, children }: { label: string; children: ReactNode }) {
       {label}
     </span>
   );
-}
-
-/** Opens Capture as the `C` key does: the key's own listener (pages/Layout.tsx) chooses the window at a desk or the page on a phone. */
-function openCapture(from: HTMLElement) {
-  from.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }));
 }
 
 /**
@@ -42,8 +37,6 @@ export function ConnectLine({ workspaceId }: { workspaceId: string }) {
     </div>
   );
 }
-
-const CAPTURE_BUTTON = 'mt-5 inline-flex items-center gap-2 rounded-md bg-accent px-3.5 py-2 text-sm font-medium text-on-accent hover:bg-accent-hover';
 
 export default function InboxEmpty({ workspaceId, filed }: { workspaceId: string; filed: boolean }) {
   const connect = useConnect();
@@ -66,10 +59,6 @@ export default function InboxEmpty({ workspaceId, filed }: { workspaceId: string
         <span className="max-w-60 pt-1.5 text-sm text-ink-soft">
           Next time, Cockpit suggests where a note goes, from where you filed similar ones. You check it and accept.
         </span>
-        <button type="button" onClick={(event) => openCapture(event.currentTarget)} className={CAPTURE_BUTTON}>
-          Capture another
-          <kbd className="rounded bg-white/20 px-1.5 text-xs font-normal">C</kbd>
-        </button>
         {connectButton}
       </span>
     );
@@ -92,10 +81,6 @@ export default function InboxEmpty({ workspaceId, filed }: { workspaceId: string
       <span className="max-w-60 pt-1.5 text-sm text-ink-soft">
         Mail, chats and notes, in one list. Cockpit reads each one and suggests where it goes.
       </span>
-      <button type="button" onClick={(event) => openCapture(event.currentTarget)} className={CAPTURE_BUTTON}>
-        Capture a note
-        <kbd className="rounded bg-white/20 px-1.5 text-xs font-normal">C</kbd>
-      </button>
       {connectButton}
     </span>
   );

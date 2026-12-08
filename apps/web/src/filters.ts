@@ -17,42 +17,6 @@ import { PRIORITY_LABELS } from './priority';
  * `@cockpit/shared`'s (`filters.ts`), which the Worker reads as well.
  */
 
-/** Nothing filed or matched - handed back for an Item `panelAndFilterIdsByItem` holds nothing for. */
-const EMPTY_IDS: ReadonlySet<string> = new Set();
-
-/**
- * "Also in" - every other live Panel or Filter one Item shows on, named and
- * in Panel order ("Say which other panels an item is also in, after its
- * title", issue 466).
- *
- * **Never the Panel or Filter the row itself is drawn on** - `drawnPanelId`
- * is what a row on the Inbox has none of, which is also the one place
- * `byItem` never holds anything for an Item to begin with.
- *
- * **In `panelsInWorkspace`'s own order, not filed-then-matched**: that is the
- * one list a filed Panel and a matched Filter both live in, so reading names
- * off it is what keeps two rows of the same Item agreeing on which name
- * comes first, rather than each ordering by how it happened to find them.
- */
-export function alsoShownOn(
-  itemId: string,
-  byItem: ReadonlyMap<string, ReadonlySet<string>>,
-  panelsInWorkspace: readonly Panel[],
-  drawnPanelId: string | null,
-  /**
-   * The Panel a grouped Filter's heading is, left out as well: a row under
-   * *Customers* has no need to say it is also in Customers ("Group a Filter
-   * panel's items by the Dashboard or Panel they are filed on", issue 805).
-   */
-  headingPanelId: string | null = null,
-): string[] {
-  const ids = byItem.get(itemId) ?? EMPTY_IDS;
-  if (ids.size === 0) return [];
-  return panelsInWorkspace
-    .filter((panel) => panel.id !== drawnPanelId && panel.id !== headingPanelId && ids.has(panel.id))
-    .map((panel) => panel.name);
-}
-
 /**
  * What each window is called on a form, in the order a form offers them. Kept
  * out of the lazy-loaded `FilterQuestion.tsx`, because the Dashboard filter bar

@@ -231,7 +231,7 @@ test.describe('Capture', () => {
       await expect(itemRow(page, file)).toHaveCount(0);
       await expect(asked.filter({ hasText: 'WhatsApp · Els Maes' })).toHaveCount(readBefore + 1);
       await expect(asked.last()).toContainText('Send the March invoice to Els');
-      await expect(asked.last().getByRole('link', { name: /^Open in / })).toHaveCount(0);
+      await expect(asked.last().locator('a[title^="Open in "]')).toHaveCount(0);
       await press(asked.last().getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       const form = page.getByRole('dialog');
@@ -456,25 +456,22 @@ test.describe('Capture', () => {
       const drive = await openTheCarView(page, isMobile);
       await expectNoSidewaysScroll(page);
 
-      // Dark, for capturing at night: the whole screen under the top bar - the
-      // page, the shell's edge and the empty band under the tabs - goes dark with
+      // Dark, for capturing at night: the whole screen under the header - the
+      // page and the shell's edge - goes dark with
       // the Car view and is light again on Write. Only a browser applies the
       // stylesheet that is keyed on the view's flag.
       const colour = (selector: string) =>
         page.locator(selector).first().evaluate((el) => getComputedStyle(el).backgroundColor);
       const NIGHT = 'rgb(17, 18, 22)';
-      const NIGHT_BAND = 'rgb(23, 24, 28)';
       expect(await colour('body')).not.toBe(NIGHT);
       await press(page.getByRole('button', { name: 'Dark view' }), isMobile);
       await expect.poll(() => colour('body')).toBe(NIGHT);
       expect(await colour('main')).toBe(NIGHT);
       expect(await colour('[data-capture]')).toBe(NIGHT);
-      expect(await colour('[data-band]')).toBe(NIGHT_BAND);
       // The lit side of the Write | Car switch is still the view shown.
       expect(await colour('[data-capture] a[data-lit]')).not.toBe(await colour('[data-capture] a:not([data-lit])'));
       await press(page.getByRole('link', { name: 'Write' }), isMobile);
       await expect.poll(() => colour('body')).not.toBe(NIGHT);
-      expect(await colour('[data-band]')).not.toBe(NIGHT_BAND);
       // Remembered on this device: Car opens dark again.
       await press(page.getByRole('link', { name: 'Car' }), isMobile);
       await expect.poll(() => colour('body')).toBe(NIGHT);

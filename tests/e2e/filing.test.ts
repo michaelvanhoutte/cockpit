@@ -355,7 +355,7 @@ test.describe('Panels', () => {
       const dragWith = async (key: 'Shift' | 'Control', label: string) => {
         const row = await page.getByRole('region', { name: panel }).getByRole('listitem').filter({ hasText: label }).boundingBox();
         // The strip under the rows of the second panel's list, which is no row's middle half: a drop there files, where one on a row's middle puts inside it.
-        const list = await target.locator('.well').boundingBox();
+        const list = await target.locator('[data-panel-body]').boundingBox();
         if (!row || !list) throw new Error(`${label} or the second panel is not on screen`);
         const drop = { x: list.x + list.width / 2, y: list.y + list.height - 6 };
         await page.mouse.move(row.x + row.width / 2, row.y + row.height / 2);
@@ -538,7 +538,7 @@ test.describe('Panels', () => {
       expect(await seen(), 'the last panel never scrolled into view').toBe(true);
 
       // Into the panel's list at its left edge, on screen.
-      const at = await target.locator('.well').boundingBox();
+      const at = await target.locator('[data-panel-body]').boundingBox();
       if (!at) throw new Error('the list of the panel below the fold is not on screen');
       await page.mouse.move(at.x + 40, at.y + 20, { steps: 8 });
       await page.mouse.up();

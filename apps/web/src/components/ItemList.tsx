@@ -12,9 +12,6 @@ import {
   type PanelColumns,
   filingsThatFile,
   stillOpen,
-  dayOf,
-  panelAndFilterIdsByItem,
-  itemIdsWithRun,
   itemsOnPanel,
   holdsItems,
   childIdsOf,
@@ -60,7 +57,6 @@ import { columnsThatFit, dealt, landingOnRow, STACK_STYLE, STACKS_STYLE, type Ro
 import { fetchedChunk, filedOrderOnPanel, howToFileSelected, orderWithItemAt } from '../filing';
 import { categoryOfDrop, headingUnder, type Aim } from '../categoryDrop';
 import { sendHeadingDrop } from '../categoryDropCommands';
-import { alsoShownOn } from '../filters';
 import { useOpenItem } from '../itemForm';
 import {
   afterClicking,
@@ -311,30 +307,6 @@ export function ItemList({
     const ids = new Set(items.map((one) => one.id));
     return { items, filings: (alsoRead?.filings ?? []).filter((filing) => ids.has(filing.itemId)) };
   }, [data?.items, alsoRead]);
-  /** The day it is where this person is looking, for a Filter's own Due condition - read once for the whole list, the same reason `PanelBoard.tsx`'s own `today` is. */
-  const today = dayOf(new Date());
-  /**
-   * Every live Panel or Filter each Item of the workspace shows on - what
-   * "also in Today, Q3 goals" reads off, after a row's own title ("Say which
-   * other panels an item is also in, after its title", issue 466).
-   *
-   * Memoized on the snapshot for the reason `flagged` below already is: a
-   * dashboard draws one `ItemList` per Panel, and working this out per row
-   * would mean scanning every Filter against every Item once for every row
-   * that Filter's own Panel draws.
-   */
-  const alsoInByItem = useMemo(
-    () =>
-      panelAndFilterIdsByItem(
-        [...(data?.items ?? []), ...beyond.items],
-        [...(data?.filings ?? []), ...beyond.filings],
-        data?.panels ?? [],
-        data?.dashboards ?? [],
-        itemIdsWithRun(data?.agentRuns ?? []),
-        today,
-      ),
-    [data?.items, data?.filings, data?.panels, data?.dashboards, data?.agentRuns, today, beyond],
-  );
   /** The Items that are inside another, whose status is their own. */
   const insideAParent = useMemo(() => new Set((data?.children ?? []).map((row) => row.childId)), [data?.children]);
   /** Each Item's filings, grouped once for the list so a row's stage choices ("Board view: an Item's step in a process can't be recorded", issue 1895) scan its own, not the Workspace's. */
@@ -1542,14 +1514,9 @@ export function ItemList({
   /** Why the last filing this list made did not happen, said above the rows unless a question about that Item says it. */
   const refusal = failure && failure.itemId !== (moving ?? adding ?? asking?.item)?.id ? failure.why : null;
 
-  /**
-   * One row of the list. `alsoNotIn` is the Panel a grouped Filter's heading is,
-   * which the row has no need to say it is also in ("Group a Filter panel's items
-   * by the Dashboard or Panel they are filed on", issue 805).
-   */
+  /** One row of the list. */
   const rowFor = (
     item: Item,
-    alsoNotIn: string | null = null,
     group?: readonly Item[],
     landing?: 'before' | 'after',
     /** Drawn under a heading of its category, which then says it, so the row does not. */
@@ -1624,7 +1591,6 @@ export function ItemList({
       // picker makes with this workspace's Inbox chosen - the row
       // decides whether to offer it at all.
       onMoveHere={() => move(item, null, 0, workspaceId)}
-      alsoIn={alsoShownOn(item.id, alsoInByItem, data?.panels ?? [], panelId, alsoNotIn)}
       // From the Panels it is filed on, wherever it is drawn (issue 1895).
       // An Item inside another shows its own status and offers no stage, on whichever board it is drawn ("One flow per Item", issue 1993).
       stages={
@@ -1814,7 +1780,7 @@ export function ItemList({
       {nesting.outcome}
 
       {arranged ? (
-        arranged((item, headed) => rowFor(item, null, undefined, undefined, headed === true), {
+        arranged((item, headed) => rowFor(item, undefined, undefined, headed === true), {
           dropOnto: dropOntoBoard,
           nesting,
           list: holdRows,
@@ -1829,7 +1795,7 @@ export function ItemList({
         ref={orientation}
         // Where the focus goes once the bar's Dismiss has run and the bar has left (`useEditingSeveral`); a Panel on a Dashboard has the board's.
         {...(onDashboard ? {} : { tabIndex: -1, 'data-selection-home': scope })}
-        className={`${fillsTheRestOfItsColumn ? 'flex-1' : 'min-h-full'} relative outline-none ${filingHere ? 'ring-2 ring-inset ring-accent bg-accent/5' : ''}`}
+        className={`${fillsTheRestOfItsColumn ? 'flex-1' : 'min-h-full'} relative outline-none ${panelId ? 'pb-2' : ''} ${filingHere ? 'ring-2 ring-inset ring-accent bg-accent/5' : ''}`}
         {...(filingHere ? { 'data-filing-here': '' } : {})}
         onDragOver={(event) => {
           // Only a row of ours. A panel dragged by its header crosses lists on
@@ -2000,7 +1966,7 @@ export function ItemList({
                 </h4>
                 <ul data-proposal-group={group.key}>
                   {group.items.map((item) => (
-                    <Fragment key={item.id}>{rowFor(item, null, group.items)}</Fragment>
+                    <Fragment key={item.id}>{rowFor(item, group.items)}</Fragment>
                   ))}
                 </ul>
               </li>
@@ -2036,11 +2002,11 @@ export function ItemList({
                 <li key={key} data-category-group={key}>
                   <h4
                     data-category-heading={key}
-                    className={`group/heading sticky top-0 z-[1] flex items-baseline gap-1.5 border-b px-4 pb-[3px] pt-3 text-[11px] text-ink-soft ${
-                      group.key === null ? 'border-shade/15' : 'border-accent-deep/55'
-                    } ${aimed ? 'bg-accent-tint' : 'bg-surface'}`}
+                    className={`group/heading sticky top-0 z-[1] flex items-baseline gap-1.5 border-b px-4 pb-[3px] pt-3 text-[12.5px] text-ink-faint border-shade/8 ${
+                      aimed ? 'bg-accent-tint' : 'bg-card'
+                    }`}
                   >
-                    <span className={`min-w-0 truncate font-semibold uppercase tracking-[0.07em] ${group.key === null ? 'text-ink-soft' : 'text-accent-deep'}`}>
+                    <span className="min-w-0 truncate font-semibold text-ink-soft">
                       {group.name ?? 'No category'}
                     </span>
                     <span className="shrink-0 tabular-nums">{group.items.length}</span>
@@ -2057,7 +2023,7 @@ export function ItemList({
                       </button>
                     )}
                   </h4>
-                  {drawnInColumns(group.items, (item) => rowFor(item, null, undefined, undefined, true))}
+                  {drawnInColumns(group.items, (item) => rowFor(item, undefined, undefined, true))}
                 </li>
               );
             })}
@@ -2071,7 +2037,7 @@ export function ItemList({
                 {/* Sticks to the top of the Panel while its own rows scroll under
                     it, and goes when the next heading arrives: the heading is
                     inside the group it belongs to, so it is bounded by it. */}
-                <h4 className="sticky top-0 z-[1] flex items-baseline justify-between gap-2 border-b border-accent-deep/55 bg-surface px-4 pb-1 pt-2.5 text-xs font-medium tracking-wide text-ink-faint">
+                <h4 className="sticky top-0 z-[1] flex items-baseline justify-between gap-2 border-b border-accent-deep/55 bg-card px-4 pb-1 pt-2.5 text-xs font-medium tracking-wide text-ink-faint">
                   {/* The name goes to what it names; the count stays outside. */}
                   <button
                     type="button"
@@ -2085,7 +2051,7 @@ export function ItemList({
                   </button>
                   <span className="shrink-0 tabular-nums">{group.items.length}</span>
                 </h4>
-                {drawnInColumns(group.items, (item) => rowFor(item, group.panelId))}
+                {drawnInColumns(group.items, (item) => rowFor(item))}
               </li>
             ))}
           </ul>
@@ -2106,7 +2072,6 @@ export function ItemList({
             {drawnInColumns(items, (item, at) =>
               rowFor(
                 item,
-                null,
                 undefined,
                 landingAfter && landingAt === at + 1
                   ? 'after'

@@ -55,8 +55,9 @@ test.describe('Whiteboard', () => {
       await expect(box(page, 'Places')).toBeVisible();
       await expect(opened(page).locator('[data-free-line="Through the card"]')).toBeAttached();
 
-      // A box has dots, as a card has: four, shown on hover.
-      await box(page, 'Places').hover({ position: { x: 30, y: 60 } });
+      // A box has dots, as a card has: four, shown on hover. Hovered near its top, clear of the line drawn across it 70 units down,
+      // which at the board's fitted zoom can land under a point lower in the box and take the pointer.
+      await box(page, 'Places').hover({ position: { x: 30, y: 20 } });
       await expect(box(page, 'Places').locator('.board-dot')).toHaveCount(4);
       await expect(box(page, 'Places').locator('.react-flow__handle-left')).toHaveCSS('opacity', '1');
 
@@ -99,7 +100,7 @@ test.describe('Whiteboard', () => {
       // A drag from a box's dot to a card's dot draws a free line, not a link: a box is no Item.
       const fromBox = await dotOf(box(page, 'Places'), 'right');
       const onStorm = await dotOf(card(page, storm), 'bottom');
-      await box(page, 'Places').hover({ position: { x: 30, y: 60 } });
+      await box(page, 'Places').hover({ position: { x: 30, y: 20 } });
       const line = page.waitForResponse((answer) => answer.url().endsWith('/v1/commands/draw_line') && answer.request().method() === 'POST');
       await page.mouse.move(fromBox.x, fromBox.y);
       await page.mouse.down();

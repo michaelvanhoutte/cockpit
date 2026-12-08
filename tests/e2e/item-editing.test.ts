@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { ACCOUNT_WIDE, MAX_ATTACHMENT_SIZE, thumbnailAddress } from '@cockpit/shared';
 import { arrange, giveAnEmptyDashboard, giveAWorkspace, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
+  openAddDashboard,
   ADA,
   STARTING_WORKSPACE,
   askFormToWait,
@@ -209,10 +210,9 @@ test.describe('Item editing', () => {
       await descriptionBox(page).fill('Tolerances, and the sign-off date');
       await saveTheItem(page, isMobile);
 
-      // The row now reads by its title rather than by what was captured, and
-      // says there is something written behind it.
+      // The row now reads by its title rather than by what was captured; the
+      // description is read in the form, so the row draws no mark for it.
       await expect(itemRow(page, named)).toBeVisible();
-      await expect(itemRow(page, named).getByLabel('Has a description')).toBeVisible();
 
       // And it is still there on the way back in, which is the half a form that
       // only looked right would not have.
@@ -273,7 +273,6 @@ test.describe('Item editing', () => {
 
       // No question asked on the way out, and nothing kept: Cancel means cancel.
       await expect(descriptionBox(page)).toHaveCount(0);
-      await expect(itemRow(page, thought).getByLabel('Has a description')).toHaveCount(0);
     });
 
     // The capability's one walk (issue 1790): what the form's field sends is
@@ -375,7 +374,7 @@ test.describe('Item editing', () => {
       await setFormDueDate(page, '2099-09-30', isMobile);
       await saveTheItem(page, isMobile);
 
-      await expect(itemRow(page, marked).getByText('Due Sep 30, 2099')).toBeVisible();
+      await expect(itemRow(page, marked).getByTitle('Due Sep 30, 2099')).toBeVisible();
 
       await openItem(page, marked, isMobile);
       if (isMobile) await expect(chips(page).nth(4)).toHaveText('Due Sep 30, 2099');
@@ -395,7 +394,7 @@ test.describe('Item editing', () => {
       // alone, whether or not the clear actually landed.
       await expect(form(page)).toHaveCount(0);
       await expect(itemRow(page, marked).getByLabel('High priority')).toHaveCount(0);
-      await expect(itemRow(page, marked).getByText('Due Sep 30, 2099')).toHaveCount(0);
+      await expect(itemRow(page, marked).getByTitle('Due Sep 30, 2099')).toHaveCount(0);
 
       // Its details from the same form: they no longer say where it is shown
       // (its Panels are the *On panels* field, issue 1106), and finishing it
@@ -472,7 +471,7 @@ test.describe('Item editing', () => {
       const row = itemRow(page, thought);
       await expect(row.getByText(/^Waiting since/)).toBeVisible();
       await expect(row.getByText('In progress', { exact: true })).toBeVisible();
-      await expect(row.getByText('Due in 7d', { exact: true })).toBeVisible();
+      await expect(row.getByText('In 7 days', { exact: true })).toBeVisible();
 
       await press(row.getByRole('button', { name: /^Waiting since/ }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
@@ -480,7 +479,7 @@ test.describe('Item editing', () => {
       await expect(row.getByText(/^Waiting since/)).toHaveCount(0);
       await expect(row.getByText('In progress', { exact: true })).toBeVisible();
       // Due the days to answer a reply, 1 until chosen (issue 1952).
-      await expect(row.getByText('Due tomorrow', { exact: true })).toBeVisible();
+      await expect(row.getByText('Tomorrow', { exact: true })).toBeVisible();
     });
 
     test('a phone ends the wait from the Waiting since pill on the Item’s page, without tapping Edit', async ({ page, isMobile }) => {
@@ -503,7 +502,7 @@ test.describe('Item editing', () => {
       await press(form(page).getByRole('button', { name: 'Cancel' }), isMobile);
       await expect(itemRow(page, thought).getByText(/^Waiting since/)).toHaveCount(0);
       // Due the days to answer a reply, 1 until chosen ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
-      await expect(itemRow(page, thought).getByText('Due tomorrow', { exact: true })).toBeVisible();
+      await expect(itemRow(page, thought).getByText('Tomorrow', { exact: true })).toBeVisible();
     });
   });
 
@@ -535,7 +534,7 @@ test.describe('Item editing', () => {
       await expect(itemRow(page, title)).toHaveCount(1);
       await expect(itemRow(page, title).getByRole('img', { name: /^Recurring weekly on \w+$/ })).toBeVisible();
       // It had no due date, so it counted from the day it was made to repeat: the next is due a week on.
-      await expect(itemRow(page, title).getByText('Due in 7d', { exact: true })).toBeVisible();
+      await expect(itemRow(page, title).getByText('In 7 days', { exact: true })).toBeVisible();
     });
   });
 
@@ -2037,7 +2036,7 @@ test.describe('Item editing', () => {
         // And it stays open across this workspace's dashboards - through the
         // `+`, which switches to the dashboard it makes, and through a tab,
         // both ways.
-        await press(page.getByRole('button', { name: 'Add a dashboard' }), isMobile);
+        await openAddDashboard(page, isMobile);
         await page.getByLabel('Name of the new dashboard').fill(anotherDashboard);
         await page.getByLabel('Name of the new dashboard').press('Enter');
         await expect(dashboardTab(page, anotherDashboard)).toHaveClass(/(^|\s)active(\s|$)/);

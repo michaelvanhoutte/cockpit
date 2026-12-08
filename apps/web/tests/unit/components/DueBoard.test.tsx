@@ -246,19 +246,16 @@ describe('Panels', () => {
     });
   });
 
-  describe('a card is the list’s row without the due-date pill', () => {
-    it('hides the due-date pill the column says again, and keeps the title, the flag and the line with the date', async () => {
+  describe('a card is the list’s row without the due word', () => {
+    it('hides the due word the column says again, and keeps the title and the flag', async () => {
       await showBoard({ rows: [WEDNESDAY, OVERDUE] });
       const card = within(cardOf('Plan the offsite'));
 
       expect(card.getByLabelText('High priority')).toBeTruthy();
-      const dateLines = (of: ReturnType<typeof within>) => of.getAllByText(/^Due \S/).filter((one: HTMLElement) => !one.hasAttribute('data-due'));
-      expect(dateLines(card)).toHaveLength(1);
-      expect(dateLines(within(cardOf('Pay the invoice')))).toHaveLength(1);
-      // Only a browser applies the style, so F1 sees the rule on the board's container: it hides the pill (`data-due`) of every card under it (tests/e2e/due-board.test.ts sees it hidden).
-      const pill = card.getByText('Due in 2d');
-      expect(pill.hasAttribute('data-due')).toBe(true);
-      expect(pill.closest('[class*="[&_[data-due]]:hidden"]')).not.toBeNull();
+      // Only a browser applies the style, so F1 sees the rule on the board's container: it hides the word (`data-due`) of every card under it (tests/e2e/due-board.test.ts sees it hidden).
+      const word = card.getByText('In 2 days');
+      expect(word.hasAttribute('data-due')).toBe(true);
+      expect(word.closest('[class*="[&_[data-due]]:hidden"]')).not.toBeNull();
     });
 
     it('opens the row’s own menu from ⋮', async () => {

@@ -210,7 +210,7 @@ test.describe('Connector management', () => {
       await expect(page.getByText('Quarterly figures for the board')).toBeVisible();
       await expect(page.getByText('Lunch on Thursday?')).toBeVisible();
       await expect(page.getByText(/Gmail · Anna Peeters/)).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Open in Gmail' }).first()).toBeVisible();
+      await expect(page.locator('a[title^="Open in Gmail"]').first()).toBeVisible();
 
       // Done on one takes it off the list, and within seconds the label off
       // its conversation in that mailbox ("Take the Cockpit label off in Gmail
@@ -372,7 +372,7 @@ test.describe('Connector management', () => {
       await expect(page.getByText('Supplier contract to review')).toBeVisible();
       // Each flagged message is the Item of its conversation (issue 1707), so the row says who wrote last.
       await expect(page.getByText(/Outlook · Anna wrote/).first()).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Open the latest email in Outlook' }).first()).toBeVisible();
+      await expect(page.locator('a[title^="Open the latest email in Outlook"]').first()).toBeVisible();
 
       const offsite = itemRow(page, 'Offsite dates for November');
       await press(offsite.getByRole('button', { name: 'Item actions' }), isMobile);
@@ -488,7 +488,7 @@ test.describe('Connector management', () => {
       await labelInGmail(fresh);
       await checkNow(page, 'gmail');
       const arrived = itemRow(page, fresh);
-      await expect(arrived.getByText(/^Due (tomorrow|in [234]d)$/)).toBeVisible();
+      await expect(arrived.getByText(/^(Tomorrow|In [234] days)$/)).toBeVisible();
 
       // Changing the days afterwards leaves the date that Item has, and the row says the new number at the click.
       await openSettings(page, 'Connections', isMobile);
@@ -502,7 +502,7 @@ test.describe('Connector management', () => {
       await expect(stored.getByText('Due 7 days after', { exact: true })).toBeVisible();
 
       await closeSettings(page, isMobile);
-      await expect(arrived.getByText(/^Due (tomorrow|in [234]d)$/)).toBeVisible();
+      await expect(arrived.getByText(/^(Tomorrow|In [234] days)$/)).toBeVisible();
       await openSettings(page, 'Connections', isMobile);
       await disconnectMichael(page, isMobile);
       await putTheWorkspaceBack(page, workspace, isMobile);

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import {
+  openAddDashboard,
   ADA,
   capture,
   dashboardBar,
@@ -36,11 +37,11 @@ test.describe('Item editing', () => {
       const panel = uniqueTitle('Falcon');
       const title = uniqueTitle('Reply to Bart');
       await signIn(page, ADA, isMobile);
-      await press(page.getByRole('button', { name: 'Add a dashboard' }), isMobile);
+      await openAddDashboard(page, isMobile);
       await page.getByLabel('Name of the new dashboard').fill(dashboard);
       await page.getByLabel('Name of the new dashboard').press('Enter');
       await expect(dashboardBar(page).getByRole('link', { name: dashboard })).toBeVisible();
-      await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
+      await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
       await page.getByLabel('Name of the new panel').fill(panel);
       await page.getByLabel('Name of the new panel').press('Enter');
       await expect(page.getByRole('region', { name: panel })).toBeVisible();

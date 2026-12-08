@@ -11,7 +11,7 @@ import { workspacesQuery, useSendCommand } from '../../../src/api/queries';
 import { readForAnnouncement } from '../../../src/api/snapshotReads';
 import { useSnapshot } from '../../../src/api/useSnapshot';
 import { useWorkspaces } from '../../../src/api/useWorkspaces';
-import { AddWorkspace } from '../../../src/components/AddWorkspace';
+import { NewWorkspaceQuestion } from '../../../src/components/AddWorkspace';
 import { WorkspaceTabs } from '../../../src/components/WorkspaceTabs';
 import { FirstWorkspacePage } from '../../../src/pages/FirstWorkspacePage';
 import { litForChrome } from '../../../src/chrome';
@@ -163,6 +163,19 @@ function Page({ workspaceId }: { workspaceId: string | null }) {
   );
 }
 
+/** The question that makes a Workspace, which a Workspace tab's menu opens in the app (WorkspaceTabs.test.tsx); here a button of the test's own opens it. */
+function AddAWorkspace({ openWorkspaceId }: { openWorkspaceId: string | null }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Add a workspace
+      </button>
+      <NewWorkspaceQuestion openWorkspaceId={openWorkspaceId} open={open} onClose={() => setOpen(false)} returnFocusTo={null} />
+    </>
+  );
+}
+
 /** What captures into a Workspace, with a note already made: sent as the app sends one made on its own page. */
 function CaptureInto({ workspaceId }: { workspaceId: string }) {
   const send = useSendCommand();
@@ -198,9 +211,8 @@ function aScreen(opening: string | null) {
     if (open === null) return <FirstWorkspacePage />;
     return (
       <>
-        <WorkspaceTabs bar={VIOLET.bar} bringIntoView={() => {}}>
-          <AddWorkspace openWorkspaceId={open} />
-        </WorkspaceTabs>
+        <WorkspaceTabs bringIntoView={() => {}} />
+        <AddAWorkspace openWorkspaceId={open} />
         <Page workspaceId={open} />
         <CaptureInto workspaceId={open} />
       </>

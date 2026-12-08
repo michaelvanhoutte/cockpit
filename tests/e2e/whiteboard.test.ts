@@ -134,7 +134,7 @@ test.describe('Whiteboard', () => {
       await openDashboard(page, board.name, isMobile);
 
       const added = answerTo(page, 'add_panel');
-      await page.getByRole('button', { name: '+ Panel' }).click();
+      await page.getByRole('button', { name: 'Add Panel' }).click();
       await page.getByRole('radio', { name: /Whiteboard/ }).check({ force: true });
       await page.getByLabel('Name of the new panel').fill('Plan');
       await page.getByRole('button', { name: 'Add' }).click();

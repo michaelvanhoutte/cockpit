@@ -214,12 +214,12 @@ async function show(panels: Panel[], layouts: Layout[] = [], filings: Filing[] =
   render(
     <QueryClientProvider client={client}>
       <UndoWhatJustHappened>
-        <DashboardBar workspaceId={WORK} tint="#6f62b5" ground="#e3e1f2" openDashboardId={TODAY.id} />
+        <DashboardBar workspaceId={WORK} openDashboardId={TODAY.id} />
         <Board />
       </UndoWhatJustHappened>
     </QueryClientProvider>,
   );
-  await screen.findByRole('button', { name: '+ Panel' });
+  await screen.findByRole('button', { name: 'Add Panel' });
   await screen.findByRole('region', { name: panels[0]!.name });
   return userEvent.setup();
 }
@@ -253,7 +253,7 @@ async function choose(user: ReturnType<typeof userEvent.setup>, name: string, en
 }
 
 async function addAPanel(user: ReturnType<typeof userEvent.setup>, name: string, kind?: string) {
-  await user.click(screen.getByRole('button', { name: '+ Panel' }));
+  await user.click(screen.getByRole('button', { name: 'Add Panel' }));
   if (kind) await user.click(screen.getByRole('radio', { name: new RegExp(kind) }));
   await user.type(screen.getByRole('textbox', { name: /^(Name of the new panel|Title of the new section)$/ }), name);
   await user.click(screen.getByRole('button', { name: 'Add' }));

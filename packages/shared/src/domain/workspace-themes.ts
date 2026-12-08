@@ -11,10 +11,10 @@ import { z } from 'zod';
 /** `#rrggbb`, the one form every color here is written and stored in. */
 export const hexColorSchema = z.string().regex(/^#[0-9a-f]{6}$/, 'a color is #rrggbb, lower case');
 
-/** The neutral page every workspace shares: its lists' wells are mixed from it, so no hollow carries a hue. */
-export const NEUTRAL_GROUND = '#e2e2df';
+/** The neutral page every workspace shares, a little warmer than white so the cards on it read as lighter: the Inbox's well is mixed from it, so no hollow carries a hue. */
+export const NEUTRAL_GROUND = '#f4f4f2';
 
-/** The top of the soft graphite gradient the top bar and the agents' dock wear in every workspace. */
+/** The header colour every theme still stores; the header itself is drawn as a card now (`--color-card`, styles.css). */
 export const NEUTRAL_HEADER = '#2d2e35';
 
 /**

@@ -18,10 +18,10 @@ export function OfflineMark({ savedAt, onPress }: { savedAt: number | undefined;
     <button
       type="button"
       onClick={onPress}
-      className="mr-2 mb-1.5 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/25 px-2.5 py-1 text-xs text-chrome-ink-soft hover:bg-white/10"
+      className="mr-2 mb-1.5 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-shade/25 px-2.5 py-1 text-xs text-ink-soft hover:bg-shade/8"
       title="Working offline - from what this device saved"
     >
-      <span aria-hidden="true" className="size-1.5 rounded-full bg-chrome-ink-soft" />
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-ink-soft" />
       Offline
       {savedAt !== undefined && <span className="hidden sm:inline"> · saved {timeOf(savedAt)}</span>}
     </button>

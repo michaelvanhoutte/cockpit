@@ -9,7 +9,9 @@ import {
   expect,
   expectNoSidewaysScroll,
   groundOf,
+  captureControl,
   makeWorkspace,
+  openAddWorkspace,
   openFirstWorkspace,
   press,
   switchTo,
@@ -79,7 +81,7 @@ test.describe('Workspace management', () => {
           new URL(response.url()).pathname.endsWith('/commands/create_workspace'),
       );
 
-      await press(page.getByRole('button', { name: 'Add a workspace' }), isMobile);
+      await openAddWorkspace(page, isMobile);
 
       // Matched on a clause rather than the whole sentence, so rewording it
       // does not re-break this walk.
@@ -122,7 +124,7 @@ test.describe('Workspace management', () => {
       await openFirstWorkspace(page, isMobile);
       await makeWorkspace(page, taken, isMobile);
 
-      await press(page.getByRole('button', { name: 'Add a workspace' }), isMobile);
+      await openAddWorkspace(page, isMobile);
       await page.getByLabel('Name of the new workspace').fill(taken);
       await page.getByLabel('Name of the new workspace').press('Enter');
 
@@ -146,14 +148,13 @@ test.describe('Workspace management', () => {
       page,
       isMobile,
     }) => {
-      /** The header and the band under it, as they are painted right now. */
+      /** The header and where it ends, as they are painted right now. */
       const chrome = () =>
         page.evaluate(() => {
           const header = document.querySelector('header')!;
-          const band = header.nextElementSibling!;
           return {
-            colour: getComputedStyle(header).backgroundColor,
-            ends: Math.round(band.getBoundingClientRect().bottom),
+            colour: getComputedStyle(header).borderTopColor,
+            ends: Math.round(header.getBoundingClientRect().bottom),
           };
         });
 
@@ -195,10 +196,10 @@ test.describe('Workspace management', () => {
       expect(await chrome()).toEqual(before);
       // By selector, for the reason `workspaceTab` gives: a modal hides what is
       // behind it from assistive technology, and the point here is that the
-      // header is still on the screen. Capture is a tab to a screen of its own
-      // ("Capture something before you know which workspace it belongs to",
-      // issue 165), so it is a link rather than a control.
-      await expect(page.locator('header a[href="/capture"]')).toBeVisible();
+      // header is still on the screen. Capture is still drawn too, where this
+      // screen puts it (above the Inbox, or first on a phone's second row).
+      await expect(page.locator('header').first()).toBeVisible();
+      await expect(captureControl(page)).toBeVisible();
 
       // And cancelling puts you back with nothing to reload.
       await press(page.getByRole('button', { name: 'Cancel' }), isMobile);

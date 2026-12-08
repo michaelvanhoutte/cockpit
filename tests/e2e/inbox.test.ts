@@ -94,8 +94,10 @@ test.describe('Triage', () => {
       const chip = page.getByRole('button', { name: /^Inbox/ });
       await expect(chip).toBeVisible();
       expect((await band.boundingBox())?.height).toBe(barHeight);
+      // The folded Inbox keeps a narrow strip (with Capture in it), so the
+      // dashboard gains the column's width less that strip.
       expect((await dashboardColumn.boundingBox())?.width).toBeGreaterThan(
-        (dashboardWidth ?? 0) + (columnWidth ?? 0),
+        (dashboardWidth ?? 0) + (columnWidth ?? 0) - 64,
       );
       await expectNoSidewaysScroll(page);
       await page.keyboard.press('i');
@@ -111,7 +113,7 @@ test.describe('Triage', () => {
       // to show. Capture is that screen: it is deliberately in no workspace
       // ("Capture something before you know which workspace it belongs to",
       // issue 165).
-      await press(page.locator('header a[href="/capture"]'), isMobile);
+      await page.goto('/capture');
       await expect(page.getByRole('heading', { name: 'Capture' })).toBeVisible();
       await expect(column).toHaveCount(0);
     });

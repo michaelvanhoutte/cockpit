@@ -127,7 +127,7 @@ test.describe('Capture', () => {
       // From the row: a second tab at the original, and this one untouched -
       // nothing picked, no form opened.
       const fromRow = context.waitForEvent('page');
-      await press(row.getByRole('link', { name: 'Open in Microsoft Teams' }), isMobile);
+      await press(row.locator('a[title^="Open in Microsoft Teams"]'), isMobile);
       const opened = await fromRow;
       await expect(opened).toHaveURL(new RegExp(`^${MESSAGE_LINK}`));
       await opened.close();

@@ -1,4 +1,4 @@
-import { expect, openFirstWorkspace, press, test, whatTheBrowserStillHolds } from './support/app';
+import { expect, openAddWorkspace, openFirstWorkspace, press, test, whatTheBrowserStillHolds } from './support/app';
 
 /**
  * F3, and one walk: choosing to work offline and coming back. What only the
@@ -34,7 +34,7 @@ test.describe('Offline', () => {
       await expect(mark).toBeVisible();
       expect(asked).toBe(0);
 
-      await press(page.getByRole('button', { name: 'Add a workspace' }), isMobile);
+      await openAddWorkspace(page, isMobile);
       await page.getByLabel('Name of the new workspace').fill('Not now');
       await page.getByLabel('Name of the new workspace').press('Enter');
       await expect(page.getByText("You're working offline").first()).toBeVisible();

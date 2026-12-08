@@ -33,16 +33,16 @@ function useInboxCount(workspaceId: string): number | null {
 }
 
 /**
- * The collapsed Inbox: a chip in the leftmost slot of the Dashboard bar with its
- * name, its count and the way back ("Collapse the Inbox to its heading, and open
- * it again with one press", issue 535).
+ * The collapsed Inbox: a narrow strip in the column's own place, below Capture,
+ * with its name written top to bottom (as the Panel list's strip is), its count
+ * and the way back ("Collapse the Inbox to its heading, and open it again with
+ * one press", issue 535). Capture and the Inbox stay where they are when it
+ * folds.
  *
  * **A row held on it opens the Inbox, and it is never a place to land** - the
  * same gesture that switches dashboards on a tab (`DashboardBar.tsx`): a rest of
  * the full dwell opens the column and the drag carries on into its list, and a
  * row let go on the chip does nothing rather than being followed as a link.
- * `className` is the bar's own tab look, so the bar is the height it is with the
- * column open.
  */
 export function InboxChip({
   workspaceId,
@@ -83,10 +83,14 @@ export function InboxChip({
         restingSince.current = null;
       }}
     >
-      <span className="flex min-h-9 items-center gap-1.5">
-        <span className="text-xs font-semibold uppercase tracking-[0.11em]">Inbox</span>
-        {count !== null && <span className="text-xs tabular-nums">{count}</span>}
-        <span aria-hidden="true">»</span>
+      <span className="flex flex-col items-center gap-2 text-xs font-semibold uppercase tracking-[0.11em]">
+        <span aria-hidden="true" className="text-ink-faint">
+          »
+        </span>
+        <span className="text-accent-deep" style={{ writingMode: 'vertical-rl' }}>
+          Inbox
+        </span>
+        {count !== null && <span className="tabular-nums text-ink-faint">{count}</span>}
       </span>
     </button>
   );
@@ -94,15 +98,13 @@ export function InboxChip({
 
 /**
  * The Inbox's name and how much is in it, drawn wherever the Inbox is headed:
- * in the dashboard band above the column, where there is room for a column
+ * at the top of the column, under Capture, where there is room for a column
  * (pages/Layout.tsx), and on the screen the tab opens where there is not
  * (pages/WorkspacePage.tsx).
  *
- * **Separate from the panel below it** because on a wide screen the two are not
- * in the same place: the heading sits on the band beside the dashboard tabs and
- * the list sits on the sheet under it, which is what says the Inbox is the
- * workspace's rather than one of its dashboards ("Cockpit Shell Explorations",
- * artboard 2c).
+ * **Separate from the panel below it** because the two do not scroll together:
+ * on a wide screen the heading stays at the top of the column while the list
+ * scrolls under it.
  *
  * It costs no request of its own: the count is the same view over the same
  * snapshot the column below is already reading.
@@ -144,7 +146,7 @@ export function InboxHeading({
         )}
         <h2
           id={id}
-          className="text-xs font-semibold uppercase tracking-[0.11em] text-accent-deep"
+          className="text-[15px] font-semibold text-ink-strong"
         >
           Inbox
         </h2>

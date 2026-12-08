@@ -178,7 +178,7 @@ describe('Workspace management', () => {
         </QueryClientProvider>,
       );
 
-      await user.click(await screen.findByRole('button', { name: `Actions for ${A_NAME_THAT_LOOKS_LIKE_MARKUP}` }));
+      await user.click(await screen.findByText(A_NAME_THAT_LOOKS_LIKE_MARKUP));
 
       expect(await screen.findByRole('menuitem', { name: 'Edit…' })).toBeVisible();
       expect(screen.queryByRole('menuitem', { name: 'What Cockpit is told' })).toBeNull();
@@ -285,7 +285,7 @@ describe('Across the app', () => {
         const user = userEvent.setup();
         shell();
 
-        await user.click(await screen.findByRole('button', { name: `Actions for ${A_NAME_THAT_LOOKS_LIKE_MARKUP}` }));
+        await user.click(await screen.findByText(A_NAME_THAT_LOOKS_LIKE_MARKUP));
         expect(await screen.findByRole('menuitem', { name: 'Edit…' })).toBeVisible();
 
         expect(screen.queryByRole('menuitem', { name: entry })).toBeNull();
@@ -373,9 +373,9 @@ describe('Across the app', () => {
       shell();
 
       expect(screen.queryByRole('button', { name: 'Account settings' })).toBeNull();
-      await user.click(await screen.findByRole('button', { name: `Actions for ${A_NAME_THAT_LOOKS_LIKE_MARKUP}` }));
+      await user.click(await screen.findByText(A_NAME_THAT_LOOKS_LIKE_MARKUP));
 
-      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Edit…', 'Show All items tab', 'Delete']);
+      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Edit…', 'Delete', 'Show All items tab', 'Add Dashboard…', 'New Workspace…']);
     });
 
     it('offers the same on the open workspace’s own tab, and the account’s entries on no tab’s menu', async () => {
@@ -384,7 +384,7 @@ describe('Across the app', () => {
 
       fireEvent.contextMenu(await screen.findByText(A_NAME_THAT_LOOKS_LIKE_MARKUP));
 
-      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual(['Edit…', 'Show All items tab', 'Delete']);
+      expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual(['Edit…', 'Delete', 'Show All items tab', 'Add Dashboard…', 'New Workspace…']);
     });
 
     // Whether Admin joins these two is a question of role rather than of
@@ -493,7 +493,7 @@ describe('User management', () => {
       const user = userEvent.setup();
       shell();
 
-      await user.click(await screen.findByRole('button', { name: `Actions for ${A_NAME_THAT_LOOKS_LIKE_MARKUP}` }));
+      await user.click(await screen.findByText(A_NAME_THAT_LOOKS_LIKE_MARKUP));
       expect(await screen.findByRole('menuitem', { name: 'Edit…' })).toBeVisible();
 
       expect(screen.queryByRole('menuitem', { name: entry })).toBeNull();
@@ -566,7 +566,7 @@ describe('Dashboards', () => {
       if (dashboard) openDashboardId = 'dash-1';
       pathname = path;
       shell();
-      await screen.findByRole('button', { name: `Actions for ${A_NAME_THAT_LOOKS_LIKE_MARKUP}` });
+      await screen.findByText(A_NAME_THAT_LOOKS_LIKE_MARKUP);
 
       expect(list()).toBeNull();
       expect(strip()).toBeNull();

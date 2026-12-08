@@ -818,101 +818,12 @@ describe('Panels', () => {
   });
 
   /**
-   * "Say which other panels an item is also in, after its title" (issue 466):
-   * *which* other live Panel or Filter an item shows on is
-   * `filters.test.ts`'s own "a row names every other live Panel..."; what is
-   * asked here is that a list reads the snapshot it already holds and hands a
-   * row the right answer for where *this* list is drawn.
-   */
-  describe('a row is told every other Panel or Filter its item is also on', () => {
-    it('names the other Panel an item is filed on, not the one this list is drawn on', async () => {
-      held.filings = [
-        { panelId: 'p-falcon', itemId: BART.id, position: 0 },
-        { panelId: 'p-anna', itemId: BART.id, position: 0 },
-      ];
-
-      await showList({ panelId: 'p-falcon' });
-
-      expect(screen.getByText('also in Anna')).toBeInTheDocument();
-    });
-
-    it('names a Filter the item matches, alongside the Panel this list is drawn on', async () => {
-      held.panels = [
-        ...held.panels,
-        {
-          id: 'p-gather',
-          tenantId: 'tenant',
-          dashboardId: TODAY.id,
-          name: 'Needs filing',
-          kind: 'filter' as const,
-          neverPropose: false,
-          filter: { sets: [[[{ field: 'panel' as const, values: ['p-falcon'] }]]], groupBy: 'none' as const },
-          sort: null,
-          columns: null,
-        },
-      ];
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-
-      await showList({ panelId: 'p-falcon' });
-
-      expect(screen.getByText('also in Needs filing')).toBeInTheDocument();
-    });
-
-    it('drawn on the Filter itself, names the Panel filed on rather than the Filter', async () => {
-      const gathers = {
-        id: 'p-gather',
-        tenantId: 'tenant',
-        dashboardId: TODAY.id,
-        name: 'Needs filing',
-        kind: 'filter' as const,
-        neverPropose: false,
-        filter: { sets: [[[{ field: 'panel' as const, values: ['p-falcon'] }]]], groupBy: 'none' as const },
-        sort: null,
-        columns: null,
-      };
-      held.panels = [...held.panels, gathers];
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-
-      await showList({ panelId: 'p-gather', gathered: true });
-
-      expect(screen.getByText('also in Falcon')).toBeInTheDocument();
-      expect(screen.queryByText(/Needs filing/)).toBeNull();
-    });
-
-    /** "Board view: an Item's step in a process can't be recorded" (issue 1895). */
-    it('a row on a Filter panel offers the stages of the Panel its Item is filed on', async () => {
-      held.panels = [
-        { ...aPanel('p-falcon', TODAY.id, 'Falcon'), stageListId: 'list-jobs' },
-        { ...aPanel('p-gather', TODAY.id, 'Needs filing'), kind: 'filter' as const },
-      ];
-      held.stageLists = [{ id: 'list-jobs', stages: [{ id: 'stage-interview', name: 'Interview', deleted: false }] }];
-      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
-      const user = await showList({ panelId: 'p-gather', gathered: true });
-
-      await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      (await screen.findByRole('menuitem', { name: /^Status/ })).focus();
-      await user.keyboard('{ArrowRight}');
-
-      expect(await screen.findByRole('menuitemradio', { name: 'Interview' })).toBeInTheDocument();
-      expect(screen.queryByRole('menuitemradio', { name: 'In progress' })).toBeNull();
-    });
-
-    it('has nothing to say for an Inbox row, which is on no Panel and matches no Filter', async () => {
-      held.filings = [];
-
-      await showList();
-
-      expect(screen.queryByText(/^also in/)).toBeNull();
-    });
-  });
-
-  /**
    * "Group a Filter panel's items by the Dashboard or Panel they are filed on"
    * (issue 805): which groups there are is `packages/shared/tests/unit/domain/filter-groups.test.ts`'s; what is
    * asked here is that a row under a heading is told the right answer for where
    * it is drawn, which only a list reading the snapshot can decide.
    */
-  describe('a row under a Panel heading names only the other Panels its item is filed on', () => {
+  describe('a row under a Panel heading', () => {
     const FILTER_ID = 'p-gather';
     const under = (name: string, panelId: string | null): FilterGroup => ({
       key: panelId ?? name,
@@ -923,39 +834,16 @@ describe('Panels', () => {
       items: [BART],
     });
 
-    it.each([
-      {
-        situation: 'filed on Falcon and Anna, under Falcon',
-        filings: [
-          { panelId: 'p-falcon', itemId: BART.id, position: 0 },
-          { panelId: 'p-anna', itemId: BART.id, position: 0 },
-        ],
-        heading: under('Falcon', 'p-falcon'),
-        line: 'also in Anna',
-      },
-      {
-        situation: 'filed on Falcon alone, under Falcon',
-        filings: [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }],
-        heading: under('Falcon', 'p-falcon'),
-        line: null,
-      },
-      {
-        situation: 'filed on Falcon and Anna, under a Dashboard heading',
-        filings: [
-          { panelId: 'p-falcon', itemId: BART.id, position: 0 },
-          { panelId: 'p-anna', itemId: BART.id, position: 0 },
-        ],
-        heading: under('Today', null),
-        line: 'also in Falcon, Anna',
-      },
-    ])('says $line for an item $situation', async ({ filings, heading, line }) => {
+    it('names no other Panel its item is filed on: a row draws no "also in" line', async () => {
       held.panels = [...held.panels, { ...aPanel(FILTER_ID, TODAY.id, 'Needs filing'), kind: 'filter' as const }];
-      held.filings = filings;
+      held.filings = [
+        { panelId: 'p-falcon', itemId: BART.id, position: 0 },
+        { panelId: 'p-anna', itemId: BART.id, position: 0 },
+      ];
 
-      await showList({ panelId: FILTER_ID, gathered: true, groups: [heading] });
+      await showList({ panelId: FILTER_ID, gathered: true, groups: [under('Falcon', 'p-falcon')] });
 
-      if (line === null) expect(screen.queryByText(/^also in/)).toBeNull();
-      else expect(screen.getByText(line)).toBeInTheDocument();
+      expect(screen.queryByText(/^also in/)).toBeNull();
     });
 
     it('draws a heading per group with its own count, the Panel first and its Dashboard after', async () => {
@@ -6501,8 +6389,9 @@ describe('Panels', () => {
         ['Wiskunde1', [WISKUNDE.id]],
         ['No category1', [NONE.id]],
       ]);
-      expect(document.querySelector('[data-category-heading=""]')).toHaveClass('border-shade/15');
-      expect(document.querySelector('[data-category-heading="wiskunde"]')).toHaveClass('border-accent-deep/55');
+      // A heading is a card-coloured line with a hairline under it; the grey No category is no longer ruled apart.
+      expect(document.querySelector('[data-category-heading=""]')).toHaveClass('border-shade/8', 'bg-card');
+      expect(document.querySelector('[data-category-heading="wiskunde"]')).toHaveClass('border-shade/8', 'bg-card');
     });
 
     it('opens Also show on… and Move to… for a row under a heading, as for any row, leaving out the Panel the row is on', async () => {

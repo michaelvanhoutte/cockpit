@@ -16,8 +16,10 @@ function pageOpenedWith({ stored, device }: { stored?: string | undefined; devic
     addEventListener: (_: string, listener: () => void) => (onDeviceChange = listener),
   };
   let value: string | null = stored && stored !== 'unavailable' ? stored : null;
+  const themeColor = { content: '#ffffff', setAttribute: (_: string, to: string) => (themeColor.content = to) };
   const fakeWindow = {
     document: {
+      querySelector: (selector: string) => (selector === 'meta[name="theme-color"]' ? themeColor : null),
       documentElement: {
         setAttribute: (name: string) => flags.add(name),
         removeAttribute: (name: string) => flags.delete(name),
@@ -35,6 +37,7 @@ function pageOpenedWith({ stored, device }: { stored?: string | undefined; devic
   new Function('window', boot)(fakeWindow);
   return {
     dark: () => flags.has('data-app-dark'),
+    themeColor: () => themeColor.content,
     switchDevice: (to: 'dark' | 'light') => {
       query.matches = to === 'dark';
       onDeviceChange?.();
@@ -58,6 +61,16 @@ describe('Appearance', () => {
       { situation: 'storage unavailable, device dark', stored: 'unavailable', device: 'dark', dark: true },
     ] as const)('$situation', ({ stored, device, dark }) => {
       expect(pageOpenedWith({ stored, device }).dark()).toBe(dark);
+    });
+  });
+
+  describe('the status bar and the installed app’s title bar wear the header’s card colour in each appearance', () => {
+    it('is the light card when the app opens light and the dark card once it turns dark', () => {
+      const page = pageOpenedWith({ device: 'light' });
+      expect(page.themeColor()).toBe('#ffffff');
+
+      page.switchDevice('dark');
+      expect(page.themeColor()).toBe('#24252b');
     });
   });
 

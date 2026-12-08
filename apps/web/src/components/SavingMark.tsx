@@ -32,7 +32,7 @@ export default function SavingMark() {
       role="status"
       aria-label={label}
       title={label}
-      className="mr-2 mb-2 inline-flex size-6 shrink-0 items-center justify-center text-chrome-ink-soft"
+      className="mr-2 mb-2 inline-flex size-6 shrink-0 items-center justify-center text-ink-soft"
     >
       <svg viewBox="0 0 24 24" className="size-4 animate-pulse" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
         <path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 9.5H7Z" strokeLinejoin="round" />

@@ -9,6 +9,7 @@ import { changes } from '../../../src/api/changes';
 import { CommandRefused, fetchSnapshot, fetchWorkspaces, sendCommand } from '../../../src/api/client';
 import { useSnapshot } from '../../../src/api/useSnapshot';
 import { DashboardBar } from '../../../src/components/DashboardBar';
+import { NewDashboardQuestion } from '../../../src/components/AddDashboard';
 import { resetStanding, stand } from '../../../src/offline';
 import { UndoWhatJustHappened } from '../../../src/undo';
 
@@ -64,6 +65,9 @@ vi.mock('@tanstack/react-router', () => ({
   ),
   // Lands a step later, as the real router's does once the route has loaded.
   useNavigate: () => (to: unknown) => Promise.resolve().then(() => router.go(to)),
+  useParams: () => ({ dashboardId: router.open ?? undefined }),
+  useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) =>
+    select({ location: { pathname: '/w/ws-work' } }),
 }));
 
 const WORK = 'ws-work';
@@ -161,6 +165,19 @@ function Board({ dashboardId }: { dashboardId: string | null }) {
   );
 }
 
+/** The question that makes a Dashboard, which the Workspace's menu opens in the app (WorkspaceTabs.test.tsx); here a button of the test's own opens it. */
+function AddADashboard() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Add a dashboard
+      </button>
+      <NewDashboardQuestion workspaceId={WORK} open={open} onClose={() => setOpen(false)} returnFocusTo={null} />
+    </>
+  );
+}
+
 /** Where an address would take the tab: the Dashboard asked for if the drawn copy has it, else the Workspace's first. */
 function aScreen(opening: string) {
   function Screen() {
@@ -174,7 +191,8 @@ function aScreen(opening: string) {
     };
     return (
       <>
-        <DashboardBar workspaceId={WORK} tint="#6f62b5" ground="#e3e1f2" openDashboardId={open} />
+        <DashboardBar workspaceId={WORK} openDashboardId={open} />
+        <AddADashboard />
         <Board dashboardId={open} />
       </>
     );

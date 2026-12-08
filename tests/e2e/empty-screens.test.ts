@@ -1,4 +1,4 @@
-import { captureBox, dashboardBar, expect, inbox, press, signInWith, somebodyNew, test, uniqueTitle } from './support/app';
+import { captureBox, captureControl, dashboardBar, expect, inbox, press, signInWith, somebodyNew, test, uniqueTitle } from './support/app';
 
 /**
  * F3, because the claim is about a whole browser: a new account's empty screens each say the next step and change after
@@ -24,8 +24,8 @@ test.describe('Onboarding', () => {
     await expect(page.getByText('This Dashboard has no Panels yet')).toBeVisible();
     await expect(page.getByText(/Panels are how the work inside one Dashboard is sorted/)).toBeVisible();
 
-    // Capture a note opens Capture; once the note is in, the Dashboard asks for a Panel for it and the Inbox ends in the connect line.
-    await press(inbox(page).getByRole('button', { name: /Capture a note/ }), isMobile);
+    // Capture, above the Inbox, opens Capture; once the note is in, the Dashboard asks for a Panel for it and the Inbox ends in the connect line.
+    await press(captureControl(page), isMobile);
     await captureBox(page).fill(first);
     await captureBox(page).press('ControlOrMeta+Enter');
     await page.keyboard.press('Escape');
@@ -46,9 +46,9 @@ test.describe('Onboarding', () => {
     await expect(home.getByText(first)).toBeVisible();
     await expect(inbox(page).getByText('Filed', { exact: true })).toBeVisible();
 
-    // Capture another: Filed is gone, and is not drawn again when the Inbox next empties.
+    // Capturing another: Filed is gone, and is not drawn again when the Inbox next empties.
     const settled = page.waitForResponse((response) => new URL(response.url()).pathname === '/v1/commands/settle_guide');
-    await press(inbox(page).getByRole('button', { name: /Capture another/ }), isMobile);
+    await press(captureControl(page), isMobile);
     await captureBox(page).fill(second);
     await captureBox(page).press('ControlOrMeta+Enter');
     await page.keyboard.press('Escape');

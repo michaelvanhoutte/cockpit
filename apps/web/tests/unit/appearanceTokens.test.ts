@@ -127,13 +127,13 @@ describe('Appearance', () => {
       expect(inbox).toBeLessThan(page);
       expect(list).not.toBe(inbox);
     });
-    it('parts a list at least 1.18:1 and the Inbox at least 1.14:1 below the page, the Inbox lighter than the list', () => {
+    it('parts a list at least 1.09:1 and the Inbox at least 1.06:1 below the page, the Inbox lighter than the list', () => {
       const ground = dark('ground');
       const list = towardsBlack(ground, wellShare('well'));
       const inbox = towardsBlack(ground, wellShare('well-inbox'));
 
-      expect(contrast(ground, list)).toBeGreaterThanOrEqual(1.18);
-      expect(contrast(ground, inbox)).toBeGreaterThanOrEqual(1.14);
+      expect(contrast(ground, list)).toBeGreaterThanOrEqual(1.09);
+      expect(contrast(ground, inbox)).toBeGreaterThanOrEqual(1.06);
       expect(contrast(inbox, '#000000')).toBeGreaterThan(contrast(list, '#000000'));
     });
   });
@@ -143,9 +143,9 @@ describe('Appearance', () => {
     const list = towardsWhite(page, lightWellShare('well'));
     const inbox = towardsWhite(page, lightWellShare('well-inbox'));
 
-    it('parts a list at least 1.16:1 and the Inbox at least 1.10:1 above the page, the Inbox darker than the list', () => {
-      expect(contrast(list, page)).toBeGreaterThanOrEqual(1.16);
-      expect(contrast(inbox, page)).toBeGreaterThanOrEqual(1.1);
+    it('parts a list at least 1.05:1 and the Inbox at least 1.02:1 above the page, the Inbox darker than the list', () => {
+      expect(contrast(list, page)).toBeGreaterThanOrEqual(1.05);
+      expect(contrast(inbox, page)).toBeGreaterThanOrEqual(1.02);
       expect(contrast(inbox, '#000000')).toBeLessThan(contrast(list, '#000000'));
     });
 
@@ -161,6 +161,35 @@ describe('Appearance', () => {
       for (const ink of ['ink-strong', 'ink', 'ink-soft', 'ink-faint', 'accent-deep', 'due-ink', 'over-ink', 'over-deep-ink']) {
         expect(contrast(light(ink), behind), ink).toBeGreaterThanOrEqual(4.5);
       }
+    });
+  });
+
+  /**
+   * A Panel and the header are cards, lighter than the page they stand on, and
+   * the open tab is accent text on the accent's tint: each is held to 4.5:1 for
+   * the ink it carries, in both appearances.
+   */
+  describe('a card, and the open tab on its tint, read at least 4.5:1 in light and in dark', () => {
+    it.each([
+      { appearance: 'light', colour: light },
+      { appearance: 'dark', colour: dark },
+    ])('every text is at least 4.5:1 on a card in $appearance', ({ colour }) => {
+      for (const ink of ['ink-strong', 'ink', 'ink-soft', 'ink-faint', 'accent-deep', 'due-ink', 'over-ink', 'over-deep-ink']) {
+        expect(contrast(colour(ink), colour('card')), ink).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    it.each([
+      { appearance: 'light', colour: light },
+      { appearance: 'dark', colour: dark },
+    ])('the accent’s deep ink is at least 4.5:1 on its tint in $appearance', ({ colour }) => {
+      expect(contrast(colour('accent-deep'), colour('accent-tint'))).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('stands a card off the page by tone: lighter in light, a notch above it in dark', () => {
+      expect(contrast(light('card'), light('ground'))).toBeGreaterThan(1);
+      expect(light('card')).toBe('#ffffff');
+      expect(contrast(dark('card'), dark('ground'))).toBeGreaterThan(1);
     });
   });
 
@@ -186,7 +215,7 @@ describe('Appearance', () => {
   });
 
   describe('in light, the page is one grey wherever it is drawn', () => {
-    const PAGE = '#e2e2df';
+    const PAGE = '#f4f4f2';
 
     it('is the same on the shell, the logon page and the installed app’s splash', () => {
       expect(light('ground')).toBe(PAGE);

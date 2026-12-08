@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -13,6 +14,7 @@ import type {
   WorkspaceSnapshot,
 } from '@cockpit/shared';
 import { DashboardBar } from '../../../src/components/DashboardBar';
+import { NewDashboardQuestion } from '../../../src/components/AddDashboard';
 import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useSelection, useShowing } from '../../../src/selection';
 import { landItem, liftItem, selectionCarriedAcross } from '../../../src/itemInTheAir';
 import { tipForClick } from '../../../src/shortcutTip';
@@ -101,6 +103,9 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => (to: unknown) => {
     wentTo.calls.push(to);
   },
+  useParams: () => ({ dashboardId: held.openDashboardId ?? undefined }),
+  useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) =>
+    select({ location: { pathname: held.allItemsOpen ? '/w/ws-work/items' : '/w/ws-work' } }),
 }));
 
 vi.mock('../../../src/api/queries', async (importOriginal) => ({
@@ -149,6 +154,23 @@ function aDashboard(name: string): Dashboard {
     workspaceId: 'ws-work',
     name,
   };
+}
+
+/**
+ * The question that makes a dashboard, which the Workspace's menu opens in the
+ * app (WorkspaceTabs.test.tsx walks that entry); here a button of the test's
+ * own opens it, so what it asks and sends is asked of the window itself.
+ */
+function AddADashboard() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Add a dashboard
+      </button>
+      <NewDashboardQuestion workspaceId="ws-work" open={open} onClose={() => setOpen(false)} returnFocusTo={null} />
+    </>
+  );
 }
 
 /** What the unavailable *Collapse panels* says beside its name, as the menu's text reads it. */
@@ -254,11 +276,10 @@ function showBar(
       <UndoWhatJustHappened>
       <DashboardBar
         workspaceId="ws-work"
-        tint="#6f62b5"
-        ground="#e3e1f2"
         openDashboardId={openDashboardId}
         allItemsOpen={held.allItemsOpen}
       />
+      <AddADashboard />
       {answer.withFilterBar && openDashboardId && (
         <DashboardFilterBar dashboardId={openDashboardId} />
       )}
@@ -505,36 +526,52 @@ describe('Dashboards', () => {
     });
   });
 
-  describe('the dashboard you are on also carries the menu as a visible "…"', () => {
+  describe('the dashboard you are on opens its menu when it is pressed, and draws no "…" beside it', () => {
     // "Give the open workspace and dashboard their own "…", and split the
-    // header's menu into settings and you", issue 567: a menu reachable only
-    // by right-click, a long press or the menu key was invisible until found.
-    it('offers the same entries the tab’s own menu offers, beside + Panel', async () => {
+    // header's menu into settings and you", issue 567, put a visible "…" on the
+    // open tab; the lighter look draws a small caret on the tab instead, and
+    // pressing the open tab opens the same menu.
+    it('opens the menu under a press, headed by the dashboard’s name with its entries indented and no divider', async () => {
       const { user } = showBar(['Dashboard 1', 'Research'], {
         openDashboardId: 'ws-work-research',
       });
 
-      await user.click(await screen.findByRole('button', { name: 'Actions for Research' }));
+      await user.click(await screen.findByRole('link', { name: /^Research/ }));
 
+      expect(within(screen.getByRole('menu')).getByText('Research')).toBeVisible();
       expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual([
         'Edit…',
         'Delete',
         `Collapse panels${NOT_A_PHONE}`,
         'Select all items',
       ]);
+      expect(screen.queryAllByRole('separator')).toHaveLength(0);
+      // Every entry acts on the dashboard the heading names, so each is indented under it.
+      for (const entry of screen.getAllByRole('menuitem')) expect(entry.className).toContain('pl-5');
     });
 
-    it('is not drawn where there is no dashboard open, the bar being the Inbox’s too', async () => {
-      showBar(['Dashboard 1', 'Research'], { openDashboardId: null });
+    it('offers no New Dashboard…: a dashboard is made from the Workspace’s menu', async () => {
+      const { user } = showBar(['Dashboard 1', 'Research'], { openDashboardId: 'ws-work-research' });
 
-      await screen.findByRole('link', { name: 'Dashboard 1' });
+      await user.click(await screen.findByRole('link', { name: /^Research/ }));
+
+      expect(screen.queryByRole('menuitem', { name: /New Dashboard|Add Dashboard/ })).toBeNull();
+    });
+
+    it('draws a caret on the open tab and on no other, and no "…" button anywhere', async () => {
+      const { container } = showBar(['Dashboard 1', 'Research'], { openDashboardId: 'ws-work-research' });
+
+      await screen.findByRole('link', { name: /^Research/ });
       expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
+      expect(within(screen.getByRole('link', { name: /^Research/ })).queryByTestId('caret')).not.toBeNull();
+      expect(within(screen.getByRole('link', { name: 'Dashboard 1' })).queryByTestId('caret')).toBeNull();
+      expect(container.querySelectorAll('[data-testid="caret"]')).toHaveLength(1);
     });
 
-    it('says why a workspace’s last dashboard cannot be deleted, the same as the tab’s own menu', async () => {
+    it('says why a workspace’s last dashboard cannot be deleted, as the tab’s own menu does', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: 'ws-work-dashboard 1' });
 
-      await user.click(await screen.findByRole('button', { name: 'Actions for Dashboard 1' }));
+      await user.click(await screen.findByRole('link', { name: /^Dashboard 1/ }));
 
       expect(
         await screen.findByRole('menuitem', {
@@ -864,24 +901,21 @@ describe('Dashboards', () => {
 });
 
 describe('Dashboards', () => {
-  describe('the strip carries the workspace’s colors, so a tab has something to meet above and below', () => {
+  describe('the strip is plain text on the header, with the open tab drawn by its own line', () => {
     /*
      * F1 reaches the wiring and stops there. Which tab is the current one is
      * the router's `.active` class, which the mock above does not apply and
-     * a jsdom tree has no styles to resolve anyway - so that a *selected* tab
-     * ends up filled is proved at the viewport, in tests/e2e. What can be
-     * wrong here, and is what this holds, is the strip being handed the wrong
-     * two colors or handing them on under the wrong names.
+     * a jsdom tree has no styles to resolve anyway - so that the open tab is
+     * bold with the accent's line under it is seen in the browser. What can be
+     * wrong here, and is what this holds, is the strip drawing a colour of its
+     * own where the header is meant to show through.
      */
-    it('offers the page’s colour and the workspace’s mark for whichever tab is current', () => {
+    it('carries no colour of its own, and gives every tab the accent’s underline for when it is the open one', async () => {
       const { container } = showBar(['Dashboard 1']);
 
       const strip = container.querySelector('nav[aria-label="Dashboards"]') as HTMLElement;
-      // No background of its own any more: the band around it is painted by
-      // the shell, so the tabs can be inset past the Inbox without a seam.
-      expect(strip.style.backgroundColor).toBe('');
-      expect(strip.style.getPropertyValue('--tab-on')).toBe('#e3e1f2');
-      expect(strip.style.getPropertyValue('--tab-mark')).toBe('#6f62b5');
+      expect(strip.getAttribute('style')).toBeNull();
+      expect((await screen.findByRole('link', { name: 'Dashboard 1' })).className).toContain('[&.active]:shadow-tab-underline');
     });
   });
 });
@@ -896,7 +930,7 @@ describe('Dashboards', () => {
     beforeEach(() => localStorage.clear());
     afterEach(() => localStorage.clear());
 
-    it('is after the dashboards and before the +', async () => {
+    it('is after the dashboards and before Add Panel', async () => {
       setAllItemsTab('ws-work', true);
       showBar(['Dashboard 1', 'Research'], { openDashboardId: OPEN });
 
@@ -908,13 +942,13 @@ describe('Dashboards', () => {
         'Research',
         'All items',
       ]);
-      const plus = screen.getByRole('button', { name: /add.*dashboard/i });
+      const plus = screen.getByRole('button', { name: 'Add Panel' });
       expect(tab.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it('is not offered by a dashboard’s menu, on or off', async () => {
       const { user } = showBar(['Dashboard 1', 'Research'], { openDashboardId: OPEN });
-      await user.click(await screen.findByRole('button', { name: 'Actions for Research' }));
+      await user.click(await screen.findByRole('link', { name: /^Research/ }));
       // Select all items is the Dashboard's own (issue 863), not the tab's.
       expect(entries().join('|')).not.toMatch(/(show|hide) all items/i);
     });
@@ -925,9 +959,9 @@ describe('Dashboards', () => {
 
       expect(await screen.findByRole('link', { name: 'Research' })).not.toHaveClass('active');
       expect(screen.getByRole('link', { name: 'All items' })).toHaveClass('active');
-      await user.click(screen.getByRole('button', { name: 'Actions for All items' }));
+      await user.click(screen.getByRole('link', { name: /^All items/ }));
       expect(entries()).toEqual(['Hide All items tab']);
-      expect(screen.queryByRole('button', { name: '+ Panel' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Add Panel' })).toBeNull();
     });
 
     it('offers exactly Hide All items tab on its own tab’s menu', async () => {
@@ -943,7 +977,7 @@ describe('Dashboards', () => {
       setAllItemsTab('ws-work', true);
       const { user } = showBar(['Dashboard 1', 'Research'], { allItemsOpen: true });
 
-      await user.click(await screen.findByRole('button', { name: 'Actions for All items' }));
+      await user.click(await screen.findByRole('link', { name: /^All items/ }));
       await user.click(screen.getByRole('menuitem', { name: 'Hide All items tab' }));
 
       expect(screen.queryByRole('link', { name: 'All items' })).toBeNull();
@@ -1160,8 +1194,8 @@ describe('Layouts', () => {
         layouts,
       });
 
-      expect(await screen.findByRole('button', { name: '+ Panel' })).toBeVisible();
-      expect(await screen.findByRole('button', { name: 'Actions for Dashboard 1' })).toBeVisible();
+      expect(await screen.findByRole('button', { name: 'Add Panel' })).toBeVisible();
+      expect(await screen.findByRole('link', { name: /^Dashboard 1/ })).toBeVisible();
       expect(screen.queryByRole('button', { name: /Layout for this dashboard/ })).toBeNull();
       expect(screen.queryByText(/screen size/i)).toBeNull();
     });
@@ -1174,7 +1208,7 @@ describe('Layouts', () => {
       onAScreen(width);
       showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
-      expect(await screen.findByRole('button', { name: '+ Panel' })).toBeVisible();
+      expect(await screen.findByRole('button', { name: 'Add Panel' })).toBeVisible();
       expect(screen.queryByRole('radiogroup', { name: 'Dashboard layout' })).toBeNull();
       expect(screen.queryByRole('tablist', { name: 'Show' })).toBeNull();
       expect(screen.queryByRole('radio', { name: 'Side by side' })).toBeNull();
@@ -1186,7 +1220,7 @@ describe('Layouts', () => {
       showBar(['Dashboard 1'], { openDashboardId: null });
 
       await screen.findByRole('link', { name: 'Dashboard 1' });
-      expect(screen.queryByRole('button', { name: '+ Panel' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Add Panel' })).toBeNull();
     });
   });
 });
@@ -1209,7 +1243,7 @@ describe('Panels', () => {
     it('describes the dialog with the line, and offers the drawing', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
 
       // For the reason the dashboard's says.
       expect(WHEN_TO_MAKE_ONE.panel).not.toBe('');
@@ -1220,7 +1254,7 @@ describe('Panels', () => {
     it('offers no drawing where a Section is chosen, which keeps its own text', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
       await user.click(screen.getByRole('radio', { name: /Section/ }));
 
       expect(screen.getByRole('dialog')).toHaveAccessibleDescription(WHAT_A_SECTION_IS);
@@ -1232,7 +1266,7 @@ describe('Panels', () => {
     it('sends it without the blanks around it', async () => {
       const { user, sent } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
       await user.type(screen.getByLabelText('Name of the new panel'), '  Project Falcon  ');
       await user.click(screen.getByRole('button', { name: 'Add' }));
 
@@ -1248,10 +1282,31 @@ describe('Panels', () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
       expect(screen.queryByLabelText('Name of the new panel')).toBeNull();
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
 
       expect(screen.getByRole('dialog')).toBeVisible();
       expect(screen.getByLabelText('Name of the new panel')).toHaveFocus();
+    });
+
+    it('is one outlined button named Add Panel, marked for the empty Dashboard to press, with no + in its name', async () => {
+      showBar(['Dashboard 1'], { openDashboardId: OPEN });
+
+      const button = await screen.findByRole('button', { name: 'Add Panel' });
+      expect(button).toHaveAttribute('data-add-panel');
+      expect(button.textContent).toBe('Add Panel');
+      expect(screen.queryByRole('button', { name: /^\+/ })).toBeNull();
+    });
+
+    it.each([
+      { situation: 'at a desk, beside the tabs so it stays in view', width: A_DESK, inside: false },
+      { situation: 'on a phone, at the end of the tabs’ own row', width: A_PHONE, inside: true },
+    ])('sits $situation', async ({ width, inside }) => {
+      onAScreen(width);
+      const { container } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
+
+      const button = await screen.findByRole('button', { name: 'Add Panel' });
+      const strip = container.querySelector('nav[aria-label="Dashboards"]') as HTMLElement;
+      expect(strip.contains(button)).toBe(inside);
     });
 
   });
@@ -1260,7 +1315,7 @@ describe('Panels', () => {
     it('offers Items, Filter, Whiteboard and Section, and nothing else', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
 
       expect(screen.getAllByRole('radio').map((choice) => (choice as HTMLInputElement).value)).toEqual(['items', 'filter', 'whiteboard', 'section']);
     });
@@ -1269,7 +1324,7 @@ describe('Panels', () => {
     it('shows each kind with a picture of it and one example, in that order', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
 
       const cards = screen.getAllByRole('radio').map((radio) => radio.closest('label')!);
       expect(cards.map((card) => card.querySelector('svg')?.getAttribute('data-picture'))).toEqual(['items', 'filter', 'whiteboard', 'section']);
@@ -1290,7 +1345,7 @@ describe('Panels', () => {
     ])('$situation', async ({ choose, kind }) => {
       const { user, sent } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
       if (choose) await user.click(screen.getByRole('radio', { name: new RegExp(choose) }));
       await user.type(screen.getByLabelText('Name of the new panel'), 'What matters');
       await user.click(screen.getByRole('button', { name: 'Add' }));
@@ -1307,11 +1362,11 @@ describe('Panels', () => {
      */
     it('starts from Items again every time it is opened', async () => {
       const { user, sent } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
       await user.click(screen.getByRole('radio', { name: /Filter/ }));
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
       await user.type(screen.getByLabelText('Name of the new panel'), 'Project Falcon');
       await user.click(screen.getByRole('button', { name: 'Add' }));
 
@@ -1336,7 +1391,7 @@ describe('Layouts', () => {
     it('asks what the new section is called once Section is chosen', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
       await user.click(screen.getByRole('radio', { name: /Section/ }));
 
       expect(screen.getByRole('dialog')).toHaveAccessibleName('What is the new section called?');
@@ -1380,7 +1435,7 @@ describe('Layouts', () => {
         layouts,
       });
 
-      await user.click(await screen.findByRole('button', { name: '+ Panel' }));
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
       await user.click(screen.getByRole('radio', { name: /Section/ }));
       await user.type(screen.getByLabelText('Title of the new section'), '  This week  ');
       await user.click(screen.getByRole('button', { name: 'Add' }));
@@ -1891,7 +1946,7 @@ describe('Dashboards', () => {
         layouts: [layout],
       });
 
-      const add = await screen.findByRole('button', { name: '+ Panel' });
+      const add = await screen.findByRole('button', { name: 'Add Panel' });
       expect(add).toBeDisabled();
       expect(add).toHaveAttribute('title', expect.stringContaining('Clear the dashboard filter'));
     });
@@ -1908,7 +1963,7 @@ describe('Panels', () => {
         panels,
         ...extra,
       });
-      await shown.user.click(await screen.findByRole('button', { name: 'Actions for Research' }));
+      await shown.user.click(await screen.findByRole('link', { name: /^Research/ }));
       return shown;
     };
     const collapsed = () => renderHook(() => usePanelsCollapsed(OPEN)).result.current.collapsed;
@@ -1928,7 +1983,7 @@ describe('Panels', () => {
       await user.click(await screen.findByRole('menuitem', { name: 'Collapse panels' }));
       expect(collapsed()).toBe(true);
 
-      await user.click(screen.getByRole('button', { name: 'Actions for Research' }));
+      await user.click(screen.getByRole('link', { name: /^Research/ }));
       expect(screen.queryByRole('menuitem', { name: 'Collapse panels' })).toBeNull();
       await user.click(await screen.findByRole('menuitem', { name: 'Open panels' }));
 
@@ -1995,7 +2050,7 @@ describe('Selection', () => {
         </>,
       );
 
-      await user.click(await screen.findByRole('button', { name: 'Actions for Research' }));
+      await user.click(await screen.findByRole('link', { name: /^Research/ }));
       await user.click(await screen.findByRole('menuitem', { name: 'Select all items' }));
 
       expect(screen.getByTestId('picked')).toHaveTextContent('a,b,c');
