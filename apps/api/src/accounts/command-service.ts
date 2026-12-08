@@ -79,6 +79,7 @@ import {
   lastDashboardPosition,
   lastWorkspacePosition,
   latestOccurrence,
+  livePanelIdsOf,
   masterPanelIdsOf,
   listDashboards,
   answerOffer,
@@ -113,6 +114,7 @@ import { attachmentFromCommand } from '../domain/attachments.js';
 import { applyProposedStory } from '../domain/story.js';
 import { mergedBlock, withBlockTakenOut, withBlocksAdded } from '@cockpit/shared';
 import { captureDay } from '../domain/capture-day.js';
+import { applySetRepeat, dayOn, followingId, isClosed, nextItemAfter } from '../domain/repeat.js';
 import {
   applyConversationTurn,
   applyEndWaitForReplace,
@@ -951,6 +953,91 @@ function storeItem(tx: InATransaction, tenantId: string, item: Item): void {
     .where(and(eq(items.tenantId, tenantId), eq(items.id, item.id)))
     .run();
   recountHoldersOf(tx, tenantId, item.id);
+}
+
+/**
+ * What closing or reopening an Item does to the Item that follows it
+ * ("Recurring items: there is no way to make an Item repeat from the Item
+ * itself", issue 2234), read before anything is written and applied by
+ * `writeFollowing` in the transaction of the change itself - so the finish and
+ * the next Item are both written or neither is.
+ *
+ * - **Closed** (finished or dismissed, from open): a repeating Item gets its next
+ *   Item at once, filed at the top of the Panels it is on that follow one stage
+ *   list, and inside the same parents. Where that Item is
+ *   already there - the finish sent twice, two tabs, or finishing again after a
+ *   reopening took it away - nothing is made: one the reopening dismissed comes
+ *   back as it was, and one finished since, dismissed by a person or merged away is
+ *   left alone.
+ * - **Reopened** (open again, from closed): the next Item is taken away as a
+ *   dismissal, changed or not, so nothing is erased and finishing again brings
+ *   it back. One already finished is left alone.
+ *
+ * Merging an Item into another is no closing of this kind: it makes nothing.
+ */
+type Following =
+  | { kind: 'makes'; item: Item; panels: { panelId: string; rows: FilingRow[] }[]; parents: string[]; skipped: string[] }
+  | { kind: 'brings back'; item: Item; dismissedAt: string; held: string[] }
+  | { kind: 'takes away'; item: Item; held: string[] };
+
+function followingOf(db: AccountDb, tenantId: string, was: Item, now: Item, at: string): Following | null {
+  const closes = !isClosed(was) && isClosed(now);
+  const reopens = isClosed(was) && !isClosed(now);
+  if (!closes && !reopens) return null;
+  const next = getItem(db, tenantId, followingId(now.id));
+  if (reopens) {
+    if (next === null || isClosed(next)) return null;
+    return { kind: 'takes away', held: [next.id, ...itemChildrenHeldBy(db, tenantId, [next.id])], item: { ...next, deletedAt: at, updatedAt: at > next.updatedAt ? at : next.updatedAt } };
+  }
+  // A schedule stopped since makes and brings back nothing.
+  if (now.repeatFrequency == null) return null;
+  if (next !== null) {
+    // Only one the reopening dismissed comes back: the dismissal is stamped with the reopening's own moment, and that change is in the log on this
+    // Item. One a person dismissed or merged away carries another stamp, so it stays as it is.
+    const dismissedByAReopening =
+      next.deletedAt !== null &&
+      next.completedAt === null &&
+      db.all<{ found: number }>(
+        sql`SELECT 1 AS found FROM commands WHERE tenant_id = ${tenantId} AND issued_at = ${next.deletedAt} AND json_extract(payload, '$.itemId') = ${now.id} LIMIT 1`,
+      ).length > 0;
+    return dismissedByAReopening
+      ? { kind: 'brings back', dismissedAt: next.deletedAt!, held: [next.id, ...itemChildrenHeldBy(db, tenantId, [next.id])], item: { ...next, deletedAt: null, updatedAt: at > next.updatedAt ? at : next.updatedAt } }
+      : null;
+  }
+  const made = nextItemAfter(now, { at });
+  if (made === null) return null;
+  const named = livePanelIdsOf(db, tenantId, now.id).flatMap((panelId) => {
+    const panel = panelNamedFor(db, tenantId, now.workspaceId, panelId);
+    return panel && panelTakesItems(panel) ? [panel] : [];
+  });
+  // One flow per Item: saved filings from before it may name two stage lists, so the first files and the rest are said, as a recurring item's copy does.
+  const { kept, skipped } = panelsAnAutomaticFilingKeeps(named);
+  const panels = kept.map((panel) => {
+    // At the top, as a recurring item's copy is: the Panel's whole order with the new Item first.
+    const order = [made.id, ...panel.held.map((filing) => filing.itemId)];
+    return { panelId: panel.id, rows: filingRows(tenantId, { itemId: made.id, panelId: panel.id, order, issuedAt: at }, panel.held, null) };
+  });
+  // Inside a parent, the next one goes inside it too: a child has no Panel row to follow.
+  return { kind: 'makes', item: made, panels, parents: itemParentsHolding(db, tenantId, [now.id]), skipped: skipped.map((panel) => panel.name) };
+}
+
+/** Applies `followingOf`'s answer inside the transaction of the change that asked. */
+function writeFollowing(tx: InATransaction, tenantId: string, following: Following | null, at: string): void {
+  if (following === null) return;
+  if (following.kind === 'makes') {
+    tx.insert(items).values({ ...asStored(following.item), status: DEAD_STATUS_VALUE }).run();
+    writePanelOrders(tx, tenantId, following.panels);
+    for (const parentId of following.parents) putInside(tx, tenantId, parentId, [following.item.id], at);
+    return;
+  }
+  storeItem(tx, tenantId, following.item);
+  if (following.kind === 'takes away') {
+    // As any dismissal ends the Item's run and takes its whiteboard cards off, so none is left on a dismissed Item.
+    endTheOpenRun(tx, tenantId, following.item.id, at);
+    keepNoCardInTheInbox(tx, tenantId, following.held, true, at);
+  } else {
+    putBack(tx, tenantId, { itemIds: following.held, stampedAt: following.dismissedAt });
+  }
 }
 
 /** Writes where an item belongs, once somebody has said ("An item gets its workspace…"). */
@@ -5003,10 +5090,25 @@ export function runCommand<N extends CommandName>(
       break;
     }
     case 'set_repeat': {
-      // The Repeats chip is gone from the Item form ("Point a copy at its master, and retire the Repeats chip",
-      // issue 1450): a tab still on the previous app sends this until it reloads, and is told where to go.
-      // The route stays so it can answer. Nothing is read or written, not even the command's record.
-      throw new RepeatRefusedError(RECURRING_REFUSALS.useTheMenu);
+      const cmd = payload as CommandPayload<'set_repeat'>;
+      // Refused for an Item of another Workspace, as the category's is.
+      const existing = getItem(db, tenantId, cmd.itemId);
+      if (!existing || (existing.workspaceDecided && existing.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
+      // An Item a running recurring item of the old kind made has that schedule already: until the ones made in the
+      // Recurring items window are carried onto their Items, no Item has two ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234).
+      if (existing.seriesId !== null && getSeries(db, tenantId, existing.seriesId)?.stoppedAt === null) {
+        throw new RepeatRefusedError(RECURRING_REFUSALS.useTheMenu);
+      }
+      if (cmd.repeat !== null && captureDay(cmd.issuedAt, cmd.repeat.timeZone) === null) throw new RepeatRefusedError(UNKNOWN_TIME_ZONE);
+      if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
+      const updated = applySetRepeat(existing, cmd, dayOn(cmd.issuedAt, cmd.repeat?.timeZone ?? null));
+      db.transaction((tx) => {
+        // Stale by last-write-wins: logged, and nothing changed.
+        if (updated) storeItem(tx, tenantId, updated);
+        tx.insert(commands).values(commandRow).run();
+      });
+      if (!updated) applied = false;
+      break;
     }
     case 'create_recurring_item':
     case 'write_recurring_item': {
@@ -5405,6 +5507,8 @@ export function runCommand<N extends CommandName>(
               const toDo = applySetStarted(item, { ...cmd, started: false });
               return toDo && { ...toDo, completedAt: null, endingId: null };
             })();
+      const following = settled ? followingOf(db, tenantId, item, settled, cmd.issuedAt) : null;
+      if (following?.kind === 'makes') panelsSkipped.push(...following.skipped);
       db.transaction((tx) => {
         tx.update(agentRuns)
           .set({ endedAt: cmd.issuedAt })
@@ -5412,6 +5516,7 @@ export function runCommand<N extends CommandName>(
           .run();
         if (settled) {
           storeItem(tx, tenantId, settled);
+          writeFollowing(tx, tenantId, following, cmd.issuedAt);
           // Back to To do from Done with no place for the board, it leaves every board.
           offTheBoardsIfReopenedInTheInbox(tx, tenantId, item, settled, cmd.issuedAt);
           // As set_done records it: "Agent finished: Done" on a Gmail Task
@@ -5497,9 +5602,13 @@ export function runCommand<N extends CommandName>(
             : name === 'set_dismissed' && !(cmd as CommandPayload<'set_dismissed'>).dismissed
               ? runToReopen(db, tenantId, cmd, existing.deletedAt, updated)
               : null;
+        // A repeating Item closed has its next Item made, and one reopened has it taken away, in this same transaction ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234).
+        const following = followingOf(db, tenantId, existing, updated, cmd.issuedAt);
+        if (following?.kind === 'makes') panelsSkipped.push(...following.skipped);
         db.transaction((tx) => {
           // Both source columns, as the capture above (`asStored`, domain/items.ts).
           storeItem(tx, tenantId, updated);
+          writeFollowing(tx, tenantId, following, cmd.issuedAt);
           // Reopened with no place for the board - a finished Item keeps its cards wherever it is - it leaves every board.
           offTheBoardsIfReopenedInTheInbox(tx, tenantId, existing, updated, cmd.issuedAt);
           // Dismissed, it leaves every whiteboard, and what it held that is in the Inbox now leaves too where the change

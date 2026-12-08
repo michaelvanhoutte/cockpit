@@ -483,6 +483,18 @@ describe('Capture', () => {
       const parsed = itemSchema.safeParse({ ...anItem(), colour });
       expect(parsed.success && parsed.data.colour).toBe(colour);
     });
+
+    // "Recurring items: there is no way to make an Item repeat from the Item itself" (issue 2234): the three new properties are optional.
+    it('reads back an item saved before it could repeat, as one that does not repeat', () => {
+      const parsed = itemSchema.parse(anItem());
+      expect(parsed.repeatFrequency ?? null).toBeNull();
+      expect(parsed.repeatAnchorOn ?? null).toBeNull();
+    });
+
+    it('reads back an item that repeats with its schedule', () => {
+      const parsed = itemSchema.parse({ ...anItem(), repeatFrequency: 'monthly', repeatAnchorOn: '2027-01-31', repeatTimeZone: 'Europe/Brussels' });
+      expect([parsed.repeatFrequency, parsed.repeatAnchorOn, parsed.repeatTimeZone]).toEqual(['monthly', '2027-01-31', 'Europe/Brussels']);
+    });
   });
 });
 

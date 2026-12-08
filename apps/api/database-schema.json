@@ -4959,6 +4959,33 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "addresses"
+            },
+            {
+              "name": "repeat_frequency",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "repeatFrequency"
+            },
+            {
+              "name": "repeat_anchor_on",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "repeatAnchorOn"
+            },
+            {
+              "name": "repeat_time_zone",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "repeatTimeZone"
             }
           ],
           "indexes": [

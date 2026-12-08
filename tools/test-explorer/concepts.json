@@ -371,7 +371,7 @@
     {
       "key": "Item editing",
       "label": "Item editing",
-      "browserWalks": 30,
+      "browserWalks": 31,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/web/src/components/ItemForm.tsx",

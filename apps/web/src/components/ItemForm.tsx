@@ -38,6 +38,7 @@ import {
   type Item,
   type ItemFormPresentation,
   type Priority,
+  type RepeatFrequency,
   type StatusPick,
   type StatusState,
   filingsThatFile,
@@ -160,6 +161,7 @@ const draftOf = (from: Item): Draft => ({
   wait: null,
   category: from.category ?? null,
   colour: from.colour ?? null,
+  repeat: from.repeatFrequency ?? null,
 });
 
 /**
@@ -239,6 +241,7 @@ export function whatChanged(
   wait?: number;
   category?: string | null;
   colour?: Swatch | null;
+  repeat?: RepeatFrequency | null;
 } {
   const changed: {
     title?: string;
@@ -250,6 +253,7 @@ export function whatChanged(
     wait?: number;
     category?: string | null;
     colour?: Swatch | null;
+    repeat?: RepeatFrequency | null;
   } = {};
   const title = now.title.trim();
   const description = now.description.trim();
@@ -272,6 +276,7 @@ export function whatChanged(
   // Already trimmed by its picker, so compared as it is.
   if (now.category !== was.category) changed.category = now.category;
   if (now.colour !== was.colour) changed.colour = now.colour;
+  if (now.repeat !== was.repeat) changed.repeat = now.repeat;
   return changed;
 }
 
@@ -1677,6 +1682,28 @@ function TheForm({
       }
     : undefined;
   /**
+   * The Repeats chip after the due date ("Recurring items: there is no way to make an Item repeat from the Item itself",
+   * issue 2234): a choice is drawn in the chip and written by the form's usual rule, at once docked and on Save otherwise,
+   * as Category and Colour are. **None on an Item a running recurring item of the old kind made**, which already has its
+   * schedule: until those are carried onto their Items no Item has two.
+   */
+  const repeatChoice =
+    draft && item && !data?.series?.some((one) => one.id === item.seriesId && one.stoppedAt === null)
+      ? {
+          frequency: draft.repeat,
+          dueDate: draft.dueDate,
+          // The day the stored schedule counts from; a due date moved in the form and not yet saved moves it on Save.
+          anchorOn:
+            item.repeatAnchorOn && (draft.dueDate === null || draft.dueDate === (editing?.was.dueDate ?? item.dueDate))
+              ? item.repeatAnchorOn
+              : null,
+          onRepeat: (repeat: RepeatFrequency | null) => {
+            setDraft({ ...draft, repeat });
+            if (docked) void commitFields(['repeat']);
+          },
+        }
+      : undefined;
+  /**
    * The wait asked again from the pill on a phone's read-only page, where nothing
    * is held for Save: written at once, as a row's is (issue 1953).
    */
@@ -2472,6 +2499,7 @@ function TheForm({
                           onStatus={(status) => pickStatus(status, docked)}
                           category={categoryChoice}
                           colour={colourChoice}
+                          repeats={repeatChoice}
                           onPriority={(priority) => {
                             setDraft({ ...draft, priority });
                             if (docked) void commitFields(['priority']);
@@ -2495,6 +2523,7 @@ function TheForm({
                             editing!.was.category,
                             editing!.was.priority ? `${PRIORITY_LABELS[editing!.was.priority]} priority` : null,
                             dueDateLabel(editing!.was.dueDate) ? `Due ${dueDateLabel(editing!.was.dueDate)}` : null,
+                            editing!.was.repeat ? `Repeats ${editing!.was.repeat}` : null,
                           ]
                             .filter((part) => part !== null)
                             .join(' · ')}
@@ -2555,6 +2584,7 @@ function TheForm({
                             onStatus={(status) => pickStatus(status, false)}
                             category={categoryChoice && { ...categoryChoice, onCategory: (category: string | null) => setDraft({ ...draft, category }) }}
                             colour={colourChoice && { ...colourChoice, onColour: (colour: Swatch | null) => setDraft({ ...draft, colour }) }}
+                            repeats={repeatChoice && { ...repeatChoice, onRepeat: (repeat: RepeatFrequency | null) => setDraft({ ...draft, repeat }) }}
                             onPriority={(priority) => setDraft({ ...draft, priority })}
                             onDueDate={(dueDate) => setDraft({ ...draft, dueDate })}
                             wait={waitChoice}

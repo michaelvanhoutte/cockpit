@@ -25,7 +25,7 @@ import {
 } from './domain/item.js';
 import { CONVERSATION_EXCERPT_LENGTH, conversationAddressesSchema, conversationTurnBySchema } from './domain/conversation.js';
 import { recurringItemContentSchema } from './domain/recurring-item.js';
-import { repeatRuleSchema } from './domain/series.js';
+import { repeatFrequencySchema, repeatRuleSchema } from './domain/series.js';
 import { CHILDREN_ADDED_AT_ONCE } from './domain/item-children.js';
 import type { boardCommandSchemas } from './commands-board.js';
 import type { stageCommandSchemas } from './commands-stages.js';
@@ -959,17 +959,18 @@ export const setDueDateSchema = commandEnvelopeSchema.extend({
 export type SetDueDateCommand = z.infer<typeof setDueDateSchema>;
 
 /**
- * set_repeat - the Item form's old Repeats chip ("Set an Item to repeat from its
- * form, and see the rule on its row", issue 1406), which no screen sends any more
- * ("Point a copy at its master, and retire the Repeats chip", issue 1450). **Kept
- * so a tab still on the previous app is answered**: the server refuses it, with
- * `RECURRING_REFUSALS.useTheMenu`, and writes nothing. A recurring item is made
- * and written by the commands below.
+ * set_repeat ("Recurring items: there is no way to make an Item repeat from the
+ * Item itself", issue 2234) - sets, changes and stops an Item's own schedule:
+ * how often, and the time zone "never before today" is judged in, or `null` to
+ * stop. **The day it counts from is the store's to decide**: the Item's due
+ * date, or the day it was made to repeat where it has none, kept when only the
+ * frequency changes. Finishing or dismissing the Item makes the next one.
+ * Refused for an Item made by a running recurring item of the old kind
+ * (`RECURRING_REFUSALS.useTheMenu`), which already has a schedule.
  */
 export const setRepeatSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
-  seriesId: z.uuid(),
-  repeat: repeatRuleSchema.extend({ timeZone: captureTimeZoneSchema }).nullable(),
+  repeat: z.object({ frequency: repeatFrequencySchema, timeZone: captureTimeZoneSchema }).nullable(),
 });
 export type SetRepeatCommand = z.infer<typeof setRepeatSchema>;
 
@@ -1835,7 +1836,8 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  *
  * `panelsSkipped` names the Panels a filing nobody typed left unfiled, since they
  * follow another stage list than the first one it named (a Merge, a Combine, a
- * pull, a repeat's new copy; "One flow per Item", issue 1992). Absent where none.
+ * pull, a repeat's new copy, the next Item of a repeating Item finished or dismissed;
+ * "One flow per Item", issue 1992). Absent where none.
  *
  * All absent, not `false`, everywhere else - every other command answers
  * `applied` alone, exactly as before any of them existed.

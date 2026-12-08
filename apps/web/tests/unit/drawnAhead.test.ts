@@ -195,6 +195,42 @@ describe('Item editing', () => {
         shown: (item: Item) => item.colour,
         expected: null,
       },
+      // "Recurring items: there is no way to make an Item repeat from the Item itself" (issue 2234): the chip and the row's ↻ at once.
+      {
+        situation: 'a schedule on an Item with a due date, counting from it',
+        change: { name: 'set_repeat', payload: { ...envelope(BART), repeat: { frequency: 'weekly', timeZone: 'UTC' } } } as CommandArgs,
+        from: { dueDate: '2026-10-21' },
+        shown: (item: Item) => [item.repeatFrequency, item.repeatAnchorOn],
+        expected: ['weekly', '2026-10-21'],
+      },
+      {
+        situation: 'another frequency on an Item that repeats, still counting from the day it did',
+        change: { name: 'set_repeat', payload: { ...envelope(BART), repeat: { frequency: 'monthly', timeZone: 'UTC' } } } as CommandArgs,
+        from: { dueDate: '2026-11-05', repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-10-21', repeatTimeZone: 'UTC' },
+        shown: (item: Item) => [item.repeatFrequency, item.repeatAnchorOn],
+        expected: ['monthly', '2026-10-21'],
+      },
+      {
+        situation: 'a schedule stopped',
+        change: { name: 'set_repeat', payload: { ...envelope(BART), repeat: null } } as CommandArgs,
+        from: { dueDate: '2026-10-21', repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-10-21', repeatTimeZone: 'UTC' },
+        shown: (item: Item) => [item.repeatFrequency, item.repeatAnchorOn, item.repeatTimeZone],
+        expected: [null, null, null],
+      },
+      {
+        situation: 'a new due date on an Item that repeats, moving the day it counts from',
+        change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: '2026-10-23' } } as CommandArgs,
+        from: { dueDate: '2026-10-21', repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-10-21', repeatTimeZone: 'UTC' },
+        shown: (item: Item) => [item.dueDate, item.repeatAnchorOn],
+        expected: ['2026-10-23', '2026-10-23'],
+      },
+      {
+        situation: 'a due date cleared on an Item that repeats, leaving the day it counts from',
+        change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: null } } as CommandArgs,
+        from: { dueDate: '2026-10-21', repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-10-21', repeatTimeZone: 'UTC' },
+        shown: (item: Item) => [item.dueDate, item.repeatAnchorOn],
+        expected: [null, '2026-10-21'],
+      },
       {
         situation: 'a due date',
         change: { name: 'set_due_date', payload: { ...envelope(BART), dueDate: '2026-10-21' } } as CommandArgs,

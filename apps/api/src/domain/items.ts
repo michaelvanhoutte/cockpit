@@ -506,6 +506,8 @@ export function applySetDueDate(item: Item, cmd: SetDueDateCommand, asTheSource 
     dueDate: cmd.dueDate,
     dueDateSetAt: cmd.dueDate === null ? null : cmd.issuedAt,
     dueDateChosenAt: asTheSource ? item.dueDateChosenAt : (item.dueDateChosenAt ?? cmd.issuedAt),
+    // A repeating Item's schedule counts from its due date, so moving the date moves it; clearing the date leaves it where it was ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234).
+    ...(item.repeatFrequency && cmd.dueDate !== null ? { repeatAnchorOn: cmd.dueDate } : {}),
     updatedAt: cmd.issuedAt,
   };
 }

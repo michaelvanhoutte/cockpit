@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   firstDayAfter,
   firstNextOn,
+  nextRepeatDay,
   readBack,
   recurringOriginOf,
   recurringTitle,
+  repeatOf,
+  rowRuleOf,
   repeatRuleSchema,
   ruleLabel,
+  type RepeatFrequency,
   type RepeatRule,
   type Series,
 } from '../../../src/domain/series.js';
@@ -168,6 +172,65 @@ describe('Item editing', () => {
       { situation: 'no due gap', rule: { ...weekly, dueAfterDays: null }, takes: true },
     ])('$situation', ({ rule, takes }) => {
       expect(repeatRuleSchema.safeParse(rule).success).toBe(takes);
+    });
+  });
+
+  describe('the next Item is due one period after the day the schedule counts from, and never before today', () => {
+    const on = (frequency: RepeatFrequency, anchorOn: string) => ({ frequency, anchorOn });
+
+    it.each<{ situation: string; schedule: { frequency: RepeatFrequency; anchorOn: string }; dueDate: string | null; today: string; next: string }>([
+      { situation: 'weekly, due Mon 21 Dec, finished that day', schedule: on('weekly', '2026-12-21'), dueDate: '2026-12-21', today: '2026-12-21', next: '2026-12-28' },
+      { situation: 'weekly, finished a week early', schedule: on('weekly', '2026-12-21'), dueDate: '2026-12-21', today: '2026-12-14', next: '2026-12-28' },
+      { situation: 'monthly counted from 31 Jan, the first one', schedule: on('monthly', '2027-01-31'), dueDate: '2027-01-31', today: '2027-01-31', next: '2027-02-28' },
+      { situation: 'monthly counted from 31 Jan, the one after it', schedule: on('monthly', '2027-01-31'), dueDate: '2027-02-28', today: '2027-02-28', next: '2027-03-31' },
+      { situation: 'quarterly across a year end', schedule: on('quarterly', '2026-12-15'), dueDate: '2026-12-15', today: '2026-12-15', next: '2027-03-15' },
+      { situation: 'yearly across a year end', schedule: on('yearly', '2026-12-15'), dueDate: '2026-12-15', today: '2026-12-15', next: '2027-12-15' },
+      { situation: 'daily', schedule: on('daily', '2026-12-31'), dueDate: '2026-12-31', today: '2026-12-31', next: '2027-01-01' },
+      { situation: 'weekly, finished three weeks late', schedule: on('weekly', '2026-12-21'), dueDate: '2026-12-21', today: '2027-01-11', next: '2027-01-11' },
+      { situation: 'weekly, finished three weeks late and a day', schedule: on('weekly', '2026-12-21'), dueDate: '2026-12-21', today: '2027-01-12', next: '2027-01-18' },
+      { situation: 'no due date, counted from the day it was made to repeat', schedule: on('weekly', '2026-12-21'), dueDate: null, today: '2026-12-21', next: '2026-12-28' },
+      { situation: 'no due date, finished long after', schedule: on('monthly', '2026-12-21'), dueDate: null, today: '2027-03-02', next: '2027-03-21' },
+    ])('$situation', ({ schedule, dueDate, today, next }) => {
+      expect(nextRepeatDay(schedule, dueDate, today)).toBe(next);
+    });
+  });
+
+  describe('a row shows an Item’s own schedule where it has one', () => {
+    it.each([
+      { situation: 'a schedule', item: { repeatFrequency: 'weekly' as const, repeatAnchorOn: '2026-12-21' }, schedule: { frequency: 'weekly', anchorOn: '2026-12-21' } },
+      { situation: 'no schedule', item: { repeatFrequency: null, repeatAnchorOn: null }, schedule: null },
+      { situation: 'a saved read from before schedules', item: {}, schedule: null },
+    ])('reads $situation', ({ item, schedule }) => {
+      expect(repeatOf(item)).toEqual(schedule);
+    });
+
+    const runningSeries: Series = {
+      id: '018f0000-0000-7000-8000-0000000000aa',
+      tenantId: 'tenant',
+      frequency: 'daily',
+      nextOn: '2026-11-02',
+      dueAfterDays: null,
+      timeZone: 'UTC',
+      stoppedAt: null,
+      title: 'Weekly review',
+      workspaceId: 'ws-work',
+    };
+
+    it.each([
+      {
+        situation: 'an Item with its own schedule',
+        item: { seriesId: null, repeatFrequency: 'monthly' as const, repeatAnchorOn: '2027-01-31' },
+        hover: 'Recurring monthly on the 31st',
+      },
+      {
+        situation: 'a copy of a running recurring item of the old kind',
+        item: { seriesId: runningSeries.id },
+        hover: 'Recurring daily',
+      },
+      { situation: 'an Item that repeats no way', item: { seriesId: null }, hover: null },
+    ])('hovers $situation as its rule says', ({ item, hover }) => {
+      const rule = rowRuleOf(item, [runningSeries]);
+      expect(rule === null ? null : recurringTitle(rule)).toBe(hover);
     });
   });
 });
