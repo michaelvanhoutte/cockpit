@@ -81,6 +81,7 @@ describe('Panels', () => {
       if (!says) return expect(said).toBeNull();
       expect(said).toEqual({
         panelId: 'rent',
+        label: 'Pay the rent',
         what: `Next “Pay the rent” is due ${weekdayDayYearLabel(due)}`,
         split: { title: 'Next “Pay the rent”', rest: ` is due ${weekdayDayYearLabel(due)}` },
       });

@@ -500,7 +500,7 @@ export function PanelBoard({
     });
     itemsSeen.current = idsOf(items);
     // Keeps the Undo the finish or dismissal offered, which this line would otherwise replace.
-    if (said) offerToUndo({ what: said.what, split: said.split, show: () => setLaterShown(said.panelId, true), keepsUndo: true });
+    if (said) offerToUndo({ what: said.what, split: said.split, show: () => setLaterShown(said.panelId, true), keepsUndoOf: said.label });
   });
   /** What a board's Done is worked out from, by the board itself, which is fetched only once one is drawn. */
   const boardContents = { items, filings, panelsInWorkspace, dashboards, filter: dashboardFilter, withAttachments, withRun, today };

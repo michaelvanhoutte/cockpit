@@ -265,7 +265,7 @@ describe('Triage', () => {
 
     it('says the new line, with Show, and still puts back the change before it', async () => {
       const undo = vi.fn(() => Promise.resolve());
-      await offers({ what: '“Pay the rent” dismissed', undo }, { what: 'Next “Pay the rent” is due Thu, 7 Jan 2027', show: vi.fn(), keepsUndo: true });
+      await offers({ what: '“Pay the rent” dismissed', undo }, { what: 'Next “Pay the rent” is due Thu, 7 Jan 2027', show: vi.fn(), keepsUndoOf: 'Pay the rent' });
 
       expect(bar()).toHaveTextContent('Next “Pay the rent” is due Thu, 7 Jan 2027');
       expect(screen.getByRole('button', { name: 'Show' })).toBeVisible();
@@ -279,8 +279,14 @@ describe('Triage', () => {
       expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     });
 
+    it('does not put back a change about another Item under the line', async () => {
+      await offers({ what: '“Reply to Bart” dismissed', undo: () => Promise.resolve() }, { what: 'Next “Pay the rent” is due Thu, 7 Jan 2027', show: vi.fn(), keepsUndoOf: 'Pay the rent' });
+
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+
     it('offers no Undo where there was nothing to put back', async () => {
-      await offers({ what: 'moved', show: vi.fn() }, { what: 'Next is due', show: vi.fn(), keepsUndo: true });
+      await offers({ what: 'moved', show: vi.fn() }, { what: 'Next “moved” is due', show: vi.fn(), keepsUndoOf: 'moved' });
 
       expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     });

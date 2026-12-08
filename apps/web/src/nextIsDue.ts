@@ -25,6 +25,8 @@ export function idsOf(items: readonly Item[]): ItemsSeen {
 export interface NextIsDue {
   /** The Panel on screen that hides the Item, which Show shows the later Items of. */
   panelId: string;
+  /** The Item's own label, as the finish or dismissal that made it names it. */
+  label: string;
   /** The line on the bar, whole. */
   what: string;
   /** The same line in the two parts the bar cuts the first of, so a long title never takes the date. */
@@ -54,7 +56,7 @@ export function nextIsDue(c: {
     if (!hiding) continue;
     const title = `Next “${itemLabel(item)}”`;
     const rest = ` is due ${weekdayDayYearLabel(item.dueDate)}`;
-    return { panelId: hiding.id, what: title + rest, split: { title, rest } };
+    return { panelId: hiding.id, label: itemLabel(item), what: title + rest, split: { title, rest } };
   }
   return null;
 }
