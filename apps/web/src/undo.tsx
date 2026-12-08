@@ -66,6 +66,13 @@ export interface Undoable {
    * to.
    */
   saidAfter?: Promise<{ what: string; split?: { title: string; rest: string }; nothingLanded?: true } | undefined>;
+  /**
+   * For a line that adds to the last change rather than replacing it: it keeps the way back the bar was offering, so
+   * saying where the next Item of a repeating Item is does not take Undo of the finish that made it ("Recurring items:
+   * the next Item can be hidden as later the moment it is made, so it looks lost", issue 2235). Ignored where the bar
+   * holds nothing to put back, or this change has its own.
+   */
+  keepsUndo?: true;
 }
 
 const Remembering = createContext<((change: Undoable) => void) | null>(null);
@@ -167,7 +174,7 @@ export function UndoWhatJustHappened({ children }: { children: React.ReactNode }
       if (goesAt.current) clearTimeout(goesAt.current);
       offer.current += 1;
       const mine = offer.current;
-      setHeld(change);
+      setHeld((was) => (change.keepsUndo && !change.undo && was?.undo ? { ...change, undo: was.undo } : change));
       setFailure(null);
       setUndoing(false);
       goesAt.current = setTimeout(forgetNow, THE_BAR_LASTS_MS);

@@ -239,6 +239,53 @@ describe('Triage', () => {
 });
 
 describe('Triage', () => {
+  describe('a line that adds to the last change keeps its Undo ("Recurring items: the next Item can be hidden as later…", issue 2235)', () => {
+    function Offers({ first, then }: { first: Undoable; then: Undoable }) {
+      const offerToUndo = useUndo();
+      return (
+        <>
+          <button type="button" onClick={() => offerToUndo(first)}>
+            First
+          </button>
+          <button type="button" onClick={() => offerToUndo(then)}>
+            Then
+          </button>
+        </>
+      );
+    }
+    const offers = async (first: Undoable, then: Undoable) => {
+      render(
+        <UndoWhatJustHappened>
+          <Offers first={first} then={then} />
+        </UndoWhatJustHappened>,
+      );
+      await press('First');
+      await press('Then');
+    };
+
+    it('says the new line, with Show, and still puts back the change before it', async () => {
+      const undo = vi.fn(() => Promise.resolve());
+      await offers({ what: '“Pay the rent” dismissed', undo }, { what: 'Next “Pay the rent” is due Thu, 7 Jan 2027', show: vi.fn(), keepsUndo: true });
+
+      expect(bar()).toHaveTextContent('Next “Pay the rent” is due Thu, 7 Jan 2027');
+      expect(screen.getByRole('button', { name: 'Show' })).toBeVisible();
+      await press('Undo');
+      expect(undo).toHaveBeenCalledOnce();
+    });
+
+    it('replaces the change before it where it does not ask to keep its Undo', async () => {
+      await offers({ what: 'dismissed', undo: () => Promise.resolve() }, { what: 'Next is due', show: vi.fn() });
+
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+
+    it('offers no Undo where there was nothing to put back', async () => {
+      await offers({ what: 'moved', show: vi.fn() }, { what: 'Next is due', show: vi.fn(), keepsUndo: true });
+
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+  });
+
   describe('the bar after an item is moved onto a panel can take you to it or add it to a second one', () => {
     /** A screen with a control that offers the given change as it is. */
     function Offering({ change }: { change: Undoable }) {

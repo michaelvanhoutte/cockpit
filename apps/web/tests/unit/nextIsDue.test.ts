@@ -118,6 +118,16 @@ describe('Panels', () => {
       expect(decide({ before: read, now: read, onScreen: [rent], filedOn: { rent: ['rent-2'] } })).toBeNull();
     });
 
+    it.each([
+      { situation: 'is already finished', over: { completedAt: '2026-11-21T08:00:00.000Z' }, due: IN_31_DAYS },
+      { situation: 'is dismissed', over: { deletedAt: '2026-11-21T08:00:00.000Z' }, due: IN_31_DAYS },
+      { situation: 'has no due date', over: {}, due: null },
+      { situation: 'is overdue', over: {}, due: '2026-11-01' },
+    ])('says nothing for a new repeating Item that $situation', ({ over, due }) => {
+      const next = aNext('rent-2', due, over);
+      expect(decide({ before: [finished], now: [finished, next], onScreen: [rent], filedOn: { rent: ['rent-2'] } })).toBeNull();
+    });
+
     it('says nothing for a new Item that does not repeat', () => {
       const plain = anItem('later', { dueDate: IN_31_DAYS });
       expect(decide({ before: [], now: [plain], onScreen: [rent], filedOn: { rent: ['later'] } })).toBeNull();
