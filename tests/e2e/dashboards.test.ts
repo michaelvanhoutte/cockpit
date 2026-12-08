@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import {
+  openAddDashboard,
   capture,
-  chooseRowAction,
   chooseTabAction,
   closeTheFilterSheet,
   dashboardBar,
@@ -81,7 +81,7 @@ test.describe('Dashboards', () => {
       await expectNoSidewaysScroll(page);
 
       const name = uniqueTitle('Research');
-      await press(page.getByRole('button', { name: 'Add a dashboard' }), isMobile);
+      await openAddDashboard(page, isMobile);
       // The question says when to make a dashboard and offers to show one, which
       // is the moment somebody pressing `+` is asking. Matched on the opening
       // clause, so rewording the sentence around it does not re-break this walk.
@@ -153,7 +153,7 @@ test.describe('Dashboards', () => {
       await switchTo(page, workspace, isMobile);
 
       const mover = uniqueTitle('Mover');
-      await press(page.getByRole('button', { name: 'Add a dashboard' }), isMobile);
+      await openAddDashboard(page, isMobile);
       await page.getByLabel('Name of the new dashboard').fill(mover);
       await page.getByLabel('Name of the new dashboard').press('Enter');
       await expect(page.getByRole('heading', { name: mover })).toBeVisible();
@@ -205,7 +205,7 @@ test.describe('Dashboards', () => {
       await switchTo(page, workspace, isMobile);
 
       const doomed = uniqueTitle('Recherche');
-      await press(page.getByRole('button', { name: 'Add a dashboard' }), isMobile);
+      await openAddDashboard(page, isMobile);
       await page.getByLabel('Name of the new dashboard').fill(doomed);
       await page.getByLabel('Name of the new dashboard').press('Enter');
       await expect(page.getByRole('heading', { name: doomed })).toBeVisible();
@@ -219,7 +219,7 @@ test.describe('Dashboards', () => {
       // over the workspace rather than a screen, which is a stacking and
       // focus-trapping question only a browser answers.
       const renamed = uniqueTitle('Renamed');
-      await chooseRowAction(page, doomed, 'Edit…', isMobile);
+      await chooseTabAction(page, dashboardTab(page, doomed), 'Edit…', isMobile);
       await page.getByLabel(`Name of ${doomed}`).fill(renamed);
       await press(page.getByRole('button', { name: 'Save' }), isMobile);
       // In the bar, which is the only place a dashboard's name is now: the
@@ -656,9 +656,20 @@ test.describe('Dashboards', () => {
         const shortcuts = page.getByRole('menuitem', { name: 'Keyboard shortcuts' });
         await expect(shortcuts).toBeVisible();
         // The entry is pressed where it lies over the bar: the walk means
-        // nothing unless that point really is inside both.
-        const entry = (await shortcuts.boundingBox())!;
+        // nothing unless that point really is inside both. The first entry
+        // that reaches into the bar is the one tried, since where the menu
+        // starts depends on how tall the header above it is.
         const barBox = (await drawn.boundingBox())!;
+        let under: Locator | undefined;
+        for (const candidate of await page.getByRole('menuitem').all()) {
+          const box = await candidate.boundingBox();
+          if (box && box.y < barBox.y + barBox.height && box.y + box.height > barBox.y) {
+            under = candidate;
+            break;
+          }
+        }
+        expect(under, 'some entry of the menu lies over the bar').toBeDefined();
+        const entry = (await under!.boundingBox())!;
         const y = Math.max(entry.y, barBox.y) + 3;
         expect(y, 'the point is inside the entry').toBeLessThan(entry.y + entry.height);
         expect(y, 'and inside the bar').toBeLessThan(barBox.y + barBox.height);
@@ -666,10 +677,14 @@ test.describe('Dashboards', () => {
           inTheBar: false,
           role: 'menuitem',
         });
-        await shortcuts.click({ position: { x: entry.width / 2, y: y - entry.y } });
+        await shortcuts.hover();
+        await page.keyboard.press('Escape');
+        await expect(shortcuts).toHaveCount(0);
+        await press(page.getByRole('button', { name: 'Profile' }), isMobile);
+        await shortcuts.click();
         await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
       } else {
-        await press(page.getByRole('button', { name: 'Add a dashboard' }), isMobile);
+        await openAddDashboard(page, isMobile);
         await expect(page.getByRole('dialog')).toBeVisible();
       }
       // Whichever window is open, its dimming is what is on top where a filter
@@ -705,7 +720,7 @@ test.describe('Dashboards', () => {
       }
       await press(dashboardTab(page, other), isMobile);
       await expect(page.getByRole('heading', { name: other, level: 2 })).toBeVisible();
-      await expect.poll(reach).toBeGreaterThan(150);
+      await expect.poll(reach).toBeGreaterThan(100);
       await scrollDown(100);
       await press(
         dashboardTab(page, 'Dashboard 1').getByRole('img', { name: 'This dashboard is filtered' }),

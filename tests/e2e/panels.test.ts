@@ -99,7 +99,7 @@ async function ownDashboard(
  * adding one; every other walk is given its panels (`ownDashboard`).
  */
 async function addPanel(page: Page, name: string, isMobile: boolean): Promise<void> {
-  await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
+  await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
   await page.getByLabel('Name of the new panel').fill(name);
   await page.getByLabel('Name of the new panel').press('Enter');
   await expect(page.getByRole('region', { name })).toBeVisible();
@@ -428,7 +428,7 @@ test.describe('Panels', () => {
         .toBe(true);
 
       // The menu does the same without the gesture. Nothing is remembered across a reload.
-      const dashboardMenu = page.getByRole('button', { name: `Actions for ${here}` });
+      const dashboardMenu = dashboardBar(page).getByRole('link', { name: here });
       await dashboardMenu.click();
       await page.getByRole('menuitem', { name: 'Collapse panels' }).click();
       await expect(itemListOf(first)).toBeHidden();
@@ -1305,8 +1305,8 @@ test.describe('Panels', () => {
       // them is the half of this no arithmetic below the tier can check. The
       // first panel is the busy one, holding all eight; the second has nothing
       // in it, which is what makes the pair a comparison.
-      const busyWell = page.getByRole('region', { name: first }).locator('.well');
-      const bareWell = page.getByRole('region', { name: second }).locator('.well');
+      const busyWell = page.getByRole('region', { name: first }).locator('[data-panel-body]');
+      const bareWell = page.getByRole('region', { name: second }).locator('[data-panel-body]');
       expect(
         (await row.boundingBox())!.height,
         'the row should already stand well above the floor, or shrinking it proves nothing',
@@ -1372,8 +1372,8 @@ test.describe('Panels', () => {
     }) => {
       // Two: enough for the busy well to have something to fill.
       const { first, second, row, under } = await twoPanelsInARow(page, isMobile, { items: 2 });
-      const busyWell = page.getByRole('region', { name: first }).locator('.well');
-      const bareWell = page.getByRole('region', { name: second }).locator('.well');
+      const busyWell = page.getByRole('region', { name: first }).locator('[data-panel-body]');
+      const bareWell = page.getByRole('region', { name: second }).locator('[data-panel-body]');
 
       const fitHeight = (await row.boundingBox())!.height;
       const saved = answerTo(page, 'save_layout');
@@ -1388,9 +1388,9 @@ test.describe('Panels', () => {
       const rowBox = (await row.boundingBox())!;
       const grownBusyWellBox = (await busyWell.boundingBox())!;
       const grownBareWellBox = (await bareWell.boundingBox())!;
-      // Each panel's frame is a 1px line and its list is inset 4px inside it, so
-      // a well that fills the row ends that far short of the row's own bottom.
-      const INSET = 5;
+      // Each panel is a card with a 1px edge and its list runs to it, so
+      // a list that fills the row ends that far short of the row's own bottom.
+      const INSET = 1;
       expect(
         Math.abs(rowBox.y + rowBox.height - (grownBusyWellBox.y + grownBusyWellBox.height) - INSET),
         'the busy well should fill the taller row',
@@ -1975,7 +1975,7 @@ test.describe('Layouts', () => {
 
       const week = uniqueTitle('This week');
       const added = answerTo(page, 'save_layout');
-      await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
+      await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
       await page.getByLabel('Name of the new panel').fill(week);
       await press(
         page.locator('label').filter({ has: page.getByRole('radio', { name: /Section/ }) }),
@@ -3048,7 +3048,7 @@ test.describe('Panels', () => {
   test.describe('the + Panel window fits its four kinds', () => {
     test('puts them side by side on a desk and stacked on a phone, with the name box and Add on screen', async ({ page, isMobile }) => {
       await ownDashboard(page, isMobile);
-      await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
+      await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
       const dialog = page.getByRole('dialog', { name: 'What is the new panel called?' });
       const cards = ['Items', 'Filter', 'Whiteboard', 'Section'].map((kind) =>
         dialog.locator('label').filter({ has: page.getByRole('radio', { name: new RegExp(kind) }) }),

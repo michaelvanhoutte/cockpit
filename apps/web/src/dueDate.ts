@@ -82,3 +82,32 @@ export function dueDateLabel(dueDate: string | null): string | null {
 export function shortDueDateLabel(dueDate: string | null, now: Date): string | null {
   return dueDate === null ? null : shortDayLabel(dueDate, now);
 }
+
+/** How far off a due date is: red once passed, amber within a week, plain beyond it. */
+export type DueWordTone = 'late' | 'soon' | 'later';
+
+/**
+ * A due date as the one coloured word at the right end of a row: *9 days late*,
+ * *Yesterday*, *Today*, *Tomorrow*, *In 3 days* up to a week off, and the date
+ * ("1 Jan", `shortDueDateLabel`) beyond it. `null` for none and for anything
+ * that is not really a date. Counted in the viewer's own calendar days, as
+ * `deadlineOf` does, and given `now` rather than reading a clock.
+ */
+export function dueWordOf(dueDate: string | null, now: number): { text: string; tone: DueWordTone } | null {
+  if (dueDate === null) return null;
+  const days = Math.round((Date.parse(dueDate) - Date.parse(dayOf(new Date(now)))) / DAY_MS);
+  if (Number.isNaN(days)) return null;
+  if (days < -1) return { text: `${-days} days late`, tone: 'late' };
+  if (days === -1) return { text: 'Yesterday', tone: 'late' };
+  if (days === 0) return { text: 'Today', tone: 'soon' };
+  if (days === 1) return { text: 'Tomorrow', tone: 'soon' };
+  if (days <= DEADLINE_SHOWS_WITHIN_DAYS) return { text: `In ${days} days`, tone: 'soon' };
+  return { text: shortDueDateLabel(dueDate, new Date(now)) ?? '', tone: 'later' };
+}
+
+/** What each tone of a row's due word is written in (`--color-over-deep-ink`, `--color-due-ink`, `--color-ink-faint`; styles.css). */
+export const DUE_WORD_INKS: Record<DueWordTone, string> = {
+  late: 'text-over-deep-ink',
+  soon: 'text-due-ink',
+  later: 'text-ink-faint',
+};

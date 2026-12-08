@@ -122,7 +122,6 @@ function aRow({
   onAcceptRouting,
   mayBeADuplicate,
   onSettleNotADuplicate,
-  alsoIn,
   dock,
   extra,
   followUpDays,
@@ -150,7 +149,6 @@ function aRow({
   onAcceptRouting?: () => void;
   mayBeADuplicate?: boolean;
   onSettleNotADuplicate?: () => void;
-  alsoIn?: readonly string[];
   dock?: DockedItem;
   /** Any other prop the row takes, such as the Panel entries. */
   extra?: Partial<React.ComponentProps<typeof ItemRow>>;
@@ -179,7 +177,6 @@ function aRow({
         {...(onAcceptRouting ? { onAcceptRouting } : {})}
         {...(mayBeADuplicate === undefined ? {} : { mayBeADuplicate })}
         {...(onSettleNotADuplicate ? { onSettleNotADuplicate } : {})}
-        {...(alsoIn ? { alsoIn } : {})}
         {...extra}
       />
     </UndoWhatJustHappened>
@@ -752,11 +749,6 @@ describe('Triage', () => {
       const situations = [
         { situation: 'a row on a panel with nothing else to say', item: anItem(), extra: {} },
         {
-          situation: 'a row on a panel',
-          item: anItem(),
-          extra: { alsoIn: ['Today'] },
-        },
-        {
           situation: 'an item that was started',
           item: anItem({ startedAt: '2026-08-12T11:00:00.000Z' }),
           extra: {},
@@ -832,7 +824,7 @@ describe('Triage', () => {
 });
 
 describe('Triage', () => {
-  describe('an Inbox row says where it came from and how long it has waited', () => {
+  describe('an Inbox row says where it came from', () => {
     afterEach(() => {
       vi.unstubAllGlobals();
     });
@@ -845,12 +837,12 @@ describe('Triage', () => {
       // status's two places, and both went to the type ("An item is either
       // yours to deal with or finished with", issue 154).
       expect(screen.queryByText('To process')).toBeNull();
-      expect(screen.getByText(/Own/)).toBeInTheDocument();
+      // An Item written here has no source to name, so the row draws no source line.
+      expect(screen.queryByText(/Own/)).toBeNull();
     });
 
     it.each([
       { situation: 'an app captured', item: { source: 'mcp', sender: 'Claude' }, shows: 'Claude' },
-      { situation: 'was written here', item: { source: 'internal' }, shows: 'Own' },
       // Named by what the Workspace calls the source, never by its id ("Take
       // source names out of the shared contract", issue 927).
       { situation: 'came from Teams', item: { source: 'teams', sender: 'Ada' }, shows: 'Microsoft Teams · Ada' },
@@ -871,46 +863,6 @@ describe('Triage', () => {
       expect(screen.getByText(shows)).toBeInTheDocument();
       expect(screen.queryByText(/mcp/)).toBeNull();
     });
-
-    it.each([
-      { situation: 'has been sitting for days', createdAt: '2026-08-12T10:00:00.000Z', shows: '14d' },
-      { situation: 'was captured this morning', createdAt: '2026-08-26T08:00:00.000Z', shows: null },
-    ])('an item that $situation', ({ createdAt, shows }) => {
-      // The row reads the clock, so the clock is what the test replaces - the
-      // arithmetic itself is proved without one in tests/unit/waited.test.ts.
-      vi.useFakeTimers();
-      vi.setSystemTime(Date.parse('2026-08-26T10:00:00.000Z'));
-      onAScreen(A_DESK);
-      try {
-        mockUseCommand.mockReturnValue({ mutate: vi.fn(), isPending: false } as never);
-        render(<ItemRow item={anItem({ createdAt })} workspaceId="ws-work" />);
-
-        if (shows) expect(screen.getByText(shows)).toBeInTheDocument();
-        else expect(screen.queryByTitle(/^Waiting /)).not.toBeInTheDocument();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-  });
-
-  describe('on a phone, a row does not say how long it has waited', () => {
-    afterEach(() => {
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
-    });
-
-    it.each([
-      { situation: 'a phone', width: A_PHONE, shows: false },
-      { situation: 'a desk', width: A_DESK, shows: true },
-    ])('an item sitting for days on $situation', ({ width, shows }) => {
-      vi.useFakeTimers();
-      vi.setSystemTime(Date.parse('2026-08-26T10:00:00.000Z'));
-      onAScreen(width);
-      mockUseCommand.mockReturnValue({ mutate: vi.fn(), isPending: false } as never);
-      render(<ItemRow item={anItem({ createdAt: '2026-08-12T10:00:00.000Z' })} workspaceId="ws-work" />);
-
-      expect(screen.queryByText('14d') !== null).toBe(shows);
-    });
   });
 });
 
@@ -927,13 +879,10 @@ describe('Item editing', () => {
       expect(screen.getByRole('listitem')).toHaveTextContent('Untitled');
     });
 
-    it.each([
-      { situation: 'an item with a description', description: 'Tolerances', marked: true },
-      { situation: 'an item with none', description: null, marked: false },
-    ])('$situation', ({ description, marked }) => {
-      aRow({ item: anItem({ description }) });
+    it('draws no mark for a description: the form is where it is read', () => {
+      aRow({ item: anItem({ description: 'Tolerances' }) });
 
-      expect(screen.queryByLabelText('Has a description') !== null).toBe(marked);
+      expect(screen.queryByLabelText('Has a description')).toBeNull();
     });
 
     /**
@@ -1551,41 +1500,6 @@ describe('Item editing', () => {
     });
   });
 
-  /**
-   * "Say which other panels an item is also in, after its title" (issue 466):
-   * which names a row is handed is `ItemList`'s to resolve
-   * (`filters.test.ts`'s own "a row names every other live Panel..."); what is
-   * asked here is that the row draws them, straight after the title, in
-   * italics, and cuts them before it cuts the title - the same
-   * truncation-then-hover mechanism the title itself already uses.
-   */
-  describe('a row names every other Panel it is also in, straight after its title', () => {
-    it('draws nothing when it is on nowhere else', () => {
-      aRow();
-
-      expect(screen.queryByText(/^also in/)).toBeNull();
-    });
-
-    it('names them in italics, after the title', () => {
-      aRow({ alsoIn: ['Today', 'Q3 goals'] });
-
-      expect(screen.getByText('also in Today, Q3 goals')).toHaveClass('italic');
-    });
-
-    it('spells out the whole list on hover once the row has cut it, and stays quiet otherwise', async () => {
-      const user = userEvent.setup();
-      aRow({ alsoIn: ['Today', 'Q3 goals'] });
-      const also = screen.getByText('also in Today, Q3 goals');
-
-      await hoverLabel(user, also, { scrollWidth: 340, clientWidth: 120 });
-      expect(also).toHaveAttribute('title', 'also in Today, Q3 goals');
-
-      await user.unhover(also);
-      await hoverLabel(user, also, { scrollWidth: 120, clientWidth: 120 });
-      expect(also).not.toHaveAttribute('title');
-    });
-  });
-
   /** "Let the item's form dock to the side of the screen instead of opening as a dialog", issue 481. */
   describe("a docked item's form follows the row that is clicked", () => {
     it('shows the row in the dock on a plain click', async () => {
@@ -2103,14 +2017,22 @@ describe('Triage', () => {
       expect(screen.getByTitle(named)).toBeInTheDocument();
     });
 
-    // Drawn even for none, so every title starts at the same place whether or
-    // not its row has a level; decorative, because there is nothing to name.
-    it('draws a faint, unnamed flag for an item with no priority, so titles line up', () => {
+    it.each([
+      { priority: 'high' as const, ink: 'text-priority-high' },
+      { priority: 'normal' as const, ink: 'text-priority-normal' },
+      { priority: 'low' as const, ink: 'text-priority-low' },
+    ])('draws the $priority flag in its own colour', ({ priority, ink }) => {
+      aRow({ item: anItem({ priority }) });
+
+      expect(screen.getByRole('img', { name: /priority$/ })).toHaveClass(ink);
+    });
+
+    // Nothing is drawn for none, but the slot stays so every title starts at the same place.
+    it('draws no flag for an item with no priority, and keeps its place so titles line up', () => {
       const { container } = render(<ItemRow item={anItem({ priority: null })} workspaceId="ws-work" />);
 
-      const flag = container.querySelector('li span[aria-hidden="true"]');
-      expect(flag).not.toBeNull();
-      expect(flag).toHaveTextContent('⚑');
+      expect(container.querySelector('li svg[role="img"]')).toBeNull();
+      expect(container.querySelector('li span[aria-hidden="true"][class~="w-3.5"]')).not.toBeNull();
     });
 
     it('draws no named mark for an item with no priority', () => {
@@ -2137,16 +2059,16 @@ describe('Triage', () => {
 
 describe('Triage', () => {
   /**
-   * A pill for how near the due date is, and nothing else about the row
-   * changing (replacing "Colour an action's own deadline as it approaches, and
-   * mark it red once passed", issue 473). The ladder itself is proved without a
+   * One coloured word at the row's right end for how near the due date is, and
+   * nothing else about the row changing. The ladder itself is proved without a
    * clock in `dueDate.test.ts`; what is asked here is that the row reads it,
-   * says it in words, and stays plain - `Date.now()` is what the test
-   * replaces, the same as the age above.
+   * draws it at the end of the row on a desk and on a phone, and stays plain -
+   * `Date.now()` is what the test replaces.
    */
-  describe('an action’s row wears a pill for how near its due date is, and is otherwise left plain', () => {
+  describe('an action’s row says how near its due date is in one word at its right end, and is otherwise left plain', () => {
     afterEach(() => {
       vi.useRealTimers();
+      vi.unstubAllGlobals();
     });
 
     const today = (iso: string) => {
@@ -2154,35 +2076,53 @@ describe('Triage', () => {
       vi.setSystemTime(new Date(`${iso}T12:00:00`));
     };
 
-    it('wears no pill for an item with no due date', () => {
+    it('says nothing for an item with no due date', () => {
       aRow({ item: anItem({ dueDate: null }) });
 
-      expect(screen.queryByText(/^(Due|Overdue)/)).toBeNull();
-    });
-
-    it('wears no pill while the deadline is more than a week off, though the date is still on the row', () => {
-      today('2026-09-17');
-      aRow({ item: anItem({ dueDate: '2026-09-30' }) });
-
-      expect(screen.queryByText(/^(Due in|Due today|Due tomorrow|Overdue)/)).toBeNull();
-      expect(screen.getByText(/^Due .*2026/)).toBeInTheDocument();
+      expect(document.querySelector('[data-due]')).toBeNull();
     });
 
     it.each([
-      { situation: 'five days off', dueDate: '2026-09-22', says: 'Due in 5d', looks: 'border-due' },
-      { situation: 'two days off', dueDate: '2026-09-19', says: 'Due in 2d', looks: 'bg-due-soft' },
-      { situation: 'tomorrow', dueDate: '2026-09-18', says: 'Due tomorrow', looks: 'bg-due-soft' },
-      { situation: 'today', dueDate: '2026-09-17', says: 'Due today', looks: 'bg-due' },
-      { situation: 'two days ago', dueDate: '2026-09-15', says: 'Overdue 2d', looks: 'bg-over-deep' },
-    ])('says "$says" in words, louder as it closes, for a deadline $situation', ({ dueDate, says, looks }) => {
+      { situation: 'more than a week off', dueDate: '2026-09-30', says: /30.*Sep|Sep.*30/, ink: 'text-ink-faint' },
+      { situation: 'five days off', dueDate: '2026-09-22', says: 'In 5 days', ink: 'text-due-ink' },
+      { situation: 'tomorrow', dueDate: '2026-09-18', says: 'Tomorrow', ink: 'text-due-ink' },
+      { situation: 'today', dueDate: '2026-09-17', says: 'Today', ink: 'text-due-ink' },
+      { situation: 'yesterday', dueDate: '2026-09-16', says: 'Yesterday', ink: 'text-over-deep-ink' },
+      { situation: 'two days ago', dueDate: '2026-09-15', says: '2 days late', ink: 'text-over-deep-ink' },
+    ])('says "$says" in $ink for a deadline $situation', ({ dueDate, says, ink }) => {
       today('2026-09-17');
       aRow({ item: anItem({ dueDate }) });
 
-      expect(screen.getByText(says).className).toContain(looks);
+      const word = screen.getByText(says);
+      expect(word).toHaveClass(ink);
+      expect(word).toHaveAttribute('data-due');
+      // The date itself is the hover.
+      expect(word.getAttribute('title')).toMatch(/^Due .*2026/);
     });
 
-    // The point of the change: how overdue an item is used to fill its whole
-    // row, and now the row is the same whatever the date says.
+    it.each([
+      { situation: 'on a desk', width: A_DESK },
+      { situation: 'on a phone', width: A_PHONE },
+    ])('draws the word once, after the title and its lines, $situation', ({ width }) => {
+      today('2026-09-17');
+      onAScreen(width);
+      aRow({ item: anItem({ dueDate: '2026-09-15' }) });
+
+      const word = screen.getByText('2 days late');
+      expect(screen.queryAllByText(/days late/)).toHaveLength(1);
+      const title = screen.getByText('Make appointment with Novy');
+      expect(title.compareDocumentPosition(word) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(word.parentElement).toBe(title.closest('li')?.firstElementChild);
+    });
+
+    it('draws none for a finished item, which has nothing left to be late for', () => {
+      today('2026-09-17');
+      aRow({ item: anItem({ dueDate: '2026-09-15', completedAt: '2026-09-16T10:00:00.000Z' }) });
+
+      expect(document.querySelector('[data-due]')).toBeNull();
+    });
+
+    // How overdue an item is used to fill its whole row, and the row is the same whatever the date says.
     it('leaves the row itself plain, overdue included', () => {
       today('2026-09-17');
       aRow({ item: anItem({ dueDate: '2026-09-10' }) });
@@ -2191,7 +2131,6 @@ describe('Triage', () => {
       expect(row.className).not.toContain('bg-over');
       expect(row.className).not.toContain('text-white');
       expect(row.getAttribute('style')).toBeNull();
-      expect(screen.getByText(/Own/).parentElement?.className).toContain('text-ink-faint');
     });
 
     it('still lets a picked row read as picked, whatever its deadline', () => {
@@ -2202,63 +2141,6 @@ describe('Triage', () => {
       });
 
       expect(screen.getByRole('listitem')).toHaveClass('row-picked');
-    });
-  });
-
-  /**
-   * Which line carries the deadline is a branch on the screen's width ("Give
-   * an Item row's title the width on a phone", issue 782): the pill's own
-   * words and colours are the rule above, run on either line.
-   */
-  describe('on a phone, a row says how near its deadline is under its title, in place of the date', () => {
-    afterEach(() => {
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
-    });
-
-    /** The title's own line, and the line of source and date under it. */
-    const lines = () => {
-      const title = screen.getByText('Make appointment with Novy').parentElement as HTMLElement;
-      const meta = screen.getByText(/Own/).parentElement as HTMLElement;
-      return { title, meta };
-    };
-
-    it.each([
-      { situation: 'overdue 2 days', dueDate: '2026-09-15', pill: 'Overdue 2d', date: false },
-      { situation: 'due today', dueDate: '2026-09-17', pill: 'Due today', date: false },
-      { situation: 'due within a week', dueDate: '2026-09-22', pill: 'Due in 5d', date: false },
-      { situation: 'due more than a week off', dueDate: '2026-09-30', pill: null, date: true },
-      { situation: 'without a due date', dueDate: null, pill: null, date: false },
-    ])('an item $situation, on a phone', ({ dueDate, pill, date }) => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-09-17T12:00:00'));
-      onAScreen(A_PHONE);
-      aRow({ item: anItem({ dueDate }) });
-
-      const { title, meta } = lines();
-      expect(within(title).queryByText(/^(Due|Overdue)/)).toBeNull();
-      if (pill) expect(within(meta).getByText(pill)).toBeInTheDocument();
-      else expect(within(meta).queryByText(/^(Due in|Due today|Due tomorrow|Overdue)/)).toBeNull();
-      expect(within(meta).queryByText(/^Due .*2026/) !== null).toBe(date);
-      // Said once: the pill is the date's replacement, not a second mention.
-      expect(screen.queryAllByText(/^(Due|Overdue)/)).toHaveLength(pill || date ? 1 : 0);
-    });
-
-    it.each([
-      { situation: 'overdue 2 days', dueDate: '2026-09-15', pill: 'Overdue 2d', date: true },
-      { situation: 'due within a week', dueDate: '2026-09-22', pill: 'Due in 5d', date: true },
-      { situation: 'due more than a week off', dueDate: '2026-09-30', pill: null, date: true },
-    ])('an item $situation, on a desk, keeps the pill beside its title and the date under it', ({ dueDate, pill, date }) => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-09-17T12:00:00'));
-      onAScreen(A_DESK);
-      aRow({ item: anItem({ dueDate }) });
-
-      const { title, meta } = lines();
-      if (pill) expect(within(title).getByText(pill)).toBeInTheDocument();
-      else expect(within(title).queryByText(/^(Due|Overdue)/)).toBeNull();
-      expect(within(meta).queryByText(/^(Due in|Due today|Due tomorrow|Overdue)/)).toBeNull();
-      expect(within(meta).queryByText(/^Due .*2026/) !== null).toBe(date);
     });
   });
 
@@ -2330,30 +2212,25 @@ describe('Triage', () => {
    * which line carries *Waiting since* is the same branch on the screen's width
    * as the deadline pill's, and the pill is worn only while the Item waits.
    */
-  describe('a waiting row wears Waiting since beside its deadline pill, on the title line at a desk and under the title on a phone', () => {
+  describe('a waiting row wears Waiting since as text on its source line, on a desk and on a phone, and its due word stays at the row’s end', () => {
     afterEach(() => {
       vi.useRealTimers();
       vi.unstubAllGlobals();
     });
 
-    const lines = () => ({
-      title: screen.getByText('Make appointment with Novy').parentElement as HTMLElement,
-      meta: screen.getByText(/Own/).parentElement as HTMLElement,
-    });
-
     it.each([
-      { situation: 'at a desk', width: A_DESK, on: 'title' as const },
-      { situation: 'on a phone', width: A_PHONE, on: 'meta' as const },
-    ])('$situation', ({ width, on }) => {
+      { situation: 'at a desk', width: A_DESK },
+      { situation: 'on a phone', width: A_PHONE },
+    ])('$situation', ({ width }) => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-09-17T12:00:00'));
       onAScreen(width);
-      aRow({ item: anItem({ waitingSince: '2026-09-14T09:00:00.000Z', dueDate: '2026-09-19' }) });
+      aRow({ item: anItem({ source: 'mcp', sender: 'Claude', waitingSince: '2026-09-14T09:00:00.000Z', dueDate: '2026-09-19' }) });
 
-      const line = lines()[on];
-      const pills = within(line).getAllByText(/^(Waiting since|Due in)/).map((pill) => pill.textContent);
-      expect(pills).toEqual([expect.stringMatching(/^Waiting since .*14/), 'Due in 2d']);
-      expect(within(lines()[on === 'title' ? 'meta' : 'title']).queryByText(/^Waiting since/)).toBeNull();
+      const meta = screen.getByText('Claude').parentElement as HTMLElement;
+      expect(within(meta).getByText(/^Waiting since .*14/)).toBeInTheDocument();
+      expect(within(meta).queryByText(/^In 2 days/)).toBeNull();
+      expect(screen.getByText('In 2 days')).toHaveAttribute('data-due');
     });
 
     it.each([
@@ -2380,7 +2257,7 @@ describe('Item editing', () => {
 
     const lines = () => {
       const title = screen.getByText('Make appointment with Novy').parentElement as HTMLElement;
-      return { title, next: screen.queryByText('Next:')?.parentElement ?? null, meta: screen.getByText(/Own/).parentElement as HTMLElement };
+      return { title, next: screen.queryByText('Next:')?.parentElement ?? null, meta: screen.getByText('Claude').parentElement as HTMLElement };
     };
 
     it.each([
@@ -2388,7 +2265,7 @@ describe('Item editing', () => {
       { situation: 'on a phone', width: A_PHONE },
     ])('puts it between the title line and the source line $situation', ({ width }) => {
       onAScreen(width);
-      aRow({ item: anItem({ nextAction: 'Confirm 4 Feb to Steven' }) });
+      aRow({ item: anItem({ source: 'mcp', sender: 'Claude', nextAction: 'Confirm 4 Feb to Steven' }) });
 
       const { title, next, meta } = lines();
 
@@ -2403,7 +2280,7 @@ describe('Item editing', () => {
       { situation: 'only spaces', width: A_DESK, nextAction: '   ' },
     ])('draws no line for $situation', ({ width, nextAction }) => {
       onAScreen(width);
-      aRow({ item: anItem({ nextAction }) });
+      aRow({ item: anItem({ source: 'mcp', sender: 'Claude', nextAction }) });
 
       const { title, next, meta } = lines();
 
@@ -2673,7 +2550,7 @@ describe('Capture', () => {
       const user = userEvent.setup();
       aRow({ item: anItem(item), onOpen: vi.fn() });
 
-      expect(screen.queryByRole('link', { name: 'Open in Microsoft Teams' }) !== null).toBe(offered);
+      expect(screen.queryByRole('link', { name: 'Microsoft Teams' }) !== null).toBe(offered);
 
       await user.click(screen.getByLabelText('Item actions'));
 
@@ -2681,7 +2558,7 @@ describe('Capture', () => {
     });
 
     it.each([
-      { where: 'the row', find: () => screen.getByRole('link', { name: 'Open in Microsoft Teams' }) },
+      { where: 'the row', find: () => screen.getByRole('link', { name: 'Microsoft Teams' }) },
       {
         where: 'the menu',
         find: async () => {
@@ -2709,7 +2586,7 @@ describe('Capture', () => {
         onOpen,
         selecting: { picked: false, revealed: true, held: true, onPickAlone: () => {}, onPick, onEndSelection },
       });
-      const link = screen.getByRole('link', { name: 'Open in Microsoft Teams' });
+      const link = screen.getByRole('link', { name: 'Microsoft Teams' });
 
       await user.click(link);
       await user.keyboard('{Control>}');
@@ -2723,7 +2600,7 @@ describe('Capture', () => {
 
     it('is not the start of a swipe when a finger lands on the row\'s own link', () => {
       const { mutate } = aRow({ item: anItem(teams) });
-      const link = screen.getByRole('link', { name: 'Open in Microsoft Teams' });
+      const link = screen.getByRole('link', { name: 'Microsoft Teams' });
 
       fireEvent.pointerDown(link, { pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
       fireEvent.pointerUp(link, { pointerType: 'touch', pointerId: 1, clientX: -past, clientY: 0 });
@@ -2756,7 +2633,7 @@ describe('Capture', () => {
         }
         aRow({ item: anItem({ source: 'gmail', sourceLink: stored, sourceId: '18f3c0' }), extra: { phoneLinks } });
 
-        expect(screen.getByRole('link', { name: 'Open in Gmail' })).toHaveAttribute('href', href);
+        expect(screen.getByRole('link', { name: 'Gmail' })).toHaveAttribute('href', href);
         await user.click(screen.getByLabelText('Item actions'));
         expect(await screen.findByRole('menuitem', { name: 'Open in Gmail' })).toHaveAttribute('href', href);
       });
@@ -4298,8 +4175,8 @@ describe('Panels', () => {
     });
 
     it.each([
-      { situation: 'a long title, overdue, with a stage and a priority, on a desk', title: 'A very long card title that cannot possibly fit beside its badges in a narrow column', screen: A_DESK, pill: 'Overdue 2d' },
-      { situation: 'a short title, overdue, on a desk', title: 'Ring Anna', screen: A_DESK, pill: 'Overdue 2d' },
+      { situation: 'a long title, overdue, with a stage and a priority, on a desk', title: 'A very long card title that cannot possibly fit beside its badges in a narrow column', screen: A_DESK, pill: '2 days late' },
+      { situation: 'a short title, overdue, on a desk', title: 'Ring Anna', screen: A_DESK, pill: '2 days late' },
       { situation: 'a title on a phone-width board', title: 'A very long card title that cannot possibly fit beside its badges in a narrow column', screen: A_PHONE, pill: null },
     ])('draws $situation with its title cut short rather than away', ({ title, screen: shown, pill }) => {
       vi.useFakeTimers();
@@ -4311,24 +4188,24 @@ describe('Panels', () => {
       // Cut short with an ellipsis, and never below a few letters.
       expect(drawn.className).toContain('truncate');
       expect(drawn.className).toContain('min-w-12');
-      // The pill beside it is the one that gives way first.
-      if (pill) expect(screen.getByText(pill).className).toContain('shrink-[99]');
+      // The due word beside it is kept whole; the title is what gives way.
+      if (pill) expect(screen.getByText(pill).className).toContain('shrink-0');
     });
   });
 
-  describe('a list row keeps its deadline pill whole', () => {
+  describe('a list row keeps its due word whole', () => {
     afterEach(() => {
       vi.useRealTimers();
       vi.unstubAllGlobals();
     });
 
-    it('keeps the deadline pill of a list row whole, never shrunk', () => {
+    it('keeps the due word of a list row whole, never shrunk', () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-09-17T12:00:00'));
       onAScreen(A_DESK);
       aRow({ item: anItem({ dueDate: '2026-09-15' }) });
 
-      expect(screen.getByText('Overdue 2d').className).toContain('shrink-0');
+      expect(screen.getByText('2 days late').className).toContain('shrink-0');
     });
   });
 });

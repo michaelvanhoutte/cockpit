@@ -351,7 +351,7 @@ test.describe('Selection', () => {
       // And so does the dashboard's own menu, from a fresh start.
       await page.getByRole('button', { name: 'Clear' }).click();
       await expect(page.getByText(/ selected$/)).toHaveCount(0);
-      await press(page.getByRole('button', { name: `Actions for ${dashboard}` }), isMobile);
+      await press(dashboardBar(page).getByRole('link', { name: dashboard }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Select all items' }), isMobile);
       await expect(page.getByText('3 selected')).toBeVisible();
     });
@@ -598,29 +598,24 @@ test.describe('Selection', () => {
   });
 
   test.describe('picking rows moves none of them', () => {
-    test('keeps every row’s title, age and ⋯ where they were, and shows no ✓, while two rows are picked', async ({
+    test('keeps every row’s title and ⋯ where they were, and shows no ✓, while two rows are picked', async ({
       page,
       isMobile,
     }) => {
       test.skip(isMobile, 'a touch pointer never draws the ✓, so a phone has no slot to lose');
-      // Ages show from one day on, so the page is read thirty days on.
-      await page.clock.install({ time: new Date(Date.now() + 30 * 86_400_000) });
       const { first, second, third } = await picksOnTwoPanels(page, isMobile);
       const titles = [first, second, third];
-      const age = (title: string) => itemRow(page, title).getByTitle(/^Waiting /);
       const places = async () =>
         Promise.all(
           titles.map(async (title) => {
             const row = itemRow(page, title);
-            const [title_, waited, menu] = await Promise.all([
+            const [title_, menu] = await Promise.all([
               row.getByText(title, { exact: true }).boundingBox(),
-              age(title).boundingBox(),
               row.getByRole('button', { name: 'Item actions' }).boundingBox(),
             ]);
-            return { titleRight: title_!.x + title_!.width, age: waited!.x, menu: menu!.x };
+            return { titleRight: title_!.x + title_!.width, menu: menu!.x };
           }),
         );
-      for (const title of titles) await expect(age(title)).toBeVisible();
       const before = await places();
 
       await startSelecting(page, first, isMobile);

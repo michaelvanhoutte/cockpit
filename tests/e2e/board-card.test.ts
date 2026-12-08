@@ -19,8 +19,8 @@ test.describe('Panels', () => {
       await giveToAPanel(page, board.panels[0]!, [title]);
       const [itemId] = board.panels[0]!.itemIds;
       await arrange(page, 'set_priority', { itemId, priority: 'high' });
-      // Two days ago, so the pill reads as it did the day it was written: the app reads the real clock.
-      const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toLocaleDateString('en-CA'); // clock-ok: the pill is read against the real clock, on the local day
+      // Two days ago, so the due word reads as it did the day it was written: the app reads the real clock.
+      const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toLocaleDateString('en-CA'); // clock-ok: the word is read against the real clock, on the local day
       await arrange(page, 'set_due_date', { itemId, dueDate: twoDaysAgo });
       await arrange(page, 'set_panel_settings', { panelId: board.panels[0]!.id, view: 'board' });
       await page.reload();
@@ -36,7 +36,7 @@ test.describe('Panels', () => {
       // A column far narrower than a card is drawn in: the title keeps room for a few letters, cut short.
       expect(await titleWidth(160)).toBeGreaterThanOrEqual(40);
       expect(await titleWidth(420)).toBeGreaterThan(100);
-      await expect(card.getByText(/^Overdue/)).toBeVisible();
+      await expect(card.getByText('2 days late')).toBeVisible();
     });
   });
 

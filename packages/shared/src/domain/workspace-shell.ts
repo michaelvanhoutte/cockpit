@@ -10,10 +10,10 @@ export type Appearance = 'light' | 'dark';
 
 /**
  * The page in the dark appearance, the same in every Workspace like its light
- * counterpart: a near-black, dimmed rather than inverted. The stylesheet's
+ * counterpart: a near-black, darker than the cards on it. The stylesheet's
  * dark `--color-ground` is this, and a test holds the two together.
  */
-export const DARK_GROUND = '#23242a';
+export const DARK_GROUND = '#18191d';
 
 /** The colours a Workspace is dressed in: the four it arrives with, and the two its theme gives them. */
 export interface PaintedWorkspace {

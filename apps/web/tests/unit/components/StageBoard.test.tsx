@@ -613,7 +613,7 @@ describe('Panels', () => {
       await userEvent.click(await screen.findByRole('menuitemradio', { name: choice }));
     }
 
-    it('shows what the list row shows: flag, ¶, overdue pill, Next, source and age', async () => {
+    it('shows what the list row shows: flag, due word, Next and source', async () => {
       const full = anItem('full', 'Twee documenten', {
         priority: 'high',
         description: 'Iets',
@@ -627,12 +627,11 @@ describe('Panels', () => {
       const card = within(cardOf('Twee documenten'));
 
       expect(card.getByLabelText('High priority')).toBeTruthy();
-      expect(card.getByLabelText('Has a description')).toBeTruthy();
-      expect(card.getByText(/Overdue/)).toBeTruthy();
+      expect(card.queryByLabelText('Has a description')).toBeNull();
+      expect(card.getByText(/days late/)).toBeTruthy();
       expect(card.getByText('Next:')).toBeTruthy();
       expect(card.getByText('Beide documenten afprinten', { exact: false })).toBeTruthy();
-      expect(card.getByText(/Due /)).toBeTruthy();
-      expect(card.getByText('5d')).toBeTruthy();
+      expect(card.queryByText('5d')).toBeNull();
     });
 
     it('shows an Item with nothing but a title with a faint flag and its source', async () => {

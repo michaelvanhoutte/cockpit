@@ -1,4 +1,5 @@
 import {
+  openAddDashboard,
   dashboardTab,
   expect,
   makeWorkspace,
@@ -24,13 +25,13 @@ test.describe('Onboarding', () => {
       await makeWorkspace(page, workspace, isMobile);
       await switchTo(page, workspace, isMobile);
       const dashboard = uniqueTitle('Allotment');
-      await press(page.getByRole('button', { name: 'Add a dashboard' }), isMobile);
+      await openAddDashboard(page, isMobile);
       await page.getByLabel('Name of the new dashboard').fill(dashboard);
       await page.getByLabel('Name of the new dashboard').press('Enter');
       await expect(dashboardTab(page, dashboard)).toBeVisible();
 
       const name = uniqueTitle('Beds');
-      await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
+      await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
       await page.getByLabel('Name of the new panel').fill(name);
       await press(page.getByRole('button', { name: /Show me how Cockpit is organised/ }), isMobile);
 

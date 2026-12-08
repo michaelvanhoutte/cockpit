@@ -1,4 +1,4 @@
-import { captureBox, expect, openFirstWorkspace, press, test } from './support/app';
+import { captureBox, captureControl, expect, openFirstWorkspace, press, test } from './support/app';
 
 /**
  * F3, because the tip belongs to a mouse and to a 1280px screen, and the phone
@@ -13,7 +13,7 @@ test.describe('Shortcuts', () => {
       await openFirstWorkspace(page, isMobile);
       const tip = page.getByText('Tip: press C to capture from anywhere');
 
-      await press(page.locator('header').first().getByRole('link', { name: 'Capture' }), isMobile);
+      await press(captureControl(page), isMobile);
       await expect(captureBox(page)).toBeVisible();
 
       if (isMobile) {

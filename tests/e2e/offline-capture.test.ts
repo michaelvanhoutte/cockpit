@@ -1,4 +1,5 @@
 import {
+  captureControl,
   captureBox,
   capturedLine,
   closeCapture,
@@ -36,8 +37,8 @@ const A_PNG = Buffer.from(
 );
 
 const waitingLine = (page: Page) => page.getByText('1 waiting to send');
-/** By its address rather than its role: at a desk the window open over it takes the header out of the accessibility tree. */
-const captureTab = (page: Page) => page.locator('header a[href="/capture"]').first();
+/** The number on the Capture control, by its title rather than its role: at a desk the window open over it takes the screen out of the accessibility tree. */
+const unsentCount = (page: Page) => captureControl(page).locator('[title$="not sent yet"]');
 
 /** Whether the reads a reload with no server paints from have been saved. */
 const storedCopyWritten = (page: Page) =>
@@ -84,7 +85,7 @@ test.describe('Offline', () => {
 
       await expect(captureBox(page)).toHaveValue('');
       await expect(waitingLine(page)).toBeVisible();
-      await expect(captureTab(page)).toHaveText('Capture1');
+      await expect(unsentCount(page)).toHaveText('1');
 
       await page.unroute('**/v1/**');
       await page.context().setOffline(true);
@@ -92,7 +93,7 @@ test.describe('Offline', () => {
 
       await expect(waitingLine(page)).toHaveCount(0, { timeout: 15_000 });
       await expect(capturedLine(page, note)).toBeVisible();
-      await expect(captureTab(page)).toHaveText('Capture');
+      await expect(unsentCount(page)).toHaveCount(0);
       await closeCapture(page, isMobile);
 
       await expect(itemRow(page, note)).toBeVisible();

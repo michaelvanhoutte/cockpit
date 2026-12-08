@@ -45,10 +45,8 @@ import { LoadFailure } from '../components/LoadFailure';
 import { MenuContent, menuItemClass, menuItemSplitClass, type MenuEntry } from '../components/Menu';
 import { KEY_CAP } from '../components/keyCap';
 import { creditLine } from '../credit';
-import { AddWorkspace } from '../components/AddWorkspace';
 import { WorkspaceTabs, stripTabClass } from '../components/WorkspaceTabs';
 import { OpensItemForms } from '../itemForm';
-import { litForChrome } from '../chrome';
 import { Logo } from '../components/Logo';
 import { opensCapture } from '../captureShortcut';
 import { SHORTCUTS_KEY, opensTheShortcuts } from '../keyboardShortcuts';
@@ -79,9 +77,9 @@ import { DeleteQuestion } from '../components/DeleteQuestion';
 import { DragKeyLabel } from '../components/DragKeyLabel';
 
 /**
- * The id of the Inbox's heading, which is in the band while the column it names
- * is in the page below. Fixed rather than generated, because the two are in
- * different components and only one of them can own a `useId`.
+ * The id of the Inbox's heading, which names the column it is at the top of.
+ * Fixed rather than generated, because the two are in different components and
+ * only one of them can own a `useId`.
  */
 const INBOX_HEADING = 'the-inbox';
 
@@ -716,14 +714,10 @@ function TheShell() {
   const active = data?.workspaces.find((w) => w.id === params.workspaceId);
   /**
    * The workspace you are in, painted. The page and the top bar are the same
-   * neutrals in every workspace; what follows the workspace is the dashboard
-   * band (`bar`, a deep shade of its tint), the accent (headings, buttons,
-   * focus rings, type labels - set below as the custom properties the
-   * utilities read) and the logo's dot.
-   *
-   * A selected workspace tab is filled with `bar` and runs down into the band
-   * under it; a selected dashboard tab is filled with `ground` and meets the
-   * page.
+   * neutrals in every workspace; what follows the workspace is the 3px line
+   * along the top edge, the accent (the tab you are on, buttons, focus rings,
+   * type labels - set below as the custom properties the utilities read) and
+   * the logo's dot.
    *
    * The shell carries them rather than `:root`, unlike the prototype: this
    * element covers the viewport, so painting it is enough, and a page that
@@ -785,22 +779,15 @@ function TheShell() {
           header's top border: padding would leave the stripe at the very top
           of the screen, three pixels of identity under forty-odd pixels of
           status bar. This way the stripe starts where the status bar ends. */}
-      <div
-        className="shrink-0"
-        style={{ backgroundColor: theme.header, height: 'var(--edge-top)' }}
-      />
-      {/* No bottom border: the strip below ends in the selected dashboard tab,
-          which is filled with the ground and has to meet the page without a
-          line drawn between them.
+      <div className="shrink-0 bg-card" style={{ height: 'var(--edge-top)' }} />
+      {/* One white row, with a hairline under it.
 
           The side insets are here rather than on the row inside, which has the
           bar's own `px-3`: on a phone held sideways the notch eats one end of
           the strip, and the workspace tabs are what would go under it. */}
       <header
-        className="graphite"
+        className="border-b border-shade/10 bg-card"
         style={{
-          // Under the gradient, so the top bar is a colour to anything that reads one.
-          backgroundColor: theme.header,
           borderTopColor: theme.tint,
           borderTopWidth: 3,
           borderTopStyle: 'solid',
@@ -811,9 +798,9 @@ function TheShell() {
             against the left edge and the menu against the right, so the header
             is a bar across the screen rather than a strip down the middle.
 
-            `items-end` rather than `items-center`, because the tabs are not
-            pills floating on the bar any more - they stand on its bottom edge
-            so the selected one can run into the strip underneath.
+            `items-end` rather than `items-center`, because the Dashboard tabs
+            stand on the row's bottom edge, with the accent's line under the
+            one you are on.
 
             **The gap itself gives way below `sm`, same as the wordmark.**
             Crowded with enough workspaces, a phone had nothing to spare once
@@ -829,7 +816,7 @@ function TheShell() {
               that left the strip showing one whole tab and a letter of the
               next. The workspaces are what the bar is for, so the wordmark is
               what gives way; the logon page still says whose app this is. */}
-          <span className="hidden shrink-0 items-center gap-2 pb-2 text-lg font-semibold tracking-tight text-chrome-ink sm:flex">
+          <span className="hidden shrink-0 items-center gap-2 pb-2 text-lg font-semibold tracking-tight text-ink-strong sm:flex">
             <Logo tint={theme.tint} />
             Cockpit
           </span>
@@ -838,9 +825,11 @@ function TheShell() {
               them: what it captures belongs to no workspace, so it is not one
               more of them and cannot sit among them ("Capture something before
               you know which workspace it belongs to", issue 165; "Cockpit Shell
-              Explorations", artboard 2c). It was a filled button after the tabs,
-              which read as a control on the bar rather than as the first place
-              you land.
+              Explorations", artboard 2c).
+
+              **Only outside a Workspace.** Inside one, Capture is the button
+              above the Inbox at a desk, and the first of the phone's second row:
+              Capture, then the Inbox, then the Panels.
 
               Outside the Workspaces navigation rather than inside it, for the
               same reason: it is not a workspace, and the strip beside it scrolls
@@ -852,11 +841,10 @@ function TheShell() {
               page is pages/CapturePage.tsx. `C` does the same from the
               keyboard, and the tooltip says so.
 
-              **Wherever there is a workspace to have been captured from**,
-              rather than only inside one - which is what lets it stay in the
-              strip while you are on it. With no workspaces at all there is
-              nowhere to capture from, and the address answers that by sending
-              you to the page that makes one (router.tsx).
+              **Wherever there is a workspace to have been captured from.** With
+              no workspaces at all there is nowhere to capture from, and the
+              address answers that by sending you to the page that makes one
+              (router.tsx).
 
               **The same box a workspace tab has**, which is why both take it
               from `stripTabClass`. The header is an `items-end` row, so its
@@ -864,11 +852,9 @@ function TheShell() {
               padding here pushed the whole page down by six.
 
               **Filled only while you are on it**, which is every other tab's
-              rule and was not this one's: it wore the lifted tint at all times,
-              so on startup - which is inside a workspace - the loudest tab in
-              the strip named a page nobody was on. What says it is not a
-              workspace is the rule beside it and the dot it does not have. */}
-          {(data?.workspaces.length ?? 0) > 0 && (
+              rule. What says it is not a workspace is the rule beside it and
+              the dot it does not have. */}
+          {(data?.workspaces.length ?? 0) > 0 && !params.workspaceId && (
             <>
               <Link
                 to="/capture"
@@ -895,14 +881,6 @@ function TheShell() {
                   setCapturing(true);
                 }}
                 className={`${stripTabClass(onCapture)} self-end px-3 sm:px-4`}
-                style={
-                  onCapture
-                    ? ({
-                        backgroundColor: theme.bar,
-                        '--tab-mark': litForChrome(theme.tint),
-                      } as React.CSSProperties)
-                    : undefined
-                }
               >
                 Capture
                 {/* Only while something has not landed, a refused one
@@ -910,7 +888,7 @@ function TheShell() {
                 {unsent > 0 && (
                   <span
                     title={`${unsent} not sent yet`}
-                    className="ml-1.5 rounded-full bg-white/20 px-1.5 text-xs tabular-nums"
+                    className="ml-1.5 rounded-full bg-shade/10 px-1.5 text-xs tabular-nums"
                   >
                     {unsent}
                   </span>
@@ -918,7 +896,7 @@ function TheShell() {
               </Link>
               <span
                 aria-hidden="true"
-                className="mx-1 mb-2 h-5 w-px shrink-0 self-end bg-white/15 sm:mx-2"
+                className="mx-1 mb-3 h-5 w-px shrink-0 self-end bg-shade/15 sm:mx-2"
               />
             </>
           )}
@@ -938,12 +916,27 @@ function TheShell() {
               The name is what says which is which, and it is what the walks
               reach for when they ask what order the workspaces are in. */}
           {/* The tabs and everything that can be done to one are the strip's
-              own (components/WorkspaceTabs.tsx). The shell keeps what is about
-              the shell: which workspace is open, what it is painted in, and
-              the `+` that makes another. */}
-          <WorkspaceTabs bar={theme.bar} bringIntoView={bringIntoView}>
-            <AddWorkspace openWorkspaceId={params.workspaceId ?? null} />
-          </WorkspaceTabs>
+              own (components/WorkspaceTabs.tsx), *New Workspace…* and *Add
+              Dashboard…* among them. The shell keeps what is about the shell:
+              which workspace is open and what it is painted in. */}
+          <WorkspaceTabs bringIntoView={bringIntoView} />
+
+          {/* At a desk the Dashboard tabs share the header's one row, and Add
+              Panel ends it. On a phone they are the second row below. Outside a
+              Workspace there are none, and an empty space keeps the profile at
+              the right. */}
+          {roomForTheInbox && params.workspaceId ? (
+            <>
+              <span aria-hidden="true" className="mx-1 mb-3 h-5 w-px shrink-0 self-end bg-shade/15" />
+              <DashboardBar
+                workspaceId={params.workspaceId}
+                openDashboardId={params.dashboardId ?? null}
+                allItemsOpen={onAllItems}
+              />
+            </>
+          ) : (
+            <div className="min-w-0 flex-1" />
+          )}
 
           <div className="flex shrink-0 items-end">
             <Suspense fallback={null}>
@@ -963,10 +956,10 @@ function TheShell() {
                 // A permanent circle of tint rather than the ghost icon every
                 // other trigger wears (`menuButtonClassName`, Menu.tsx): this is
                 // an avatar carrying who you are, not a hint that something is
-                // pressable, so it keeps a fill at rest. `/10` resting to `/20`
-                // pressed is the same doubling `AddPanel` (DashboardBar.tsx)
-                // already uses for a chrome control that stays tinted.
-                className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-sm font-medium text-chrome-ink hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-chrome-ink-soft data-[state=open]:bg-white/20"
+                // pressable, so it keeps a fill at rest, and takes the accent
+                // under the pointer. Level with Add Panel rather than sitting
+                // on the header's bottom edge.
+                className="mb-2 ml-2 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-tint text-sm font-medium text-accent-deep hover:bg-accent hover:text-on-accent focus-visible:outline-2 focus-visible:outline-accent data-[state=open]:bg-accent data-[state=open]:text-on-accent"
                 ref={profileControl}
               >
                 {initialOf(me?.user.name)}
@@ -1019,86 +1012,43 @@ function TheShell() {
           </div>
         </div>
       </header>
-      {/* The band, under the workspace tabs and on the same color, so the tab
-          and this strip are one surface. Full width, because that is what the
-          selected workspace tab joins onto and because the band belongs to the
-          workspace rather than to either column under it.
-
-          **The dashboard tabs inside it start where the dashboard starts.**
-          They used to run from the left edge, which put them above the Inbox -
-          and the Inbox is the workspace's, identical on every dashboard, so
-          tabs sitting over it said they governed something they do not. What
-          holds that space open is now the Inbox's own name and count, joined to
-          the column below it exactly as a selected tab is joined to the sheet
-          ("Cockpit Shell Explorations", artboard 2c): the band is a row of
-          headings, and the Inbox is the leftmost of them. With no room for the
-          Inbox there is no column to head, and the screen it opens instead
-          carries its name itself (pages/WorkspacePage.tsx).
-
-          **Drawn at every address under the shell, and empty where there is
-          nothing to put in it.** Capture is deliberately in no workspace
-          ("Capture something before you know which workspace it belongs to",
-          issue 165), so it has no dashboards to tab between and no Inbox to
-          head - and a band left out there would take forty pixels off the
-          chrome between two addresses of the same app, which is what its
-          minimum height is for ("Stop the capture page wearing the settings
-          pages' chrome", pull request 191). Managing the account is not an
-          address at all any more but a window over whatever you were on
-          (components/ManageWindow.tsx), which is what took away the shell's
-          other workspace-less state. */}
-      <div
-        // As tall as a menu control standing on it - `pt-1` above one of the
-        // 36px triggers, with its own `mb-1` under it - which is what the
-        // dashboards' side comes to on its own. Said here so an address with
-        // nothing to draw in the band comes to the same thing.
-        className="flex min-h-11 w-full items-end"
-        data-band=""
-        // Inset the same way the header above it is, so the Inbox's heading
-        // still lines up with the column it heads and the first dashboard tab
-        // does not go under a sideways phone's notch.
-        style={{
-          backgroundColor: theme.bar,
-          paddingInline: 'var(--edge-left) var(--edge-right)',
-        }}
-      >
-        {params.workspaceId && (
-          <>
-            {roomForTheInbox && !inboxCollapsed && (
-              <div
-                // A rounded tab with a strip of the band showing above it (`mt-1`, which the
-                // collapsed chip has too, so the band is one height either way).
-                className={`ml-1 mt-1 rounded-t-md ${inboxColumnClassName} bg-[var(--ground)] px-4 pt-2 pb-1.5`}
-                style={inboxColumnStyle}
-              >
-                <InboxHeading
-                  workspaceId={params.workspaceId}
-                  id={INBOX_HEADING}
-                  onCollapse={() => collapseInbox(true)}
-                />
-              </div>
+      {/* **A phone's second row**, under the header and only inside a Workspace:
+          Capture, then the Inbox, then the Dashboards, and Add Panel at the
+          end. The Dashboards scroll within themselves and Capture, in front of
+          them, stays where it is. At a desk the Dashboards are in the header's
+          own row, Capture is the button above the Inbox, and there is no band
+          at all - nor outside a Workspace (Capture's page has no Dashboards to
+          tab between and no Inbox to head). */}
+      {!roomForTheInbox && params.workspaceId && (
+        <div
+          className="flex min-h-11 w-full items-end border-b border-shade/10 bg-card"
+          data-band=""
+          // Inset the same way the header above it is, so the first tab does not
+          // go under a sideways phone's notch.
+          style={{ paddingInline: 'var(--edge-left) calc(var(--edge-right) + 0.75rem)' }}
+        >
+          <Link
+            to="/capture"
+            state={captureStateFor(params.workspaceId)}
+            title="Capture (C)"
+            data-shortcut-tip="capture"
+            className="mb-1.5 ml-3 mr-1 shrink-0 self-end rounded-md bg-accent px-2.5 py-1 text-sm font-medium text-on-accent hover:bg-accent-hover"
+          >
+            + Capture
+            {/* Only while something has not landed, a refusal included: it needs you. */}
+            {unsent > 0 && (
+              <span title={`${unsent} not sent yet`} className="ml-1.5 rounded-full bg-white/25 px-1.5 text-xs tabular-nums">
+                {unsent}
+              </span>
             )}
-            {/* The chip is drawn here rather than inside the bar: the bar scrolls
-                sideways once a workspace has many dashboards, and the chip is
-                the leftmost thing in it that has to stay put. 50px tall, the
-                open heading's own height (its 36px menu with `pt-2`/`pb-1.5`),
-                so the band is the same height collapsed. */}
-            {roomForTheInbox && inboxCollapsed && (
-              <InboxChip
-                workspaceId={params.workspaceId}
-                onOpen={() => collapseInbox(false)}
-                className="ml-1 mt-1 shrink-0 whitespace-nowrap rounded-t-md px-2.5 pt-2 pb-1.5 text-sm text-chrome-ink hover:bg-white/8"
-              />
-            )}
-            <DashboardBar
-              workspaceId={params.workspaceId}
-              tint={theme.tint}
-              ground={theme.ground}
-              openDashboardId={params.dashboardId ?? null}
-              allItemsOpen={onAllItems}
-            />
-          </>
-        )}
-      </div>
+          </Link>
+          <DashboardBar
+            workspaceId={params.workspaceId}
+            openDashboardId={params.dashboardId ?? null}
+            allItemsOpen={onAllItems}
+          />
+        </div>
+      )}
       {/* Left-aligned and full width, matching the header: pages get the whole
           screen instead of a centred column with empty gutters either side.
 
@@ -1124,12 +1074,8 @@ function TheShell() {
           <LoadFailure error={workspace.error} onRetry={() => void workspace.refetch()} />
         </div>
       )}
-      {/* One sheet, in the workspace's ground, with the columns' own hollows the
-          only thing breaking it up ("Cockpit Shell Explorations", artboard 2c).
-          Four pixels of padding rather than twelve and twenty: the panels are
-          not cards floating with air around them any more, so the space between
-          them is a seam rather than a margin, and what it used to buy - room for
-          each card's shadow - is not needed by a surface that has none.
+      {/* One sheet, in the page's ground: the Inbox's column and the Panels,
+          which are cards on it. Four pixels of padding between them.
 
           The side insets widen that seam rather than replacing it, and they are
           said once here for both columns so neither is asked whether it is the
@@ -1143,13 +1089,42 @@ function TheShell() {
             'calc(var(--spacing) + var(--edge-left)) calc(var(--spacing) + var(--edge-right))',
         }}
       >
+        {/* Folded, the Inbox keeps its place as a narrow strip: Capture on top,
+            then the Inbox's name and count, so neither moves when it folds. */}
+        {params.workspaceId && roomForTheInbox && inboxCollapsed && (
+          <div className="well-inbox flex w-10 shrink-0 flex-col items-center gap-2 pt-3 pb-[var(--edge-bottom)]">
+            <button
+              type="button"
+              title="Capture (C)"
+              aria-label="Capture"
+              data-shortcut-tip="capture"
+              onClick={() => setCapturing(true)}
+              className="relative flex size-8 items-center justify-center rounded-lg bg-accent text-lg leading-none text-on-accent hover:bg-accent-hover"
+            >
+              +
+              {unsent > 0 && (
+                <span
+                  title={`${unsent} not sent yet`}
+                  className="absolute -top-1.5 -right-1.5 rounded-full bg-accent-deep px-1 text-[10px] tabular-nums text-on-accent"
+                >
+                  {unsent}
+                </span>
+              )}
+            </button>
+            <InboxChip
+              workspaceId={params.workspaceId}
+              onOpen={() => collapseInbox(false)}
+              className="w-full py-3 hover:bg-accent-tint/40"
+            />
+          </div>
+        )}
         {params.workspaceId && roomForTheInbox && !inboxCollapsed && (
           <>
             <aside
               ref={inboxColumnRef}
-              // Named by the heading up in the band rather than by a label of
-              // its own, so the name a person reads and the name a screen
-              // reader announces are the same string in one place.
+              // Named by the heading at its top rather than by a label of its
+              // own, so the name a person reads and the name a screen reader
+              // announces are the same string in one place.
               aria-labelledby={INBOX_HEADING}
               // A fifth of the width by default, with a floor and a ceiling:
               // 20% of a 1280px screen is 256px, which an item row cannot
@@ -1161,15 +1136,42 @@ function TheShell() {
               // indicator and leave a dead strip there, where this lets the well
               // run to the screen's edge, the list scroll through it, and the
               // last row still stop clear of it.
-              className={`well-inbox ${inboxColumnClassName} overflow-y-auto pb-[var(--edge-bottom)]`}
+              className={`well-inbox ${inboxColumnClassName} flex min-h-0 flex-col`}
               style={inboxColumnStyle}
             >
-              <InboxPanel workspaceId={params.workspaceId} />
+              {/* Capture first, then the Inbox, then the Panels to the right.
+                  Outside what scrolls, so Capture stays put and the list's own
+                  pinned headings stop under it rather than behind it. */}
+              <div className="flex shrink-0 flex-col gap-3 px-3 pt-3 pb-1">
+                <button
+                  type="button"
+                  title="Capture (C)"
+                  data-shortcut-tip="capture"
+                  onClick={() => setCapturing(true)}
+                  className="flex items-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-sm font-medium text-on-accent hover:bg-accent-hover"
+                >
+                  <span aria-hidden="true" className="text-base leading-none">+</span>
+                  <span className="flex-1 text-left">Capture</span>
+                  {unsent > 0 && (
+                    <span title={`${unsent} not sent yet`} className="rounded-full bg-white/25 px-1.5 text-xs tabular-nums">
+                      {unsent}
+                    </span>
+                  )}
+                  <kbd className="rounded border border-current/40 px-1 text-[11px] opacity-80">C</kbd>
+                </button>
+                <InboxHeading
+                  workspaceId={params.workspaceId}
+                  id={INBOX_HEADING}
+                  onCollapse={() => collapseInbox(true)}
+                />
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto pb-[var(--edge-bottom)]">
+                <InboxPanel workspaceId={params.workspaceId} />
+              </div>
             </aside>
             {/* The line between the Inbox and the dashboard, and the one place
-                the column is actually resized from - the band above only
-                mirrors whatever width this settles on ("Let the Inbox column
-                be resized horizontally", issue 331).
+                the column is actually resized from ("Let the Inbox column be
+                resized horizontally", issue 331).
 
                 Reaches four pixels either side the way the panel row's own
                 divider does (`ColumnLine`, PanelBoard.tsx), so a hand has more

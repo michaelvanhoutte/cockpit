@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   isPhoneWidth,
@@ -30,7 +30,7 @@ import { KeptOnTheWhiteboard } from '../whiteboardQuestion';
 import { dashboardToSwitchTo } from '../switchWhileDragging';
 import { FunnelGlyph } from './DashboardFilterBar';
 import { DeleteQuestion } from './DeleteQuestion';
-import { RowMenu, SurfaceMenu, opensOnPress, type MenuEntry } from './Menu';
+import { Caret, SurfaceMenu, opensOnPress, type MenuEntry } from './Menu';
 import { NameQuestion } from './NameQuestion';
 import { RowForm } from './RowForm';
 import {
@@ -61,8 +61,6 @@ import { boardRowsOf } from '../panels/boardRows';
  */
 export function DashboardBar({
   workspaceId,
-  tint,
-  ground,
   openDashboardId = null,
   allItemsOpen = false,
 }: {
@@ -78,10 +76,6 @@ export function DashboardBar({
    * its own "…" is drawn. No dashboard is open then.
    */
   allItemsOpen?: boolean;
-  /** The workspace's saturated colour, marking the tab you are on. */
-  tint: string;
-  /** The page's color, which the tab you are on is filled with so it meets it. */
-  ground: string;
 }) {
   const { data } = useSnapshot(workspaceId);
   const dashboards = data?.dashboards ?? [];
@@ -222,13 +216,6 @@ export function DashboardBar({
       a form open on a dashboard nothing holds would save into nothing. */
   const beingEdited = dashboards.find((d) => d.id === editing?.id);
   const beingDeleted = dashboards.find((d) => d.id === deleting);
-  /**
-   * The dashboard you are on, whose own actions the bar's visible "…" offers -
-   * the same entries the tab's own menu offers ("Give the open workspace and
-   * dashboard their own "…", and split the header's menu into settings and
-   * you", issue 567).
-   */
-  const openDashboard = dashboards.find((d) => d.id === openDashboardId);
   /** How many panels the question is about, which is what it says goes with it. */
   const panelsGoingWithIt = (data?.panels ?? []).filter(
     (panel) => panel.dashboardId === beingDeleted?.id,
@@ -359,11 +346,11 @@ export function DashboardBar({
     dashboard.id !== openDashboardId
       ? []
       : asked.collapsed && phone
-        ? [{ label: 'Open panels', separatorBefore: true, keepsFocus: true, onSelect: asked.open }]
+        ? [{ label: 'Open panels', indented: true, keepsFocus: true, onSelect: asked.open }]
         : [
             {
               label: 'Collapse panels',
-              separatorBefore: true,
+              indented: true,
               keepsFocus: true,
               unavailable: !phone
                 ? 'Only on a phone, where panels are drawn one above the next'
@@ -375,9 +362,11 @@ export function DashboardBar({
           ];
 
   /**
-   * What can be done to this dashboard. One entry for changing it rather than a
-   * Rename beside it: the form is what renames, and it is where a dashboard's
-   * second field will go when it has one.
+   * What can be done to this dashboard, all of it indented under the heading
+   * that names it, with no divider among them. One entry for changing it
+   * rather than a Rename beside it: the form is what renames, and it is where a
+   * dashboard's second field will go when it has one. Nothing here makes a
+   * Dashboard: that is the Workspace's menu.
    *
    * **A workspace's last dashboard cannot be deleted** - the one place the app
    * refuses to delete something, because a workspace with no dashboard has no
@@ -388,6 +377,7 @@ export function DashboardBar({
   const entriesFor = (dashboard: Dashboard): MenuEntry[] => [
     {
       label: 'Edit…',
+      indented: true,
       onSelect: (from: HTMLElement | null) => {
         setDeleting(null);
         askedFrom.current = from;
@@ -396,6 +386,7 @@ export function DashboardBar({
     },
     {
       label: 'Delete',
+      indented: true,
       destructive: true,
       unavailable: dashboards.length === 1 ? 'A workspace keeps its last dashboard' : undefined,
       onSelect: (from: HTMLElement | null) => {
@@ -407,13 +398,12 @@ export function DashboardBar({
     ...collapseEntry(dashboard),
     // Every row the open Dashboard's Panels show, picked in one go ("Select
     // across every panel of a dashboard", issue 863). On the open Dashboard's
-    // menu only, since its Panels are the ones on screen to be picked. Its own
-    // group, after Collapse panels.
+    // menu only, since its Panels are the ones on screen to be picked.
     ...(dashboard.id === openDashboardId
       ? [
           {
             label: 'Select all items',
-            separatorBefore: true,
+            indented: true,
             keepsFocus: true,
             onSelect: () => pickAll(dashboardScope(dashboard.id), shownOn(dashboardScope(dashboard.id), true)),
           },
@@ -422,36 +412,30 @@ export function DashboardBar({
   ];
 
   /*
-   * Rounded at the top only, and filled with the page's color when it is the
-   * one you are on, so the tab runs into the page under it with no line
-   * between them. The color arrives as a custom property rather than as a
-   * class because it is the workspace's and only known at runtime, and it
-   * goes through `.active` rather than through a comparison here so the
-   * router stays the one thing that decides which tab is current.
-   *
-   * **The fill alone was not enough to say which one you are on.** The strip
-   * and the page are one step apart by design, which is eight values of grey -
-   * plenty to make a joined tab read as joined, and not nearly enough to make
-   * it read as *selected* when you are looking for it. So the tab you are on
-   * also carries the workspace's own colour along its top edge, which is the
-   * one saturated thing on this bar and cannot be mistaken for a shade.
-   *
-   * It is an inset shadow rather than a border so the tab does not change
-   * height when it becomes the current one, which would shuffle the whole
-   * strip by two pixels on every switch.
+   * Plain text on the header, the one you are on bold with the accent's line
+   * under it and no fill. The line is an inset shadow rather than a border so
+   * the tab does not change height when it becomes the current one, which
+   * would shuffle the whole strip by two pixels on every switch. It goes
+   * through `.active` rather than through a comparison here so the router stays
+   * the one thing that decides which tab is current.
    */
   const tabClass =
-    'shrink-0 whitespace-nowrap rounded-t-md px-2.5 pt-1 pb-1.5 text-sm text-chrome-ink hover:bg-white/8 [&.active]:bg-[var(--tab-on)] [&.active]:font-medium [&.active]:text-ink [&.active]:shadow-tab-mark';
+    'shrink-0 whitespace-nowrap px-2.5 pt-2 pb-3 text-sm text-ink-soft hover:text-ink-strong [&.active]:font-semibold [&.active]:text-ink-strong [&.active]:shadow-tab-underline';
+
+  /** The way to put another panel on the open dashboard. Only where a dashboard is open, since the bar is drawn on the Inbox as well, where there is none to put a panel on. */
+  const addPanel = openDashboardId && (
+    <AddPanel workspaceId={workspaceId} dashboardId={openDashboardId} locked={openIsFiltered} />
+  );
 
   return (
+    <div className={`flex flex-1 items-end gap-2 ${roomForTheInbox ? 'min-w-60' : 'min-w-0'}`}>
+    {/* The tabs scroll within themselves once there are more than fit. At a desk
+        Add Panel is beside them rather than in them, so it stays in view; on a
+        phone, whose row scrolls as one, it is the last thing in it. */}
     <nav
       ref={drag.strip}
       aria-label="Dashboards"
-      // No background of its own: the band around it is the workspace's, and is
-      // painted by the shell so the tabs can be inset from the left without a
-      // seam showing where this element starts.
-      className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto px-3 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      style={{ '--tab-on': ground, '--tab-mark': tint } as CSSProperties}
+      className="flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {/* Only where the Inbox is not already on screen. Where there is room it
           is a column beside the dashboards rather than one of them ("Show the
@@ -479,6 +463,7 @@ export function DashboardBar({
         <SurfaceMenu
           key={dashboard.id}
           label={`Actions for ${dashboard.name}`}
+          heading={dashboard.name}
           entries={entriesFor(dashboard)}
         >
           <Link
@@ -529,12 +514,14 @@ export function DashboardBar({
                   }}
                 />
               )}
+              {/* The one you are on opens its menu on a press; the caret says so. */}
+              {dashboard.id === openDashboardId && <Caret />}
             </span>
           </Link>
         </SurfaceMenu>
       ))}
       {allItemsOn && (
-        // After the dashboards and before the +. Not one of them: it carries
+        // After the dashboards. Not one of them: it carries
         // none of the tab drag, so it stays where it is while they move.
         <SurfaceMenu
           label="Actions for All items"
@@ -567,49 +554,14 @@ export function DashboardBar({
                   }}
                 />
               )}
+              {allItemsOpen && <Caret />}
             </span>
           </Link>
         </SurfaceMenu>
       )}
-      <AddDashboard workspaceId={workspaceId} openDashboardId={openDashboardId} allItemsOpen={allItemsOpen} />
-
-      {/* The open dashboard's own controls, at the right of its own bar: the
-          way to put another panel on it, and its actions. Only where a
-          dashboard is open, since the bar is drawn on the Inbox as well, where
-          there is no dashboard to put a panel on. */}
-      {allItemsOpen && allItemsOn && (
-        <div className="ml-auto flex shrink-0 items-end gap-1 pl-2">
-          <RowMenu
-            label="Actions for All items"
-            entries={[{ label: 'Hide All items tab', onSelect: hideAllItems }]}
-            onChrome
-          />
-        </div>
-      )}
-      {openDashboardId && (
-        <div className="ml-auto flex shrink-0 items-end gap-1 pl-2">
-          <AddPanel
-            workspaceId={workspaceId}
-            dashboardId={openDashboardId}
-            locked={openIsFiltered}
-          />
-          {/* The open dashboard's own actions - the same entries its tab's
-              own menu offers, since a right-click said nothing was there. */}
-          {openDashboard && (
-            <RowMenu
-              label={`Actions for ${openDashboard.name}`}
-              entries={entriesFor(openDashboard)}
-              onChrome
-            />
-          )}
-        </div>
-      )}
-
-      {/* The bar had a menu of its own at this end, holding one entry: the
-          list the dashboards were renamed and deleted in. Both are gone - what
-          can be done to a dashboard is on the dashboard's own tab now ("Change
-          a workspace or a dashboard on the tab it is", issue 267) - and a menu
-          with nothing in it is not a menu. */}
+      {!roomForTheInbox && addPanel}
+    </nav>
+      {roomForTheInbox && addPanel}
 
       {beingEdited && editing && (
         <RowForm
@@ -639,7 +591,7 @@ export function DashboardBar({
           onConfirm={() => confirmDelete(beingDeleted.id)}
         />
       )}
-    </nav>
+    </div>
   );
 }
 
@@ -652,20 +604,6 @@ function scrollDashboardToTop() {
   document.querySelector('[data-drag-scroll="dashboard"]')?.scrollTo({ top: 0 });
 }
 
-/**
- * The `+`, and the dialog it opens.
- *
- * **It grew a field at the end of the bar instead, until this.** The argument
- * was that the field belonged where the tab it names would appear, and it held
- * right up until the question had something to say: pressing `+` is the moment
- * somebody is asking what a dashboard *is*, and a strip has room for a box and
- * a button and nothing else. Adding a panel had been asked in a dialog all
- * along, so the two are one question in two places now rather than two shapes.
- *
- * **The `+` stays where it is while the question is open**, where the field
- * replaced it - so the controls to its right no longer move by the width of a
- * box every time somebody adds a dashboard.
- */
 /**
  * The funnel on a dashboard's tab: filled where a Dashboard filter is on, and
  * on the tab you are on a button that opens the filter bar, or clears the
@@ -724,121 +662,6 @@ function FilterFunnel({
   );
 }
 
-function AddDashboard({
-  workspaceId,
-  openDashboardId,
-  allItemsOpen,
-}: {
-  workspaceId: string;
-  openDashboardId: string | null;
-  allItemsOpen: boolean;
-}) {
-  const [naming, setNaming] = useState(false);
-  const [name, setName] = useState('');
-  const send = useSendCommand();
-  const offerToUndo = useUndo();
-  const navigate = useNavigate();
-  const button = useRef<HTMLButtonElement>(null);
-  /**
-   * The dashboard on screen as of the latest render, which a refusal that
-   * arrives later reads: it puts you back only if you are still on the one that
-   * has just gone.
-   */
-  const onScreen = useRef(openDashboardId);
-  useEffect(() => {
-    onScreen.current = openDashboardId;
-  }, [openDashboardId]);
-
-  /**
-   * Adds at the click: the tab, the board on it and the switch to it all happen
-   * before the server has answered, and no read is asked for first - the route
-   * decides whether the dashboard exists against the copy as drawn
-   * (`router.tsx`). A refusal takes the tab away, puts you back where you were
-   * and says why in the undo bar.
-   */
-  const submit = () => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    // The id is made here rather than inside the payload so that the dashboard
-    // to switch to is known before the answer comes back.
-    const dashboardId = uuidv7();
-    const cameFrom = { openDashboardId, allItemsOpen };
-    send({
-      name: 'add_dashboard',
-      payload: {
-        commandId: uuidv7(),
-        issuedAt: new Date().toISOString(),
-        workspaceId,
-        dashboardId,
-        // The panel it arrives with, made here for the reason the dashboard's
-        // own id is.
-        panelId: uuidv7(),
-        name: trimmed,
-      },
-    }).catch((failure: unknown) => {
-      offerToUndo({ what: `“${trimmed}” was not added. ${whyNot(failure)}` });
-      if (onScreen.current === dashboardId) {
-        void navigate(
-          cameFrom.openDashboardId
-            ? {
-                to: '/w/$workspaceId/d/$dashboardId',
-                params: { workspaceId, dashboardId: cameFrom.openDashboardId },
-                search: keepingTheOpenItem,
-              }
-            : cameFrom.allItemsOpen
-              ? { to: '/w/$workspaceId/items', params: { workspaceId }, search: keepingTheOpenItem }
-              : { to: '/w/$workspaceId/inbox', params: { workspaceId }, search: keepingTheOpenItem },
-        );
-      }
-    });
-    close();
-    // You are put on the dashboard you just made: adding one and then having
-    // to find it in the bar is two gestures for what reads as one. Counted as
-    // on screen from here, so a refusal that settles before the route has
-    // landed (one refused offline, before it is sent) still puts you back.
-    onScreen.current = dashboardId;
-    void navigate({
-      to: '/w/$workspaceId/d/$dashboardId',
-      params: { workspaceId, dashboardId },
-      search: keepingTheOpenItem,
-    });
-  };
-
-  /** Closing empties the field, so the next time it opens it asks for a name nobody has typed yet. */
-  const close = () => {
-    setNaming(false);
-    setName('');
-  };
-
-  return (
-    <>
-      <button
-        type="button"
-        ref={button}
-        onClick={() => setNaming(true)}
-        aria-label="Add a dashboard"
-        className="mb-1 shrink-0 rounded-md px-2.5 py-1 text-sm text-chrome-ink-faint hover:bg-white/10 hover:text-chrome-ink"
-      >
-        +
-      </button>
-      <NameQuestion
-        open={naming}
-        question="What is the new dashboard called?"
-        explains={WHEN_TO_MAKE_ONE.dashboard}
-        showMe="dashboard"
-        fieldLabel="Name of the new dashboard"
-        placeholder="Project Falcon, Research, Today…"
-        submitLabel="Add"
-        name={name}
-        onNameChange={setName}
-        onSubmit={submit}
-        onCancel={close}
-        returnFocusTo={button.current}
-      />
-    </>
-  );
-}
-
 /**
  * The way to put another panel on the dashboard you are looking at.
  *
@@ -846,12 +669,11 @@ function AddDashboard({
  * on, by name"). It was a hairline strip under the panels, which could say that
  * a panel would appear but not where - and on a dashboard whose panels did not
  * fill the screen it read as a rule drawn across the middle of an empty page.
+ * Worded and outlined, at the right end of the header's row, beside the tabs
+ * rather than among them so it stays in view however many there are.
  *
  * **The name is asked for in a dialog** (NameQuestion), not in a field grown
- * here, unlike the `+` that adds a dashboard a few controls to the left. The
- * difference is where the field would go: that one grows at the end of a bar,
- * where the tab it is naming will be, while this one would grow between two
- * controls and push the menu beside it out from under the pointer.
+ * here, which would push the controls beside it out from under the pointer.
  *
  * The command is here rather than on the board because this is all it needs -
  * the workspace and the dashboard - and the server puts the new panel into
@@ -945,9 +767,11 @@ function AddPanel({
           setKind('items');
           setNaming('');
         }}
-        className="mb-1 shrink-0 rounded-md border border-white/15 bg-white/6 px-2 py-1 text-xs text-chrome-ink hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-chrome-ink-soft disabled:opacity-40"
+        // What the empty Dashboard's invitation presses (`EmptyDashboard.tsx`).
+        data-add-panel=""
+        className="mb-2 ml-auto shrink-0 whitespace-nowrap rounded-md border border-shade/15 bg-card px-3 py-1.5 text-sm font-medium text-ink hover:bg-accent-tint hover:text-accent-deep focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
       >
-        + Panel
+        Add Panel
       </button>
       <NameQuestion
         open={naming !== null}
@@ -973,8 +797,8 @@ function AddPanel({
  * What the new panel holds, asked in the same breath as its name.
  *
  * **The choices are in the naming question rather than controls on the bar.**
- * The bar already carries the dashboards, a `+` and a menu, and another
- * control would push one of them off a laptop. It is also the honest shape:
+ * The bar already carries the dashboards and Add Panel, and another control
+ * would push one of them off a laptop. It is also the honest shape:
  * this is one decision, made at the only moment it can be made. A Section is
  * among them though it is no Panel, since it is added where a board's
  * structure is added.

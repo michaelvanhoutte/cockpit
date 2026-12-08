@@ -30,7 +30,7 @@ const viewOf = (board: Locator) => board.locator('.react-flow__viewport').evalua
 const pickedRows = (page: Page) => page.locator('[data-panel-cell] li[data-item-row].row-picked');
 const dashboardScroll = (page: Page) => page.evaluate(() => document.querySelector('[data-drag-scroll="dashboard"]')!.scrollTop);
 /** A point on blank board space: the pane's corner, clear of the cards which are fitted inside a margin. */
-const BLANK = { x: 6, y: 6 };
+const BLANK = { x: 16, y: 6 };
 
 /**
  * A Dashboard of the walk's own with a Panel of items holding these titles and a
@@ -249,13 +249,13 @@ test.describe('Whiteboard', () => {
       test.skip(isMobile, 'a phone draws the still picture, which is only to look at and open');
       await signIn(page, ADA, isMobile);
       const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
-      await page.setViewportSize({ width: 1280, height: 560 });
+      await page.setViewportSize({ width: 1280, height: 440 });
       const { inPanel } = await aDashboardWithPlan(page, isMobile, [ferry, storm]);
       await page.evaluate(() => document.querySelector('[data-drag-scroll="dashboard"]')!.scrollTo(0, 0));
       await inPanel.scrollIntoViewIfNeeded();
       await page.evaluate(() => document.querySelector('[data-drag-scroll="dashboard"]')!.scrollBy(0, -40));
       const box = (await inPanel.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, Math.min(box.y + box.height / 2, 540));
+      await page.mouse.move(box.x + box.width / 2, Math.min(box.y + box.height / 2, 420));
 
       const [scrolledBefore, viewBefore] = [await dashboardScroll(page), await viewOf(inPanel)];
       await page.mouse.wheel(0, 120);

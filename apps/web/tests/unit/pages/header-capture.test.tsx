@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { forgetHeldSharesStore } from '../../../src/shares';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { signOut } from '../../../src/api/client';
@@ -101,6 +101,7 @@ vi.mock('../../../src/components/DashboardBar', () => ({ DashboardBar: () => nul
 vi.mock('../../../src/components/InboxPanel', () => ({
   InboxPanel: () => null,
   InboxHeading: () => null,
+  InboxChip: () => null,
 }));
 
 vi.mock('../../../src/api/queries', () => ({
@@ -239,6 +240,14 @@ function filledWith(element: Element | null | undefined): string {
   return (element as HTMLElement | null)?.style.backgroundColor ?? '';
 }
 
+/**
+ * The Capture control inside a Workspace: the button above the Inbox at a
+ * desk, and the first link of the second row on a phone (`onA` says which).
+ */
+function theCaptureControl() {
+  return screen.queryByRole('button', { name: /^Capture/ }) ?? screen.getByRole('link', { name: /Capture/ });
+}
+
 describe('Capture', () => {
   /**
    * Which tab reads as the page you are on. The tab wore the selected look at
@@ -250,29 +259,32 @@ describe('Capture', () => {
    * it is drawn with, which is the whole of what the shell decides.
    */
   describe('capture wears the selected look only while you are on it', () => {
-    it('is quiet while you are in a workspace, which is where the app opens', async () => {
+    it('is not a tab in the header while you are in a workspace, which is where the app opens', async () => {
       const { header } = await theShell({ inside: 'ws-work' });
 
-      const capture = header.getByRole('link', { name: 'Capture' });
-      expect(filledWith(capture)).toBe('');
-      expect(capture.className).toContain('text-chrome-ink-soft');
-      expect(capture.className).not.toContain('font-medium');
+      expect(header.queryByRole('link', { name: 'Capture' })).toBeNull();
     });
 
-    it('fills with the band’s own color on the capture page, so it runs into the strip below', async () => {
-      const { header, container } = await theShell({ inside: null, address: '/capture' });
+    it('is the open pill on the capture page, as any open tab is', async () => {
+      const { header } = await theShell({ inside: null, address: '/capture' });
 
-      const band = container.querySelector('header + div');
-      expect(filledWith(band)).not.toBe('');
       const capture = header.getByRole('link', { name: 'Capture' });
-      expect(filledWith(capture)).toBe(filledWith(band));
+      expect(capture.className).toContain('bg-accent-tint');
       expect(capture.className).toContain('font-medium');
+    });
+
+    it('is plain text outside a workspace on any other page', async () => {
+      const { header } = await theShell({ inside: null, address: '/start' });
+
+      const capture = header.getByRole('link', { name: 'Capture' });
+      expect(capture.className).not.toContain('bg-accent-tint');
+      expect(capture.className).not.toContain('font-medium');
     });
   });
 
-  describe('capture is the first tab in the header wherever there is a workspace to capture from', () => {
+  describe('capture is the first tab in the header outside a workspace, and the first thing left to right inside one', () => {
     it('opens the capture page, ahead of the workspaces and outside their strip', async () => {
-      const { header } = await theShell();
+      const { header } = await theShell({ inside: null });
 
       const capture = header.getByRole('link', { name: 'Capture' });
       expect(capture).toHaveAttribute('href', '/capture');
@@ -282,10 +294,39 @@ describe('Capture', () => {
       ).toBeNull();
     });
 
-    it('is still there on a screen outside every workspace, which is where you go back from', async () => {
-      const { header } = await theShell({ inside: null });
+    it('is the button above the Inbox at a desk, before the Inbox’s own name', async () => {
+      onA('desk');
+      const { container } = await theShell();
 
-      expect(header.getByRole('link', { name: 'Capture' })).toBeInTheDocument();
+      const column = container.querySelector('aside') as HTMLElement;
+      const button = within(column).getByRole('button', { name: /^Capture/ });
+      expect(button).toHaveAttribute('title', 'Capture (C)');
+      expect(within(column).getAllByRole('button')[0]).toBe(button);
+    });
+
+    it('is the first of the phone’s second row, before the Dashboards', async () => {
+      onA('phone');
+      const { container } = await theShell();
+
+      const band = container.querySelector('[data-band]') as HTMLElement;
+      expect(band.firstElementChild).toBe(within(band).getByRole('link', { name: /Capture/ }));
+      expect(band.firstElementChild).toHaveAttribute('href', '/capture');
+    });
+
+    it('is a square button in the narrow strip the Inbox folds to, so Capture stays where it was', async () => {
+      onA('desk');
+      localStorage.setItem('cockpit.inbox-collapsed', '1');
+      try {
+        const { container } = await theShell();
+
+        expect(container.querySelector('aside')).toBeNull();
+        const square = screen.getByRole('button', { name: 'Capture' });
+        expect(square.className).toContain('size-8');
+        expect(square.parentElement!.className).toContain('w-10');
+        expect(square).toHaveAttribute('title', 'Capture (C)');
+      } finally {
+        localStorage.removeItem('cockpit.inbox-collapsed');
+      }
     });
 
     it('is gone for an account with no workspaces, which has nowhere to capture from', async () => {
@@ -308,16 +349,10 @@ describe('Capture', () => {
    * left to hold is the height, which is what that bug cost.
    */
   describe('the capture page is a sheet like every other screen under the shell', () => {
-    it('keeps the band, so the chrome is the same height as everywhere else', async () => {
-      // Empty rather than absent: the band gained its minimum height so that
-      // leaving a workspace does not take forty pixels off the chrome, and a
-      // page drawn without one would put them straight back.
+    it('draws no second row under the header, there being no Dashboards or Inbox to put in it', async () => {
       const { container } = await theShell({ inside: null });
 
-      const band = container.querySelector('header + div');
-      expect(band).not.toBeNull();
-      expect(band!.className).toContain('min-h-11');
-      expect(band!.textContent).toBe('');
+      expect(container.querySelector('[data-band]')).toBeNull();
     });
   });
 
@@ -329,11 +364,11 @@ describe('Capture', () => {
   describe('the tab and C open Capture over the screen at a desk, and the page on a phone', () => {
     const theWindow = () => screen.queryByRole('dialog', { name: 'Capture' });
 
-    it('opens a window from the tab at a desk, leaving the address alone', async () => {
+    it('opens a window from the button above the Inbox at a desk, leaving the address alone', async () => {
       onA('desk');
-      const { header } = await theShell();
+      await theShell();
 
-      await userEvent.click(header.getByRole('link', { name: 'Capture' }));
+      await userEvent.click(theCaptureControl());
 
       expect(theWindow()).toBeVisible();
       expect(navigated).not.toHaveBeenCalled();
@@ -369,11 +404,13 @@ describe('Capture', () => {
       expect(screen.getAllByRole('dialog', { name: 'Capture' })).toHaveLength(1);
     });
 
-    it('leaves the tab a link to the page on a phone, opening no window', async () => {
+    it('leaves the control a link to the page on a phone, opening no window', async () => {
       onA('phone');
-      const { header } = await theShell();
+      await theShell();
 
-      fireEvent.click(header.getByRole('link', { name: 'Capture' }));
+      const link = theCaptureControl();
+      expect(link).toHaveAttribute('href', '/capture');
+      fireEvent.click(link);
       expect(theWindow()).toBeNull();
     });
 
@@ -390,10 +427,11 @@ describe('Capture', () => {
       });
     });
 
-    it('says the key in the tab’s tooltip', async () => {
-      const { header } = await theShell();
+    it.each([{ screen: 'desk' as const }, { screen: 'phone' as const }])('says the key in the control’s tooltip on a $screen', async ({ screen: size }) => {
+      onA(size);
+      await theShell();
 
-      expect(header.getByRole('link', { name: 'Capture' })).toHaveAttribute('title', 'Capture (C)');
+      expect(theCaptureControl()).toHaveAttribute('title', 'Capture (C)');
     });
   });
 
@@ -497,8 +535,8 @@ describe('Capture', () => {
 
     it.each([
       {
-        situation: 'the tab',
-        open: () => userEvent.click(screen.getByRole('link', { name: 'Capture' })),
+        situation: 'the button',
+        open: () => userEvent.click(theCaptureControl()),
       },
       {
         situation: 'C',
@@ -573,39 +611,37 @@ describe('Capture', () => {
   });
 
   /** "Keep a capture made offline, and send it once a connection gets through" (issue 610). */
-  describe('the Capture tab counts what has not landed, only while there is any', () => {
-    const tab = (header: ReturnType<typeof within>) => header.getByRole('link', { name: /^Capture/ });
+  describe('the Capture control counts what has not landed, only while there is any', () => {
+    /** The number on the control, or none while nothing waits. */
+    const counted = () => theCaptureControl().querySelector('[title$="not sent yet"]')?.textContent ?? null;
 
     it.each([
-      { situation: 'nothing waiting', waiting: [], reads: 'Capture' },
-      {
-        situation: 'two waiting',
-        waiting: [aWaitingCapture('one'), aWaitingCapture('two')],
-        reads: 'Capture2',
-      },
+      { situation: 'nothing waiting', waiting: [], reads: null },
+      { situation: 'two waiting', waiting: [aWaitingCapture('one'), aWaitingCapture('two')], reads: '2' },
       {
         situation: 'one the server refused, which needs you',
         waiting: [aWaitingCapture('refused', { refused: 'workspace ws-work not found' })],
-        reads: 'Capture1',
+        reads: '1',
       },
-      {
-        situation: 'only somebody else’s waiting',
-        waiting: [aWaitingCapture('theirs', { owner: 'user-bob' })],
-        reads: 'Capture',
-      },
-    ])('reads $reads with $situation', async ({ waiting, reads }) => {
-      const { header } = await theShell({ waiting });
+      { situation: 'only somebody else’s waiting', waiting: [aWaitingCapture('theirs', { owner: 'user-bob' })], reads: null },
+    ])('reads $reads with $situation, at a desk and on a phone', async ({ waiting, reads }) => {
+      for (const size of ['desk', 'phone'] as const) {
+        onA(size);
+        await theShell({ waiting });
 
-      await waitFor(() => expect(tab(header)).toHaveTextContent(new RegExp(`^${reads}$`)));
+        await waitFor(() => expect(counted()).toBe(reads));
+        cleanup();
+      }
     });
 
     it('drops the count once the last one lands', async () => {
-      const { header, outbox } = await theShell({ waiting: [aWaitingCapture('one')] });
-      await waitFor(() => expect(tab(header)).toHaveTextContent(/^Capture1$/));
+      onA('desk');
+      const { outbox } = await theShell({ waiting: [aWaitingCapture('one')] });
+      await waitFor(() => expect(counted()).toBe('1'));
 
       await outbox.remove('item-one');
 
-      await waitFor(() => expect(tab(header)).toHaveTextContent(/^Capture$/));
+      await waitFor(() => expect(counted()).toBeNull());
     });
   });
 });
@@ -635,7 +671,7 @@ describe('Offline', () => {
 
     it('asks first with two waiting, and Cancel keeps both and stays signed in', async () => {
       const { store } = await theShell({ waiting: [aWaitingCapture('one'), aWaitingCapture('two')] });
-      await waitFor(() => expect(screen.getByRole('link', { name: /^Capture/ })).toHaveTextContent('2'));
+      await waitFor(() => expect(theCaptureControl()).toHaveTextContent('2'));
 
       const user = await signOutFromTheMenu();
       const question = await screen.findByRole('alertdialog');
@@ -650,7 +686,7 @@ describe('Offline', () => {
 
     it('signs out and loses both once confirmed', async () => {
       const { store } = await theShell({ waiting: [aWaitingCapture('one'), aWaitingCapture('two')] });
-      await waitFor(() => expect(screen.getByRole('link', { name: /^Capture/ })).toHaveTextContent('2'));
+      await waitFor(() => expect(theCaptureControl()).toHaveTextContent('2'));
 
       const user = await signOutFromTheMenu();
       await user.click(

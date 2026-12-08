@@ -1390,7 +1390,7 @@ export function PanelBoard({
       )}
 
       {shown.length === 0 ? (
-        // An invitation rather than an apology: it says the next step (issue 2239), and *+ Add a Panel* presses the bar's own *+ Panel*.
+        // An invitation rather than an apology: it says the next step (issue 2239), and *+ Add a Panel* presses the bar's own *Add Panel*.
         <Suspense fallback={null}>
           <EmptyDashboard workspaceId={workspaceId} filtered={filteringOn} />
         </Suspense>
@@ -1871,7 +1871,7 @@ function RowSeam({
           onPointerMove={(event) => onMove({ x: event.clientX, y: event.clientY })}
           onPointerUp={onLetGo}
           onDoubleClick={() => onFitToContents(sizes)}
-          style={{ top: -8, height: 8 + PANEL_GAP }}
+          style={{ top: -4, height: 4 + PANEL_GAP }}
           className="group absolute inset-x-0 z-10 cursor-row-resize touch-none"
         >
           {/* Nothing at rest: a line drawn permanently under every row would be

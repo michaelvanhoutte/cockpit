@@ -339,16 +339,17 @@ describe('Triage', () => {
       // once: a route decides on arrival, and a window is resized long after.
       const screenWidth = screenThatCanBeResized();
       await open('/w/ws-work/d/ws-work-research', [work, personal]);
-      const bar = await screen.findByRole('navigation', { name: 'Dashboards' });
+      await screen.findByRole('navigation', { name: 'Dashboards' });
       expect(inboxColumn()).toBeNull();
 
       screenWidth.widen();
 
       expect(inboxColumn()).toBeVisible();
       // Still on the dashboard it was on: widening the window is not a
-      // navigation, and the tab it no longer needs has gone.
+      // navigation, and the tab it no longer needs has gone. The bar is drawn
+      // again in the header's own row, so it is looked up again.
       expect(screen.getByRole('heading', { name: 'Research' })).toBeVisible();
-      expect(within(bar).queryByRole('link', { name: 'Inbox' })).toBeNull();
+      expect(within(screen.getByRole('navigation', { name: 'Dashboards' })).queryByRole('link', { name: 'Inbox' })).toBeNull();
     });
 
     it('is a view of its own where there is no room to put it beside', async () => {
@@ -426,12 +427,6 @@ describe('Triage', () => {
    * tests/unit/inboxWidth.test.ts.
    */
   describe('the Inbox column can be resized past its automatic width', () => {
-    /** The band above the column, which mirrors whatever width it settles on. */
-    function inboxBand(): HTMLElement {
-      const heading = screen.getByRole('heading', { name: 'Inbox', level: 2 });
-      return heading.parentElement!.parentElement as HTMLElement;
-    }
-
     const resizeHandle = () =>
       screen.getByRole('separator', { name: /drag to resize the inbox/i });
 
@@ -447,7 +442,7 @@ describe('Triage', () => {
       });
     });
 
-    it('has no chosen width to draw by default: the automatic sizing, on both', async () => {
+    it('has no chosen width to draw by default: the automatic sizing', async () => {
       withRoomForTheInbox();
 
       await open('/w/ws-work/d/ws-work-research', [work, personal]);
@@ -456,9 +451,6 @@ describe('Triage', () => {
       expect(inboxColumn()).toHaveClass('w-1/5');
       expect(inboxColumn()).toHaveClass('max-w-105');
       expect(inboxColumn()).not.toHaveStyle({ width: expect.anything() });
-      expect(inboxBand()).toHaveClass('w-1/5');
-      expect(inboxBand()).toHaveClass('max-w-105');
-      expect(inboxBand()).not.toHaveStyle({ width: expect.anything() });
     });
 
     it('does not pin a width for a press that never moved: a click, or a drag let go where it started', async () => {
@@ -478,7 +470,7 @@ describe('Triage', () => {
       expect(window.localStorage.getItem('cockpit.inbox-width')).toBeNull();
     });
 
-    it('draws the band and the column at exactly the same chosen width', async () => {
+    it('draws the column at the chosen width', async () => {
       window.localStorage.setItem('cockpit.inbox-width', '350');
       withRoomForTheInbox();
 
@@ -486,13 +478,12 @@ describe('Triage', () => {
       await screen.findByRole('navigation', { name: 'Dashboards' });
 
       expect(inboxColumn()).toHaveStyle({ width: '350px' });
-      expect(inboxBand()).toHaveStyle({ width: '350px' });
       // The fixed 420px automatic ceiling must not fight a manual choice past
       // it - only `min-w-70`, the floor, still applies as a class.
       expect(inboxColumn()).not.toHaveClass('max-w-105');
     });
 
-    it('resets both to the automatic sizing on a double-click, and forgets the choice', async () => {
+    it('resets to the automatic sizing on a double-click, and forgets the choice', async () => {
       window.localStorage.setItem('cockpit.inbox-width', '350');
       withRoomForTheInbox();
       const user = userEvent.setup();
@@ -504,7 +495,6 @@ describe('Triage', () => {
 
       expect(inboxColumn()).toHaveClass('w-1/5');
       expect(inboxColumn()).not.toHaveStyle({ width: expect.anything() });
-      expect(inboxBand()).not.toHaveStyle({ width: expect.anything() });
       expect(window.localStorage.getItem('cockpit.inbox-width')).toBeNull();
     });
 
@@ -590,7 +580,7 @@ describe('Triage', () => {
     });
   });
 
-  describe('the Inbox collapses to a chip in the Dashboard bar and reopens as it was', () => {
+  describe('the Inbox collapses to a narrow strip where the column was and reopens as it was', () => {
     const collapse = () => screen.getByRole('button', { name: 'Collapse the Inbox' });
     const chip = () => screen.queryByRole('button', { name: /^Inbox/ });
     const bar = () => screen.getByRole('navigation', { name: 'Dashboards' });
@@ -619,12 +609,19 @@ describe('Triage', () => {
       expect(chip()).toBeNull();
     });
 
-    it('puts the chip at the left of the bar, before the dashboards', async () => {
+    it('puts the chip in a narrow strip at the left, where the column was, ahead of the dashboard’s Panels', async () => {
       const user = userEvent.setup();
       await onAResearchDashboard();
+      const main = document.querySelector('main') as HTMLElement;
       await user.click(collapse());
 
-      expect(chip()!.nextElementSibling).toBe(bar());
+      // The strip is the first thing in the row, in the column's own place.
+      const strip = chip()!.parentElement as HTMLElement;
+      expect(main.firstElementChild).toBe(strip);
+      expect(strip.className).toContain('w-10');
+      // Capture keeps its place above it, as a square button.
+      expect(within(strip).getByRole('button', { name: 'Capture' })).toBeVisible();
+      expect(strip.nextElementSibling).not.toBeNull();
     });
 
     it('reopens at the width the column was dragged to', async () => {

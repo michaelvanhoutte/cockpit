@@ -281,16 +281,16 @@ test.describe('Triage', () => {
       await page.keyboard.press('Enter');
 
       await expect(itemRow(page, thought).getByText(since(), { exact: true })).toBeVisible();
-      await expect(itemRow(page, thought).getByText('Due in 3d', { exact: true })).toBeVisible();
+      await expect(itemRow(page, thought).getByText('In 3 days', { exact: true })).toBeVisible();
 
       await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Wait again…' }), isMobile);
       await press(page.getByRole('button', { name: '14 days' }), isMobile);
 
-      await expect(itemRow(page, thought).getByText(dueOn(14), { exact: true })).toBeVisible();
+      await expect(itemRow(page, thought).getByTitle(dueOn(14))).toBeVisible();
       await expect(itemRow(page, thought).getByText(since(), { exact: true })).toBeVisible();
-      await expect(itemRow(page, thought).getByText('Due in 3d', { exact: true })).toHaveCount(0);
+      await expect(itemRow(page, thought).getByText('In 3 days', { exact: true })).toHaveCount(0);
     });
   });
 });
@@ -354,12 +354,12 @@ test.describe('Triage', () => {
       const thought = uniqueTitle('Reply from Patricia about the lease');
       await openFirstWorkspace(page, isMobile);
       const [itemId] = await giveToTheInbox(page, [thought]);
-      // Counted on the browser's own calendar, the one the row's Due in 7d is read on.
+      // Counted on the browser's own calendar, the one the row's In 7 days is read on.
       const timeZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
       await arrange(page, 'wait_for_reply', { itemId, days: 7, timeZone });
       try {
         await page.reload();
-        await expect(itemRow(page, thought).getByText('Due in 7d', { exact: true })).toBeVisible();
+        await expect(itemRow(page, thought).getByText('In 7 days', { exact: true })).toBeVisible();
         await press(page.getByRole('button', { name: 'Profile' }), isMobile);
         await press(page.getByRole('menuitem', { name: 'Settings…', exact: true }), isMobile);
         await press(page.getByRole('button', { name: 'Follow-ups', exact: true }), isMobile);
@@ -377,7 +377,7 @@ test.describe('Triage', () => {
         await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
 
         await expect(itemRow(page, thought).getByText(/^Waiting since/)).toHaveCount(0);
-        await expect(itemRow(page, thought).getByText('Due in 2d', { exact: true })).toBeVisible();
+        await expect(itemRow(page, thought).getByText('In 2 days', { exact: true })).toBeVisible();
       } finally {
         // The account is shared by every walk in the run: put it back on 1.
         await arrange(page, 'set_reply_days', { workspaceId: ACCOUNT_WIDE, days: 1 }).catch(() => {});
@@ -408,7 +408,7 @@ test.describe('Triage', () => {
       await expect(inbox(page).getByRole('button', { name: 'File all' })).toHaveCount(1);
 
       // Short enough that the three rows no longer fit, and the one after Other can scroll that heading to the top.
-      await page.setViewportSize({ width: page.viewportSize()!.width, height: 160 });
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: isMobile ? 160 : 230 });
       const seen = await other.evaluate(async (heading) => {
         const group = [...document.querySelectorAll('h4')].find((h) => h.querySelector('[title="Select this group"]'))!;
         let scroller: Element | null = heading.parentElement;

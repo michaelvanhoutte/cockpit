@@ -13,7 +13,9 @@ import { survivingWorkspace } from '../landing';
 import { useTabDrag } from '../tabDrag';
 import { useUndo } from '../undo';
 import { DeleteQuestion } from './DeleteQuestion';
-import { RowMenu, SurfaceMenu, opensOnPress, type MenuEntry } from './Menu';
+import { Caret, SurfaceMenu, opensOnPress, type MenuEntry } from './Menu';
+import { NewDashboardQuestion } from './AddDashboard';
+import { NewWorkspaceQuestion } from './AddWorkspace';
 import { RowForm } from './RowForm';
 
 /**
@@ -41,15 +43,9 @@ import { RowForm } from './RowForm';
  * undo bar.
  */
 export function WorkspaceTabs({
-  /** The `+` at the end of the strip, which makes a workspace rather than changing one. */
-  children,
-  /** The colour of the band the strip sits in, which the tab you are on is filled with. */
-  bar,
   /** The tab you are on, brought into view by the shell that knows when to. */
   bringIntoView,
 }: {
-  children: React.ReactNode;
-  bar: string;
   bringIntoView: (tab: HTMLAnchorElement) => void;
 }) {
   const { data } = useWorkspaces();
@@ -81,6 +77,8 @@ export function WorkspaceTabs({
   } | null>(null);
   /** The workspace whose delete is waiting to be confirmed. */
   const [deleting, setDeleting] = useState<string | null>(null);
+  /** Which window a menu's *New Workspace…* or *Add Dashboard…* has open. */
+  const [making, setMaking] = useState<'workspace' | 'dashboard' | null>(null);
   /**
    * The tab the form or the question was opened from, so the focus can go back
    * to it. A ref rather than state: nothing on screen depends on it, and it is
@@ -191,10 +189,8 @@ export function WorkspaceTabs({
   const beingDeleted = workspaces.find((w) => w.id === deleting);
   const beingEdited = workspaces.find((w) => w.id === editing?.id);
   /**
-   * The workspace you are in, whose own actions the header's visible "…"
-   * offers - the same entries the tab's own menu offers, since a right-click
-   * said nothing was there ("Give the open workspace and dashboard their own
-   * "…", and split the header's menu into settings and you", issue 567).
+   * The workspace you are in, which *Add Dashboard…* is offered on and makes
+   * its Dashboard in.
    */
   const openWorkspace = workspaces.find((w) => w.id === params.workspaceId);
 
@@ -304,21 +300,35 @@ export function WorkspaceTabs({
     }
   };
 
-  /** What can be done to this workspace. */
+  /** The window a menu entry asked for, opened from the tab it was chosen on. */
+  const startMaking = (what: 'workspace' | 'dashboard', openedFrom: HTMLElement | null) => {
+    askedFrom.current = openedFrom;
+    setMaking(what);
+  };
+
+  /**
+   * What can be done to this workspace, indented under its name in the menu,
+   * and what can be done beyond it: a new Workspace, below the one divider.
+   * *Add Dashboard…* is the open Workspace's, since the Dashboard it makes is
+   * shown at once and belongs to the Workspace you are looking at.
+   */
   const entriesFor = (ws: Workspace): MenuEntry[] => [
     // One entry for changing a workspace rather than a Rename beside it: the
     // form is what renames, and two ways to reach the same box is one more
     // thing to choose between.
-    { label: 'Edit…', onSelect: (from) => startEditing(ws, from) },
-    // A group of its own: it switches a tab of the workspace, and is no edit to it.
+    { label: 'Edit…', indented: true, onSelect: (from) => startEditing(ws, from) },
+    { label: 'Delete', indented: true, destructive: true, onSelect: (from) => startDeleting(ws, from) },
+    // It switches a tab of the workspace, and is no edit to it.
     {
       label: allItemsTabOn(ws.id) ? 'Hide All items tab' : 'Show All items tab',
-      separatorBefore: true,
+      indented: true,
       keepsFocus: true,
       onSelect: () => switchAllItemsTab(ws.id, !allItemsTabOn(ws.id)),
     },
-    // Apart from the way in, since it is the one that cannot be put back.
-    { label: 'Delete', destructive: true, separatorBefore: true, onSelect: (from) => startDeleting(ws, from) },
+    ...(ws.id === params.workspaceId
+      ? [{ label: 'Add Dashboard…', indented: true, onSelect: (from: HTMLElement | null) => startMaking('dashboard', from) }]
+      : []),
+    { label: 'New Workspace…', separatorBefore: true, onSelect: (from) => startMaking('workspace', from) },
   ];
 
   return (
@@ -330,7 +340,7 @@ export function WorkspaceTabs({
           single long tab name could no longer be scrolled wholly into view
           ("Give the open workspace and dashboard their own "…", and split
           the header's menu into settings and you", issue 567). */}
-      <div className="flex min-w-0 flex-1 items-end gap-1">
+      <div className="flex min-w-0 flex-initial items-end gap-1">
         {/* Scrolls within itself rather than widening the page: with enough
             workspaces a plain row pushed a 480px screen to 571px and took the
             whole page sideways with it. The scrollbar is hidden, the way a tab
@@ -343,12 +353,12 @@ export function WorkspaceTabs({
         <nav
           ref={drag.strip}
           aria-label="Workspaces"
-          className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex min-w-0 flex-initial items-end gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {shown.map((ws) => {
             const here = ws.id === params.workspaceId;
             return (
-              <SurfaceMenu key={ws.id} label={`Actions for ${ws.name}`} entries={entriesFor(ws)}>
+              <SurfaceMenu key={ws.id} label={`Actions for ${ws.name}`} heading={ws.name} entries={entriesFor(ws)}>
                 <Link
                   ref={here ? bringIntoView : undefined}
                   to="/w/$workspaceId"
@@ -358,60 +368,19 @@ export function WorkspaceTabs({
                   className={`${stripTabClass(here)} px-3${
                     drag.inTheAir === ws.id ? ' opacity-60' : ''
                   }`}
-                  style={
-                    {
-                      // The band's own colour rather than the workspace's stored
-                      // one, so the tab you are on and the strip it runs into are
-                      // the same fill even when the stored copy is from an older
-                      // palette (`paint`, pages/Layout.tsx).
-                      ...(here ? { backgroundColor: bar } : undefined),
-                      // Lifted towards white before it is drawn on the chrome
-                      // (`chrome.ts`), which is where the reason is.
-                      '--tab-mark': litForChrome(ws.color),
-                    } as React.CSSProperties
-                  }
+                  // Lifted towards white before it is drawn on the chrome
+                  // (`chrome.ts`), which is where the reason is.
+                  style={{ '--tab-mark': litForChrome(ws.color) } as React.CSSProperties}
                 >
-                  <span
-                    className="mr-1.5 inline-block size-2 rounded-full align-middle bg-[var(--tab-mark)]"
-                    // Only the one you are in glows. It is the cheapest way to
-                    // say *this* workspace with a mark this small, and a bar of
-                    // glowing dots would say nothing at all.
-                    style={here ? { boxShadow: `0 0 8px ${ws.color}` } : undefined}
-                  />
+                  <span className="mr-1.5 inline-block size-2 rounded-full align-middle bg-[var(--tab-mark)]" />
                   {ws.name}
+                  {/* The one you are in opens its menu on a press; the caret says so. */}
+                  {here && <Caret />}
                 </Link>
               </SurfaceMenu>
             );
           })}
-          {children}
         </nav>
-
-        {/* The open workspace's own actions, at the right of this row rather
-            than inside the strip above: the strip scrolls within itself,
-            which would carry a fixed button off screen along with the tabs.
-            The same entries the tab's own menu offers, from the same list,
-            then the account's - which no tab's menu carries.
-
-            **Gone below `sm`, the same width the wordmark already gives way
-            at.** A touchscreen already has this menu a press away with no
-            button at all - pressing the tab you are already on opens it,
-            "the only way in that needs no gesture at all" (`Menu.tsx`,
-            `SurfaceMenu`) - so the width this costs is spent only where a
-            pointer has no such press to reach for. A 480px strip crowded with
-            enough workspaces had no room left for it once this joined the
-            header's own split: the current tab could no longer be scrolled
-            wholly into view (found in review, `workspace-management.test.ts`,
-            "the tab strip stays inside the screen however many workspaces
-            there are"). */}
-        {openWorkspace && (
-          <div className="hidden shrink-0 sm:block">
-            <RowMenu
-              label={`Actions for ${openWorkspace.name}`}
-              entries={entriesFor(openWorkspace)}
-              onChrome
-            />
-          </div>
-        )}
       </div>
 
       {/* Read from the list, so a form left open on a workspace deleted in
@@ -461,6 +430,21 @@ export function WorkspaceTabs({
         />
       )}
 
+      <NewWorkspaceQuestion
+        openWorkspaceId={params.workspaceId ?? null}
+        open={making === 'workspace'}
+        onClose={() => setMaking(null)}
+        returnFocusTo={askedFrom.current}
+      />
+      {openWorkspace && (
+        <NewDashboardQuestion
+          workspaceId={openWorkspace.id}
+          open={making === 'dashboard'}
+          onClose={() => setMaking(null)}
+          returnFocusTo={askedFrom.current}
+        />
+      )}
+
       {beingDeleted && (
         <DeleteQuestion
           open
@@ -482,28 +466,17 @@ export function WorkspaceTabs({
 }
 
 /**
- * The look every tab in the strip wears - the workspaces, and Capture ahead of
- * them - said once because two tabs side by side in one strip cannot each carry
- * their own copy of what "the one you are on" looks like.
- *
- * The band's tabs below wear the same shape the other way up (`components/
- * DashboardBar.tsx`, `tabClass`), and the reasoning for it is there: rounded at
- * the top only so the tab and the surface it is filled with are one, the tint
- * along the top edge because a joined tab does not by itself read as selected,
- * and an inset shadow rather than a border so becoming current does not change
- * the tab's height. What differs here is the ink - the strip is filled with the
- * near-black bar, so a selected tab takes the chrome's light ink where the
- * band's takes the app's dark one - and that the fill comes from the shell
- * inline, since it is the band's colour rather than the tab's own.
+ * The look every pill in the strip wears - the workspaces, and Capture ahead of
+ * them outside a workspace - said once because two in one strip cannot each
+ * carry their own copy of what "the one you are on" looks like: the one you are
+ * on is a pill filled with the accent's tint, the rest are plain text.
  *
  * Horizontal padding is the caller's, and the only thing that differs between
  * the two: Capture is set a little wider than a workspace.
  */
 export function stripTabClass(here: boolean): string {
-  return `shrink-0 whitespace-nowrap rounded-t-lg pt-1.5 pb-2 text-sm ${
-    here
-      ? 'font-medium text-chrome-ink shadow-tab-mark'
-      : 'text-chrome-ink-soft hover:bg-white/8 hover:text-chrome-ink'
+  return `shrink-0 whitespace-nowrap rounded-full mb-2 py-1 text-sm ${
+    here ? 'font-medium text-accent-deep bg-accent-tint' : 'text-ink-soft hover:bg-shade/5 hover:text-ink'
   }`;
 }
 

@@ -97,6 +97,17 @@ const TAP_MS = 400;
 const TAP_SLOP = 10;
 
 /**
+ * What a header control wears so it shows only while the pointer is on the
+ * Panel, a control in the header has the focus or the header's menu is open,
+ * and always where there is no pointer to rest (a phone, a tablet). Hidden
+ * controls stay in the tab order, and focusing one shows them all.
+ */
+const SHOWN_UNDER_THE_POINTER =
+  'pointer-fine:opacity-0 pointer-fine:transition-opacity pointer-fine:group-hover/panel:opacity-100 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-data-[state=open]:opacity-100';
+/** The header's own fill under a control, so one that shows over the end of the name hides it rather than printing through. */
+const OVER_THE_TITLE = 'pointer-fine:bg-inherit';
+
+/**
  * Whether the event is on one of the header's own controls, or did not land in
  * the header at all: a menu entry is drawn in a portal, but a React event
  * bubbles through the component tree to here.
@@ -346,11 +357,10 @@ export function PanelCard({
       // panel is an item, and that is the list's own target, further in.
       data-panel-cell={panel.id}
       // The border in the Panel's colour, solid and a little heavier than the
-      // dotted hairline it replaces, so it reads at a glance down a list.
+      // hairline, so it reads at a glance down a list.
       style={colour ? { borderColor: swatchInk(colour), borderStyle: 'solid', borderWidth: 2 } : undefined}
-      // No fill and no edge of its own: the panel is the sheet, and only the
-      // list inside it goes down into it ("Cockpit Shell Explorations",
-      // artboard 2c).
+      // A card: the card colour with a light edge, on the page's lighter
+      // ground, with its rows drawn straight on it.
       //
       // Lifted, and saying so: the panel in the air is drawn back and outlined
       // in its slot while the board moves it about. Without it the gesture had
@@ -362,8 +372,8 @@ export function PanelCard({
       // old height regardless - nothing to shrink into, and nothing to scroll
       // ("A Panel doesn't shrink or scroll to fit a shorter dashboard row",
       // issue 432).
-      className={`flex min-h-0 min-w-0 flex-col border border-dotted border-shade/15 ${
-        lifted ? 'rounded-lg opacity-40 outline-2 outline-dashed outline-accent' : 'rounded-sm'
+      className={`group/panel flex min-h-0 min-w-0 flex-col rounded-xl border border-shade/10 bg-card ${
+        lifted ? 'opacity-40 outline-2 outline-dashed outline-accent' : ''
       }`}
     >
       {/* `@container` so the header can be drawn to the panel's own width
@@ -574,7 +584,7 @@ export function PanelCard({
             // browser does not zoom on it and wait to see whether one is coming;
             // a finger still scrolls the page and still rests to open the menu.
             // `select-none` there too, since a double-tap on a title selects it.
-            className={`group relative flex items-center gap-2 px-4 pt-3 pb-2 @max-[200px]:px-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+            className={`group relative flex items-center gap-2 rounded-t-xl bg-card px-4 pt-3 pb-2 @max-[200px]:px-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
               !onPickUp ? '' : 'cursor-grab active:cursor-grabbing'
             } ${onTap ? 'touch-manipulation select-none' : ''}`}
           >
@@ -589,14 +599,15 @@ export function PanelCard({
                         : addHere
                           ? 'pr-[172px] @max-[200px]:pr-11'
                           : 'pr-[140px] @max-[200px]:pr-11' : addHere ? 'pr-20 @max-[200px]:pr-11' : open ? 'pr-28' : 'pr-11'
-                  }`}
+                  } pointer-fine:pr-0!`}
                 >
-                  {/* The same heading the Inbox's carries in the band above it
-                    (components/InboxPanel.tsx): small, uppercase and in the accent,
-                    because a header on the sheet has no fill or rule to say it is a
-                    header and the letterform has to do it alone. */}
+                  {/* The same heading the Inbox's carries above it
+                    (components/InboxPanel.tsx): in the ordinary case and the
+                    strongest ink. Under a pointer the controls hide, so the name
+                    has the whole header (the reserve on the box around it); they
+                    show over its end while the pointer is on the Panel. */}
                   <h3
-                    className="min-w-0 truncate text-xs font-semibold uppercase tracking-[0.11em] text-accent-deep"
+                    className="min-w-0 truncate text-[15px] font-semibold text-ink-strong"
                     style={colour ? { color: swatchInk(colour) } : undefined}
                   >
                     {panel.name}
@@ -703,7 +714,7 @@ export function PanelCard({
                     this, so the button never sits over truncatable text. */}
                 <SurfaceMenuButton
                   label={`Actions for ${panel.name}`}
-                  className="absolute top-1/2 right-2 -translate-y-1/2"
+                  className={`absolute top-1/2 right-2 -translate-y-1/2 ${SHOWN_UNDER_THE_POINTER} ${OVER_THE_TITLE}`}
                 />
                 {/* The category headings, a switch beside the list/board control and
                     pressed while they show (issue 2017). Greyed under Manual, which
@@ -724,12 +735,12 @@ export function PanelCard({
                       if (needsASort !== null) say(needsASort);
                       else onCategories(!categoriesOn);
                     }}
-                    className={`absolute top-1/2 ${addHere ? 'right-[168px]' : 'right-[132px]'} -translate-y-1/2 rounded-md border border-shade/25 px-1.5 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent @max-[200px]:hidden ${
+                    className={`absolute top-1/2 ${addHere ? 'right-[168px]' : 'right-[132px]'} -translate-y-1/2 rounded-md border border-shade/25 px-1.5 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent @max-[200px]:hidden ${SHOWN_UNDER_THE_POINTER} ${
                       needsASort !== null
-                        ? 'cursor-not-allowed text-ink-faint opacity-50'
+                        ? `cursor-not-allowed text-ink-faint opacity-50 ${OVER_THE_TITLE}`
                         : categoriesOn
                           ? 'bg-accent text-on-accent'
-                          : 'text-ink-soft hover:bg-row-hover'
+                          : `text-ink-soft hover:bg-row-hover ${OVER_THE_TITLE}`
                     }`}
                   >
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -746,7 +757,7 @@ export function PanelCard({
                   <div
                     role="group"
                     aria-label="View"
-                    className={`absolute top-1/2 ${addHere ? 'right-20' : 'right-11'} flex -translate-y-1/2 overflow-hidden rounded-md border border-shade/25 @max-[200px]:hidden`}
+                    className={`absolute top-1/2 ${addHere ? 'right-20' : 'right-11'} flex -translate-y-1/2 overflow-hidden rounded-md border border-shade/25 @max-[200px]:hidden ${SHOWN_UNDER_THE_POINTER} ${OVER_THE_TITLE}`}
                   >
                     {VIEWS.map((view) => (
                       <button
@@ -806,7 +817,7 @@ export function PanelCard({
                       event.stopPropagation();
                       window.dispatchEvent(new CustomEvent(FIT_BOARD_IN_PANEL, { detail: panel.id }));
                     }}
-                    className={menuButtonClassName(false, 'absolute top-1/2 right-[108px] -translate-y-1/2 @max-[200px]:hidden')}
+                    className={menuButtonClassName(`absolute top-1/2 right-[108px] -translate-y-1/2 @max-[200px]:hidden ${SHOWN_UNDER_THE_POINTER} ${OVER_THE_TITLE}`)}
                   >
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                       <path d="M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5" />
@@ -824,7 +835,7 @@ export function PanelCard({
                       event.stopPropagation();
                       open();
                     }}
-                    className="absolute top-1/2 right-11 -translate-y-1/2 rounded-md bg-accent px-3 py-1 text-xs font-semibold text-on-accent hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    className={`absolute top-1/2 right-11 -translate-y-1/2 rounded-md bg-accent px-3 py-1 text-xs font-semibold text-on-accent hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${SHOWN_UNDER_THE_POINTER}`}
                   >
                     Open
                   </button>
@@ -840,7 +851,7 @@ export function PanelCard({
                       event.stopPropagation();
                       addHere();
                     }}
-                    className={menuButtonClassName(false, 'absolute top-1/2 right-11 -translate-y-1/2 text-lg leading-none @max-[200px]:hidden')}
+                    className={menuButtonClassName(`absolute top-1/2 right-11 -translate-y-1/2 text-lg leading-none @max-[200px]:hidden ${SHOWN_UNDER_THE_POINTER} ${OVER_THE_TITLE}`)}
                   >
                     <span aria-hidden="true">+</span>
                   </button>
@@ -866,8 +877,9 @@ export function PanelCard({
           scroll position and the pages of rows loaded. */}
       <div
         style={collapsed ? { display: 'none' } : undefined}
+        data-panel-body=""
         data-drag-scroll={holdsRows ? 'panel' : undefined}
-        className={`well m-1 min-h-0 flex-1 ${open ? 'flex flex-col overflow-hidden' : 'overflow-auto'}`}
+        className={`min-h-0 flex-1 rounded-b-xl ${open ? 'flex flex-col overflow-hidden' : 'overflow-auto'}`}
       >
         {open ? (
           // The picture answers no pointer of its own, so a wheel over it scrolls the Dashboard and the gesture that

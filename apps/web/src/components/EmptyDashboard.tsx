@@ -8,7 +8,7 @@ import { ConceptDrawing } from './ConceptDrawing';
  * ("Getting started: a new account's empty Inbox and board say nothing about what to do…", issue 2239). What it asks
  * depends on whether a note already waits in this Workspace's Inbox. A phone has the text and the button only.
  *
- * *+ Add a Panel* presses the Dashboard bar's own *+ Panel*, whose window is the one place a Panel is made (its kind
+ * *+ Add a Panel* presses the Dashboard bar's own *Add Panel*, whose window is the one place a Panel is made (its kind
  * is asked there), rather than a second way to make one. The bar's button is locked while a Dashboard filter is on, so this
  * one is too, saying why as the bar's does.
  */
@@ -17,7 +17,7 @@ export function EmptyDashboard({ workspaceId, filtered = false }: { workspaceId:
   const desk = useRoomForTheInbox();
   const waiting = data ? itemsInTheInbox(data.items, filingsThatFile(data.filings, data.panels), data.children).length > 0 : false;
   const addPanel = () =>
-    (Array.from(document.querySelectorAll('button')).find((button) => button.textContent?.trim() === '+ Panel') as HTMLButtonElement | undefined)?.click();
+    document.querySelector<HTMLButtonElement>('button[data-add-panel]')?.click();
   return (
     <section className="well mx-auto flex max-w-4xl flex-col px-6 py-8 text-center">
       <div className="text-[17px] font-semibold text-ink">{waiting ? 'Make a Panel for your note' : 'This Dashboard has no Panels yet'}</div>

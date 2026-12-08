@@ -505,17 +505,21 @@ export function workspaceTab(page: Page, name: string): Locator {
 }
 
 /**
- * The open workspace's "…" at the right of the header, which holds the
- * workspace's own actions (Edit…, Delete). Not there below
- * `sm`, so a walk that needs it is the pointer's.
+ * The tab of the workspace you are in, which carries a small caret. Pressing
+ * it opens that workspace's menu (Edit…, Delete, Add Dashboard…, New
+ * Workspace…), the way in a finger has as much as a pointer.
  */
-export function workspaceMenuButton(page: Page): Locator {
-  // The row the strip sits in: the page's `header` also holds the dashboard
-  // bar and its panels, whose own buttons answer to the same name.
-  return page
-    .locator('nav[aria-label="Workspaces"]')
-    .locator('..')
-    .getByRole('button', { name: /^Actions for / });
+export function currentWorkspaceTab(page: Page): Locator {
+  return page.locator('nav[aria-label="Workspaces"] a').filter({ has: page.getByTestId('caret') });
+}
+
+/**
+ * Makes a dashboard in the workspace you are in, from *Add Dashboard…* on that
+ * workspace's menu, and waits for its question. The walk about the question
+ * itself asserts its way through it rather than calling this.
+ */
+export async function openAddDashboard(page: Page, isMobile: boolean): Promise<void> {
+  await chooseTabAction(page, currentWorkspaceTab(page), 'Add Dashboard…', isMobile);
 }
 
 export async function workspaceTabs(page: Page): Promise<string[]> {
@@ -691,15 +695,20 @@ export async function openInbox(page: Page, isMobile: boolean): Promise<void> {
   await expect(inbox(page)).toBeVisible();
 }
 
+/** Opens the question that makes a workspace, from *New Workspace…* on the menu of the workspace you are in. */
+export async function openAddWorkspace(page: Page, isMobile: boolean): Promise<void> {
+  await chooseTabAction(page, currentWorkspaceTab(page), 'New Workspace…', isMobile);
+}
+
 /**
- * Makes a workspace from the `+` at the end of the strip, and waits for its
+ * Makes a workspace from the menu of the workspace you are in, and waits for its
  * tab. Arrangement for every walk that needs a workspace of its own; the walk
  * about *making* one asserts its own way through the question rather than
  * calling this, because a helper that both arranges and asserts is a helper
  * that can make its own test vacuous.
  */
 export async function makeWorkspace(page: Page, name: string, isMobile: boolean): Promise<void> {
-  await press(page.getByRole('button', { name: 'Add a workspace' }), isMobile);
+  await openAddWorkspace(page, isMobile);
   await page.getByLabel('Name of the new workspace').fill(name);
   await page.getByLabel('Name of the new workspace').press('Enter');
   await expect(workspaceTab(page, name)).toBeVisible();
@@ -868,13 +877,28 @@ export function captureBox(page: Page): Locator {
 }
 
 /**
- * Opens Capture from the header's tab: a window over the screen at a desk, the
- * page on a phone ("Capture over the screen you are on, and open it with C",
- * issue 536). The walk about `C` itself presses the key rather than calling
- * this.
+ * The control that opens Capture, wherever the screen draws it: the header's
+ * tab outside a workspace, the button above the Inbox at a desk (a square one
+ * when the Inbox is folded), and the first link of the phone's second row.
+ * Never two of them at once.
+ */
+export function captureControl(page: Page): Locator {
+  // By selector rather than role: a window open over the screen takes it out of the accessibility tree.
+  return page
+    .locator('header')
+    .first()
+    .locator('a', { hasText: /^Capture/ })
+    .or(page.locator('[data-band] a', { hasText: /Capture/ }))
+    .or(page.locator('[data-shortcut-tip="capture"]'));
+}
+
+/**
+ * Opens Capture: a window over the screen at a desk, the page on a phone
+ * ("Capture over the screen you are on, and open it with C", issue 536). The
+ * walk about `C` itself presses the key rather than calling this.
  */
 export async function openCapture(page: Page, isMobile: boolean): Promise<void> {
-  await press(page.locator('header').first().getByRole('link', { name: 'Capture' }), isMobile);
+  await press(captureControl(page), isMobile);
   await expect(captureBox(page)).toBeVisible();
 }
 

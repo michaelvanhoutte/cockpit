@@ -399,11 +399,11 @@ describe('Item editing', () => {
     it('shows a due date picked with Tmrw on the row', async () => {
       const user = await show([anItem(BART, 'Reply to Bart')], { form: 'docked', openItem: BART });
       await waitFor(() => expect(titleBox()).toBeVisible());
-      expect(rowOf('Reply to Bart')).not.toHaveTextContent('Due tomorrow');
+      expect(rowOf('Reply to Bart')).not.toHaveTextContent('Tomorrow');
 
       await user.click(screen.getByRole('button', { name: 'Tmrw' }));
 
-      expect(rowOf('Reply to Bart')).toHaveTextContent('Due tomorrow');
+      expect(rowOf('Reply to Bart')).toHaveTextContent('Tomorrow');
     });
 
     it('does not make a second field wait for the first to be answered', async () => {
@@ -511,7 +511,7 @@ describe('Item editing', () => {
       await waitThreeDays(user, 'Reply to Bart');
 
       expect(within(rowOf('Reply to Bart')).getByText(/^Waiting since/)).toBeVisible();
-      expect(within(rowOf('Reply to Bart')).getByText('Due in 3d')).toBeVisible();
+      expect(within(rowOf('Reply to Bart')).getByText('In 3 days')).toBeVisible();
       expect(waiting.map((request) => request.name)).toEqual(['wait_for_reply']);
       expect(waiting[0]?.payload).toMatchObject({ itemId: BART, days: 3 });
     });
@@ -524,7 +524,7 @@ describe('Item editing', () => {
       await settle();
 
       expect(within(rowOf('Reply to Bart')).queryByText(/^Waiting since/)).toBeNull();
-      expect(within(rowOf('Reply to Bart')).queryByText('Due in 3d')).toBeNull();
+      expect(within(rowOf('Reply to Bart')).queryByText('In 3 days')).toBeNull();
       expect(await screen.findByText(/is not waiting for a reply\. Cockpit does not know the time zone/)).toBeVisible();
     });
   });

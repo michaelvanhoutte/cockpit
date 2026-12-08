@@ -34,23 +34,11 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 export function MenuTrigger({
   label,
   className,
-  onChrome = false,
   disabled = false,
   ref,
 }: {
   label: string;
   className?: string;
-  /**
-   * Whether this one sits on the chrome rather than on the sheet. The chrome is
-   * near-black in every theme, so the ink and the accent tint that a menu wears
-   * everywhere else are both invisible on it.
-   *
-   * A flag rather than a class passed in, because the two sets have to replace
-   * each other whole: `text-ink-faint` and `text-chrome-ink-faint` are
-   * utilities of the same specificity, so which one won would be decided by
-   * their order in the generated stylesheet rather than by the call site.
-   */
-  onChrome?: boolean;
   /**
    * Unavailable while a row's menu has to step aside for something else on the
    * row ("Pick a row by ctrl/shift-click instead of aiming for a checkbox, and
@@ -74,7 +62,7 @@ export function MenuTrigger({
       ref={ref}
       aria-label={label}
       {...(disabled ? { 'aria-disabled': true } : {})}
-      className={`${menuButtonClassName(onChrome, className)}${disabled ? ' opacity-40' : ''}`}
+      className={`${menuButtonClassName(className)}${disabled ? ' opacity-40' : ''}`}
     >
       <MenuDots />
     </DropdownMenu.Trigger>
@@ -106,19 +94,11 @@ export function MenuTrigger({
  * matching CSS rule. The four-branch, fully-literal form costs repetition;
  * the alternative costs a highlight nobody sees.
  */
-export function menuButtonClassName(
-  onChrome: boolean,
-  className?: string,
-  ownState: 'self' | 'ancestor' = 'self',
-) {
+export function menuButtonClassName(className?: string, ownState: 'self' | 'ancestor' = 'self') {
   const colors =
     ownState === 'self'
-      ? onChrome
-        ? 'text-chrome-ink-faint hover:bg-white/10 hover:text-chrome-ink focus-visible:outline-chrome-ink-soft data-[state=open]:bg-white/10 data-[state=open]:text-chrome-ink'
-        : 'text-ink-faint hover:bg-accent-tint hover:text-accent-deep focus-visible:outline-accent data-[state=open]:bg-accent-tint data-[state=open]:text-accent-deep'
-      : onChrome
-        ? 'text-chrome-ink-faint hover:bg-white/10 hover:text-chrome-ink focus-visible:outline-chrome-ink-soft group-data-[state=open]:bg-white/10 group-data-[state=open]:text-chrome-ink'
-        : 'text-ink-faint hover:bg-accent-tint hover:text-accent-deep focus-visible:outline-accent group-data-[state=open]:bg-accent-tint group-data-[state=open]:text-accent-deep';
+      ? 'text-ink-faint hover:bg-accent-tint hover:text-accent-deep focus-visible:outline-accent data-[state=open]:bg-accent-tint data-[state=open]:text-accent-deep'
+      : 'text-ink-faint hover:bg-accent-tint hover:text-accent-deep focus-visible:outline-accent group-data-[state=open]:bg-accent-tint group-data-[state=open]:text-accent-deep';
   // 36px, comfortably past the 24px minimum target size and reachable with a
   // thumb, in a bar whose other controls are smaller than that: the control
   // is what has to be hittable, not the text beside it.
@@ -150,15 +130,7 @@ function MenuDots() {
  * this only has to make the same event the header's other ways in already
  * make.
  */
-export function SurfaceMenuButton({
-  label,
-  onChrome = false,
-  className,
-}: {
-  label: string;
-  onChrome?: boolean;
-  className?: string;
-}) {
+export function SurfaceMenuButton({ label, className }: { label: string; className?: string }) {
   return (
     <button
       type="button"
@@ -181,7 +153,7 @@ export function SurfaceMenuButton({
         event.stopPropagation();
         opensCentredOn(event.currentTarget);
       }}
-      className={menuButtonClassName(onChrome, className, 'ancestor')}
+      className={menuButtonClassName(className, 'ancestor')}
     >
       <MenuDots />
     </button>
@@ -328,6 +300,12 @@ export interface MenuEntry {
    */
   separatorBefore?: boolean | undefined;
   /**
+   * That the entry acts on what the menu's heading names, so it is drawn
+   * indented under it. Left off an entry that acts on something wider (a new
+   * Workspace, from the menu of one), which sits below the divider instead.
+   */
+  indented?: boolean | undefined;
+  /**
    * That the entry is a setting which is on or off, drawn as a checkbox entry
    * with a tick at its far end when on. Absent on an entry that is an action.
    * Drawn by `SurfaceMenu` alone, the one menu that offers a setting so far.
@@ -352,33 +330,19 @@ function Tick({ on }: { on: boolean }) {
  * differs, how a row offers it does not. A workspace, a dashboard and a panel
  * open a `SurfaceMenu` on the tab or header itself, a workspace and a
  * dashboard because they are tabs rather than rows and a panel because its
- * header is the trigger already, under the pointer. **The open one also gets
- * this component** - a visible "…" elsewhere, fed the same entries
- * (`WorkspaceTabs.tsx`, `DashboardBar.tsx`), since a menu reachable only by
- * gesture was invisible until found ("Give the open workspace and dashboard
- * their own "…", and split the header's menu into settings and you", issue
- * 567).
+ * header is the trigger already, under the pointer.
  *
  * The entries are named for the action alone - "Rename", "Delete" - because the
  * control that opened them is named for the row, so a reader who cannot see the
  * screen has already been told which one this is.
  */
-export function RowMenu({
-  label,
-  entries,
-  onChrome = false,
-}: {
-  label: string;
-  entries: MenuEntry[];
-  /** Whether this one sits on the chrome rather than on the sheet - see `MenuTrigger`. */
-  onChrome?: boolean;
-}) {
+export function RowMenu({ label, entries }: { label: string; entries: MenuEntry[] }) {
   const chose = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
 
   return (
     <DropdownMenu.Root>
-      <MenuTrigger label={label} onChrome={onChrome} ref={trigger} />
+      <MenuTrigger label={label} ref={trigger} />
       <MenuContent
         onCloseAutoFocus={(event) => {
           // Choosing an entry usually opens something that takes the focus
@@ -489,12 +453,15 @@ export function RowMenu({
  */
 export function SurfaceMenu({
   label,
+  heading,
   entries,
   children,
   disabled = false,
 }: {
   /** What the menu is called to somebody who cannot see the tab or panel it belongs to. */
   label: string;
+  /** What the entries marked `indented` act on, said in a small heading above them: the Workspace's or Dashboard's name. */
+  heading?: string;
   entries: MenuEntry[];
   /** The tab or the panel itself, which is the trigger. */
   children: React.ReactNode;
@@ -525,6 +492,11 @@ export function SurfaceMenu({
           event.preventDefault();
         }}
       >
+        {heading && (
+          <ContextMenu.Label className="px-2 pt-1.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.11em] text-ink-faint">
+            {heading}
+          </ContextMenu.Label>
+        )}
         {entries.map((entry, at) => (
           <Fragment key={entry.label}>
             {entry.separatorBefore && at > 0 && (
@@ -535,7 +507,7 @@ export function SurfaceMenu({
               // hears whether it is on before choosing it.
               <ContextMenu.CheckboxItem
                 checked={entry.checked}
-                className={menuItemSplitClass}
+                className={`${menuItemSplitClass}${entry.indented ? ' pl-5!' : ''}`}
                 onSelect={() => {
                   chose.current = !entry.keepsFocus;
                   entry.onSelect(tab.current);
@@ -549,13 +521,13 @@ export function SurfaceMenu({
                 {...(entry.unavailable
                   ? { 'aria-disabled': true, 'aria-label': `${entry.label}: ${entry.unavailable}` }
                   : {})}
-                className={
+                className={`${
                   entry.unavailable
                     ? unavailableItemClass
                     : entry.destructive
                       ? destructiveItemClass
                       : menuItemClass
-                }
+                }${entry.indented ? ' pl-5!' : ''}`}
                 onSelect={(event) => {
                   if (entry.unavailable) {
                     event.preventDefault();
@@ -573,6 +545,17 @@ export function SurfaceMenu({
         ))}
       </ContextMenuContent>
     </ContextMenu.Root>
+  );
+}
+
+/** The small ▾ a tab wears while a press on it opens its menu. */
+export function Caret() {
+  return (
+    <span data-testid="caret" className="ml-1 inline-flex align-middle">
+      <svg aria-hidden="true" viewBox="0 0 10 10" className="size-2.5 opacity-60">
+        <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+    </span>
   );
 }
 

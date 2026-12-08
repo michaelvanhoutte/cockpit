@@ -434,11 +434,6 @@ describe('Onboarding', () => {
       held.filings = filings;
       await queries.invalidateQueries();
     });
-  const capturePressed = () => {
-    const pressed = vi.fn();
-    window.addEventListener('keydown', pressed);
-    return { pressed, stop: () => window.removeEventListener('keydown', pressed) };
-  };
 
   beforeEach(() => {
     forgetHintsSettledInThisTab();
@@ -461,25 +456,14 @@ describe('Onboarding', () => {
   });
 
   describe('an empty Inbox explains itself every time it is empty, and offers capturing and connecting', () => {
-    it('says what lands here and offers both ways to fill it, to a new account', async () => {
+    it('says what lands here and offers to connect, with no Capture button of its own, to a new account', async () => {
       await showWorkspace([]);
 
       expect(screen.getByText('Everything that needs you lands here')).toBeVisible();
       expect(screen.getByText('Mail, chats and notes, in one list. Cockpit reads each one and suggests where it goes.')).toBeVisible();
-      expect(screen.getByRole('button', { name: /Capture a note/ })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Connect mail or Teams' })).toBeVisible();
-    });
-
-    it('presses C for Capture, which the shell answers by opening it', async () => {
-      const user = userEvent.setup();
-      const { pressed, stop } = capturePressed();
-      await showWorkspace([]);
-
-      await user.click(screen.getByRole('button', { name: /Capture a note/ }));
-
-      expect(pressed).toHaveBeenCalledTimes(1);
-      expect(pressed.mock.calls[0]![0]).toMatchObject({ key: 'c' });
-      stop();
+      // Capture is the button above the Inbox, in the page's own column (pages/Layout.test.tsx).
+      expect(screen.queryByRole('button', { name: /Capture/ })).toBeNull();
     });
 
     it('opens Settings, and the explanation is still there once Settings is closed without connecting', async () => {
@@ -496,7 +480,7 @@ describe('Onboarding', () => {
       held.userId = 'user-guest';
       await showWorkspace([]);
 
-      expect(await screen.findByRole('button', { name: /Capture a note/ })).toBeVisible();
+      expect(await screen.findByText('Everything that needs you lands here')).toBeVisible();
       expect(screen.queryByRole('button', { name: /Connect mail or Teams/ })).toBeNull();
     });
 
@@ -508,7 +492,7 @@ describe('Onboarding', () => {
       held.hasConnection = hasConnection;
       await showWorkspace([]);
 
-      expect(await screen.findByRole('button', { name: /Capture a note/ })).toBeVisible();
+      expect(await screen.findByText('Everything that needs you lands here')).toBeVisible();
       expect(screen.queryByRole('button', { name: /Connect mail or Teams/ })).toBeNull();
     });
 
@@ -551,22 +535,22 @@ describe('Onboarding', () => {
       return showWorkspace([], [filedOnHome(note)]);
     };
 
-    it('says Filed, with Capture another, when nothing has been settled and the Inbox is empty after a filing', async () => {
+    it('says Filed when nothing has been settled and the Inbox is empty after a filing', async () => {
       await filedAndEmpty();
 
       expect(screen.getByText('Filed')).toBeVisible();
       expect(screen.getByText(FILED)).toBeVisible();
-      expect(screen.getByRole('button', { name: /Capture another/ })).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Capture/ })).toBeNull();
       expect(screen.getByRole('button', { name: 'Connect mail or Teams' })).toBeVisible();
       expect(settles()).toEqual([]);
     });
 
-    it('offers Capture another and no connect link under Filed where the Workspace has a connection', async () => {
+    it('offers no connect link under Filed where the Workspace has a connection', async () => {
       held.hasConnection = true;
       await filedAndEmpty();
 
       expect(screen.getByText('Filed')).toBeVisible();
-      expect(screen.getByRole('button', { name: /Capture another/ })).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Capture/ })).toBeNull();
       expect(screen.queryByRole('button', { name: /Connect mail or Teams/ })).toBeNull();
     });
 

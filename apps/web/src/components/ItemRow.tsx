@@ -54,7 +54,7 @@ import { claudeEntriesFor, endCommand, reopenCommand, whatWasEnded } from '../cl
 import { NeedsYouChip } from './NeedsYouChip';
 import { WaitingPill } from './WaitingPill';
 import { isCutOff } from '../cutOff';
-import { DEADLINE_PILLS, deadlineOf, dueDateLabel } from '../dueDate';
+import { DUE_WORD_INKS, dueDateLabel, dueWordOf } from '../dueDate';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
 import { dragEnded, inTheOrderDrawn, liftItem, useCarriedIds } from '../itemInTheAir';
 import { pickedNow } from '../selection';
@@ -66,9 +66,8 @@ import { conversationLine, conversationOpensAt, conversationSourceName, latestTe
 import { howFarItHasGone, whatTheSwipeIsPromising, whatTheSwipeMeant } from '../swipe';
 import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useUndo } from '../undo';
-import { waitedSince } from '../waited';
 import { selectionBeingExtended } from '../inboxKeys';
-import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
+import { PRIORITY_FLAG_INKS, PRIORITY_LABELS } from '../priority';
 import { swatchInk, swatchLabel } from '../panelColour';
 import type { Swatch } from '@cockpit/shared/board';
 import { ColourDot, ColourSwatches } from './ItemColour';
@@ -110,17 +109,10 @@ const NO_ENDINGS: { choices: readonly StageGroup[]; named: string | null } = { c
  * choice of it.
  */
 const PRIORITY_MARKS: Record<Priority, { label: string; className: string }> = {
-  low: { label: `${PRIORITY_LABELS.low} priority`, className: PRIORITY_FLAG_COLOURS.low },
-  normal: { label: `${PRIORITY_LABELS.normal} priority`, className: PRIORITY_FLAG_COLOURS.normal },
-  high: { label: `${PRIORITY_LABELS.high} priority`, className: PRIORITY_FLAG_COLOURS.high },
+  low: { label: `${PRIORITY_LABELS.low} priority`, className: PRIORITY_FLAG_INKS.low },
+  normal: { label: `${PRIORITY_LABELS.normal} priority`, className: PRIORITY_FLAG_INKS.normal },
+  high: { label: `${PRIORITY_LABELS.high} priority`, className: PRIORITY_FLAG_INKS.high },
 };
-
-/**
- * No other Panel or Filter to name - the common case, so a row with nothing
- * to say allocates nothing for it rather than a fresh empty array every
- * render.
- */
-const EMPTY_ALSO_IN: readonly string[] = [];
 
 export function ItemRow({
   item,
@@ -150,7 +142,6 @@ export function ItemRow({
   duplicateOf,
   onSettleNotADuplicate,
   selecting,
-  alsoIn = EMPTY_ALSO_IN,
   openRun,
   onSendToClaude,
   recurring,
@@ -173,7 +164,7 @@ export function ItemRow({
    * The stages its Status offers, from the Panels it is filed on wherever the
    * row is drawn, and the name of the stage it is at ("Board view: an Item's
    * step in a process can't be recorded", issue 1895). Resolved by the list,
-   * as `alsoIn` is.
+   * as `openRun` is.
    */
   stages?: { choices: readonly StageGroup[]; named: string | null } | undefined;
   /**
@@ -346,17 +337,6 @@ export function ItemRow({
     onEndSelection: () => void;
   } | undefined;
   /**
-   * Every other live Panel or Filter this Item shows on, named - "also in
-   * Today, Q3 goals" ("Say which other panels an item is also in, after its
-   * title", issue 466). Empty in the Inbox, where an Item is on no Panel and
-   * matches no Filter, and on a row that shows nowhere else.
-   *
-   * Resolved by the list rather than by the row itself, the same reason
-   * `routingProposal` above is: naming every other Panel needs the whole
-   * snapshot the row is not given wholesale.
-   */
-  alsoIn?: readonly string[];
-  /**
    * This Item's open run wherever it is drawn, the Inbox's included: an Item
    * sent to Claude ("Send an item to Cowork or Claude Code with its prompt
    * reviewed first", issue 1159), or one an Agent started before Agents were
@@ -375,7 +355,7 @@ export function ItemRow({
    * The conversation this Item follows at its source, where it follows one ("A
    * Gmail starred conversation is one Item whose status follows who wrote
    * last", issue 1705): the row's line then says who wrote last and when, in
-   * place of the source and sender, and *Open ↗* goes to the conversation.
+   * place of the source and sender, and that line is the link to the conversation.
    * Resolved by the list, as `openRun` is.
    */
   conversation?: Conversation | undefined;
@@ -390,7 +370,6 @@ export function ItemRow({
   const queryClient = useContext(QueryClientContext);
   const send = useSendCommand();
   const offerToUndo = useUndo();
-  const waited = waitedSince(item.createdAt, Date.now());
   /** Belongs to no workspace yet, so it is in every workspace's Inbox at once. */
   const undecided = !workspaceIsDecided(item);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -456,7 +435,7 @@ export function ItemRow({
   const emailWith = (mailbox: Mailbox) => {
     void emailFromItem(queryClient, { workspaceId, itemId: item.id, mailbox, label: itemLabel(item), followed: conversation, ...(phoneLinks ? { phoneLinks } : {}) }, offerToUndo);
   };
-  /** Whether this is a desk-width screen (768px and up): where the Status submenu has room beside the menu, and the row's phone layout's switch (`onAPhone`). Watched, so a window resized under an open menu is answered. */
+  /** Whether this is a desk-width screen (768px and up): where the Status submenu has room beside the menu. Watched, so a window resized under an open menu is answered. */
   const roomBesideTheMenu = useRoomForTheInbox();
 
   /**
@@ -709,8 +688,6 @@ export function ItemRow({
    * on the way out leaves no answer to go stale behind a label that changes.
    */
   const [labelCutOff, setLabelCutOff] = useState(false);
-  /** The same, for the "also in…" text beside the label - answered and forgotten the same way, on its own hover. */
-  const [alsoInCutOff, setAlsoInCutOff] = useState(false);
   /** The same, for the Next action line - the title's hover rule applied to it. */
   const [nextCutOff, setNextCutOff] = useState(false);
 
@@ -723,8 +700,6 @@ export function ItemRow({
   const atSource = openEntryFor(item, conversation, sourceNames, messageLinks, phoneLinksOnThisDevice(phoneLinks));
   /** Where the followed conversation's *Open ↗* goes, where the Item follows one with a web address. */
   const conversationAt = shownConversation ? conversationOpensAt(shownConversation, phoneLinksOnThisDevice(phoneLinks)) : null;
-  /** What "also in…" reads, whole - the same sentence the tooltip spells out when the row has cut it. */
-  const alsoInText = alsoIn.length > 0 ? `also in ${alsoIn.join(', ')}` : null;
 
   /**
    * The priority mark's label and colour, or nothing for an unset priority.
@@ -738,38 +713,17 @@ export function ItemRow({
     ? `${VERB[routingProposal.kind]} ${routingProposal.target}${routingProposal.place ? ` (${routingProposal.place})` : ''}${routingProposal.reason ? ` - ${routingProposal.reason}` : ''} (Claude is ${SURE_WORD[routingProposal.sureness]})`
     : undefined;
   /**
-   * The pill this row wears for how near its due date is - `Date.now()` the
-   * same way `waited` above reads the real clock, with the ladder itself
-   * proved without one in `dueDate.test.ts`. Only the pill carries it: the row
-   * stays ordinary, however overdue.
+   * How near the due date is, as one coloured word at the row's right end
+   * (`dueDate.ts`'s `dueWordOf`, proved without a clock) - the row itself stays
+   * as it is however overdue. `Date.now()` the way the row reads the real clock
+   * elsewhere.
    */
-  const deadline = finished ? null : deadlineOf(item.dueDate, Date.now());
+  const dueWord = finished ? null : dueWordOf(item.dueDate, Date.now());
+  /** Where it came from, by the name its connector gives the source ("Take source names out of the shared contract", issue 927) and the sender beside it. */
+  const sourceLine = `${sourceOnARow(item, sourceNames)}${item.sender && !capturingApp(item) ? ` · ${item.sender}` : ''}`;
   /**
-   * Whether this is a screen narrower than 768px, where the title line holds
-   * only what names the item and the pill and the age give way to it ("Give an
-   * Item row's title the width on a phone", issue 782). The same answer as the
-   * menu's room above, so the app has one line between phone and desk.
-   */
-  const onAPhone = !roomBesideTheMenu;
-  /**
-   * How near the deadline is, said in words on a pill whose fill gets louder
-   * as it closes (`dueDate.ts`'s `deadlineOf`) - the row itself stays as it
-   * is. Nothing while it is over a week off. Words as well as colour, so it
-   * reads without telling the colours apart. Built once so the title line and
-   * the line under it draw the same pill.
-   */
-  const deadlinePill = deadline && (
-    <span
-      data-due
-      className={`${card ? 'min-w-[2.75rem] shrink-[99] truncate' : 'shrink-0'} rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${DEADLINE_PILLS[deadline.level]}`}
-    >
-      {deadline.label}
-    </span>
-  );
-  /**
-   * Since when this has waited for a reply, beside the deadline pill that does
-   * the reminding ("Set an Item Waiting for reply", issue 1463) - on the title
-   * line at a desk, under the title on a phone, as that pill is.
+   * Since when this has waited for a reply ("Set an Item Waiting for reply",
+   * issue 1463), as text on the meta line that still opens *Wait again…*.
    */
   const waitingPill = waiting && item.waitingSince && (
     // The wait's control: *Wait again…* and *Stop waiting* open from it ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
@@ -779,7 +733,7 @@ export function ItemRow({
       open={pillMenuOpen}
       onOpenChange={setPillMenuOpen}
       waitingSince={item.waitingSince}
-      className="min-w-[2.75rem] shrink-[99] truncate rounded-full bg-shade/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink-soft"
+      className="min-w-[2.75rem] shrink-[99] truncate rounded-sm hover:text-ink hover:underline"
       onWaitAgain={() => {
         // The pill's menu takes the focus back itself, so no row menu has to be told to let it go.
         setWaitFromPill(true);
@@ -1617,7 +1571,7 @@ export function ItemRow({
       // overdue row is no longer filled red. The row being shown in a docked
       // form is ringed instead, and named to assistive tech.
       aria-current={dock.openId === item.id ? 'true' : undefined}
-      className={`group relative touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${card ? '' : 'border-b border-shade/5 last:border-b-0'} pointer-coarse:select-none ${
+      className={`group relative touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${card ? '' : 'border-b border-shade/12 last:border-b-0'} pointer-coarse:select-none ${
         selecting?.picked ? 'row-picked hover:row-picked-hover' : 'hover:bg-row-hover'
       } ${
         dock.openId === item.id || receiving ? 'ring-2 ring-inset ring-accent ' : ''
@@ -1649,27 +1603,21 @@ export function ItemRow({
         className={`flex items-center gap-1.5 py-2 ${card ? 'pl-2.5 pr-1' : 'pl-4 pr-2'}`}
         style={gone === 0 ? undefined : { transform: `translateX(${gone}px)` }}
       >
-        {/* The priority flag, the row's one leading mark - always drawn, so every
-            title starts in the same place whether or not its row has a level.
-            An item with none gets a faint grey flag, decorative because there
-            is nothing to name; the level is named rather than decorative where
-            there is one. */}
+        {/* The priority flag, the row's one leading mark: a small flag in the
+            level's colour, drawn only where a level is set. The slot stays
+            either way, so every title starts in the same place. */}
         {priorityMark ? (
-          <span
-            className={`mt-0.5 flex size-4 shrink-0 items-center justify-center self-start rounded-full text-[9px] leading-none text-white ${priorityMark.className}`}
-            title={priorityMark.label}
+          <svg
+            viewBox="0 0 14 14"
+            className={`mt-[3px] size-3.5 shrink-0 self-start ${priorityMark.className}`}
             aria-label={priorityMark.label}
             role="img"
           >
-            ⚑
-          </span>
+            <title>{priorityMark.label}</title>
+            <path d="M3 13V1.5M3 2h8l-2 3 2 3H3" fill="currentColor" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+          </svg>
         ) : (
-          <span
-            aria-hidden="true"
-            className="mt-0.5 flex size-4 shrink-0 items-center justify-center self-start rounded-full bg-shade/5 text-[9px] leading-none text-shade/15"
-          >
-            ⚑
-          </span>
+          <span aria-hidden="true" className="w-3.5 shrink-0" />
         )}
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1 text-sm">
@@ -1700,50 +1648,6 @@ export function ItemRow({
               {label}
             </span>
             {holds && <span className="shrink-0 text-xs text-ink-faint">· {doneOfHeld(item)}</span>}
-            {/* The pill sits here on a desk, and under the title on a phone, where
-                the title needs the width (`deadlinePill` above). */}
-            {!onAPhone && waitingPill}
-            {!onAPhone && deadlinePill}
-            {/* Every other live Panel or Filter this Item shows on, straight
-                after its title ("Say which other panels an item is also in,
-                after its title", issue 466) - absent wherever `alsoIn` is
-                empty, an Inbox row included.
-
-                `shrink-[99]` against the title's own default shrink is what
-                makes this the one that gives way first as the row narrows:
-                both are flex children of the same row, so without it the two
-                would shrink in step and a long "also in…" would eat into the
-                title exactly as fast as the title eats into it. */}
-            {alsoInText && (
-              <span
-                className="shrink-[99] min-w-0 truncate italic text-ink-faint"
-                onPointerEnter={(event) =>
-                  setAlsoInCutOff(
-                    isCutOff(event.currentTarget.scrollWidth, event.currentTarget.clientWidth),
-                  )
-                }
-                onPointerLeave={() => setAlsoInCutOff(false)}
-                title={alsoInCutOff ? alsoInText : undefined}
-              >
-                {alsoInText}
-              </span>
-            )}
-            {/* That there is something written about this Item, not what it says
-                - the description is paragraphs and this is a row. A mark rather
-                than a snippet, so the row keeps the height "Create an item on a
-                panel, edit it in place, and list every item plainly" (issue 140)
-                settled, and
-                titled rather than lettered because it has nothing to spell. */}
-            {item.description && (
-              <span
-                className="shrink-0 text-ink-faint"
-                title="Has a description"
-                aria-label="Has a description"
-                role="img"
-              >
-                ¶
-              </span>
-            )}
             {/* That this Item repeats, its hover saying how often. */}
             <RecurringMark rule={recurring} />
             {/* That this note reads more than one way, and nothing about which
@@ -1795,7 +1699,7 @@ export function ItemRow({
           )}
           {/* Where it came from, on one line under the title. Its own element,
               so it is a thing on the row rather than part of a sentence. */}
-          {/* Wraps where the status, the *Open ↗* link and the due date leave the
+          {/* Wraps where the status, the chip and the wait leave the
               source no room, rather than squeezing it to nothing: a waiting Item
               keeps its In progress mark beside its wait (issue 1893). */}
           <span className="flex min-w-0 flex-wrap gap-x-1 text-xs text-ink-faint">
@@ -1841,7 +1745,7 @@ export function ItemRow({
                 did ("Drop an agent on an item to start a Claude Code session
                 on it", issue 571) - a link to the session where there is one,
                 a control of the row's own that its handlers step aside for, as
-                "Open ↗" below is. */}
+                the source link below is. */}
             {chip &&
               (chip.href ? (
                 <a
@@ -1879,66 +1783,37 @@ export function ItemRow({
                 </span>
               ))}
             {shownConversation ? (
-              <>
-                {/* Who wrote last in the conversation this Item follows, in
-                    place of the source and sender, its latest lines on hover
-                    ("A Gmail starred conversation is one Item whose status
-                    follows who wrote last", issue 1705) - or *Draft started*
-                    while a draft Email… made is unsent (issue 1708). */}
+              /* Who wrote last in the conversation this Item follows, in place
+                 of the source and sender, its latest lines on hover ("A Gmail
+                 starred conversation is one Item whose status follows who wrote
+                 last", issue 1705) - or *Draft started* while a draft Email…
+                 made is unsent (issue 1708). The line is the link to the
+                 conversation where it can open. */
+              conversationAt ? (
+                <SourceLink
+                  href={conversationAt}
+                  title={`${openLabel(shownConversation, conversationSourceName(shownConversation, sourceNames))}
+${latestText(shownConversation) ?? ''}`}
+                >
+                  {conversationLine(shownConversation, conversationSourceName(shownConversation, sourceNames), Date.now())}
+                </SourceLink>
+              ) : (
                 <span className="truncate" title={latestText(shownConversation)}>
                   {conversationLine(shownConversation, conversationSourceName(shownConversation, sourceNames), Date.now())}
                 </span>
-                {conversationAt && (
-                  <a
-                    href={conversationAt}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onContextMenu={(event) => event.stopPropagation()}
-                    title={openLabel(shownConversation, conversationSourceName(shownConversation, sourceNames))}
-                    aria-label={openLabel(shownConversation, conversationSourceName(shownConversation, sourceNames))}
-                    className="shrink-0 underline"
-                  >
-                    Open ↗
-                  </a>
-                )}
-              </>
-            ) : (
-              <span className="truncate">
-                {/* The source by the name its connector gives it - "Gmail",
-                    never the id `gmail` ("Take source names out of the shared
-                    contract", issue 927). */}
-                {sourceOnARow(item, sourceNames)}
-                {item.sender && !capturingApp(item) ? ` · ${item.sender}` : ''}
-              </span>
+              )
+            ) : atSource ? (
+              /* The way back to the original, where the source gave one ("Open an Item at its source", issue 487): the
+                 source line itself, a real link in a new tab. It is one of the controls the row's own handlers step aside
+                 for (`closest('a, …')` above), so following it neither picks the row nor opens its form. */
+              <SourceLink href={atSource.link} title={`Open in ${atSource.name}`}>
+                {sourceLine}
+              </SourceLink>
+            ) : item.source === 'internal' && !capturingApp(item) ? null : (
+              <span className="truncate">{sourceLine}</span>
             )}
-            {/* The way back to the original, where the source gave one ("Open an
-                Item at its source", issue 487). A real link in a new tab, and
-                one of the controls the row's own handlers step aside for -
-                `closest('a, …')` above - so following it neither picks the row
-                nor opens its form. A followed conversation's own *Open ↗* above
-                takes its place where it can open. */}
-            {atSource && !conversationAt && (
-              <a
-                href={atSource.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                onContextMenu={(event) => event.stopPropagation()}
-                title={`Open in ${atSource.name}`}
-                aria-label={`Open in ${atSource.name}`}
-                className="shrink-0 underline"
-              >
-                Open ↗
-              </a>
-            )}
-            {/* The due date, when one is set - nothing drawn for an item with
-                none, the same convention priority's own mark follows. The
-                text itself stays plain; how near it is is the pill. On a phone
-                the pill takes the date's place, and the date only shows where
-                there is no pill - more than a week off. */}
-            {onAPhone && waitingPill}
-            {onAPhone && deadlinePill
-              ? deadlinePill
-              : dueDateText && <span className="shrink-0">Due {dueDateText}</span>}
+            {/* Since when it has waited for a reply, as text that opens *Wait again…*. */}
+            {waitingPill}
             {/* Cockpit's own proposal, not yet taken - a click is the whole of
                 accepting it, and `title` is where "in your own terms rather
                 than the model's" lives, the reason written for this hover and
@@ -1984,13 +1859,14 @@ export function ItemRow({
           )}
         </span>
 
-        {/* How long it has waited. Tabular figures so the column does not shuffle
-            sideways as the numbers change under it, and `title` because `14d` is
-            short enough to be worth spelling out on hover. Not drawn on a phone,
-            where the width is the title's. */}
-        {waited && !onAPhone && (
-          <span className="shrink-0 text-xs tabular-nums text-ink-faint" title={`Waiting ${waited}`}>
-            {waited}
+        {/* When it is due, as one coloured word: red once passed, amber within a week, plain beyond it. The date itself is the hover. */}
+        {dueWord && (
+          <span
+            data-due
+            className={`shrink-0 self-center whitespace-nowrap text-xs font-medium ${DUE_WORD_INKS[dueWord.tone]}`}
+            title={dueDateText ? `Due ${dueDateText}` : undefined}
+          >
+            {dueWord.text}
           </span>
         )}
 
@@ -2033,7 +1909,7 @@ export function ItemRow({
                   event.stopPropagation();
                   closeIt();
                 }}
-                className={menuButtonClassName(false, 'w-6! invisible pointer-coarse:hidden pointer-fine:group-hover:visible')}
+                className={menuButtonClassName('w-6! invisible pointer-coarse:hidden pointer-fine:group-hover:visible')}
               >
                 <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M3 8.5l3.2 3.2L13 4.8" />
@@ -2065,8 +1941,10 @@ export function ItemRow({
           }}
         >
           {/* 24px wide like the ✓ beside it, and pulled 4px towards it, so the
-              age, ✓ and ⋯ sit about 10px apart, icon to icon; still 36px tall. */}
-          <MenuTrigger label="Item actions" ref={trigger} disabled={selecting?.revealed} className="w-6! -ml-1" />
+              ✓ and ⋯ sit about 10px apart, icon to icon; still 36px tall. Shown
+              under a pointer resting on the row or while its menu is open, and
+              faintly on every row of a touch screen, which has no pointer to rest. */}
+          <MenuTrigger label="Item actions" ref={trigger} disabled={selecting?.revealed} className="w-6! -ml-1 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 data-[state=open]:opacity-100! pointer-coarse:opacity-40" />
           <MenuContent
             onCloseAutoFocus={keepFocusIfSomethingOpened}
           >
@@ -2256,6 +2134,31 @@ function underThePointer(transfer: DataTransfer, count: number) {
 }
 
 /**
+ * The source line as a link back to the original, in a new tab: quiet at rest,
+ * accent and underlined with a ↗ under the pointer, the ↗ always on a touch
+ * screen, which has no pointer to bring it. A control of the row's own that its
+ * handlers step aside for, as the chip's link is.
+ */
+function SourceLink({ href, title, children }: { href: string; title: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onContextMenu={(event) => event.stopPropagation()}
+      title={title}
+      className="truncate hover:text-accent-deep hover:underline"
+    >
+      {children}
+      <span aria-hidden="true" className="pointer-fine:invisible pointer-fine:group-hover:visible">
+        {' '}
+        ↗
+      </span>
+    </a>
+  );
+}
+
+/**
  * A status pill of a row or card. With no room it is cut off with an ellipsis rather than run under the row's ⋮, and
  * hovering a cut-off one gives its full text, as the Next action line does (issue 2167).
  */
@@ -2264,7 +2167,7 @@ function StatusPill({ text }: { text: string }) {
   return (
     <span
       data-status-pill
-      className="max-w-full truncate rounded-full bg-accent-tint px-1.5 text-accent-deep"
+      className="max-w-full truncate font-medium text-accent-deep"
       onPointerEnter={(event) => setCutOff(isCutOff(event.currentTarget.scrollWidth, event.currentTarget.clientWidth))}
       onPointerLeave={() => setCutOff(false)}
       title={cutOff ? text : undefined}

@@ -46,13 +46,13 @@ describe('Onboarding', () => {
       expect(screen.getByText(/Then drag the note from the Inbox onto it/)).toBeVisible();
     });
 
-    it('presses the Dashboard bar’s own + Panel, which opens the window where a Panel is made', async () => {
+    it('presses the Dashboard bar’s own Add Panel, which opens the window where a Panel is made', async () => {
       atWidth(true);
       const pressed = vi.fn();
       render(
         <>
-          <button type="button" onClick={pressed}>
-            + Panel
+          <button type="button" data-add-panel="" onClick={pressed}>
+            Add Panel
           </button>
           <EmptyDashboard workspaceId="ws" />
         </>,

@@ -1,6 +1,6 @@
 /**
  * A small picture of what each kind of Panel looks like once it is filled,
- * drawn in the + Panel window beside the kind's name and example ("Getting started: the + Panel window's one-line descriptions do not show what each kind of Panel is for…",
+ * drawn in the Add Panel window beside the kind's name and example ("Getting started: the Add Panel window's one-line descriptions do not show what each kind of Panel is for…",
  * issue 2191).
  *
  * **Drawn from the design system's names, never a colour of its own** (`One

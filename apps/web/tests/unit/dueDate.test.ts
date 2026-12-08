@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deadlineOf, dueDateLabel, shortDueDateLabel } from '../../src/dueDate';
+import { deadlineOf, dueDateLabel, dueWordOf, shortDueDateLabel } from '../../src/dueDate';
 import { deviceSpeaks } from './support/timeZone';
 
 describe('Triage', () => {
@@ -105,6 +105,37 @@ describe('Triage', () => {
 
     it('has no pill, rather than crashing, for a value that is not really a date', () => {
       expect(deadlineOf('not a date', NOW)).toBeNull();
+    });
+  });
+
+  /**
+   * The one coloured word a row wears at its right end. Given `now` rather than
+   * a clock, built from local calendar parts for the same reason as above.
+   */
+  describe('a row’s due word says how near the date is, red once passed, amber within a week, plain beyond it', () => {
+    const NOW = new Date(2026, 8, 17, 15, 30).getTime();
+
+    it.each([
+      { situation: 'nine days ago', dueDate: '2026-09-08', word: { text: '9 days late', tone: 'late' } },
+      { situation: 'two days ago', dueDate: '2026-09-15', word: { text: '2 days late', tone: 'late' } },
+      { situation: 'yesterday', dueDate: '2026-09-16', word: { text: 'Yesterday', tone: 'late' } },
+      { situation: 'today', dueDate: '2026-09-17', word: { text: 'Today', tone: 'soon' } },
+      { situation: 'tomorrow', dueDate: '2026-09-18', word: { text: 'Tomorrow', tone: 'soon' } },
+      { situation: 'three days off', dueDate: '2026-09-20', word: { text: 'In 3 days', tone: 'soon' } },
+      { situation: 'seven days off, the last of the week', dueDate: '2026-09-24', word: { text: 'In 7 days', tone: 'soon' } },
+    ])('says $word.text for a date $situation', ({ dueDate, word }) => {
+      expect(dueWordOf(dueDate, NOW)).toEqual(word);
+    });
+
+    it('gives the short date, plain, beyond a week', () => {
+      deviceSpeaks('en-GB');
+
+      expect(dueWordOf('2026-09-25', NOW)).toEqual({ text: '25 Sept', tone: 'later' });
+    });
+
+    it('says nothing for no date, or for a value that is not really a date', () => {
+      expect(dueWordOf(null, NOW)).toBeNull();
+      expect(dueWordOf('not a date', NOW)).toBeNull();
     });
   });
 });

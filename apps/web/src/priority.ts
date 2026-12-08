@@ -20,3 +20,10 @@ export const PRIORITY_FLAG_COLOURS: Record<Priority, string> = {
   normal: 'bg-priority-normal',
   high: 'bg-priority-high',
 };
+
+/** A level's flag colour as text (`--color-priority-*`, styles.css), for the flag a row draws before its title. */
+export const PRIORITY_FLAG_INKS: Record<Priority, string> = {
+  low: 'text-priority-low',
+  normal: 'text-priority-normal',
+  high: 'text-priority-high',
+};

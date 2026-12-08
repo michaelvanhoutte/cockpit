@@ -1,5 +1,4 @@
 import { type Locator, type Page } from '@playwright/test';
-import { NEUTRAL_HEADER } from '@cockpit/shared';
 import {
   capture,
   chooseTabAction,
@@ -45,6 +44,9 @@ import {
  * with 44px gone from each side, which no dialog sized for a phone can fit
  * inside.
  */
+
+/** The header's colour in the light appearance the walk runs in (`--color-card`, styles.css). */
+const CARD = '#ffffff';
 
 /** A notched phone held upright, in the CSS pixels iOS reports for one. */
 const UPRIGHT = { top: 47, right: 0, bottom: 34, left: 0 };
@@ -170,7 +172,7 @@ test.describe('Screen edges', () => {
       // takes the bottom half. Neither is answered - opening one is what puts
       // it on the screen, and this walk is about where it lands.
       await openDashboard(page, 'Dashboard 1', isMobile);
-      await press(page.getByRole('button', { name: '+ Panel' }), isMobile);
+      await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
       const naming = page.getByRole('dialog', { name: 'What is the new panel called?' });
       await expect(naming).toBeVisible();
       await expectClearOfTheEdges(page, naming, 'the question naming a new panel', UPRIGHT);
@@ -277,7 +279,7 @@ test.describe('Screen edges', () => {
   });
 
   test.describe('the top bar still runs to the edge of the screen', () => {
-    test("paints the band the status bar sits over in the bar's own colour", async ({
+    test("paints the strip the status bar sits over in the header's own colour", async ({
       page,
       isMobile,
     }) => {
@@ -290,13 +292,13 @@ test.describe('Screen edges', () => {
       // be written against. Transparent boxes are looked through, the way the
       // screen does.
       //
-      // **Compared against the graphite's own top colour, not against the
-      // header's**: reading the expected value off `<header>` compares the top
-      // of the screen to whatever is at the top of the screen, true of any
-      // painting at all. The bar is the same in every workspace now, so the
-      // expected colour is the one the design names.
+      // **Compared against the card colour, not against the header's**:
+      // reading the expected value off `<header>` compares the top of the
+      // screen to whatever is at the top of the screen, true of any painting at
+      // all. The header is a white card in every workspace, so the expected
+      // colour is the one the design names.
       const painted = await page.evaluate(
-        (graphite) => {
+        (card) => {
           const colourAt = (x: number, y: number) => {
             for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
               const painting = getComputedStyle(el).backgroundColor;
@@ -309,15 +311,15 @@ test.describe('Screen edges', () => {
           // Through the browser, so the hex is compared as the `rgb()` a
           // computed style is always reported in.
           const swatch = document.createElement('div');
-          swatch.style.backgroundColor = graphite;
+          swatch.style.backgroundColor = card;
           document.body.append(swatch);
           const itsColour = getComputedStyle(swatch).backgroundColor;
           swatch.remove();
           return { atTheTop: colourAt(Math.floor(window.innerWidth / 2), 4), itsColour };
         },
-        NEUTRAL_HEADER,
+        CARD,
       );
-      expect(painted.atTheTop, "the top of the screen is not the top bar's colour").toBe(
+      expect(painted.atTheTop, "the top of the screen is not the header's colour").toBe(
         painted.itsColour,
       );
     });
