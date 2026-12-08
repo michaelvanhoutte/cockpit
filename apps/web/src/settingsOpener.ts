@@ -1,4 +1,7 @@
 import { createContext, useContext } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { GUEST_USER_ID } from '@cockpit/shared';
+import { meQuery } from './api/queries';
 
 /**
  * How the Inbox reaches one connection's history in Settings › Connections
@@ -14,4 +17,11 @@ export const ConnectionHistoryOpener = createContext<OpenConnectionHistory | nul
 
 export function useOpenConnectionHistory(): OpenConnectionHistory | null {
   return useContext(ConnectionHistoryOpener);
+}
+
+/** The way to Settings › Connections, absent for the guest, who connects nothing, and outside the shell. */
+export function useConnect(): ((workspaceId: string) => void) | null {
+  const { data: me } = useQuery(meQuery);
+  const open = useOpenConnectionHistory();
+  return me?.user.id === GUEST_USER_ID ? null : open;
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ConnectionHistory, WorkspaceSnapshot } from '@cockpit/shared';
 import { InboxHeading } from '../../../src/components/InboxPanel';
 import { announceCheckEnded } from '../../../src/checkEnds';
@@ -39,6 +40,12 @@ vi.mock('../../../src/api/useSnapshot', () => ({
   }),
 }));
 
+// The heading reads who is signed in to decide whether to draw its ⋮ (the guest has none); nothing here is about that.
+vi.mock('../../../src/api/queries', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/api/queries')>()),
+  meQuery: { queryKey: ['me'], queryFn: () => Promise.resolve({ user: { id: 'u-1' } }) },
+}));
+
 vi.mock('../../../src/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/api/client')>()),
   api: {
@@ -75,12 +82,15 @@ vi.mock('../../../src/api/client', async (importOriginal) => ({
 }));
 
 const opened: [string, string][] = [];
+const queries = new QueryClient();
 
 /** The heading, once the ↻'s own chunk has arrived where the Workspace lists a connection to check. */
 const tree = () => (
-  <ConnectionHistoryOpener.Provider value={(workspaceId, sourceAccountId) => opened.push([workspaceId, sourceAccountId ?? ""])}>
-    <InboxHeading workspaceId="ws-privé" />
-  </ConnectionHistoryOpener.Provider>
+  <QueryClientProvider client={queries}>
+    <ConnectionHistoryOpener.Provider value={(workspaceId, sourceAccountId) => opened.push([workspaceId, sourceAccountId ?? ""])}>
+      <InboxHeading workspaceId="ws-privé" />
+    </ConnectionHistoryOpener.Provider>
+  </QueryClientProvider>
 );
 
 async function heading() {

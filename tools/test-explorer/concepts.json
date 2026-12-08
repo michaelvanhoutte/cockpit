@@ -485,7 +485,6 @@
         "apps/api/src/accounts/index.ts",
         "apps/api/src/http/app.ts",
         "apps/api/src/jobs/enrichment.ts",
-        "apps/web/src/components/SmartRefinementsWindow.tsx",
         "apps/web/src/components/WhatCockpitChangedList.tsx",
         "apps/web/src/cockpitChanges.ts",
         "apps/web/src/useCockpitChanges.ts",

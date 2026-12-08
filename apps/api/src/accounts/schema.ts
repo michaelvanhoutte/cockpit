@@ -2624,8 +2624,8 @@ export const rewriteHistory = sqliteTable(
     panelsFiledOn: text('panels_filed_on'),
   },
   (t) => [
-    // Read per workspace, most recent first - the account-wide table opened
-    // from the Inbox's own menu.
+    // Per workspace, most recent first - no longer read by anything, kept because the issue
+    // that removed the Inbox-wide table changes no schema.
     index('rewrite_history_tenant_workspace_attempted').on(t.tenantId, t.workspaceId, t.attemptedAt),
     // Read per item, most recent first - the table opened from an item's own
     // menu.

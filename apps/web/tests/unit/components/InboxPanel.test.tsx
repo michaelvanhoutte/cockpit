@@ -40,6 +40,8 @@ const held = vi.hoisted(() => ({
   checkable: [] as { sourceAccountId: string; name: string }[],
   guides: [] as { name: string; how: string; settledAt: string }[],
   mailboxes: [] as unknown[],
+  // Whether the Workspace read says it has any connection; undefined is a held copy from a release that did not say.
+  hasConnection: false as boolean | undefined,
   userId: 'u-1',
   send: vi.fn((..._args: unknown[]) => Promise.resolve()),
   opened: vi.fn(),
@@ -78,35 +80,11 @@ vi.mock('../../../src/api/queries', () => ({
         filings: held.filings,
         checkable: held.checkable,
         mailboxes: held.mailboxes,
+        hasConnection: held.hasConnection,
         guides: held.guides,
         agentRuns: [],
         generatedAt: '2026-08-31T09:00:00.000Z',
       } as WorkspaceSnapshot),
-  }),
-  // Read by the Inbox heading's own "Suggestions…" entry: one
-  // refinement, saying which query it came from.
-  rewriteHistoryForWorkspaceQuery: (workspaceId: string) => ({
-    queryKey: ['rewriteHistory', 'workspace', workspaceId],
-    queryFn: () =>
-      Promise.resolve({
-        entries: [
-          {
-            id: 'refinement-1',
-            itemId: '11111111-1111-7111-8111-000000000099',
-            titleBefore: 'call ann',
-            titleAfter: null,
-            descriptionBefore: null,
-            descriptionAfter: null,
-            proposedPanelName: null,
-            status: 'left-as-is',
-            message: `read across ${workspaceId}`,
-            attemptedAt: '2026-10-01T09:00:00.000Z',
-            looksAt: 'texts-and-panel',
-            suggestedPanelBefore: null,
-            suggestedPanelAfter: null,
-          },
-        ],
-      }),
   }),
 }));
 
@@ -252,18 +230,27 @@ describe('Capture', () => {
   });
 });
 
-describe('Suggestions', () => {
-  describe('is named for what it is wherever a person meets it, and an item row has no entry for it', () => {
-    it("opens the Inbox's own changes from the Inbox menu, in a window of the same name", async () => {
+describe('Connections', () => {
+  describe("the Inbox's menu holds Connections…, which opens Settings › Connections, and nothing else", () => {
+    it('holds that one entry and opens Connections for this Workspace, naming no connection', async () => {
       const user = userEvent.setup();
+      held.opened.mockClear();
       await showWorkspace([anItem('Buy milk')]);
 
-      await user.click(screen.getByRole('button', { name: 'Actions for the Inbox' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Suggestions…' }));
+      await user.click(await screen.findByRole('button', { name: 'Actions for the Inbox' }));
+      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Connections…']);
+      await user.click(screen.getByRole('menuitem', { name: 'Connections…' }));
 
-      const dialog = await screen.findByRole('dialog', { name: 'Suggestions' });
-      expect(await within(dialog).findByText('Read across ws-work')).toBeVisible();
-      expect(within(dialog).getByRole('columnheader', { name: 'Item' })).toBeVisible();
+      expect(held.opened).toHaveBeenCalledWith('ws-work');
+    });
+
+    it('draws no menu for the guest, who connects nothing', async () => {
+      held.userId = 'user-guest';
+      await showWorkspace([anItem('Buy milk')]);
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
+
+      expect(screen.queryByRole('button', { name: 'Actions for the Inbox' })).toBeNull();
+      held.userId = 'u-1';
     });
   });
 });
@@ -463,6 +450,7 @@ describe('Onboarding', () => {
   afterEach(() => {
     held.checkable = [];
     held.mailboxes = [];
+    held.hasConnection = false;
     held.guides = [];
     held.userId = 'u-1';
     held.dashboards = [];
@@ -511,6 +499,18 @@ describe('Onboarding', () => {
       expect(screen.queryByRole('button', { name: /Connect mail or Teams/ })).toBeNull();
     });
 
+    it.each([
+      { situation: 'only Teams is connected', hasConnection: true },
+      { situation: 'a Gmail connection exists', hasConnection: true },
+      { situation: 'the held copy does not say', hasConnection: undefined },
+    ])('offers no link where $situation', async ({ hasConnection }) => {
+      held.hasConnection = hasConnection;
+      await showWorkspace([]);
+
+      expect(await screen.findByRole('button', { name: /Capture a note/ })).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Connect mail or Teams/ })).toBeNull();
+    });
+
     it('explains itself again when the Inbox empties after holding Items, on an account past Filed', async () => {
       held.guides = [guide('core', 'finished')];
       await showWorkspace([anItem('Buy milk')]);
@@ -526,13 +526,13 @@ describe('Onboarding', () => {
     const line = () => screen.queryByRole('button', { name: '+ Connect mail or Teams' });
 
     it.each([
-      { situation: 'one note, nothing connected', items: ['Buy milk'], checkable: [], mailboxes: [], shown: true },
-      { situation: 'one note, a mailbox connected', items: ['Buy milk'], checkable: [{ sourceAccountId: 'sa-1', name: 'Gmail · me@example.com' }], mailboxes: [{ sourceAccountId: 'sa-1' }], shown: false },
-      { situation: 'one note, only Teams connected (checked, no mailbox to draft in)', items: ['Buy milk'], checkable: [{ sourceAccountId: 'sa-2', name: 'Teams · me' }], mailboxes: [], shown: false },
-      { situation: 'an empty Inbox, which has the explanation instead', items: [], checkable: [], mailboxes: [], shown: false },
-    ])('$situation: line shown $shown', async ({ items, checkable, mailboxes, shown }) => {
-      held.checkable = checkable;
-      held.mailboxes = mailboxes;
+      { situation: 'one note, nothing connected', items: ['Buy milk'], hasConnection: false, shown: true },
+      { situation: 'one note, a mailbox connected', items: ['Buy milk'], hasConnection: true, shown: false },
+      { situation: 'one note, only Teams connected (neither checked nor a mailbox)', items: ['Buy milk'], hasConnection: true, shown: false },
+      { situation: 'one note, from a held copy that does not say', items: ['Buy milk'], hasConnection: undefined, shown: false },
+      { situation: 'an empty Inbox, which has the explanation instead', items: [], hasConnection: false, shown: false },
+    ])('$situation: line shown $shown', async ({ items, hasConnection, shown }) => {
+      held.hasConnection = hasConnection;
       await showWorkspace(items.map((title) => anItem(title)));
 
       if (shown) expect(await screen.findByRole('button', { name: '+ Connect mail or Teams' })).toBeVisible();
@@ -558,6 +558,15 @@ describe('Onboarding', () => {
       expect(screen.getByRole('button', { name: /Capture another/ })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Connect mail or Teams' })).toBeVisible();
       expect(settles()).toEqual([]);
+    });
+
+    it('offers Capture another and no connect link under Filed where the Workspace has a connection', async () => {
+      held.hasConnection = true;
+      await filedAndEmpty();
+
+      expect(screen.getByText('Filed')).toBeVisible();
+      expect(screen.getByRole('button', { name: /Capture another/ })).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Connect mail or Teams/ })).toBeNull();
     });
 
     it.each([

@@ -104,7 +104,7 @@ async function pressed(workspaceId = WORKSPACE_ID): Promise<Pressed> {
 
 const statusesOf = (answer: Pressed) => Object.fromEntries(answer.connections.map((one) => [one.sourceAccountId, one.status]));
 
-async function opened(workspaceId = WORKSPACE_ID): Promise<{ checkable?: { sourceAccountId: string; name: string }[] }> {
+async function opened(workspaceId = WORKSPACE_ID): Promise<{ checkable?: { sourceAccountId: string; name: string }[]; hasConnection?: boolean }> {
   return (await (await asUser(`http://cockpit.test/v1/workspaces/${workspaceId}/snapshot`)).json()) as never;
 }
 
@@ -269,6 +269,52 @@ describe('Connector management', () => {
       expect(res.status).toBe(200);
 
       expect((await opened()).checkable).toEqual([{ sourceAccountId: gmail, name: `${GMAIL} · me@home.com` }]);
+    });
+  });
+
+  describe('The Workspace read says whether the Workspace has any connection, for the empty Inbox’s connect link', () => {
+    const disconnect = async (sourceAccountId: string) =>
+      expect(
+        (
+          await asUser('http://cockpit.test/v1/commands/disconnect_source_account', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              commandId: crypto.randomUUID(),
+              issuedAt: new Date().toISOString(), // clock-ok: the store stamps with its own clock, which the test reads against
+              workspaceId: WORKSPACE_ID,
+              sourceAccountId,
+            }),
+          })
+        ).status,
+      ).toBe(200);
+
+    it('says none where nothing is connected', async () => {
+      expect((await opened()).hasConnection).toBe(false);
+    });
+
+    it('says one exists for a Teams connection, which is neither pulled nor a mailbox', async () => {
+      await connect('teams', 'a-team');
+
+      const read = await opened();
+      expect(read.hasConnection).toBe(true);
+      expect(read.checkable).toEqual([]);
+    });
+
+    it('says none again once its only connection is disconnected', async () => {
+      const teams = await connect('teams', 'a-team');
+      expect((await opened()).hasConnection).toBe(true);
+
+      await disconnect(teams);
+
+      expect((await opened()).hasConnection).toBe(false);
+    });
+
+    it('says none for a Workspace whose account has a connection only in another Workspace', async () => {
+      await connect(GMAIL, 'me@work.com', OTHER_WORKSPACE_ID);
+
+      expect((await opened()).hasConnection).toBe(false);
+      expect((await opened(OTHER_WORKSPACE_ID)).hasConnection).toBe(true);
     });
   });
 

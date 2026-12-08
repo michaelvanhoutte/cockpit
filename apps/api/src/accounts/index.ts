@@ -308,11 +308,6 @@ export interface Account {
    */
   recordRewriteOutcome(attemptId: string, outcome: RewriteOutcome): Promise<null>;
   /**
-   * Every rewrite attempt for one Workspace's items, most recent first - the
-   * table opened from the Inbox's own menu (issue 444).
-   */
-  rewriteHistoryForWorkspace(workspaceId: string): Promise<RewriteHistoryEntryRow[]>;
-  /**
    * Every rewrite attempt for one item, most recent first - the table opened
    * from that item's own menu (issue 444).
    */
@@ -582,8 +577,6 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     queueRewriteAttempt: async (attempt) => unwrap(await store.queueRewriteAttempt(accountName, attempt)),
     recordRewriteOutcome: async (attemptId, outcome) =>
       unwrap(await store.recordRewriteOutcome(accountName, attemptId, outcome)),
-    rewriteHistoryForWorkspace: async (workspaceId) =>
-      unwrap(await store.rewriteHistoryForWorkspace(accountName, workspaceId)),
     rewriteHistoryForItem: async (itemId) => unwrap(await store.rewriteHistoryForItem(accountName, itemId)),
     rememberWhatAnItemMeans: async (itemId, model, reading) =>
       unwrap(await store.rememberWhatAnItemMeans(accountName, itemId, model, reading)),

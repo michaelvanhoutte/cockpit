@@ -12,10 +12,7 @@ import { rowOf, useLanding, useLandingStep } from '../landOnItem';
 import { restedLongEnough } from '../switchWhileDragging';
 import { filingsThatFile, itemsInTheInbox } from '@cockpit/shared';
 import { useFirstFiled } from '../firstFiled';
-
-// Out of the initial bundle, and mounted only once asked for - the same way
-// a row mounts its own - since nothing on first paint needs it.
-const SmartRefinementsWindow = lazy(() => import('./SmartRefinementsWindow'));
+import { useConnect } from '../settingsOpener';
 
 // The ↻ and its note, fetched once the Workspace lists a connection to check ("Inbox: mail you just labelled waits for the five-minute check, or a Check now per connection in Settings: add a ↻ to the Inbox heading that checks them all now", issue 1835).
 const CheckConnections = lazy(() => import('./CheckConnections'));
@@ -127,9 +124,8 @@ export function InboxHeading({
   /** Where the ↻'s note is drawn, under the heading. */
   const [noteSlot, setNoteSlot] = useState<HTMLElement | null>(null);
 
-  /** What Cockpit changed across the Inbox, opened from this heading's own menu ("Show what Cockpit changed on the item itself", issue 690). */
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const opener = useRef<HTMLElement | null>(null);
+  // The way to Settings › Connections, absent for the guest, who connects nothing, and outside the shell.
+  const connect = useConnect();
 
   return (
     <>
@@ -163,18 +159,12 @@ export function InboxHeading({
               <CheckConnections workspaceId={workspaceId} checkable={checkable} noteSlot={noteSlot} />
             </Suspense>
           )}
-          <RowMenu
-            label="Actions for the Inbox"
-            entries={[
-              {
-                label: 'Suggestions…',
-                onSelect: (openedFrom) => {
-                  opener.current = openedFrom;
-                  setHistoryOpen(true);
-                },
-              },
-            ]}
-          />
+          {connect && (
+            <RowMenu
+              label="Actions for the Inbox"
+              entries={[{ label: 'Connections…', onSelect: () => connect(workspaceId) }]}
+            />
+          )}
         </div>
       </div>
       {/*
@@ -183,16 +173,6 @@ export function InboxHeading({
         undo bar is, so the page keeps one status to find.
       */}
       <div ref={setNoteSlot} aria-live="polite" className="relative" />
-      {historyOpen && (
-        <Suspense fallback={null}>
-          <SmartRefinementsWindow
-            open={historyOpen}
-            onClose={() => setHistoryOpen(false)}
-            returnFocusTo={opener.current}
-            workspaceId={workspaceId}
-          />
-        </Suspense>
-      )}
     </>
   );
 }

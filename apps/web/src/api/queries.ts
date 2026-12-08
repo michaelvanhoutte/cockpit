@@ -13,7 +13,6 @@ import {
   fetchMe,
   fetchUsage,
   fetchRewriteHistoryForItem,
-  fetchRewriteHistoryForWorkspace,
   fetchSnapshot,
   fetchWorkspaces,
   sendCommand,
@@ -102,18 +101,6 @@ export const snapshotQuery = (workspaceId: string) =>
       return fetchSnapshot(workspaceId);
     },
     staleTime: 15_000,
-  });
-
-/**
- * One workspace's rewrite history, most recent first - the table opened from
- * the Inbox's own menu ("See the history of what Cockpit proposed for the
- * Inbox's items", issue 444).
- */
-export const rewriteHistoryForWorkspaceQuery = (workspaceId: string) =>
-  queryOptions({
-    queryKey: ['rewriteHistory', 'workspace', workspaceId],
-    queryFn: () => fetchRewriteHistoryForWorkspace(workspaceId),
-    staleTime: 0,
   });
 
 /** One item's rewrite history, most recent first - what its form's What Cockpit changed tab and the note under its tabs read (issue 690). */
