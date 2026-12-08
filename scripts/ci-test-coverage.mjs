@@ -35,7 +35,7 @@ if (!existsSync(partsDir)) {
   console.log('No runner left coverage, so there is nothing to merge.');
 } else {
   const files = readdirSync(partsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).flatMap((entry) => coverageFiles(join(partsDir, entry.name)));
-  const merged = mergeCoverageParts(files);
+  const merged = mergeCoverageParts(files, (path) => console.log(`::warning::${path} was instrumented differently on two runners, so its counts were not added: the entry that hit more was kept.`));
   for (const [path, coverage] of Object.entries(merged)) {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, JSON.stringify(coverage));

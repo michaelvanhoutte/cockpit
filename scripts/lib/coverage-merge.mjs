@@ -27,16 +27,21 @@ function addBranchCounts(into, from) {
   return added;
 }
 
+/** How many of a file's statements were hit at all. */
+const statementsHit = (file) => Object.values(file.s ?? {}).filter((count) => count > 0).length;
+
 /**
  * Two parts' entries for the same source file as one. Both were instrumented from
- * the same source, so their locations match; where they do not, the file was
- * different between the parts and the merge says which rather than add counts
- * that mean different things.
+ * the same source, so their locations match and their counts are added. Where
+ * they do not match, the counts mean different things, so the entry that hit
+ * more statements is kept whole and `onMismatch` is told the file: one such
+ * file costs its own counts from the other part, never every package's coverage.
  */
-function mergeFile(path, a, b) {
+function mergeFile(path, a, b, onMismatch) {
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   if (!same(a.statementMap, b.statementMap) || !same(a.fnMap, b.fnMap) || !same(a.branchMap, b.branchMap)) {
-    throw new Error(`${path} was instrumented differently in two parts, so their counts cannot be added`);
+    onMismatch(path);
+    return statementsHit(b) > statementsHit(a) ? b : a;
   }
   return { ...a, s: addCounts(a.s, b.s), f: addCounts(a.f, b.f), b: addBranchCounts(a.b, b.b) };
 }
@@ -48,17 +53,21 @@ function mergeFile(path, a, b) {
  * the result maps each such path to the merge of every part written there, so a
  * package that ran whole on one runner comes out as it went in.
  */
-export function mergeCoverageParts(files) {
+export function mergeCoverageParts(files, onMismatch = () => {}) {
   const byPath = new Map();
   for (const { path, coverage } of files) byPath.set(path, [...(byPath.get(path) ?? []), coverage]);
-  return Object.fromEntries([...byPath].sort(([a], [b]) => (a < b ? -1 : 1)).map(([path, parts]) => [path, mergeCoverage(parts)]));
+  return Object.fromEntries([...byPath].sort(([a], [b]) => (a < b ? -1 : 1)).map(([path, parts]) => [path, mergeCoverage(parts, onMismatch)]));
 }
 
-/** The coverage maps (`coverage-final.json`, parsed) of the same package's parts as one. */
-export function mergeCoverage(parts) {
+/**
+ * The coverage maps (`coverage-final.json`, parsed) of the same package's parts
+ * as one. `onMismatch` is called with each source file two parts instrumented
+ * differently, whose counts were not added (mergeFile).
+ */
+export function mergeCoverage(parts, onMismatch = () => {}) {
   const merged = {};
   for (const part of parts) {
-    for (const [path, file] of Object.entries(part)) merged[path] = merged[path] ? mergeFile(path, merged[path], file) : file;
+    for (const [path, file] of Object.entries(part)) merged[path] = merged[path] ? mergeFile(path, merged[path], file, onMismatch) : file;
   }
   return merged;
 }

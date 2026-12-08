@@ -47,9 +47,19 @@ describe('On main, coverage is one file per package, as before', () => {
     assert.deepEqual(merged['/a.ts'].b[0], [4, 0]);
   });
 
-  it('refuses to add counts for a file the parts instrumented differently, naming it', () => {
-    const other = { ...entry(), statementMap: { 0: at(9), 1: at(10) } };
-    assert.throws(() => mergeCoverage([{ '/a.ts': entry() }, { '/a.ts': other }]), /\/a\.ts was instrumented differently/);
+  it('a file two runners instrumented differently keeps the entry that hit more, names the file, and leaves every other file merged', () => {
+    const other = { ...entry({ s: [4, 1] }), statementMap: { 0: at(9), 1: at(10) } };
+    const named = [];
+    const merged = mergeCoverage(
+      [
+        { '/a.ts': entry({ s: [1, 0] }), '/b.ts': entry({ s: [1, 0] }) },
+        { '/a.ts': other, '/b.ts': entry({ s: [2, 0] }) },
+      ],
+      (path) => named.push(path),
+    );
+    assert.deepEqual(merged['/a.ts'], other);
+    assert.deepEqual(named, ['/a.ts']);
+    assert.equal(merged['/b.ts'].s[0], 3);
   });
 
   it('a package that ran on one runner comes out as it went in, and each package\'s file is merged from its own parts', () => {
