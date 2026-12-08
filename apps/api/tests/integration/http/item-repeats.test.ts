@@ -192,9 +192,9 @@ describe('Item editing', () => {
   });
 
   describe('an Item carried over from a recurring item of the old kind repeats on its own schedule', () => {
-    it('finished, it makes one next Item, which keeps the old link so an older release holds back while it is open', async () => {
+    it('finished, it makes one next Item, which does not carry the old link on', async () => {
       const itemId = await anItem({ dueDate: MONDAY });
-      const seriesId = await ofAnOldRecurringItem(itemId);
+      await ofAnOldRecurringItem(itemId);
       // As the carry-over leaves it: the old link, and a schedule of its own.
       await inTheStore(
         (sql) =>
@@ -213,7 +213,8 @@ describe('Item editing', () => {
       const linked = await inTheStore((sql) =>
         sql.exec<{ series_id: string | null }>('SELECT series_id FROM items WHERE id = ?', next[0]!.id).one(),
       );
-      expect(linked.series_id).toBe(seriesId);
+      // Nothing reads the link any more ("Recurring items: the old recurring tables and the Item's link to them are stored but no longer read…", issue 2237).
+      expect(linked.series_id).toBeNull();
     });
   });
 

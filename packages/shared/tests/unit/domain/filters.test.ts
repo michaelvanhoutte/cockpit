@@ -71,7 +71,6 @@ function anItem(
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    seriesId: null,
     waitingSince: holding.waitingSince ?? null,
     stageId: null,
     endingId: null,

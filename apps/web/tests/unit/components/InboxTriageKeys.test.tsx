@@ -128,7 +128,6 @@ function anItem(title: string, proposedPanelId: string | null = null): Item {
     proposedPanelReason: null,
     proposedPanelFit: null,
     filingSuggestions: proposedPanelId ? [{ kind: 'panel', panelId: proposedPanelId, category: null, reason: 'It reads like Falcon work', sureness: 'sure' }] : null,
-    seriesId: null,
     waitingSince: null,
     stageId: null,
     endingId: null,

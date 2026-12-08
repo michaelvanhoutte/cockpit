@@ -100,11 +100,6 @@ describe('Item editing', () => {
         item: { repeatFrequency: 'monthly' as const, repeatAnchorOn: '2027-01-31' },
         hover: 'Recurring monthly on the 31st',
       },
-      {
-        situation: 'an Item carried over from a recurring item of the old kind, by the schedule it was given',
-        item: { seriesId: '018f0000-0000-7000-8000-0000000000aa', repeatFrequency: 'daily' as const, repeatAnchorOn: '2026-11-02' },
-        hover: 'Recurring daily',
-      },
       { situation: 'an Item that repeats no way', item: { repeatFrequency: null, repeatAnchorOn: null }, hover: null },
     ])('hovers $situation as its schedule says', ({ item, hover }) => {
       const rule = rowRuleOf(item);

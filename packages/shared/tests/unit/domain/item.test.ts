@@ -432,7 +432,6 @@ describe('Capture', () => {
       proposedPanelId: null,
       proposedPanelReason: null,
       proposedPanelFit: null,
-      seriesId: null,
       sourceResolvedAt: null,
       nextAction: null,
       completedAt: null,
@@ -466,7 +465,7 @@ describe('Capture', () => {
     it('reads back an item saved before it could have a category, with no category', () => {
       const parsed = itemSchema.parse(anItem());
       expect(parsed.category).toBeNull();
-      expect(parsed).toEqual({ ...anItem(), waitingSince: null, stageId: null, endingId: null, category: null, colour: null, seriesId: null });
+      expect(parsed).toEqual({ ...anItem(), waitingSince: null, stageId: null, endingId: null, category: null, colour: null });
     });
 
     // "Item colour: an Item can't carry a mark of your own" (issue 2152): a read is tolerant, so one bad row never fails a Workspace read.
@@ -526,7 +525,6 @@ describe('Connector management', () => {
       proposedPanelId: null,
       proposedPanelReason: null,
       proposedPanelFit: null,
-      seriesId: null,
       nextAction: null,
       completedAt: null,
       startedAt: null,

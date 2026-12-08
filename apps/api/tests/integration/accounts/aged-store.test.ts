@@ -3723,10 +3723,11 @@ describe('Item editing', () => {
       expect(after.series).toEqual([]);
       expect(after.items.map((row) => row.series_id)).toEqual(before.map(() => null));
       expect(after.items.map(withoutLaterColumns)).toEqual(before.map(withoutLaterColumns));
+      // Read without the link, which the Item read no longer sends ("Recurring items: the old recurring tables and the Item's link to them are stored but no longer read…", issue 2237).
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
-      expect(snapshot.status === 'ok' ? snapshot.value.items.map((item) => item.seriesId) : []).toEqual(
-        before.filter((row) => row.workspace_id === 'ws-before').map(() => null),
-      );
+      const read = snapshot.status === 'ok' ? snapshot.value.items : [];
+      expect(read.length).toBe(before.filter((row) => row.workspace_id === 'ws-before').length);
+      expect(read.map((item) => item.seriesId)).toEqual(read.map(() => undefined));
 
       await abortAllDurableObjects();
       expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
@@ -6141,8 +6142,9 @@ describe('Item editing', () => {
     });
   });
 
-  describe('rolled back after it has run, an older release reads what it always read', () => {
-    it('a carried-over Item finished makes one next Item that keeps series_id, and the old rows stay as they were', async () => {
+  describe('a carried-over Item finished afterwards repeats on its own schedule alone', () => {
+    // The next Item no longer carries the link on ("Recurring items: the old recurring tables and the Item's link to them are stored but no longer read…", issue 2237).
+    it('makes one next Item, linked to no recurring item, and the old rows stay as they were', async () => {
       const name = 'aged-store-carry-over-rolled-back';
       const carriedId = '018f0000-0000-7000-8000-0000000c0148';
       const { before } = await carriedOver(name, [
@@ -6159,11 +6161,11 @@ describe('Item editing', () => {
       expect(finished).toMatchObject({ status: 'ok', value: { applied: true } });
 
       const after = await oldKindIn(name);
-      const made = after.items.filter((row) => row.series_id === 'se-rolled-back' && row.id !== carriedId);
+      const made = after.items.filter((row) => !before.items.some((one) => one.id === row.id));
       expect(made).toEqual([
-        expect.objectContaining({ completed_at: null, deleted_at: null, repeat_frequency: 'weekly', due_date: '2026-12-28' }),
+        expect.objectContaining({ series_id: null, completed_at: null, deleted_at: null, repeat_frequency: 'weekly', due_date: '2026-12-28' }),
       ]);
-      // What the release before reads: its recurring item and the Panels it files on, byte for byte.
+      // Left for the issue's second release to drop: the recurring item and the Panels it files on, byte for byte.
       expect(after.series).toEqual(before.series);
       expect(after.seriesPanels).toEqual(before.seriesPanels);
     });

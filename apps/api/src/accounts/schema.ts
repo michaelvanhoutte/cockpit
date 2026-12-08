@@ -1189,13 +1189,12 @@ export const items = sqliteTable(
     /**
      * The series this Item is an occurrence of ("Repeat an Item on a schedule,
      * so it comes back every Monday or every quarter", issue 1405), and NULL for
-     * an Item that has never repeated - every Item from before it. **Read only to
-     * be carried on** ("Recurring items: ones made in the Recurring items window
-     * do not follow the new chip…", issue 2236): copied onto the next Item
-     * (`nextItemAfter`), so a release from before it holds back while one is
-     * open, and sent with the Item as `seriesId`, which no screen reads. Both
-     * reads go before "Recurring items: the old recurring tables and the Item's
-     * link to them are stored but no longer read…" (issue 2237) drops it. Nullable with a REFERENCES
+     * an Item that has never repeated - every Item from before it. **No longer
+     * read or written** ("Recurring items: the old recurring tables and the
+     * Item's link to them are stored but no longer read…", issue 2237): the next
+     * Item does not copy it, the Item read does not select it, and a new Item
+     * leaves it NULL. Declared still because the column is still stored, until
+     * the same issue's second release drops it. Nullable with a REFERENCES
      * clause, the only shape SQLite accepts for a new column on a table not
      * rebuilt for it; no CHECK, for the reason `proposed_panel_id` has none.
      */
@@ -2444,8 +2443,9 @@ export const itemConversations = sqliteTable(
  * written** since `0148-recurring-items-onto-their-items` carried each running
  * one onto its open Item ("Recurring items: ones made in the Recurring items
  * window do not follow the new chip…", issue 2236); left byte for byte as it
- * was, for "Recurring items: the old recurring tables and the Item's link to
- * them are stored but no longer read…" (issue 2237) to drop.
+ * was, for the second release of "Recurring items: the old recurring tables
+ * and the Item's link to them are stored but no longer read…" (issue 2237) to
+ * drop.
  *
  * - **`next_on` is the day the next occurrence is due**, a calendar day on the
  *   series' own `time_zone` - the browser's when the rule was last set, so a day
@@ -2512,8 +2512,11 @@ export const series = sqliteTable(
  * recurring item from its own series", issue 1448): none is the Inbox. A Panel
  * deleted since is skipped when a copy is made, so a row outlives its Panel
  * rather than being cleaned up. `(series_id, panel_id)` is the key for the
- * reason `panel_items` has one. **Unused, every column**, as `series` is, but
- * for the replay of old copies' log lines in `placement-then.ts`.
+ * reason `panel_items` has one. **Unused, every column**, as `series` is:
+ * `placement-then.ts` places an old copy on the Panels it is filed on now
+ * ("Recurring items: the old recurring tables and the Item's link to them are
+ * stored but no longer read…", issue 2237), whose second release drops both
+ * tables.
  */
 export const seriesPanels = sqliteTable(
   'series_panels',

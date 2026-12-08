@@ -330,7 +330,6 @@ function anItem(over: Partial<Item> = {}): Item {
     proposedPanelId: null,
     proposedPanelReason: null,
     proposedPanelFit: null,
-    seriesId: null,
     waitingSince: null,
     stageId: null,
     endingId: null,
@@ -5208,13 +5207,6 @@ describe('Item editing', () => {
 
       await waitFor(() => expect(sent()).toEqual([expect.objectContaining({ name: 'set_repeat', payload: expect.objectContaining({ itemId: 'item-1', repeat: null }) })]));
       expect(await chip(/Repeats/)).toBeVisible();
-    });
-
-    it('on an Item carried over from a recurring item of the old kind, reads the schedule it was given, and no line names where it came from', async () => {
-      await theForm(anItem({ dueDate: MONDAY, seriesId: '018f0000-0000-7000-8000-0000000000aa', repeatFrequency: 'weekly', repeatAnchorOn: MONDAY, repeatTimeZone: 'UTC' }));
-
-      expect(await chip(/Weekly/)).toBeVisible();
-      expect(screen.queryByText(/From recurring item/)).toBeNull();
     });
 
     it('on a phone, sits among the chips, right after the due date, opens the same box and is sent on Save', async () => {

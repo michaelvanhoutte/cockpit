@@ -147,7 +147,6 @@ describe('Accounts', () => {
         repeatFrequency: 'weekly',
         repeatAnchorOn: '2026-10-09',
         repeatTimeZone: 'UTC',
-        seriesId: null,
       });
     });
 

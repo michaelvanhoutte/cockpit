@@ -68,10 +68,11 @@ describe('Offline', () => {
         drawn: undefined,
       },
       {
-        situation: 'an Item inside it lacks the series it repeats by, which has a default',
+        // "Recurring items: the old recurring tables and the Item's link to them are stored but no longer read…" (issue 2237).
+        situation: 'an Item inside it carries the old recurring item it came from, which the server no longer sends',
         schema: workspaceSnapshotSchema,
-        saved: aWorkspace([without(anItem(1), 'seriesId')]),
-        drawn: aWorkspace([anItem(1)]),
+        saved: aWorkspace([{ ...anItem(1), seriesId: '11111111-1111-7111-8111-0000000000aa' }]),
+        drawn: aWorkspace([{ ...anItem(1), seriesId: '11111111-1111-7111-8111-0000000000aa' }]),
       },
       {
         situation: 'it lacks an optional property',
