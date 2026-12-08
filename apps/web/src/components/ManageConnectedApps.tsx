@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { ConnectedApp } from '@cockpit/shared';
 import { useConnectedApps, useDisconnectApp } from '../api/connectedApps';
 import { whyNotDone } from '../api/queries';
@@ -63,6 +63,7 @@ export default function ManageConnectedApps({
   const offerToUndo = useUndo();
   const [asking, setAsking] = useState<string | null>(null);
   const [copied, setCopied] = useState<readonly string[]>([]);
+  const lineId = useId();
   const askedFrom = useRef<HTMLElement | null>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -118,11 +119,15 @@ export default function ManageConnectedApps({
           {lines.map(({ label, text }) => (
             <div key={label} className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
-                <p className="text-xs text-ink-faint">{label}</p>
+                <p id={`${lineId}-${label}`} className="text-xs text-ink-faint">
+                  {label}
+                </p>
                 <code className="block select-all break-words text-sm">{text}</code>
               </div>
+              {/* Three buttons read Copy; the line's label says which one this is. */}
               <button
                 type="button"
+                aria-describedby={`${lineId}-${label}`}
                 onClick={() => copy(label, text)}
                 className="shrink-0 rounded-md border border-shade/20 px-2 py-1 text-xs text-ink hover:bg-accent-tint"
               >
