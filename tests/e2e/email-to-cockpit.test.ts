@@ -35,7 +35,7 @@ const turnOff = (page: Page) =>
   arrange(page, 'set_email_address', { workspaceId: ACCOUNT_WIDE, localPart: null }).catch(() => {});
 
 test.describe('Email to Cockpit', () => {
-  test.describe('Settings › Email to Cockpit gets, renews and turns off the account’s address', () => {
+  test.describe('Settings, Email to Cockpit: it gets, renews and turns off the account’s address', () => {
     test('Get an address shows an address at once, and the account still holds it after a reload', async ({ page, isMobile }) => {
       test.skip(isMobile, 'the address walks are the desk’s, and the sections a phone lists are SettingsWindow.test.tsx’s');
       await openFirstWorkspace(page, isMobile);
