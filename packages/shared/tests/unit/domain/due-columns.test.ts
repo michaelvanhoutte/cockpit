@@ -205,14 +205,16 @@ describe('Panels', () => {
     });
   });
 
-  describe('the columns that fit a width', () => {
+  describe('the columns that fit a width, never fewer than four', () => {
     const seven = 7 * DUE_COLUMN_MIN_WIDTH + 6 * 12 + 2 * 12;
     it.each([
       { situation: 'exactly the width seven need', width: seven, fit: 7 },
       { situation: 'one pixel less', width: seven - 1, fit: 6 },
       { situation: 'far more than seven need', width: 5000, fit: 7 },
       { situation: 'room for four', width: 4 * 220 + 3 * 12 + 24, fit: 4 },
-      { situation: 'one pixel short of four', width: 4 * 220 + 3 * 12 + 24 - 1, fit: 3 },
+      { situation: 'one pixel short of four, which still draws four', width: 4 * 220 + 3 * 12 + 24 - 1, fit: 4 },
+      { situation: 'room for one, which still draws four', width: 232, fit: 4 },
+      { situation: 'no width at all', width: 0, fit: 4 },
       { situation: 'a width not measured yet', width: null, fit: 7 },
     ])('$situation', ({ width, fit }) => {
       expect(dueColumnsThatFit(width)).toBe(fit);

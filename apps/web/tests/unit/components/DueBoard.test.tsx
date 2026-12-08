@@ -15,7 +15,7 @@ import { loadNestingDrag } from '../../../src/components/useNestingDrop';
 /**
  * F1: "Panels: tasks can't be seen or planned by when they are due…" (issue
  * 2220). What is asked here is the board by due date's own wiring: what a card
- * and a column say, when the columns are drawn one at a time, and what letting
+ * and a column say, how many columns are drawn at each width, and what letting
  * go of a row from elsewhere sends. Which column each date falls in is settled
  * in packages/shared/tests/unit/domain/due-columns.test.ts, whether the store
  * keeps the view in apps/api/tests/integration/http/panel-settings.test.ts, and
@@ -153,7 +153,7 @@ const widthFor = (columns: number) => columns * 232 + 12;
 
 const column = (name: string) => screen.getByRole('region', { name });
 const columnShown = (name: string) => screen.queryByRole('region', { name }) !== null;
-const tabsShown = () => screen.queryAllByRole('tab');
+const tablistsShown = () => screen.queryAllByRole('tablist');
 /** A card, from its title: the frame the row is drawn in. */
 const cardOf = (title: string) => screen.getByText(title).closest('[data-card]') as HTMLElement;
 const sent = () => held.send.mock.calls.map(([args]) => args as { name: string; payload: Record<string, unknown> });
@@ -277,19 +277,20 @@ describe('Panels', () => {
     });
   });
 
-  describe('a board by due date shows every column when they fit and one at a time when they do not', () => {
+  describe('a board by due date shows every column when they fit and four, never tabs, when they do not', () => {
     it.each([
-      { situation: 'a desk Panel with room for seven columns of 220', width: 1700, screen: 1920, oneColumn: false },
-      { situation: 'a desk Panel with room for three columns', width: widthFor(3), screen: 1920, oneColumn: true },
-      { situation: 'a narrower desk Panel', width: 600, screen: 1280, oneColumn: true },
-      { situation: 'a phone, whatever the Panel’s width', width: 1700, screen: 390, oneColumn: true },
-    ])('$situation', async ({ width, screen: screenWidth, oneColumn }) => {
+      { situation: 'a desk Panel with room for seven columns of 220', width: 1700, screen: 1920, columns: 7 },
+      { situation: 'a desk Panel with room for three columns', width: widthFor(3), screen: 1920, columns: 4 },
+      { situation: 'a narrower desk Panel', width: 600, screen: 1280, columns: 4 },
+      { situation: 'a Panel too narrow for two columns', width: 200, screen: 1280, columns: 4 },
+      { situation: 'a phone, whose Panel is the width of the screen', width: 366, screen: 390, columns: 4 },
+    ])('$situation', async ({ width, screen: screenWidth, columns }) => {
       held.width = width;
       screenOf(screenWidth);
       await showBoard();
 
-      expect(tabsShown().length > 0).toBe(oneColumn);
-      expect(columnShown('Today')).toBe(!oneColumn);
+      expect(tablistsShown()).toHaveLength(0);
+      expect(document.querySelectorAll('[data-due-board] > section')).toHaveLength(columns);
     });
 
     it.each([
@@ -297,12 +298,14 @@ describe('Panels', () => {
       { situation: 'one pixel less than seven need', width: 1635, drawn: ['Overdue', 'Today', 'Tomorrow', 'This week', 'Later', 'No date'] },
       { situation: 'room for five', width: widthFor(5), drawn: ['Overdue', 'Today', 'This week', 'Later', 'No date'] },
       { situation: 'room for four', width: widthFor(4), drawn: ['Overdue and today', 'This week', 'Later', 'No date'] },
+      { situation: 'room for three', width: widthFor(3), drawn: ['Overdue and today', 'This week', 'Later', 'No date'] },
+      { situation: 'room for one', width: 232, drawn: ['Overdue and today', 'This week', 'Later', 'No date'] },
     ])('draws the columns that fit, folded, at $situation, none scrolling sideways', async ({ width, drawn }) => {
       held.width = width;
       await showBoard();
 
       expect([...document.querySelectorAll('[data-due-board] > section h4')].map((one) => one.textContent)).toEqual(drawn);
-      expect(tabsShown()).toHaveLength(0);
+      expect(tablistsShown()).toHaveLength(0);
       expect(document.querySelector('[data-due-board]')!.getAttribute('style')).toContain(`repeat(${drawn.length}, minmax(0, 1fr))`);
     });
 
@@ -316,59 +319,6 @@ describe('Panels', () => {
       expect(titles('Later').map((one) => /Renew the passport|File the taxes/.exec(one)![0])).toEqual(['Renew the passport', 'File the taxes']);
     });
 
-    it('draws seven tabs, none folded, once fewer than four columns fit', async () => {
-      held.width = widthFor(3);
-      await showBoard();
-
-      expect(screen.getAllByRole('tab')).toHaveLength(7);
-    });
-
-    it('draws the same tab again when widened and narrowed', async () => {
-      held.width = 600;
-      const redraw = await showBoard();
-      await userEvent.click(screen.getByRole('tab', { name: /^Today/ }));
-
-      held.width = 1700;
-      await redraw();
-      expect(tabsShown()).toHaveLength(0);
-      held.width = 600;
-      await redraw();
-
-      expect(screen.getByRole('tab', { name: /^Today/ }).getAttribute('aria-selected')).toBe('true');
-    });
-
-    it('says each column’s count on its tab, none for an empty one, and shows the chosen tab’s cards', async () => {
-      held.width = 600;
-      await showBoard({ rows: [OVERDUE, TODAY, WEDNESDAY] });
-
-      expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overdue1', 'Today1', 'Tomorrow', 'This week1', 'Next week', 'Later', 'No date']);
-      expect(screen.getByRole('tab', { name: /^Overdue/ }).getAttribute('aria-selected')).toBe('true');
-      expect(within(screen.getByRole('tabpanel')).getByText('Pay the invoice')).toBeTruthy();
-      expect(screen.queryByText('Book the dentist')).toBeNull();
-
-      await userEvent.click(screen.getByRole('tab', { name: /^Today/ }));
-
-      expect(within(screen.getByRole('tabpanel')).getByText('Book the dentist')).toBeTruthy();
-      expect(localStorage.getItem('cockpit.board-tab.tasks-panel')).toBe('today');
-    });
-
-    it('draws no tab for a column that is not drawn', async () => {
-      vi.setSystemTime(new Date(2026, 11, 13, 9, 0, 0));
-      held.width = 600;
-      await showBoard({ rows: [TODAY] });
-
-      expect(screen.queryByRole('tab', { name: /^This week/ })).toBeNull();
-      expect(screen.getAllByRole('tab')).toHaveLength(6);
-    });
-
-    it('draws the first column when the tab remembered names one that is not drawn', async () => {
-      localStorage.setItem('cockpit.board-tab.tasks-panel', 'week');
-      vi.setSystemTime(new Date(2026, 11, 13, 9, 0, 0));
-      held.width = 600;
-      await showBoard({ rows: [TODAY] });
-
-      expect(screen.getByRole('tab', { name: /^Overdue/ }).getAttribute('aria-selected')).toBe('true');
-    });
   });
 
   describe('a row from the Inbox or another Panel let go on the board is filed on the Panel and keeps its date', () => {
@@ -411,19 +361,6 @@ describe('Panels', () => {
       expect(names()).toEqual(['move_item_to_panel']);
     });
 
-    it('takes a row on a tab as well, where the board is drawn one column at a time', async () => {
-      held.width = 600;
-      await showBoard({ rows: [TODAY], inbox: [SLOOP] });
-      const carried = { types: [ITEM_BEING_DRAGGED], getData: () => 'sloop', setData: vi.fn(), dropEffect: '' };
-      liftItem('sloop', null);
-
-      fireEvent(screen.getByRole('tab', { name: /^Tomorrow/ }), withKeys(createEvent.dragOver(screen.getByRole('tab', { name: /^Tomorrow/ }), { dataTransfer: carried }), {}));
-      fireEvent(screen.getByRole('tab', { name: /^Tomorrow/ }), withKeys(createEvent.drop(screen.getByRole('tab', { name: /^Tomorrow/ }), { dataTransfer: carried }), {}));
-      await act(async () => {});
-
-      expect(names()).toEqual(['move_item_to_panel']);
-    });
-
     it('takes no row onto a Filter, which holds nothing of its own', async () => {
       await showBoard({ rows: [TODAY], inbox: [SLOOP], gathered: true });
 
@@ -433,7 +370,7 @@ describe('Panels', () => {
     });
   });
   describe('a card let go on a column takes the day that column gives, with one Undo', () => {
-    /** One card of this board, or the picked ones with it, carried over a column or a tab and let go. Says whether the pointer took it. */
+    /** One card of this board, or the picked ones with it, carried over a column and let go. Says whether the pointer took it. */
     async function carry(grabbed: string, over: HTMLElement, { picked = [] as string[], letGo = true, x = 120, y = 90 } = {}) {
       if (picked.length > 0) updateSelection(dashboardScope('d'), () => ({ picked: new Set(picked), reachingFrom: null }));
       liftItem(grabbed, TASKS.id, picked.length > 1 ? { ids: picked, scope: dashboardScope('d') } : null);
@@ -502,23 +439,13 @@ describe('Panels', () => {
       expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     });
 
-    it('takes a card let go on a tab, where the board is drawn one column at a time', async () => {
+    it('asks which day on a narrow board for a column that covers several, listing them at the pointer, with Tomorrow folded into it', async () => {
       held.width = 600;
       await showBoard();
 
-      expect(await carry('today', screen.getByRole('tab', { name: /^Overdue/ }))).toBe(false);
-      await carry('today', screen.getByRole('tab', { name: /^Tomorrow/ }));
+      await carry('today', column('This week'));
 
-      expect(due()).toEqual([['today', '2026-12-08']]);
-    });
-
-    it('asks which day on a tab for a column that covers several, listing them at the pointer', async () => {
-      held.width = 600;
-      await showBoard();
-
-      await carry('today', screen.getByRole('tab', { name: /^This week/ }));
-
-      expect(days()).toEqual(['Wed 9 Dec', 'Thu 10 Dec', 'Fri 11 Dec', 'Sat 12 Dec', 'Sun 13 Dec']);
+      expect(days()).toEqual(['Tue 8 Dec', 'Wed 9 Dec', 'Thu 10 Dec', 'Fri 11 Dec', 'Sat 12 Dec', 'Sun 13 Dec']);
       expect(sent()).toEqual([]);
     });
   });
@@ -603,9 +530,8 @@ describe('Panels', () => {
     it('opens the Item from the card’s menu, which is where its date is changed', async () => {
       screenOf(390);
       await showBoard({ rows: [WEDNESDAY] });
-      expect(tabsShown().length).toBeGreaterThan(0);
+      expect(tablistsShown()).toHaveLength(0);
 
-      await userEvent.click(screen.getByRole('tab', { name: /^This week/ }));
       await userEvent.click(within(cardOf('Plan the offsite')).getByRole('button', { name: 'Item actions' }));
 
       expect(await screen.findByRole('menuitem', { name: 'Open' })).toBeTruthy();
