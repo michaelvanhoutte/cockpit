@@ -95,7 +95,7 @@ export default function ManageConnectedApps({
   };
 
   return (
-    <ManageWindow title="Connected apps" open={open} onClose={close} returnFocusTo={returnFocusTo} ref={list}>
+    <ManageWindow title="MCP connections" open={open} onClose={close} returnFocusTo={returnFocusTo} ref={list}>
       <p className="mt-1 text-sm text-ink-soft">
         Apps you allowed into your Cockpit: to capture items into it, read your items in every workspace, change them and dismiss them, or
         only to read your Panels.

@@ -282,7 +282,7 @@ describe('Agents', () => {
 
       showWindow();
 
-      expect(await screen.findByRole('status')).toHaveTextContent(/No app that captures is connected under Settings › Connected apps/);
+      expect(await screen.findByRole('status')).toHaveTextContent(/No app that captures is connected under Settings › MCP connections/);
       expect(await screen.findByRole('button', { name: /Open in Code/ })).toBeEnabled();
     });
 

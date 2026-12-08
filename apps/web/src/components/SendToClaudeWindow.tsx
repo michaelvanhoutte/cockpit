@@ -426,7 +426,7 @@ export function SendToClaudeWindow({
 
             {noAppConnected ? (
               <p role="status" className="mt-3 rounded-md bg-due-soft px-3 py-2 text-sm text-due-ink">
-                No app that captures is connected under Settings › Connected apps, so this row will not follow the work.
+                No app that captures is connected under Settings › MCP connections, so this row will not follow the work.
               </p>
             ) : (
               destination === 'cowork' && (
