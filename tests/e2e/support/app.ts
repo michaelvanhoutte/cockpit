@@ -470,7 +470,7 @@ export async function deleteWorkspace(page: Page, name: string, isMobile: boolea
  */
 export async function openSettings(
   page: Page,
-  section: 'Connections' | 'Connected apps',
+  section: 'Connections' | 'Email to Cockpit' | 'Connected apps',
   isMobile: boolean,
 ): Promise<Locator> {
   await press(page.getByRole('button', { name: 'Profile' }), isMobile);

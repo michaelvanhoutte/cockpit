@@ -3,7 +3,6 @@ import gmail from './marks/gmail.svg?inline';
 import neutral from './marks/neutral.svg?inline';
 import outlook from './marks/outlook.svg?inline';
 import teams from './marks/teams.svg?inline';
-import textMessages from './marks/text-messages.svg?inline';
 
 /**
  * The mark each source is known by, on the tile a connection card and an Add
@@ -15,9 +14,8 @@ import textMessages from './marks/text-messages.svg?inline';
  * rather than JSX, since a brand's colours are the brand's and not the theme's
  * (`theme-tokens.mjs` allows a literal colour nowhere but `styles.css`).
  *
- * **Text messages takes a plain green chat bubble**, since Twilio is plumbing
- * the person never sees; a connector with no mark of its own takes a neutral
- * disc and is still named beside it. **Email to Cockpit takes an envelope**:
+ * **A connector with no mark of its own takes a neutral disc** and is still
+ * named beside it. **Email to Cockpit takes an envelope**:
  * it is Cockpit's own address rather than a connector, so `email` names no
  * connector.
  */
@@ -26,7 +24,6 @@ const MARKS: Record<string, string> = {
   gmail,
   outlook,
   teams,
-  twilio: textMessages,
 };
 
 export function SourceMark({ connectorId }: { connectorId: string }) {

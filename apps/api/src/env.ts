@@ -219,29 +219,11 @@ export interface Env {
    */
   GRAPH_API_ORIGIN?: string;
   /**
-   * What the Twilio connector needs to text a code to a phone and to check a text it is sent
-   * ("Connect a phone in Settings by confirming a code texted to it", issue
-   * 1335; "Text the Cockpit number and the note lands in the Inbox", issue 1336): the account, its auth token
-   * (which also checks the signature of a text), the Verify service the codes go
-   * through, and the Cockpit number a connected phone texts.
-   *
-   * All four optional, and the connector is registered only where all four are
-   * set (`connectors/registry.ts`): production alone, so staging and local offer
-   * no way to connect a phone, and an environment without them has no `/ingress/twilio/`
-   * address either. The first three are secrets; the number is not, and is
-   * put in the secret store beside them for want of one bought yet, as
-   * `MS_CLIENT_ID` is (docs/deployment.md, "Twilio").
-   */
-  TWILIO_ACCOUNT_SID?: string;
-  TWILIO_AUTH_TOKEN?: string;
-  TWILIO_VERIFY_SERVICE_SID?: string;
-  TWILIO_NUMBER?: string;
-  /**
    * The subdomain this environment receives Email to Cockpit mail on, such as
    * `in.example.com` ("Get an Email to Cockpit address, and receive mail at
    * it", issue 1466): Email Routing's catch-all there sends every mail to this
    * Worker (docs/deployment.md, "Email to Cockpit"). **Not a secret.** Unset,
-   * the environment receives no mail: Settings draws no *Your account* panel,
+   * the environment receives no mail: Settings lists no Email to Cockpit section,
    * and every mail that reaches it anyway is rejected.
    */
   EMAIL_DOMAIN?: string;
@@ -253,15 +235,6 @@ export interface Env {
    * `GUEST_SIGN_IN` below is.
    */
   EMAIL_EVENT_THROWS?: string;
-  /**
-   * Where Twilio Verify is reached, in place of `https://verify.twilio.com`.
-   * Unset everywhere but local development and the browser suite, which point
-   * it at the stub issuer's stand-in (scripts/lib/stub-issuer.mjs), since no
-   * text reaches a phone from a laptop; the stand-in accepts one fixed code.
-   * **Believed only where it names a local host** (`standIn`,
-   * connectors/registry.ts), for the reason `GMAIL_API_ORIGIN` is.
-   */
-  TWILIO_VERIFY_ORIGIN?: string;
   /**
    * What a connected source account's credential is sealed with: 32 random
    * bytes, base64 (`src/connectors/credential-crypto.ts`).

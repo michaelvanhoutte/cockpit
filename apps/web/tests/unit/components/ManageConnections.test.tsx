@@ -30,7 +30,6 @@ const held = vi.hoisted(() => ({
     refusals?: Record<string, string>;
     choice?: { question: string; options: { value: string; label: string }[]; note?: string; modes?: unknown };
     pulled?: boolean;
-    textedCode?: { textTo: string };
     permissions?: { code: string; granted?: string; withheld?: string }[];
   }[],
   /** What the Workspace's snapshot calls each source (issue 927). */
@@ -50,14 +49,6 @@ const held = vi.hoisted(() => ({
   historyAskedFor: [] as string[],
   /** The Items a press on a named Item asked to open (issue 1141). */
   opened: [] as string[],
-  /** What the two requests that connect a phone answer, and what each was sent (issue 1335). */
-  phone: {
-    code: { status: 200, body: {} as unknown },
-    confirm: { status: 200, body: {} as unknown, connects: null as SourceAccount | null },
-    sent: [] as { which: 'code' | 'confirm'; json: Record<string, string> }[],
-    /** Whether a request fails before an answer arrives. */
-    unreachable: false,
-  },
 }));
 
 vi.mock('../../../src/itemForm', () => ({
@@ -98,27 +89,6 @@ vi.mock('../../../src/api/client', () => ({
                   ? new Response('', { status: 500 })
                   : new Response(JSON.stringify({ sourceAccounts: held.sourceAccounts })),
               ),
-            ':connectorId': {
-              phone: {
-                code: {
-                  $post: ({ json }: { json: Record<string, string> }) => {
-                    held.phone.sent.push({ which: 'code', json });
-                    if (held.phone.unreachable) return Promise.reject(new TypeError('network'));
-                    return Promise.resolve(Response.json(held.phone.code.body, { status: held.phone.code.status }));
-                  },
-                },
-                confirm: {
-                  $post: ({ json }: { json: Record<string, string> }) => {
-                    held.phone.sent.push({ which: 'confirm', json });
-                    if (held.phone.unreachable) return Promise.reject(new TypeError('network'));
-                    if (held.phone.confirm.status === 200 && held.phone.confirm.connects) {
-                      held.sourceAccounts = [...held.sourceAccounts, held.phone.confirm.connects];
-                    }
-                    return Promise.resolve(Response.json(held.phone.confirm.body, { status: held.phone.confirm.status }));
-                  },
-                },
-              },
-            },
             ':sourceAccountId': {
               history: {
                 $get: ({ param }: { param: { sourceAccountId: string } }) => {
@@ -228,10 +198,6 @@ beforeEach(() => {
   checkedNow = [];
   checkNowReaches = true;
   pressFinds = 'queued';
-  held.phone.code = { status: 200, body: { number: '+32470123456' } };
-  held.phone.confirm = { status: 200, body: { number: '+32470123456' }, connects: null };
-  held.phone.sent = [];
-  held.phone.unreachable = false;
   held.sourceNames = { teams: 'Microsoft Teams', gmail: 'Gmail' };
   held.emailToCockpit = null;
   vi.restoreAllMocks();
@@ -1354,192 +1320,18 @@ describe('Connector management', () => {
   });
 });
 
-/** "Get an Email to Cockpit address, and receive mail at it", issue 1466: what the panel itself does is EmailToCockpit.test.tsx's. */
-describe('Email to Cockpit', () => {
-  describe('the Your account panel heads Connections where the environment receives mail, and is absent where it receives none', () => {
-    it('draws Your account above the Workspace panel', async () => {
+/** "Settings › Connections: opened to connect mail, it leads with Email to Cockpit…", issue 2231: the address has a section of its own, which SettingsWindow.test.tsx covers. */
+describe('Connector management', () => {
+  describe('Connections holds the Workspace’s connections and nothing of Email to Cockpit', () => {
+    it('opens on the Workspace panel, with no Your account panel, where the environment receives mail', async () => {
       held.emailToCockpit = { domain: 'in.cockpit.example', localPart: null };
-      showWindow();
-
-      const account = await screen.findByRole('group', { name: 'Your account' });
-      const workspace = screen.getByRole('group', { name: 'Workspace' });
-      expect(within(account).getByRole('button', { name: 'Get an address' })).toBeVisible();
-      expect(account.compareDocumentPosition(workspace) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    });
-
-    it('draws no Your account panel where the environment receives no mail', async () => {
       showWindow();
 
       // Once the cards are drawn, the Workspace's copy has long been read.
       await screen.findByRole('heading', { name: 'Add a connection' });
       expect(screen.queryByRole('group', { name: 'Your account' })).toBeNull();
-    });
-  });
-});
-
-/** "Connect a phone in Settings by confirming a code texted to it", issue 1335. */
-describe('Connector management', () => {
-  const TEXT_MESSAGES_CARD = {
-    id: 'twilio',
-    displayName: 'Text messages',
-    cardText: 'Text a note to Cockpit from your phone.',
-    asksFirst: false,
-    textedCode: { textTo: '+32460000000' },
-  };
-  const PHONE: SourceAccount = {
-    id: 'account-phone',
-    connectorId: 'twilio',
-    displayName: '+32470123456',
-    connectedAt: '2026-10-20T09:00:00.000Z',
-    lastTestedAt: '2026-10-20T09:00:00.000Z',
-    failingBecause: null,
-    filesByName: false,
-    dueInDays: null,
-    granted: null,
-    ownAlias: null,
-  };
-
-  beforeEach(() => {
-    held.registry = [TEAMS_CARD, TEXT_MESSAGES_CARD];
-    // What one Item of the source is called, which the connected row must not borrow (issue 1336).
-    held.sourceNames = { teams: 'Microsoft Teams', twilio: 'Text message' };
-  });
-
-  /** Opens the form from the card and types a number into it. */
-  async function typeANumber(number = '0470 12 34 56') {
-    await userEvent.click(await screen.findByRole('button', { name: 'Connect Text messages' }));
-    await userEvent.type(await screen.findByLabelText('Mobile number'), number);
-  }
-
-  describe('the Text messages entry goes from number to code to connected', () => {
-    it('asks for a number rather than leaving, and shows the code field once a code is sent', async () => {
-      const leaving = vi.fn();
-      vi.spyOn(window, 'location', 'get').mockReturnValue({ assign: leaving } as unknown as Location);
-      showWindow();
-      await typeANumber();
-      expect(screen.queryByLabelText('Code')).toBeNull();
-
-      await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
-
-      expect(await screen.findByLabelText('Code')).toBeInTheDocument();
-      expect(held.phone.sent).toEqual([{ which: 'code', json: { number: '0470 12 34 56' } }]);
-      expect(leaving).not.toHaveBeenCalled();
-    });
-
-    it('lists the number with the Cockpit number to text once the code is confirmed', async () => {
-      held.phone.confirm.connects = PHONE;
-      showWindow();
-      await typeANumber();
-      await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
-      await userEvent.type(await screen.findByLabelText('Code'), '123456');
-
-      await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-
-      expect(await screen.findByText(/is connected\. Text \+32460000000/)).toBeInTheDocument();
-      expect(held.phone.sent.at(-1)).toEqual({
-        which: 'confirm',
-        json: { number: '0470 12 34 56', code: '123456' },
-      });
-      await userEvent.click(screen.getByRole('button', { name: 'Done' }));
-      expect(await screen.findByText('+32470123456')).toBeInTheDocument();
-      expect(screen.getByText('Text messages')).toBeInTheDocument();
-      expect(screen.getByText('Text +32460000000 to add a note')).toBeInTheDocument();
-    });
-
-    it.each([
-      {
-        situation: 'a number the server refuses',
-        arrange: () => {
-          held.phone.code = { status: 400, body: { error: 'Only Belgian mobile numbers can be connected, like +32 470 12 34 56.' } };
-        },
-        says: 'Only Belgian mobile numbers can be connected, like +32 470 12 34 56.',
-        codeField: false,
-      },
-      {
-        situation: 'an hour’s codes already asked for',
-        arrange: () => {
-          held.phone.code = { status: 429, body: { error: 'Too many codes were asked for in the last hour. Try again later.' } };
-        },
-        says: 'Too many codes were asked for in the last hour. Try again later.',
-        codeField: false,
-      },
-      {
-        situation: 'Twilio failing to send',
-        arrange: () => {
-          held.phone.code = { status: 502, body: { error: 'Twilio could not be reached. Try again shortly.' } };
-        },
-        says: 'Twilio could not be reached. Try again shortly.',
-        codeField: false,
-      },
-      {
-        situation: 'a code the server refuses',
-        arrange: () => {
-          held.phone.confirm = { status: 400, body: { error: 'That is not the code. Check it and try again.' }, connects: null };
-        },
-        says: 'That is not the code. Check it and try again.',
-        codeField: true,
-      },
-      {
-        situation: 'Twilio unreachable on Confirm',
-        arrange: () => {
-          held.phone.confirm = { status: 502, body: { error: 'Twilio could not be reached. Try again shortly.' }, connects: null };
-        },
-        says: 'Twilio could not be reached. Try again shortly.',
-        codeField: true,
-      },
-      {
-        situation: 'a server that cannot be reached at all',
-        arrange: () => {
-          held.phone.unreachable = true;
-        },
-        says: 'That did not reach the server. Try again.',
-        codeField: false,
-      },
-    ])('says $situation under the field, with the number and code kept as typed', async ({ arrange, says, codeField }) => {
-      showWindow();
-      await typeANumber('0471 99 99 99');
-      if (codeField) {
-        await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
-        await userEvent.type(await screen.findByLabelText('Code'), '654321');
-      }
-      arrange();
-
-      await userEvent.click(screen.getByRole('button', { name: codeField ? 'Confirm' : 'Send code' }));
-
-      expect(await screen.findByRole('alert')).toHaveTextContent(says);
-      expect(screen.getByLabelText('Mobile number')).toHaveValue('0471 99 99 99');
-      if (codeField) expect(screen.getByLabelText('Code')).toHaveValue('654321');
-      expect(screen.queryByText(/is connected\./)).toBeNull();
-    });
-
-    it('offers a connected phone Disconnect and nothing that signs in again', async () => {
-      held.sourceAccounts = [PHONE];
-      showWindow();
-
-      await userEvent.click(await screen.findByRole('button', { name: 'Actions for +32470123456' }));
-
-      expect(await screen.findByRole('menuitem', { name: 'Disconnect' })).toBeInTheDocument();
-      expect(screen.queryByRole('menuitem', { name: 'Reconnect' })).toBeNull();
-      expect(screen.queryByRole('menuitem', { name: 'Change…' })).toBeNull();
-    });
-
-    it('asks about forgetting the number, not a sign-in, before disconnecting a phone', async () => {
-      held.sourceAccounts = [PHONE];
-      showWindow();
-
-      await userEvent.click(await screen.findByRole('button', { name: 'Actions for +32470123456' }));
-      await userEvent.click(await screen.findByRole('menuitem', { name: 'Disconnect' }));
-
-      expect(await screen.findByText('Disconnect +32470123456? Cockpit forgets the number.')).toBeInTheDocument();
-    });
-
-    it('offers no Text messages where the environment has not configured it', async () => {
-      held.registry = [TEAMS_CARD];
-
-      showWindow();
-
-      expect(await screen.findByRole('button', { name: 'Connect Microsoft Teams' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Connect Text messages' })).toBeNull();
+      expect(screen.queryByText('Email to Cockpit')).toBeNull();
+      expect(screen.getAllByRole('group').map((panel) => panel.getAttribute('aria-label'))[0]).toBe('Workspace');
     });
   });
 });
@@ -2106,13 +1898,6 @@ describe('Connector management', () => {
     },
     names: { noun: 'label', example: 'a conversation labelled' },
   };
-  const TEXT_MESSAGES_CARD = {
-    id: 'twilio',
-    displayName: 'Text messages',
-    cardText: 'Text a note to Cockpit from your phone.',
-    asksFirst: false,
-    textedCode: { textTo: '+32460000000' },
-  };
   /** A Gmail connection Cockpit pulls from, following the star. */
   const PULLED: SourceAccount = {
     id: 'account-gmail',
@@ -2137,8 +1922,8 @@ describe('Connector management', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
-    held.registry = [TEAMS_CARD, GMAIL_CARD, TEXT_MESSAGES_CARD];
-    held.sourceNames = { teams: 'Microsoft Teams', gmail: 'Gmail', twilio: 'Text message' };
+    held.registry = [TEAMS_CARD, GMAIL_CARD];
+    held.sourceNames = { teams: 'Microsoft Teams', gmail: 'Gmail' };
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -2219,7 +2004,6 @@ describe('Connector management', () => {
       ]);
       expect(within(menu).getByText(TEAMS_CARD.cardText)).toBeInTheDocument();
       expect(within(menu).getByText(GMAIL_CARD.cardText)).toBeInTheDocument();
-      expect(within(menu).queryByText('Text messages')).toBeNull();
     });
 
     it('opens a Connect window with Teams’ sentence when Teams is picked, whose Connect leaves for Teams’ connect address', async () => {
@@ -2251,25 +2035,11 @@ describe('Connector management', () => {
       expect(sentence.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
-    it('asks for the number rather than leaving when Text messages is picked', async () => {
-      const leaving = leavingTo();
-      held.sourceAccounts = [PUSHED];
-      showWindow();
-      const menu = await openAddConnection();
-
-      await userEvent.click(within(menu).getByRole('menuitem', { name: 'Connect Text messages' }));
-
-      expect(await screen.findByLabelText('Mobile number')).toBeInTheDocument();
-      expect(leaving).not.toHaveBeenCalled();
-      expect(screen.queryByRole('dialog', { name: 'Connect Text messages' })).toBeNull();
-    });
-
     it('draws a card per connector, each with its own Connect, and no Add connection, with nothing connected', async () => {
       showWindow();
 
       expect(await screen.findByRole('button', { name: 'Connect Microsoft Teams' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Connect Gmail' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Connect Text messages' })).toBeInTheDocument();
       expect(screen.getByText(GMAIL_CARD.cardText)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Add connection' })).toBeNull();
     });
@@ -2397,16 +2167,6 @@ describe('Connector management', () => {
       expect(screen.queryByText(/^(Checked|Worked) /)).toBeNull();
     });
 
-    it('keeps saying the number to text on a connected phone', async () => {
-      held.sourceAccounts = [
-        { ...PUSHED, id: 'account-phone', connectorId: 'twilio', displayName: '+32470123456', keepsHistory: true },
-      ];
-
-      showWindow();
-
-      expect(await screen.findByText('Text +32460000000 to add a note')).toBeInTheDocument();
-      expect(screen.getByText('Text messages')).toBeInTheDocument();
-    });
   });
 
   describe('a failing card says why inside the card, and offers Reconnect where signing in again ends it', () => {

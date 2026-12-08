@@ -382,8 +382,6 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   findItems(accountName: string, search: ItemSearch): Awaitable<Answer<FindAnswer>>;
   /** A recording sent to be transcribed ("Hold each account to 20 transcriptions a minute", issue 1043) - admitted, or one of too many from this account. */
   transcriptionArrived(at: string): Awaitable<'admitted' | 'too-many'>;
-  /** A code asked for a source to text, counted against the account's hour (issue 1335). */
-  textedCodeAsked(connectorId: string, limit: number, at: string): Awaitable<'admitted' | 'too-many'>;
   /** The guest account about to call the model: admitted, or refused once the UTC day's calls are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
   guestModelCallArrived(at: string): Awaitable<'admitted' | 'refused'>;
   /** An admitted guest call that failed, given back to the day's count (the guest's model calls, `jobs/guest-model-calls.ts`). */

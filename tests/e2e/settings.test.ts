@@ -9,8 +9,8 @@ import { expect, press, signIn, test, MICHAEL, dashboardBar } from './support/ap
  */
 test.describe('Settings', () => {
   test.describe('the sections are listed in order and each name fits inside its highlight', () => {
-    test('lists Appearance, Connections, Connected apps and Follow-ups, and the longest name stays inside its highlight', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone lists Appearance and Connections only, and opens on Appearance (Layout.test.tsx)');
+    test('lists Appearance, Connections, Email to Cockpit, Connected apps and Follow-ups, and the longest name stays inside its highlight', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone lists Appearance, Connections and Email to Cockpit only, and opens on Appearance (Layout.test.tsx, SettingsWindow.test.tsx)');
       await signIn(page, MICHAEL, isMobile);
       await expect(dashboardBar(page)).toBeVisible();
 
@@ -18,7 +18,7 @@ test.describe('Settings', () => {
       await press(page.getByRole('menuitem', { name: 'Settings…', exact: true }), isMobile);
       const settings = page.getByRole('dialog', { name: 'Settings' });
       const sections = settings.getByRole('navigation', { name: 'Settings' }).getByRole('button');
-      await expect(sections).toHaveText(['Appearance', 'Connections', 'Connected apps', 'Follow-ups', 'Close']);
+      await expect(sections).toHaveText(['Appearance', 'Connections', 'Email to Cockpit', 'Connected apps', 'Follow-ups', 'Close']);
       // Opened from the profile menu on Connections, the one selected.
       await expect(settings.getByRole('button', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'true');
 

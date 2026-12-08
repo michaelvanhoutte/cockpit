@@ -369,7 +369,6 @@ describe('Triage', () => {
       { situation: 'an Outlook email', source: 'outlook', read: marked },
       { situation: 'a note typed in Cockpit', source: 'internal', read: 'Can you answer before Friday?' },
       { situation: 'a Teams message', source: 'teams', read: 'Can you answer before Friday?' },
-      { situation: 'a text message', source: 'twilio', read: 'Can you answer before Friday?' },
       { situation: 'an email whose texts are already settled', source: 'outlook', textsSettledAt: '2026-10-01T09:00:00.000Z', read: 'Can you answer before Friday?' },
       { situation: 'an email whose title is already a proposal, as on a retry', source: 'outlook', textsProposedAt: '2026-10-01T09:00:00.000Z', read: 'Can you answer before Friday?' },
       { situation: 'an email with no subject', source: 'gmail', title: '(no subject)', read: 'Can you answer before Friday?' },

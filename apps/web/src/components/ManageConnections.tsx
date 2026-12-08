@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { uuidv7, type SourceAccount } from '@cockpit/shared';
 import { snapshotQuery, useCheckConnectionNow, useSendCommand, whyNotDone } from '../api/queries';
 import { useChangeConnection, useSourceAccounts } from '../api/sourceAccounts';
@@ -13,9 +13,7 @@ import { sourceNamed, type SourceNames } from '../itemSource';
 import { useUndo } from '../undo';
 import { ChangeConnectionChoice, ConnectWithChoice, type ConnectAnswer, type ConnectorChoice, type ConnectorNames } from './ConnectionChoice';
 import { ConnectionHistory, useCheckEnding } from './ConnectionHistory';
-import { ConnectPhone, type PhoneConnector } from './ConnectPhone';
 import { DeleteQuestion } from './DeleteQuestion';
-import { EmailToCockpit } from './EmailToCockpit';
 import { LoadFailure } from './LoadFailure';
 import { CloseWindow, ManageWindow } from './ManageWindow';
 import { RowMenu } from './Menu';
@@ -41,8 +39,6 @@ interface Card {
   pulled?: boolean | undefined;
   /** Whether its connector asks for your Cockpit alias: Connect asks for it too (issue 1760). */
   asksOwnAlias?: boolean | undefined;
-  /** Present where its connector connects a phone by a texted code rather than by leaving: Connect asks for a number (issue 1335). */
-  textedCode?: { textTo: string } | undefined;
 }
 
 /** What the guest is told in place of every way to connect. */
@@ -51,7 +47,7 @@ const GUEST_SENTENCE = 'Sign in with Google to connect your own';
 /**
  * What a connection card calls its source: the connector's own name where its
  * listing has loaded and the names map knows the source - the map calls an Item
- * of it what the Item is ("Text message"), not what the entry is.
+ * of it what the Item is, which is not always what the entry is.
  */
 function sourceLine(account: SourceAccount, names: SourceNames, connectorName?: string): string {
   const named = sourceNamed(names, account.connectorId);
@@ -244,14 +240,6 @@ export default function ManageConnections({
     staleTime: Infinity,
     select: (snapshot) => snapshot.sourceNames,
   });
-  // The account's Email to Cockpit address, from the same held copy: every
-  // Workspace's carries it, and none where the environment receives no mail.
-  const { data: mail } = useQuery({
-    ...snapshotQuery(workspaceId),
-    enabled: open,
-    staleTime: Infinity,
-    select: (snapshot) => snapshot.emailToCockpit ?? null,
-  });
   const registry = useQuery({
     queryKey: ['registeredConnectors'],
     queryFn: fetchRegisteredConnectors,
@@ -289,10 +277,6 @@ export default function ManageConnections({
    * taken the row's menu with the row.
    */
   const list = useRef<HTMLDivElement>(null);
-  /** The card whose phone is being connected with a texted code, and what to focus when it closes (issue 1335). */
-  const [connectingPhone, setConnectingPhone] = useState<PhoneConnector | null>(null);
-  const phoneOpenedFrom = useRef<HTMLElement | null>(null);
-  const queryClient = useQueryClient();
   const changeConnection = useChangeConnection();
   const offerToUndo = useUndo();
   const checkNow = useCheckConnectionNow(workspaceId);
@@ -319,7 +303,6 @@ export default function ManageConnections({
       names: connector.names,
       pulled: connector.pulled,
       asksOwnAlias: connector.asksOwnAlias,
-      textedCode: connector.textedCode,
     }));
   /** The connector's own sentence for why it refused, where the listing holds one for the code. */
   const refusalGiven = because
@@ -390,7 +373,6 @@ export default function ManageConnections({
     stopAsking();
     setAsking(null);
     setChangingChoice(null);
-    setConnectingPhone(null);
     setHistoryOf(null);
     setCheckNowNote(null);
     setChecking(null);
@@ -434,9 +416,6 @@ export default function ManageConnections({
   /** What a connected row's connector is called in Settings, which is not always what one of its Items is called. */
   const connectorNameOf = (connectorId: string): string | undefined =>
     registry.data?.connectors.find((connector) => connector.id === connectorId)?.displayName;
-  /** The number a connected row's connector has a phone text, where it connects phones (issue 1335). */
-  const textToOf = (connectorId: string): string | undefined =>
-    registry.data?.connectors.find((connector) => connector.id === connectorId)?.textedCode?.textTo;
   /** How a connected row's connector speaks of names, where it reports any - which also offers *Change…* (issue 1146). */
   const namesOf = (connectorId: string): ConnectorNames | undefined =>
     registry.data?.connectors.find((connector) => connector.id === connectorId)?.names;
@@ -462,17 +441,12 @@ export default function ManageConnections({
   };
   /**
    * What picking a source does from Add connection, or Connect on a card that
-   * asks something: a phone asks for its number, every other source opens its
-   * Connect window - the sentence, then its question where it has one.
+   * asks something: it opens its Connect window - the sentence, then its
+   * question where it has one.
    */
   const connectCard = (card: Card, openedFrom: HTMLElement | null) => {
-    if (card.textedCode) {
-      phoneOpenedFrom.current = openedFrom;
-      setConnectingPhone({ id: card.id, displayName: card.name, textTo: card.textedCode.textTo });
-    } else {
-      askingOpenedFrom.current = openedFrom;
-      setAsking({ ...card });
-    }
+    askingOpenedFrom.current = openedFrom;
+    setAsking({ ...card });
   };
   /**
    * Signs a failing row in again through its connector: the question first
@@ -535,10 +509,9 @@ export default function ManageConnections({
       ) : (
         <>
           <p className="mt-1 text-sm text-ink-soft">Everything that brings items into Cockpit.</p>
-          {mail && <EmailToCockpit held={mail} guest={guest} />}
           <SettingsPanel
             name="Workspace"
-            className={mail ? 'mt-6' : 'mt-4'}
+            className="mt-4"
             flush
             header={
               <>
@@ -607,7 +580,6 @@ export default function ManageConnections({
                     : modes && account.follows === modes.name.value
                       ? modes.name.title
                       : undefined;
-                const textTo = textToOf(account.connectorId);
                 // A failing row of a connector this environment can sign in to:
                 // signing in again is what ends it (issue 944).
                 const canReconnect =
@@ -639,10 +611,6 @@ export default function ManageConnections({
                           )}
                           {/* Your Cockpit alias, by name (issue 1760). */}
                           {account.ownAlias && <Chip>{`Alias ${account.ownAlias}`}</Chip>}
-                          {/* A connected phone says which number to text, since that is what it is for (issue 1335). */}
-                          {textTo !== undefined && (
-                            <span className="text-xs text-ink-faint">Text {textTo} to add a note</span>
-                          )}
                           {account.lastTestedAt ? (
                             <span
                               className="text-xs text-ink-faint"
@@ -651,8 +619,7 @@ export default function ManageConnections({
                               {account.follows ? 'Checked' : 'Worked'} {whenCaptured(account.lastTestedAt, now)}
                             </span>
                           ) : (
-                            !account.pulled &&
-                            textTo === undefined && (
+                            !account.pulled && (
                               <span className="text-xs text-ink-faint">Sends to Cockpit as it happens</span>
                             )
                           )}
@@ -750,12 +717,7 @@ export default function ManageConnections({
             {beingDisconnected && (
               <DeleteQuestion
                 open
-                question={`Disconnect ${beingDisconnected.displayName}? ${
-                  // A phone has no sign-in to forget (issue 1335).
-                  textToOf(beingDisconnected.connectorId) !== undefined
-                    ? 'Cockpit forgets the number.'
-                    : 'Cockpit forgets the sign-in it was connected with.'
-                }`}
+                question={`Disconnect ${beingDisconnected.displayName}? Cockpit forgets the sign-in it was connected with.`}
                 confirmLabel={`Yes, disconnect ${beingDisconnected.displayName}`}
                 confirmText="Disconnect"
                 returnFocusTo={askedFrom.current}
@@ -806,7 +768,7 @@ export default function ManageConnections({
                         onClick={(event) => {
                           // A connector that asks nothing leaves at once from here; picked from the
                           // header's menu it opens its window first, so the person is told what it is.
-                          if (card.textedCode || card.choice || card.names || card.pulled || card.asksOwnAlias) connectCard(card, event.currentTarget);
+                          if (card.choice || card.names || card.pulled || card.asksOwnAlias) connectCard(card, event.currentTarget);
                           else connectRegistered(card.id);
                         }}
                         className="shrink-0 rounded-md bg-accent px-3 py-1 text-xs font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
@@ -848,14 +810,6 @@ export default function ManageConnections({
         onConnect={(answer) => asking && connectRegistered(asking.id, answer)}
         onClose={() => setAsking(null)}
         returnFocusTo={askingOpenedFrom.current}
-      />
-
-      <ConnectPhone
-        connector={connectingPhone}
-        workspaceId={workspaceId}
-        onConnected={() => void queryClient.invalidateQueries({ queryKey: ['sourceAccounts', workspaceId] })}
-        onClose={() => setConnectingPhone(null)}
-        returnFocusTo={phoneOpenedFrom.current}
       />
 
       <ChangeConnectionChoice
