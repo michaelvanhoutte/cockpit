@@ -472,7 +472,7 @@ test.describe("Triage", () => {
         row.getByText("Gmail · Steven replied just now"),
       ).toBeVisible();
       await expect(
-        row.getByText("Gmail · Steven replied just now"),
+        row.getByRole("link", { name: "Gmail · Steven replied just now" }),
       ).toHaveAttribute(
         "title",
         /\nSteven Noels: Thursday is tricky, how about Friday\?$/,
@@ -783,7 +783,7 @@ test.describe("Triage", () => {
         row.getByText("LinkedIn · Steven replied just now"),
       ).toBeVisible();
       await expect(
-        row.getByText("LinkedIn · Steven replied just now"),
+        row.getByRole("link", { name: "LinkedIn · Steven replied just now" }),
       ).toHaveAttribute("title", /\nSteven Noels: Friday works too\.$/);
 
       // Its form opens LinkedIn too, and counts nothing it cannot see.
@@ -883,7 +883,7 @@ test.describe("Triage", () => {
         row.getByText("Outlook · Steven replied just now"),
       ).toBeVisible();
       await expect(
-        row.getByText("Outlook · Steven replied just now"),
+        row.getByRole("link", { name: "Outlook · Steven replied just now" }),
       ).toHaveAttribute(
         "title",
         /\nSteven Noels: Thursday is tricky, how about Friday\?$/,
