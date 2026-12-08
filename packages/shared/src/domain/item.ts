@@ -288,8 +288,8 @@ export const itemSchema = z.object({
   dueDateChosenAt: z.iso.datetime().nullable(),
   /**
    * The old recurring item an Item came from, which the server sent until "Recurring items: the old recurring tables
-   * and the Item's link to them are stored but no longer read…" (issue 2237) stopped reading it: accepted and never
-   * read, so a Workspace this device saved before then is still drawn offline.
+   * and the Item's link to them are stored but no longer read…" (issue 2237) stopped reading it and then dropped
+   * it: accepted and never read, so a Workspace this device saved before then is still drawn offline.
    */
   seriesId: z.uuid().nullable().optional(),
   /**

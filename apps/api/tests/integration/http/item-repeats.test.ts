@@ -43,26 +43,6 @@ async function anItem(extra: Record<string, unknown> = {}, workspaceId = WORKSPA
   return itemId;
 }
 
-/**
- * Links an Item to a running recurring item of the old kind, written as its
- * row, since no command makes one any more, and answers its id.
- */
-async function ofAnOldRecurringItem(itemId: string): Promise<string> {
-  const seriesId = nextId();
-  await inTheStore((sql) => {
-    sql.exec(
-      `INSERT INTO series (id, tenant_id, frequency, next_on, due_after_days, time_zone, stopped_at, created_at, updated_at,
-                           anchor_on, last_on, workspace_id, title, description, priority)
-       SELECT ?, tenant_id, 'weekly', '2026-12-28', NULL, 'UTC', NULL, created_at, created_at, '2026-12-28', NULL, workspace_id, title, NULL, NULL
-       FROM items WHERE id = ?`,
-      seriesId,
-      itemId,
-    );
-    sql.exec('UPDATE items SET series_id = ? WHERE id = ?', seriesId, itemId);
-  });
-  return seriesId;
-}
-
 type Row = {
   id: string;
   title: string;
@@ -179,42 +159,6 @@ describe('Item editing', () => {
 
       expect(refused.status).toBe(400);
       expect((await rowOf(itemId)).repeat_frequency).toBeNull();
-    });
-
-    it('set on an Item a running recurring item of the old kind made, it is accepted and written', async () => {
-      const itemId = await anItem({ dueDate: '2026-12-24' });
-      await ofAnOldRecurringItem(itemId);
-
-      expect((await send('set_repeat', { itemId, repeat: weekly })).status).toBe(200);
-
-      expect(await rowOf(itemId)).toMatchObject({ repeat_frequency: 'weekly', repeat_anchor_on: '2026-12-24' });
-    });
-  });
-
-  describe('an Item carried over from a recurring item of the old kind repeats on its own schedule', () => {
-    it('finished, it makes one next Item, which does not carry the old link on', async () => {
-      const itemId = await anItem({ dueDate: MONDAY });
-      await ofAnOldRecurringItem(itemId);
-      // As the carry-over leaves it: the old link, and a schedule of its own.
-      await inTheStore(
-        (sql) =>
-          void sql.exec(
-            "UPDATE items SET repeat_frequency = 'weekly', repeat_anchor_on = ?, repeat_time_zone = 'UTC' WHERE id = ?",
-            MONDAY,
-            itemId,
-          ),
-      );
-
-      expect((await send('set_done', { itemId, done: true })).status).toBe(200);
-
-      const next = await othersThan(itemId);
-      expect(next).toHaveLength(1);
-      expect(next[0]).toMatchObject({ due_date: '2026-12-28', completed_at: null, repeat_frequency: 'weekly' });
-      const linked = await inTheStore((sql) =>
-        sql.exec<{ series_id: string | null }>('SELECT series_id FROM items WHERE id = ?', next[0]!.id).one(),
-      );
-      // Nothing reads the link any more ("Recurring items: the old recurring tables and the Item's link to them are stored but no longer read…", issue 2237).
-      expect(linked.series_id).toBeNull();
     });
   });
 

@@ -260,6 +260,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ITEM_REPEAT,
     recurringItemsOntoTheirItems(accountId),
     DROP_ACCOUNT_EMAIL_ADDRESS,
+    OLD_RECURRING_ITEMS_DROPPED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -8025,6 +8026,58 @@ function recurringItemsOntoTheirItems(accountId: string): Change {
 const DROP_ACCOUNT_EMAIL_ADDRESS: Change = {
   name: '0149-drop-account-email-address',
   statements: [{ sql: 'DROP TABLE IF EXISTS `account_email_address`' }],
+};
+
+/**
+ * The contract half of `0148-recurring-items-onto-their-items` ("Recurring
+ * items: the old recurring tables and the Item's link to them are stored but no
+ * longer read: drop them from every account's store", issue 2237): the tables
+ * `series_panels` and `series`, and `items.series_id`, which no code has read
+ * or written since. Nothing on screen changes.
+ *
+ * **In this order** because `items.series_id` and `series_panels.series_id`
+ * point at `series` under RESTRICT, so `series` can only go once nothing names
+ * it. **A plain column drop, not a table rebuild**: SQLite refuses to drop a
+ * column carried by an index, a key, a table-level foreign key or a CHECK, and
+ * `series_id` is none of these: `0092-series` added it bare, with a REFERENCES
+ * clause of its own, which goes with the column.
+ *
+ * - **Rows that predate it:** every `series` and `series_panels` row is deleted
+ *   with its table, and every Item's `series_id` with the column. A running
+ *   recurring item that `0148-recurring-items-onto-their-items` could not carry
+ *   (no open Item, or a frequency outside the five) goes too, as the parent
+ *   issue decided; its count is read from production's backup before
+ *   promoting. Every Item keeps every other column, its schedule included.
+ * - **If it stops halfway:** the three drops and the record that they ran
+ *   commit in one transaction (store.ts), so an account has both tables and
+ *   the column, or none of them, and an unrecorded change runs whole at the
+ *   next opening.
+ * - **Runs twice:** it is recorded once applied, so it does not; and each drop
+ *   does nothing where its table or column is already gone (`IF EXISTS`, and
+ *   `dropColumn`, which checks first).
+ * - **Each environment:** staging and production drop on their next open, and
+ *   the guest's nightly rebuild replays it; a laptop on its next `pnpm dev`.
+ *   `pnpm backup:export --env production` runs before promoting.
+ * - **Interruption points:** before it, the release already reads neither
+ *   table nor the column (`placement-then.ts` places an old copy by its
+ *   current filings). During, whole or not at all. After, they are gone.
+ * - **Rolled back after it has run:** the rollback floor is the release before
+ *   this one ("Recurring items: nothing reads or copies the old recurring link
+ *   any more…", pull request 2268), which reads none of the three and stays
+ *   promotable after it. A release from before that one selects the
+ *   column on every Item read and fails, so going back past it takes a
+ *   restore.
+ * - **A backup restored from before it:** the restore replays the changes the
+ *   backup recorded, so its tables and column come back with its rows, and this
+ *   drop runs again as the restore brings the account up to date.
+ */
+const OLD_RECURRING_ITEMS_DROPPED: Change = {
+  name: '0150-old-recurring-items-dropped',
+  statements: [
+    { sql: 'DROP TABLE IF EXISTS `series_panels`' },
+    { dropColumn: { table: 'items', column: 'series_id' } },
+    { sql: 'DROP TABLE IF EXISTS `series`' },
+  ],
 };
 
 /**
