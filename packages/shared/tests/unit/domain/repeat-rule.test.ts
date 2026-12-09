@@ -11,8 +11,8 @@ import {
 } from '../../../src/domain/series.js';
 
 /**
- * L1: the Repeats box's arithmetic ("Repeats: its box sets the whole schedule, so a schedule can say the last day of
- * the month", issue 2287): the due date a rule gives, the day a schedule counts from so today's count lands where the
+ * L1: the Repeats box's arithmetic ("Repeating Items: the Repeats box shows a due date you can’t set there…",
+ * issue 2287): the due date a rule gives, the day a schedule counts from so today's count lands where the
  * rule says, and the rule read back from a stored day. Pure: the days are given, never read.
  */
 

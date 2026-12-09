@@ -189,8 +189,8 @@ export function recurringTitle(rule: Pick<RepeatRule, 'frequency' | 'nextOn'>): 
   return `Recurring ${ruleLabel(rule).replace(/^./u, (first) => first.toLowerCase())}`;
 }
 
-// --- A schedule as the Repeats box says it: how often, and the day within that period ("Repeats: its box sets the
-// --- whole schedule, so a schedule can say the last day of the month", issue 2287). The rule is chosen in the box and
+// --- A schedule as the Repeats box says it: how often, and the day within that period ("Repeating Items: the Repeats box shows a due date you can’t set there…",
+// --- issue 2287). The rule is chosen in the box and
 // --- stored as one day the schedule counts from (`repeatAnchorOn`); the count above is unchanged, so every rule has to
 // --- be carried by choosing that day well.
 

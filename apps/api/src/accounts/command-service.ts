@@ -4942,8 +4942,8 @@ export function runCommand<N extends CommandName>(
       const existing = getItem(db, tenantId, cmd.itemId);
       if (!existing || (existing.workspaceDecided && existing.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
       if (cmd.repeat !== null && captureDay(cmd.issuedAt, cmd.repeat.timeZone) === null) throw new RepeatRefusedError(UNKNOWN_TIME_ZONE);
-      // A due date that is not on the schedule, or a day it counts from after it, writes nothing ("Repeats: its box sets the
-      // whole schedule…", issue 2287): MCP and a tab on an older release send the same command, so the device is not trusted.
+      // A due date that is not on the schedule, or a day it counts from after it, writes nothing ("Repeating Items: the Repeats box shows a due date you can’t set there…",
+      // issue 2287): MCP and a tab on an older release send the same command, so the device is not trusted.
       if (cmd.repeat?.anchorOn !== undefined && cmd.repeat.dueDate !== undefined) {
         const refusal = scheduleRefusal(cmd.repeat.frequency, cmd.repeat.anchorOn, cmd.repeat.dueDate);
         if (refusal !== null) throw new RepeatRefusedError(refusal);

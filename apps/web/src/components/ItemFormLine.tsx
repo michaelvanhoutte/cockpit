@@ -156,7 +156,7 @@ export function ItemFormLine({
         ))}
       {colour && <ColourChip disabled={disabled} {...colour} />}
       <PriorityFlags priority={priority} onPriority={onPriority} disabled={disabled} />
-      {/* Once the Item repeats its Repeats chip is its only date control: the date is worked out from the schedule ("Repeats: its box sets the whole schedule…", issue 2287). */}
+      {/* Once the Item repeats its Repeats chip is its only date control: the date is worked out from the schedule ("Repeating Items: the Repeats box shows a due date you can’t set there…", issue 2287). */}
       {!repeats?.frequency && <DueChips due={dueDate} onDue={onDueDate} disabled={disabled} />}
       {/* Repeats, right after the due date ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234). */}
       {repeats && <RepeatsChip disabled={disabled} {...repeats} />}

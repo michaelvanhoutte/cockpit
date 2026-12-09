@@ -966,9 +966,8 @@ export type SetDueDateCommand = z.infer<typeof setDueDateSchema>;
  * none, kept when only the frequency changes. Finishing or dismissing the Item
  * makes the next one.
  *
- * **`anchorOn` and `dueDate` are written together or not at all** ("Repeats:
- * its box sets the whole schedule, so a schedule can say the last day of the
- * month", issue 2287): the day the schedule counts from and this one's due
+ * **`anchorOn` and `dueDate` are written together or not at all** ("Repeating Items: the Repeats box shows a due date you can’t set there…",
+ * issue 2287): the day the schedule counts from and this one's due
  * date, which the store refuses unless the date is a day the schedule falls on
  * and the day it counts from is not after it. Both are optional so a command
  * from a tab on the older release keeps its meaning.

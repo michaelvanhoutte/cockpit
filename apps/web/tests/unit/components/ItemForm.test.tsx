@@ -5097,7 +5097,7 @@ describe('Item editing', () => {
   });
 
   /**
-   * "Repeats: its box sets the whole schedule, so a schedule can say the last day of the month" (issue 2287; first made by
+   * "Repeating Items: the Repeats box shows a due date you can’t set there…" (issue 2287; first made by
    * "Recurring items…", issue 2234): the ↻ Repeats chip beside Due. What day a rule gives is
    * packages/shared/tests/unit/domain/repeat-rule.test.ts's; what is asked here is what the chip and its box say, which
    * date controls go once the Item repeats, and what is sent and when.
@@ -5303,6 +5303,52 @@ describe('Item editing', () => {
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('docked, Undo of Repeat stops the schedule and puts the due date it moved back', async () => {
+      held.itemFormPresentation = 'docked';
+      const user = await theForm(anItem({ dueDate: MONDAY }), [], true);
+      await user.click(await chip(/Repeats/));
+      await choose(user, 'Quarterly');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Day of the month' }), 'the last day');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Month of the quarter' }), 'the 3rd month (Mar, Jun, Sep, Dec)');
+      await user.click(screen.getByRole('button', { name: 'Repeat' }));
+      await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['set_repeat']));
+      expect(await chip(/Quarterly/)).toHaveTextContent(dueDateLabel('2090-03-31')!);
+
+      await user.click(await screen.findByText('Undo'));
+
+      await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['set_repeat', 'set_repeat', 'set_due_date']));
+      expect(sent()[1]).toMatchObject({ payload: { repeat: null } });
+      expect(sent()[2]).toMatchObject({ payload: { dueDate: MONDAY } });
+      expect(await screen.findByRole('button', { name: `Due ${dueDateLabel(MONDAY)}` })).toBeVisible();
+      expect(await chip(/Repeats/)).toHaveTextContent('↻ Repeats');
+    });
+
+    it('an overdue Item whose rule is left as it was says its own date, and Save with nothing changed sends nothing', async () => {
+      held.itemFormPresentation = 'docked';
+      // A Tuesday long past, so today is always after it.
+      const OVERDUE = '2020-01-07';
+      const user = await theForm(repeating({ dueDate: OVERDUE, repeatAnchorOn: OVERDUE }));
+
+      const open = await chip(/Every Tue/);
+      expect(open).toHaveTextContent(dueDateLabel(OVERDUE)!);
+      await user.click(open);
+      expect(sentence()).toMatch(new RegExp(`^This one is due ${weekdayDayYearLabel(OVERDUE)},`));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('a schedule whose counting day no longer fits the due date opens on the weekday the chip names', async () => {
+      // A wait for a reply moved the due date (a Monday) and left the day the schedule counts from (a Thursday after it).
+      const user = await theForm(repeating({ dueDate: MONDAY, repeatAnchorOn: '2090-01-19' }));
+
+      await user.click(await chip(/Every Mon/));
+
+      expect(screen.getByRole('radio', { name: 'Mon' })).toBeChecked();
+      expect(screen.getByRole('radio', { name: 'Thu' })).not.toBeChecked();
+      expect(sentence()).toMatch(new RegExp(`^This one is due ${weekdayDayYearLabel(MONDAY)},`));
     });
 
     it('docked, Stop repeating stops it at once and keeps the date, and the Due line comes back', async () => {

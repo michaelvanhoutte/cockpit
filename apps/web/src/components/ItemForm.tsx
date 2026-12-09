@@ -282,7 +282,7 @@ export function whatChanged(
   if (waits) changed.wait = now.wait!.days;
   // A calendar date or null - nothing to trim either.
   // Beside a wait, a date is typed only where it differs from the one the wait gives - even back to the stored one.
-  // Not beside a schedule that names its day, which is written with the due date it gives ("Repeats: its box sets the whole schedule…", issue 2287).
+  // Not beside a schedule that names its day, which is written with the due date it gives ("Repeating Items: the Repeats box shows a due date you can’t set there…", issue 2287).
   const repeats = now.repeat?.frequency !== was.repeat?.frequency || now.repeat?.anchorOn !== was.repeat?.anchorOn;
   const carried = repeats && now.repeat !== null && now.repeat.anchorOn !== null && now.dueDate !== null;
   if (!carried && (waits ? now.dueDate !== now.wait!.dueDate : now.dueDate !== was.dueDate)) changed.dueDate = now.dueDate;
@@ -1576,11 +1576,21 @@ function TheForm({
                 if (reached) settleOn(reached);
                 throw new Error(failure);
               }
+              // A schedule that carried its due date goes back with it. Where the schedule put back names no date (the Item
+              // did not repeat, or its own pair is not one the store takes), the date goes back by itself, after the schedule.
+              const dateMoved = field === 'repeat' && 'dueDate' in after;
+              if (dateMoved && !(back as RepeatWrite)?.schedule) {
+                const { failure: dateFailure } = await writeField('dueDate', held.was.dueDate, { ...held.now, ...after });
+                if (dateFailure !== null) throw new Error(dateFailure);
+              }
               // The status goes back with the start time it had, not only its name; a wait, with the due date it replaced.
               settleOn(
                 field === 'wait'
                   ? { ...reached, wait: null, dueDate: (before as WaitPutBack).dueDate }
-                  : landedAs(field, before as Draft[Field], reached, field === 'repeat' ? { dueDate: held.was.dueDate } : held.now),
+                  : {
+                      ...landedAs(field, before as Draft[Field], reached, field === 'repeat' ? { dueDate: held.was.dueDate } : held.now),
+                      ...(dateMoved && { dueDate: held.was.dueDate }),
+                    },
               );
               // The editor owns its document once made, so a description put
               // back from outside needs it rebuilt (`readingPicked`).

@@ -3,6 +3,7 @@ import {
   asNextAction,
   pickOf,
   pickSteps,
+  scheduleRefusal,
   stopWaitingSteps,
   waitSteps,
   type ItemStatus,
@@ -32,18 +33,18 @@ export interface Repeat {
 
 /**
  * What the `repeat` field writes: how often, and where the box chose the day it counts from, that day with the due date
- * it gives, which travel in the one change ("Repeats: its box sets the whole schedule…", issue 2287). `null` stops it.
+ * it gives, which travel in the one change ("Repeating Items: the Repeats box shows a due date you can’t set there…", issue 2287). `null` stops it.
  */
 export type RepeatWrite = { frequency: RepeatFrequency; schedule?: { anchorOn: string; dueDate: string } } | null;
 
 /** What a draft's schedule writes: the schedule alone, or with the due date it gives where the box chose its day. */
-export const repeatWrite = (draft: Pick<Draft, 'repeat' | 'dueDate'>): RepeatWrite =>
-  draft.repeat === null
-    ? null
-    : {
-        frequency: draft.repeat.frequency,
-        ...(draft.repeat.anchorOn !== null && draft.dueDate !== null && { schedule: { anchorOn: draft.repeat.anchorOn, dueDate: draft.dueDate } }),
-      };
+export const repeatWrite = (draft: Pick<Draft, 'repeat' | 'dueDate'>): RepeatWrite => {
+  if (draft.repeat === null) return null;
+  const { frequency, anchorOn } = draft.repeat;
+  // Only a pair the store would take: one that is off its schedule (a wait for a reply moved the date) is sent as the frequency alone.
+  const onSchedule = anchorOn !== null && draft.dueDate !== null && scheduleRefusal(frequency, anchorOn, draft.dueDate) === null;
+  return { frequency, ...(onSchedule && { schedule: { anchorOn, dueDate: draft.dueDate! } }) };
+};
 
 /**
  * What the two boxes, the priority and status controls and the due date

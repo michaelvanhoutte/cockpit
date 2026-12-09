@@ -262,7 +262,7 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
           ? { repeatFrequency: null, repeatAnchorOn: null, repeatTimeZone: null }
           : {
               repeatFrequency: repeat.frequency,
-              // Named by the Repeats box with the due date it gives, as the store writes them together (issue 2287).
+              // Named by the Repeats box with the due date it gives, as the store writes them together ("Repeating Items: the Repeats box shows a due date you can’t set there…", issue 2287).
               repeatAnchorOn:
                 repeat.anchorOn ?? (held.repeatFrequency ? (held.repeatAnchorOn ?? null) : (held.dueDate ?? dayOf(new Date(issuedAt)))),
               repeatTimeZone: repeat.timeZone,

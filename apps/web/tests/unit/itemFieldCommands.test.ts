@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { ItemStatus, StatusState } from '@cockpit/shared';
-import { fieldWrites } from '../../src/itemFieldCommands';
+import { fieldWrites, repeatWrite } from '../../src/itemFieldCommands';
 
 const unstarted = (status: ItemStatus): StatusState => ({ status, started: false, waiting: false });
 const waiting = (status: ItemStatus = 'to_do', hasStarted = false): StatusState => ({ status, started: hasStarted, waiting: true });
+
+describe('Item editing', () => {
+  describe('a schedule is written with its due date only where the store would take the pair', () => {
+    it.each([
+      { situation: 'a pair on its schedule', anchorOn: '2026-12-31', dueDate: '2027-03-31', writes: { frequency: 'quarterly', schedule: { anchorOn: '2026-12-31', dueDate: '2027-03-31' } } },
+      { situation: 'a pair whose due date is off its schedule (a wait for a reply moved it)', anchorOn: '2026-12-17', dueDate: '2026-12-11', writes: { frequency: 'quarterly' } },
+      { situation: 'a schedule with no due date', anchorOn: '2026-12-31', dueDate: null, writes: { frequency: 'quarterly' } },
+      { situation: 'a schedule whose day is left to the store', anchorOn: null, dueDate: '2026-12-31', writes: { frequency: 'quarterly' } },
+    ])('$situation', ({ anchorOn, dueDate, writes }) => {
+      expect(repeatWrite({ repeat: { frequency: 'quarterly', anchorOn }, dueDate })).toEqual(writes);
+    });
+  });
+});
 
 describe('Triage', () => {
   describe('undoing a wait puts back the due date and ends the wait, leaving the status and its run alone', () => {

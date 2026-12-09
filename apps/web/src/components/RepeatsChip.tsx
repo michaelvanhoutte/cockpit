@@ -8,6 +8,7 @@ import {
   dueDayFor,
   nextRepeatDay,
   sameChoice,
+  scheduleRefusal,
   type MonthDay,
   type RepeatChoice,
   type RepeatFrequency,
@@ -17,8 +18,7 @@ import { dueDateLabel } from '../dueDate';
 import { LIT_BUTTON, QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
 
 /**
- * The Repeats chip on the Item form's line, beside Due ("Repeats: its box sets the whole schedule, so a schedule can
- * say the last day of the month", issue 2287; first made by "Recurring items: there is no way to make an Item repeat
+ * The Repeats chip on the Item form's line, beside Due ("Repeating Items: the Repeats box shows a due date you can’t set there…", issue 2287; first made by "Recurring items: there is no way to make an Item repeat
  * from the Item itself", issue 2234). Its box asks how often first, then the day within that period, and works this
  * one's due date out from them, so the date is always on the schedule. Once the Item repeats the chip is its only date
  * control. A choice is reported, never written here: the form writes it by its usual rule, at once docked and on Save
@@ -119,14 +119,24 @@ export function RepeatsChip({
   const dueDate = dueDateHeld ?? null;
   const running = held !== null;
   const [open, setOpen] = useState(false);
-  /** The rule the box opened on, so a Save that changes nothing keeps the day the schedule counts from. */
-  const opened = (): RepeatChoice => choiceOf(held ?? 'weekly', (running ? anchorOn : null) ?? dueDate ?? today);
+  /**
+   * The rule the box opened on, so a Save that changes nothing keeps the day the schedule counts from and the date this one is
+   * due. A schedule's own rule is read from the day it counts from; where that does not put the held due date on the schedule
+   * (a wait for a reply moved the date), the rule is the one the due date itself carries, which is what the chip says.
+   */
+  const opened = (): RepeatChoice => {
+    if (!running) return choiceOf('weekly', dueDate ?? today);
+    const fits = anchorOn !== null && (dueDate === null || scheduleRefusal(held, anchorOn, dueDate) === null);
+    return choiceOf(held, (fits ? anchorOn : null) ?? dueDate ?? today);
+  };
   const [rule, setRule] = useState<RepeatChoice>(opened);
   const change = (patch: Partial<RepeatChoice>) => setRule({ ...rule, ...patch });
 
-  const due = dueDayFor(rule, dueDate, today);
-  const unchanged = running && anchorOn !== null && due === dueDate && sameChoice(rule, opened());
-  const counts = unchanged ? anchorOn : anchorFor(rule, due);
+  // A rule left as it was keeps the held date, overdue or not: "never before today" is for a rule that changed.
+  const unchanged = running && sameChoice(rule, opened());
+  const due = unchanged && dueDate !== null ? dueDate : dueDayFor(rule, dueDate, today);
+  const keepsAnchor = unchanged && anchorOn !== null && scheduleRefusal(rule.frequency, anchorOn, due) === null;
+  const counts = keepsAnchor ? anchorOn : anchorFor(rule, due);
   const next = nextRepeatDay({ frequency: rule.frequency, anchorOn: counts }, due, today);
 
   return (
