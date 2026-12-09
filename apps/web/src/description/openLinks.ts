@@ -2,6 +2,10 @@ import { Plugin, PluginKey, type EditorState } from '@milkdown/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/prose/view';
 import { safeHref } from './safeHref';
 
+/** On the text while the key that opens a link is held, and on each link that would open: description.css draws the pointer from the two. */
+const KEY_HELD = 'data-opens-links';
+const OPENS = 'opens-on-click';
+
 /**
  * Opening a link from inside the formatted editor: Ctrl+click (Cmd+click on a
  * Mac) or a middle-click opens it in a new tab, and a plain click only places
@@ -14,6 +18,11 @@ import { safeHref } from './safeHref';
  * **The tooltip is a `title` drawn onto the link by a decoration**, so it is
  * never in the document and never in the stored Markdown. Only an address the
  * link check lets through gets one, since the others open nothing.
+ *
+ * **While the key is held, a link that would open shows the pointer a link has
+ * everywhere else**, so the gesture can be found without waiting for the
+ * tooltip. The key is read off the window, since it is pressed with the mouse
+ * already resting on the link and the cursor often in no text at all.
  */
 export function openLinks(options: {
   /** The platform's name for the modifier, so the tooltip names the key that works. */
@@ -35,11 +44,35 @@ export function openLinks(options: {
   };
   // The platform's own key and no other: Ctrl+click on a Mac asks for the
   // context menu, and the tooltip names one key.
-  const asksToOpen = (event: MouseEvent) =>
-    event.button === 0 && (options.modifier() === 'Cmd' ? event.metaKey : event.ctrlKey);
+  // Never with Alt: AltGr, which types @ and € on many keyboards, reports as
+  // Ctrl and Alt together on Windows.
+  const holdsTheKey = (event: MouseEvent | KeyboardEvent) =>
+    options.modifier() === 'Cmd' ? event.metaKey : event.ctrlKey && !event.altKey;
+  const asksToOpen = (event: MouseEvent) => event.button === 0 && holdsTheKey(event);
 
   return new Plugin({
     key: new PluginKey('cockpit-description-open-links'),
+    view: (view) => {
+      const show = (held: boolean) =>
+        view.dom.toggleAttribute(KEY_HELD, held && !options.reading());
+      const onKey = (event: KeyboardEvent) => show(holdsTheKey(event));
+      // The key let go in another window never says so here.
+      const onBlur = () => show(false);
+      // And one pressed in another window is first seen as the mouse comes back.
+      const onMove = (event: MouseEvent) => show(holdsTheKey(event));
+      window.addEventListener('keydown', onKey);
+      window.addEventListener('keyup', onKey);
+      window.addEventListener('blur', onBlur);
+      view.dom.addEventListener('mousemove', onMove);
+      return {
+        destroy: () => {
+          window.removeEventListener('keydown', onKey);
+          window.removeEventListener('keyup', onKey);
+          window.removeEventListener('blur', onBlur);
+          view.dom.removeEventListener('mousemove', onMove);
+        },
+      };
+    },
     props: {
       decorations(state: EditorState) {
         if (options.reading()) return null;
@@ -54,6 +87,7 @@ export function openLinks(options: {
           found.push(
             Decoration.inline(pos, pos + node.nodeSize, {
               title: `${href}\n${options.modifier()}+click to open`,
+              class: OPENS,
             }),
           );
         });

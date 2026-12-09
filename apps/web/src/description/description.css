@@ -63,6 +63,11 @@
   color: var(--color-accent-deep);
   text-decoration: underline;
 }
+/* With the key that opens a link held, a link that would open looks clickable
+ * (openLinks.ts). */
+.description-prose[data-opens-links] .opens-on-click {
+  cursor: pointer;
+}
 
 .description-prose ul,
 .description-prose ol {
