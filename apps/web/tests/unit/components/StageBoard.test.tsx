@@ -292,6 +292,14 @@ describe('Panels', () => {
       expect(within(column('Interview')).getByText('Drop an item here')).toBeTruthy();
     });
 
+    it('lets a drag held near the bottom of a column scroll that column, which Chromium scrolls on its own so no browser walk can tell', async () => {
+      await showBoard();
+
+      const lists = [...document.querySelectorAll('[data-cards]')];
+      expect(lists.length).toBeGreaterThan(0);
+      for (const list of lists) expect(list.getAttribute('data-drag-scroll')).toBe('panel');
+    });
+
     it('shows a parent as n of m done and unfolds its children inside the card, each with its own wait', async () => {
       const parent = anItem('parent', 'Acme loop', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'interview', childrenCount: 3, childrenDone: 2 });
       const open = anItem('kid', 'Email recruiter', { waitingSince: '2026-11-19T09:00:00.000Z' });

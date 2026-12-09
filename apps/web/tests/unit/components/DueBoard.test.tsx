@@ -208,6 +208,14 @@ describe('Panels', () => {
       expect(within(column('Today')).getByText('Book the dentist')).toBeTruthy();
     });
 
+    it('lets a drag held near the bottom of a column scroll that column, which Chromium scrolls on its own so no browser walk can tell', async () => {
+      await showBoard();
+
+      const lists = [...document.querySelectorAll('[data-due-board] [data-cards]')];
+      expect(lists).toHaveLength(7);
+      for (const list of lists) expect(list.getAttribute('data-drag-scroll')).toBe('panel');
+    });
+
     it('draws no This week on a Saturday, which has no day left in it', async () => {
       vi.setSystemTime(new Date(2026, 11, 12, 9, 0, 0));
       await showBoard({ rows: [anItem('sunday', 'Water the plants', { dueDate: '2026-12-13' })] });

@@ -744,7 +744,7 @@ export default function StageBoard({
    * are always open.
    */
   const closedOf = (column: BoardColumn, rowFor: (item: Item) => React.ReactNode) => (
-    <div data-closed className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+    <div data-closed data-drag-scroll="panel" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
       {(column.rows ?? []).map((row) => {
         const endingId = row.endingId ?? null;
         const read = pages.get(closedRowEnding(endingId));

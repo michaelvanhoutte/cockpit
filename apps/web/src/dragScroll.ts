@@ -112,8 +112,11 @@ export function boxToScroll(
     const speed = scrollSpeed(point.y, held);
     if (speed !== 0 || held.kind === 'dashboard') return { id: held.id, speed };
   }
+  // Innermost first: a box nested in another lies inside its rect, so the smaller area is the inner one.
+  const area = (box: ScrollBox) => (box.right - box.left) * (box.bottom - box.top);
+  const innermostFirst = [...candidates].sort((a, b) => area(a) - area(b));
   for (const kind of ['panel', 'dashboard'] as const) {
-    for (const box of candidates) {
+    for (const box of innermostFirst) {
       // Already known, above: a held box only reaches here out of band or exhausted, either way 0.
       if (box.id === held?.id) continue;
       if (box.kind !== kind || point.x < box.left || point.x >= box.right) continue;

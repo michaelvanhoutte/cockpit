@@ -269,7 +269,7 @@
     {
       "key": "Panels",
       "label": "Panels",
-      "browserWalks": 65,
+      "browserWalks": 64,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/api/src/domain/panels.ts",

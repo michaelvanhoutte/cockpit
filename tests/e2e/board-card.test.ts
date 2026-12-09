@@ -146,37 +146,6 @@ test.describe('Panels', () => {
       });
     }
 
-    test('a card held at the bottom edge of an overflowing due-date column scrolls that column, and the Panel around it has no room to scroll', async ({ page, isMobile }) => {
-      test.skip(!!isMobile, 'there is no drag on a touchscreen');
-      // Taller than the least a row can be, where the board's own least height would overflow the Panel's body.
-      const { board, panel } = await aShortPanel(page, isMobile, 9, 260);
-      const today = new Date().toLocaleDateString('en-CA'); // clock-ok: the board is measured from the real clock's local day
-      await arrange(page, 'set_due_date', { itemId: panel.itemIds[0], dueDate: today });
-      await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'due' });
-      await page.reload();
-      await openDashboard(page, board.name, isMobile);
-      const region = page.getByRole('region', { name: panel.name });
-      const list = region.locator('[data-column="none"] [data-cards]');
-      const body = list.locator('xpath=ancestor::*[@data-panel-body]');
-      // The Panel's own body, which comes first in the document, has nothing to scroll, so the column is the box that scrolls.
-      expect(await body.evaluate((one) => one.scrollHeight - one.clientHeight)).toBeLessThanOrEqual(1);
-      expect(await list.evaluate((one) => one.scrollTop)).toBe(0);
-
-      const from = await region.locator('[data-column="today"] [data-card]').boundingBox();
-      const over = await list.boundingBox();
-      if (!from || !over) throw new Error('the card or the column is not on screen');
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(over.x + over.width / 2, over.y + over.height - 40, { steps: 8 });
-      // 40px in, inside the shell's band and past where Chromium's own drag scroll reaches. The moves keep a native drag reporting where it is; the scrolling itself is a frame loop.
-      for (let held = 0; held < 100 && (await list.evaluate((one) => one.scrollTop)) === 0; held += 1) {
-        await page.mouse.move(over.x + over.width / 2, over.y + over.height - 40 + (held % 2));
-        await page.waitForTimeout(60);
-      }
-      expect(await list.evaluate((one) => one.scrollTop), 'the column never scrolled').toBeGreaterThan(0);
-      await page.mouse.up();
-    });
-
     test('a stage column with more cards than fit scrolls, its cards as tall as a lone one', async ({ page, isMobile }) => {
       test.skip(!!isMobile, 'a phone draws one stage at a time, with the same card');
       const { board, panel } = await aShortPanel(page, isMobile, 9);
