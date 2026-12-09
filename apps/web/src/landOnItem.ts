@@ -108,8 +108,12 @@ export function landOn(row: HTMLElement, focus: boolean): void {
   row.addEventListener('focusout', off);
 }
 
-/** How long the follow-up of a double-click is held back from the screen, in milliseconds. */
-export const DOUBLE_CLICK_GUARD_MS = 600;
+/**
+ * The longest the follow-up of a double-click is held back from the screen, in
+ * milliseconds: a backstop past any double-click speed a system is set to, since
+ * a fresh press or the pointer moving away ends the guard first.
+ */
+export const DOUBLE_CLICK_GUARD_MS = 2000;
 
 /**
  * Holds back the second half of a double-click whose first click has just made
@@ -122,8 +126,9 @@ export const DOUBLE_CLICK_GUARD_MS = 600;
  * click was, which carry no click count of their own. Only what the person sends
  * is held back, never the double-click a board dispatches to open a landed row,
  * which carries no click count.
- * **A fresh series ends it**: a press with `detail` 1, or the interval passing,
- * so a click or double-click made elsewhere straight after is untouched.
+ * **A fresh series ends it**: a press with `detail` 1, the pointer moving away
+ * from where the first click was, or the backstop passing, so a click or
+ * double-click made elsewhere straight after is untouched.
  * `onDouble` is told of the double-click itself, once, so the caller can act on
  * it in the column's place.
  */
@@ -131,7 +136,7 @@ export function guardDoubleClick(at: { x: number; y: number }, onDouble?: () => 
   // One at a time: a new first click ends the guard of the one before it.
   lift?.();
   const mouse = ['mousedown', 'mouseup', 'click', 'dblclick'] as const;
-  const pointer = ['pointerdown', 'pointerup'] as const;
+  const pointer = ['pointerdown', 'pointerup', 'pointermove'] as const;
   const hold = (event: MouseEvent) => {
     event.stopImmediatePropagation();
     event.preventDefault();
@@ -151,8 +156,13 @@ export function guardDoubleClick(at: { x: number; y: number }, onDouble?: () => 
     }
   };
   const onPointer = (event: PointerEvent) => {
-    if (event.button !== 0) return;
-    if (Math.abs(event.clientX - at.x) > DOUBLE_CLICK_SLOP_PX || Math.abs(event.clientY - at.y) > DOUBLE_CLICK_SLOP_PX) return;
+    const away = Math.abs(event.clientX - at.x) > DOUBLE_CLICK_SLOP_PX || Math.abs(event.clientY - at.y) > DOUBLE_CLICK_SLOP_PX;
+    // Moved away, the next press starts a series of its own.
+    if (event.type === 'pointermove') {
+      if (away) lift?.();
+      return;
+    }
+    if (away || event.button !== 0) return;
     // Not prevented: that would also hold back the mouse events, and with them the press that tells a fresh series.
     event.stopImmediatePropagation();
   };
@@ -172,6 +182,11 @@ const DOUBLE_CLICK_SLOP_PX = 8;
 
 /** Takes the guard on the screen off. */
 let lift: (() => void) | null = null;
+
+/** Takes any guard on the screen off, as a test does between cases. */
+export function liftDoubleClickGuard(): void {
+  lift?.();
+}
 
 /**
  * One step of a board's landing, run from an effect that runs on every render:

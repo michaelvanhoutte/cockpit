@@ -7,7 +7,7 @@ import { readDashboardFilter, writeDashboardFilter } from '../../../src/dashboar
 import type { PanelListing } from '../../../src/panelList';
 import type { Reach, ReachWorkspace } from '../../../src/panelReach';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
-import { DOUBLE_CLICK_GUARD_MS, forgetLanding, useLanding } from '../../../src/landOnItem';
+import { DOUBLE_CLICK_GUARD_MS, forgetLanding, liftDoubleClickGuard, useLanding } from '../../../src/landOnItem';
 import type { DashboardFilter } from '@cockpit/shared';
 
 /**
@@ -120,7 +120,10 @@ beforeEach(() => {
   scroller.scrollTop = 120;
   localStorage.clear();
 });
-afterEach(() => scroller.remove());
+afterEach(() => {
+  scroller.remove();
+  liftDoubleClickGuard();
+});
 
 const three = (jumpTo = vi.fn()) => aListing([[['One', 1], ['Two', 2]], [['Three', 3]]], jumpTo);
 
@@ -183,9 +186,11 @@ describe('Dashboards', () => {
     it('lets a fresh click on a row through once the double-click interval has passed', async () => {
       render(shownOver(aReach(), three()));
       fireEvent.keyDown(document, { key: 'g' });
+      vi.useFakeTimers();
       fireEvent.click(entry('Two'), { detail: 1 });
 
-      await act(() => new Promise((resolve) => setTimeout(resolve, DOUBLE_CLICK_GUARD_MS + 50)));
+      act(() => vi.advanceTimersByTime(DOUBLE_CLICK_GUARD_MS + 50));
+      vi.useRealTimers();
       fireEvent.click(screen.getByTestId('under'), { detail: 1 });
 
       expect(reached).toHaveBeenCalledWith('click');
@@ -1729,9 +1734,11 @@ describe('Dashboards', () => {
           render(shownOver(finder()));
           await user.keyboard('f');
           await user.keyboard('pay');
+          vi.useFakeTimers();
           fireEvent.click(aFoundRow(/^Pay the rent/), { detail: 1 });
 
-          await act(() => new Promise((resolve) => setTimeout(resolve, DOUBLE_CLICK_GUARD_MS + 50)));
+          act(() => vi.advanceTimersByTime(DOUBLE_CLICK_GUARD_MS + 50));
+          vi.useRealTimers();
           fireEvent.mouseDown(screen.getByTestId('under'), { detail: 1 });
           fireEvent.click(screen.getByTestId('under'), { detail: 1 });
           secondClick(2);
@@ -1764,6 +1771,21 @@ describe('Dashboards', () => {
           expect(reached).not.toHaveBeenCalled();
           fireEvent.pointerDown(screen.getByTestId('under'), { button: 0, clientX: 300, clientY: 60 });
           expect(reached).toHaveBeenCalledWith('pointerdown');
+        });
+
+        it('lets the next press reach the row once the pointer has moved away from the first click', async () => {
+          const user = userEvent.setup();
+          render(shownOver(finder()));
+          await user.keyboard('f');
+          await user.keyboard('pay');
+          fireEvent.click(aFoundRow(/^Pay the rent/), { detail: 1, clientX: 40, clientY: 60 });
+
+          fireEvent.pointerMove(document, { clientX: 300, clientY: 60 });
+          fireEvent.pointerDown(screen.getByTestId('under'), { button: 0, clientX: 40, clientY: 60 });
+          secondClick(2);
+
+          expect(reached.mock.calls.map(([what]) => what)).toEqual(['pointerdown', 'mousedown', 'click', 'dblclick']);
+          expect(landing()).not.toContain('"open":true');
         });
       });
 

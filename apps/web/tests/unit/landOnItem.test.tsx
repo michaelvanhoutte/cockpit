@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { LANDING_WAIT_MS, askToLand, forgetLanding, guardDoubleClick, landOn, useLanding, useLandingStep } from '../../src/landOnItem';
+import { LANDING_WAIT_MS, askToLand, forgetLanding, guardDoubleClick, landOn, liftDoubleClickGuard, useLanding, useLandingStep } from '../../src/landOnItem';
 
 /**
  * F1: the request to land on an Item's row, which outlives the column that made
@@ -12,6 +12,7 @@ const inTheInbox = (itemId: string, focus = true) => ({ itemId, place: { kind: '
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   act(() => forgetLanding());
+  liftDoubleClickGuard();
   vi.useRealTimers();
   document.body.innerHTML = '';
 });
