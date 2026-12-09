@@ -668,7 +668,7 @@ export default function StageBoard({
     <>
       {column.kind === 'done' && <p className="px-1 text-[11px] text-ink-faint">Last day</p>}
       {column.kind === 'unsupported' && <p className="px-1 text-[11px] text-ink-faint">Not a stage of this Panel</p>}
-      <ul data-cards className={`flex min-h-0 flex-1 flex-col overflow-y-auto p-0.5 ${onAPhone ? 'gap-2.5' : 'gap-2'}`}>
+      <ul data-cards data-drag-scroll="panel" className={`flex min-h-0 flex-1 flex-col overflow-y-auto p-0.5 ${onAPhone ? 'gap-2.5' : 'gap-2'}`}>
         {headed
           ? headed.map((group) => {
               const key = group.key ?? '';
