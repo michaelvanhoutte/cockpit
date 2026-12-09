@@ -507,38 +507,9 @@ test.describe('Item editing', () => {
   });
 
   test.describe('an Item repeats from its own form, and finishing it makes the next one', () => {
-    // The box's sentence, the day the next one is due and what a close of each kind makes are F1 and L2
-    // (RepeatsChip in ItemForm.test.tsx, apps/api/tests/integration/http/item-repeats.test.ts); only a browser shows the whole walk.
-    test('the Repeats chip set to Weekly and Saved, then Done and Saved: the next Item is on the Panel wearing ↻', async ({ page, isMobile }) => {
-      await signIn(page, ADA, isMobile);
-      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every week')]);
-      const panel = dashboard.panels[0]!;
-      const title = uniqueTitle('Pay the rent');
-      await giveToAPanel(page, panel, [title]);
-      await page.reload();
-      await openDashboard(page, dashboard.name, isMobile);
-      await openItem(page, title, isMobile);
-
-      await press(form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Repeats' }), isMobile);
-      await page.getByRole('combobox', { name: 'How often' }).selectOption('Weekly');
-      await press(page.getByRole('button', { name: 'Repeat', exact: true }), isMobile);
-      await saveTheItem(page, isMobile);
-      await expect(itemRow(page, title).getByRole('img', { name: /^Recurring weekly on \w+$/ })).toBeVisible();
-
-      await openItem(page, title, isMobile);
-      await setFormStatus(page, 'done', isMobile);
-      await saveTheItem(page, isMobile);
-
-      // The finished one leaves the Panel's open Items; the next, due a week on, is there with the same title and ↻.
-      await expect.poll(() => itemsOn(page, panel.name)).toEqual([title]);
-      await expect(itemRow(page, title)).toHaveCount(1);
-      await expect(itemRow(page, title).getByRole('img', { name: /^Recurring weekly on \w+$/ })).toBeVisible();
-      // It had no due date, so the box opened on today's weekday and gave it today: the next is due a week on.
-      await expect(itemRow(page, title).getByText('In 7 days', { exact: true })).toBeVisible();
-    });
-
-    // What day a rule gives, and the count behind it, are L1 and L2 (repeat-rule.test.ts, item-repeats.test.ts); the walk is the
-    // chip being the only date control at both widths, the date it reads, and the next Item's date moving a quarter on.
+    // The box's sentence, what day a rule gives, the count behind it and what a close of each kind makes are F1, L1 and L2
+    // (ItemForm.test.tsx, repeat-rule.test.ts, item-repeats.test.ts); the walk is the chip being the only date control at both
+    // widths, the row wearing ↻, and finishing making the next Item a quarter on.
     test('Quarterly on the last day of the 3rd month: the chip is the only date control, finishing makes the next a quarter on, and Stop repeating brings the quick days back', async ({ page, isMobile }) => {
       await signIn(page, ADA, isMobile);
       const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every quarter')]);
@@ -563,6 +534,7 @@ test.describe('Item editing', () => {
       const first = (await chip.textContent())!;
       for (const gone of ['Today', 'Tmrw', '+7d', 'Pick a due date', /^Due/]) await expect(fields.getByRole('button', { name: gone, exact: typeof gone === 'string' })).toHaveCount(0);
       await saveTheItem(page, isMobile);
+      await expect(itemRow(page, title).getByRole('img', { name: /^Recurring quarterly/ })).toBeVisible();
 
       await openItem(page, title, isMobile);
       await setFormStatus(page, 'done', isMobile);
@@ -570,6 +542,7 @@ test.describe('Item editing', () => {
       // The Panel hides the next Item as later, so the bar offers Show.
       await press(page.getByRole('status').filter({ hasText: 'is due' }).getByRole('button', { name: 'Show' }), isMobile);
       await expect.poll(() => itemsOn(page, panel.name)).toEqual([title]);
+      await expect(itemRow(page, title).getByRole('img', { name: /^Recurring quarterly/ })).toBeVisible();
 
       // The next Item is due a quarter on, still on the last day of a 3rd month.
       await openItem(page, title, isMobile);
