@@ -1,7 +1,8 @@
-import { panelPlace, panelGathers, panelTakesItems } from './panel.js';
+import { panelPlace, panelGathers, panelIsAWhiteboard, panelTakesItems } from './panel.js';
 import type { Filing, Panel } from './panel.js';
 import type { Dashboard, Item } from './item.js';
 import type { ChildRow } from './item-children.js';
+import type { BoardCard } from './board.js';
 
 /**
  * What a panel holds and what the Inbox holds, derived from one Workspace's
@@ -10,6 +11,9 @@ import type { ChildRow } from './item-children.js';
  *
  * **The Inbox is the absence of a filing**, not a panel with rows of its own,
  * which is what makes filing an item the thing that takes it out of the Inbox.
+ * **A live card on a whiteboard Panel is a filing too** ("Whiteboard Panels:
+ * placing an Item on one files nothing…", issue 2281): no row is written for it,
+ * so `filingsThatFile` reads the cards the snapshot carries as filings.
  */
 
 /**
@@ -39,8 +43,8 @@ export function stillOpen(item: Item): boolean {
  * only a finished Item shows in no list", issue 1852). A Panel holds what is
  * filed on it and is never an Item.
  *
- * The snapshot leaves out the filings of deleted panels and the rows of a
- * dismissed parent, so an item whose only parent has gone is back here without
+ * The snapshot leaves out the filings of deleted panels, the cards of deleted
+ * whiteboards and the rows of a dismissed parent, so an item whose only parent has gone is back here without
  * anything on this side knowing that a parent was ever deleted.
  */
 export function itemsInTheInbox(
@@ -61,6 +65,29 @@ export function itemsInTheInbox(
 function withAParent(items: readonly Item[], filings: readonly Filing[], children: readonly ChildRow[]): Set<string> {
   const open = new Set(items.filter(stillOpen).map((item) => item.id));
   return new Set([...filings.map((filing) => filing.itemId), ...children.filter((row) => open.has(row.parentId)).map((row) => row.childId)]);
+}
+
+/**
+ * The Items that would be in the Inbox once these cards are off their boards
+ * ("Whiteboard Panels: placing an Item on one files nothing…", issue 2281): of
+ * the Items the named cards are of, those with no other place. What the undo bar
+ * says is back in the Inbox after a card is removed, read from the held copy.
+ */
+export function itemsLeftInTheInboxByTakingOff(
+  held: {
+    items: readonly Item[];
+    filings: readonly Filing[];
+    panels: readonly Panel[];
+    children?: readonly ChildRow[] | undefined;
+    whiteboards?: { cards: readonly BoardCard[] } | undefined;
+  },
+  cardIds: readonly string[],
+): Item[] {
+  const cards = held.whiteboards?.cards ?? [];
+  const going = new Set(cardIds);
+  const itemIds = new Set(cards.filter((card) => going.has(card.id)).map((card) => card.itemId));
+  const left = cards.filter((card) => !going.has(card.id));
+  return itemsInTheInbox(held.items, filingsThatFile(held.filings, held.panels, left), held.children ?? []).filter((item) => itemIds.has(item.id));
 }
 
 /**
@@ -145,15 +172,32 @@ export function itemsOnPanel(
 export function filingsThatFile(
   filings: readonly Filing[],
   panelsInWorkspace: readonly Panel[],
+  cards: readonly Pick<BoardCard, 'panelId' | 'itemId'>[] = [],
 ): readonly Filing[] {
   const gathering = new Set(panelsInWorkspace.filter(panelGathers).map((panel) => panel.id));
-  if (gathering.size === 0) return filings;
-  return filings.filter((filing) => !gathering.has(filing.panelId));
+  const kept = gathering.size === 0 ? filings : filings.filter((filing) => !gathering.has(filing.panelId));
+  const placed = cardFilings(cards, panelsInWorkspace);
+  return placed.length === 0 ? kept : [...kept, ...placed];
+}
+
+/**
+ * The cards that file, as filings: each live card on a whiteboard Panel the
+ * snapshot carries, which is how every reader of "is it filed" and "which Panels"
+ * counts a card without keeping a copy of the rule (issue 2281). A card has no
+ * place in a list, so its position is 0. One whose Panel the snapshot does not
+ * carry is a deleted whiteboard's and files nothing, as the store joins the
+ * Panel and its Dashboard live.
+ */
+export function cardFilings(cards: readonly Pick<BoardCard, 'panelId' | 'itemId'>[], panelsInWorkspace: readonly Panel[]): Filing[] {
+  if (cards.length === 0) return [];
+  const boards = new Set(panelsInWorkspace.filter(panelIsAWhiteboard).map((panel) => panel.id));
+  return cards.filter((card) => boards.has(card.panelId)).map((card) => ({ panelId: card.panelId, itemId: card.itemId, position: 0 }));
 }
 
 /**
  * Where an item is filed, as "Dashboard ▸ Panel" for each Panel that takes
- * items, or none to name.
+ * items and each whiteboard it has a card on (when `filings` carries the cards,
+ * `filingsThatFile`), or none to name.
  *
  * A filing onto a Filter is no filing (`filingsThatFile`), and one whose Panel
  * the snapshot no longer carries is a deleted Panel's: both leave the item in
@@ -167,7 +211,7 @@ export function placesFiledOn(
 ): string[] {
   const held = new Set(filings.filter((filing) => filing.itemId === item.id).map((f) => f.panelId));
   return panels
-    .filter((panel) => held.has(panel.id) && panelTakesItems(panel))
+    .filter((panel) => held.has(panel.id) && (panelTakesItems(panel) || panelIsAWhiteboard(panel)))
     .map((panel) => {
       const dashboard = dashboards.find((candidate) => candidate.id === panel.dashboardId);
       return dashboard ? panelPlace(dashboard.name, panel.name) : panel.name;

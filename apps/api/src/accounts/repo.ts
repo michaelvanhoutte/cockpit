@@ -92,6 +92,7 @@ import {
   layoutRows,
   layouts,
   panelItems,
+  boardCards,
   panelPlacements,
   panels,
   pulledLinks,
@@ -980,6 +981,26 @@ export function placesOfItems(
     )
     .orderBy(asc(panelItems.position))
     .all();
+  // Each live card on a live whiteboard of the Item's Workspace is a Panel it is on too (`cardFilings`, issue 2281).
+  const cards = db
+    .select({ panelId: boardCards.panelId, itemId: boardCards.itemId })
+    .from(boardCards)
+    .innerJoin(panels, eq(boardCards.panelId, panels.id))
+    .innerJoin(dashboards, eq(panels.dashboardId, dashboards.id))
+    .innerJoin(items, eq(boardCards.itemId, items.id))
+    .where(
+      and(
+        eq(boardCards.tenantId, tenantId),
+        inArray(boardCards.itemId, [...itemIds]),
+        isNull(boardCards.deletedAt),
+        eq(items.workspaceId, dashboards.workspaceId),
+        isNull(panels.deletedAt),
+        eq(panels.kind, 'whiteboard'),
+        isNull(dashboards.deletedAt),
+      ),
+    )
+    .all();
+  filings.push(...cards.map((card) => ({ ...card, position: 0 })));
   // The open Items holding them ("Brainstorming: an Item can't hold other Items", issue 1825), named as their rows are:
   // a finished one keeps nothing out of the Inbox ("An open Item inside only a finished Item shows in no list", issue
   // 1852). A Panel is no parent ("Brainstorming: a Panel is an Item nobody can open", issue 1846).
@@ -2484,7 +2505,7 @@ export function getReplyDays(db: AccountDb, tenantId: string): number {
  * The store's half of the Inbox rule ("Brainstorming: a Panel is an Item nobody
  * can open", issue 1846), which `recentlyCapturedUnfiled` above and
  * `unfiledItemsInWorkspace` below both filter on: an Item filed on no live
- * Panel and inside no open Item, since no list draws a finished or dismissed
+ * Panel, with no live card on a live whiteboard, and inside no open Item, since no list draws a finished or dismissed
  * one ("An open Item inside only a finished Item shows in no list", issue
  * 1852). The browser's half is `itemsInTheInbox`
  * (@cockpit/shared). A Panel or Dashboard tombstoned since the filing leaves
@@ -2496,24 +2517,28 @@ function noLiveParent() {
 }
 
 /**
- * `noLiveParent` for any Item column: also what decides whether an Item may be
- * placed on a whiteboard, and whether a change leaves an Item with cards in the
- * Inbox ("Brainstorming: give every Dashboard a whiteboard of its own", issue
- * 1829, `board.ts`), so the Inbox has one rule in the store. The whiteboard
- * passes `finishedParentHolds`: there a finished parent is still a place, since
- * finishing it is no filing change and its children keep their cards.
+ * `noLiveParent` for any Item column: also what decides whether a change
+ * leaves an Item in the Inbox, so the Inbox has one rule in the store. **A live
+ * card on a live whiteboard Panel of a live Dashboard files an Item**
+ * ("Whiteboard Panels: placing an Item on one files nothing…", issue 2281), so
+ * the rule joins the card, its Panel and its Dashboard live, through
+ * `board_cards_tenant_item`: deleting a whiteboard or its Dashboard puts the
+ * Items filed only there back in the Inbox with no write. A finished parent
+ * holds nothing, as it files nothing.
  */
-export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapper | string, { finishedParentHolds = false } = {}) {
+export function withNoLiveParent(tenantId: SQLWrapper | string, itemId: SQLWrapper | string) {
   return sql`NOT EXISTS (SELECT 1 FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
                           WHERE f.tenant_id = ${tenantId} AND f.item_id = ${itemId}
                             AND ${panelIsLive({ deletedAt: sql.raw('p.deleted_at'), kind: sql.raw('p.kind') })} AND d.deleted_at IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM board_cards c JOIN panels p ON p.id = c.panel_id JOIN dashboards d ON d.id = p.dashboard_id
+                          WHERE c.tenant_id = ${tenantId} AND c.item_id = ${itemId}
+                            AND c.deleted_at IS NULL AND p.deleted_at IS NULL AND p.kind = 'whiteboard' AND d.deleted_at IS NULL)
          AND NOT EXISTS (SELECT 1 FROM item_children c JOIN items p ON p.id = c.parent_id
                           WHERE c.tenant_id = ${tenantId} AND c.child_id = ${itemId}
-                            AND c.deleted_at IS NULL AND p.deleted_at IS NULL
-                            AND ${finishedParentHolds ? sql`1 = 1` : sql`p.completed_at IS NULL`})`;
+                            AND c.deleted_at IS NULL AND p.deleted_at IS NULL AND p.completed_at IS NULL)`;
 }
 
-/** Whether an Item is in the Inbox: on no live Panel and inside no open Item. */
+/** Whether an Item is in the Inbox: on no live Panel, with no live card on a live whiteboard, and inside no open Item. */
 export function isInTheInbox(db: AccountDb, tenantId: string, itemId: string): boolean {
   return (db.get<{ inbox: number }>(sql`SELECT (${withNoLiveParent(tenantId, itemId)}) AS inbox`)?.inbox ?? 1) === 1;
 }

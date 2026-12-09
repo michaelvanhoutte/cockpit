@@ -383,7 +383,7 @@ export function CaptureNote({
       ? possibleDuplicatesOf(
           last.id,
           afterCapture.items,
-          filingsThatFile(afterCapture.filings, afterCapture.panels),
+          filingsThatFile(afterCapture.filings, afterCapture.panels, afterCapture.whiteboards?.cards),
           afterCapture.duplicates,
           afterCapture.children,
         )[0]

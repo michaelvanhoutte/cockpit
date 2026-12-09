@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Locator, type Page } from '@playwright/test';
-import { arrange, giveADashboard, giveAPanel, giveToAPanel } from './support/arrange';
-import { ADA, expect, openDashboard, signIn, test, uniqueTitle } from './support/app';
+import { arrange, giveADashboard, giveAPanel, giveToAPanel, giveToTheInbox } from './support/arrange';
+import { ADA, expect, inbox, openDashboard, signIn, test, uniqueTitle } from './support/app';
 
 /**
  * F3: Delete removes everything selected on a whiteboard at once ("Whiteboard:
@@ -122,6 +122,41 @@ test.describe('Whiteboard', () => {
 
       await page.getByRole('button', { name: 'Undo' }).click();
       await expect(cardOn(inPanel, ferry)).toBeVisible();
+    });
+  });
+
+  test.describe('a card files its Item: a row dragged from the Inbox onto the board is filed, and Delete on its only card puts it back', () => {
+    test('drops an Inbox row on the whiteboard Panel, which takes it out of the Inbox, and Delete on its card says it is back in the Inbox, Undo filing it again', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone draws the still picture, which takes no drop');
+      await signIn(page, ADA, isMobile);
+      const ferry = uniqueTitle('Ferry scene');
+      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);
+      const plan = await giveAPanel(page, board, 'Plan', 'whiteboard');
+      await giveToTheInbox(page, [ferry]);
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      const inboxRow = inbox(page).getByRole('listitem').filter({ hasText: ferry });
+      await expect(inboxRow).toBeVisible();
+      const inPanel = page.locator(`[data-whiteboard-in-panel="${plan.id}"]`);
+      await inPanel.scrollIntoViewIfNeeded();
+
+      const placed = answerTo(page, 'place_card');
+      const area = (await inPanel.boundingBox())!;
+      await inboxRow.dragTo(inPanel, { targetPosition: { x: area.width / 2, y: area.height / 3 } });
+      expect((await placed).status()).toBe(200);
+      await expect(cardOn(inPanel, ferry)).toBeVisible();
+      await expect(inboxRow).toHaveCount(0);
+
+      await cardOn(inPanel, ferry).click();
+      const removed = answerTo(page, 'remove_from_board');
+      await page.keyboard.press('Delete');
+      expect((await removed).status()).toBe(200);
+      await expect(page.getByRole('status')).toContainText(`1 card taken off, “${ferry}” back in the Inbox`);
+      await expect(inboxRow).toBeVisible();
+
+      await page.getByRole('button', { name: 'Undo' }).click();
+      await expect(cardOn(inPanel, ferry)).toBeVisible();
+      await expect(inboxRow).toHaveCount(0);
     });
   });
 });

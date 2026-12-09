@@ -15,8 +15,8 @@ import { ADA, expect, expectNoSidewaysScroll, openDashboard, pressInSubmenu, sig
  * whose drawing is apps/web/tests/unit/whiteboard/links.test.ts). What each change stores, the Inbox rule
  * and what Undo restores are proved against a real store
  * (apps/api/tests/integration/http/board.test.ts); what a card draws, the
- * toolbar's words and the question "Take it off there too?" are F1
- * (apps/web/tests/unit/whiteboard/, apps/web/tests/unit/whiteboardQuestion.test.tsx).
+ * toolbar's words and what the undo bar says are F1
+ * (apps/web/tests/unit/whiteboard/, apps/web/tests/unit/cardsPutBack.test.tsx).
  * **What is only true in a browser** is that a row really drags onto the board,
  * that a box and a line are drawn by dragging, that a card's dot drags into a
  * link, that the pointer gestures select, toggle and open as agreed, that a
@@ -467,7 +467,7 @@ test.describe('Whiteboard', () => {
       await topCard(page, ferry).hover();
       await page.getByRole('button', { name: `Actions for ${ferry}` }).click();
       const off = answerTo(page, 'take_card_off');
-      await pressInSubmenu(page, /^Place/, 'Take off the whiteboard', isMobile);
+      await pressInSubmenu(page, /^Place/, 'Remove from this panel', isMobile);
       expect((await off).status()).toBe(200);
       await expect(topCard(page, ferry)).toHaveCount(0);
       await expect(row(page, ferry)).toBeVisible();

@@ -1,5 +1,6 @@
-import { panelTakesItems, filingsThatFile } from '@cockpit/shared';
+import { panelIsAWhiteboard, panelTakesItems, filingsThatFile } from '@cockpit/shared';
 import type { Filing, Panel } from '@cockpit/shared';
+import type { BoardCard } from '@cockpit/shared/board';
 
 /**
  * The Item form's *On panels* field ("List and change an Item's Panels in its
@@ -25,17 +26,23 @@ export const hasPanelEdits = (edits: PanelEdits) => edits.added.length > 0 || ed
 
 /**
  * The Panels the Item is filed on, in the order the snapshot holds Panels.
- * **Only Panels that take Items**: a Filter that shows the Item is not a place it
- * is filed, and a filing onto one files nothing (`filingsThatFile`).
+ * **Only Panels that take Items, and each whiteboard it has a card on** (issue
+ * 2281): a Filter that shows the Item is not a place it is filed, and a filing
+ * onto one files nothing (`filingsThatFile`).
  */
-export function panelsFiledOn(itemId: string, filings: readonly Filing[], panels: readonly Panel[]): PanelOn[] {
+export function panelsFiledOn(
+  itemId: string,
+  filings: readonly Filing[],
+  panels: readonly Panel[],
+  cards: readonly Pick<BoardCard, 'panelId' | 'itemId'>[] = [],
+): PanelOn[] {
   const mine = new Set(
-    filingsThatFile(filings, panels)
+    filingsThatFile(filings, panels, cards)
       .filter((filing) => filing.itemId === itemId)
       .map((filing) => filing.panelId),
   );
   return panels
-    .filter((panel) => panelTakesItems(panel) && mine.has(panel.id))
+    .filter((panel) => (panelTakesItems(panel) || panelIsAWhiteboard(panel)) && mine.has(panel.id))
     .map((panel) => ({ panelId: panel.id, name: panel.name }));
 }
 

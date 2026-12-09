@@ -1,4 +1,4 @@
-import { itemLabel, panelTakesItems, type WorkspaceSnapshot } from '@cockpit/shared';
+import type { WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox, BoardCard, BoardLine } from '@cockpit/shared/board';
 import type { LinkSides } from './heldEnds';
 
@@ -137,20 +137,4 @@ export function relativeTo(boxes: readonly BoardBox[], box: BoardBox | null, poi
   if (!box) return { x: Math.round(point.x), y: Math.round(point.y) };
   const at = originOf(boxes, box.id);
   return { x: Math.round(Math.max(8, point.x - at.x)), y: Math.round(Math.max(BOX_HEAD, point.y - at.y)) };
-}
-
-/**
- * Why an Item cannot be placed on a board, or null where it can: one in the
- * Inbox has to be filed on a Panel or put inside an Item first, so a board
- * never changes the Inbox. The server's own words (`NotPlaceableError`).
- */
-export function whyNotPlaceable(snapshot: WorkspaceSnapshot, itemId: string): string | null {
-  const item = snapshot.items.find((one) => one.id === itemId);
-  if (!item) return null;
-  const filedOn = new Set(snapshot.panels.filter(panelTakesItems).map((panel) => panel.id));
-  const hasAParent =
-    snapshot.filings.some((filing) => filing.itemId === itemId && filedOn.has(filing.panelId)) ||
-    (snapshot.children ?? []).some((row) => row.childId === itemId);
-  if (hasAParent) return null;
-  return `${itemLabel(item)} is in the Inbox. File it on a Panel or put it inside an Item first.`;
 }

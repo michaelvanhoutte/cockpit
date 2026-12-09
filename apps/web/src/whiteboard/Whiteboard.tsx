@@ -21,7 +21,7 @@ import {
 } from '@xyflow/react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { childIdsOf, itemFromASource, itemLabel, itemStatusLabel, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
+import { childIdsOf, itemFromASource, itemLabel, itemStatusLabel, itemsLeftInTheInboxByTakingOff, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
 import { useLatestSnapshot, useSendCommand, whyNotDone, type CommandArgs } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
@@ -41,7 +41,7 @@ import { panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTh
 import { dashboardScope, pickedNow, selectionNow, updateSelection, useSelection } from '../selection';
 import { useUndo } from '../undo';
 import { BoardCard } from './BoardCard';
-import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, sendRemoval, tooManySaid } from './boardDelete';
+import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, sendRemoval, tooManySaid, whatRemovalTakes } from './boardDelete';
 import { rememberWhatWasRemoved } from './boardDrawn';
 import { NO_LINES, afterClickingALine, afterSelectingOnTheBoard, linesCount, linesInside, stillDrawn, withLines, type LineRef, type LinesSelected } from './boardSelection';
 import { Dots, HeldFreeLines, LINK_CONNECTION_MODE, LinkGripsContext, freeLinesAsDrawn, LineBeingDrawn, LineEndBeingMoved, edgeTypes, heldFrameOf, linkEdgeOf, type Grips, type LinkEdge, type LinkGrips } from './BoardLinks';
@@ -52,7 +52,7 @@ import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
 import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot, type Point } from './snapping';
 import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
-import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, whyNotPlaceable, type Board } from './layout';
+import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
 import './boardDrawn';
 
 /**
@@ -898,6 +898,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       { cards: board.cards, boxes: board.boxes, links: allLinks ?? [], lines: board.lines },
       panelId,
       removal,
+      // The Items whose last card this takes off are in the Inbox then, which the bar says.
+      data ? itemsLeftInTheInboxByTakingOff(data, whatRemovalTakes({ cards: board.cards, boxes: board.boxes, links: allLinks ?? [], lines: board.lines }, panelId, removal).cards.map((card) => card.id)).map(itemLabel) : [],
     );
   };
   /** Delete or Backspace with the keyboard on this board; true when it removed the selection. */
@@ -1014,8 +1016,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     const item = items.get(card.itemId);
     const answer = send({ name: 'take_card_off', payload: { ...envelope(), cardId: card.id } });
     answer.catch(() => {});
+    // The card was the Item's last place when taking it off puts the Item in the Inbox (issue 2281).
+    const backInTheInbox = data ? itemsLeftInTheInboxByTakingOff(data, [card.id]).length > 0 : false;
+    const panelName = data?.panels.find((one) => one.id === panelId)?.name ?? 'this panel';
     offerToUndo({
-      what: `“${item ? itemLabel(item) : 'Item'}” taken off the whiteboard`,
+      what: `“${item ? itemLabel(item) : 'Item'}” removed from ${panelName}${backInTheInbox ? ', back in the Inbox' : ''}`,
       unlessRefused: answer,
       undo: () => send({ name: 'put_cards_back', payload: { ...envelope(), cardIds: [card.id] } }),
     });
@@ -1457,16 +1462,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       }
       return;
     }
-    const refused: string[] = [];
+    // Placing a card files its Item (issue 2281), so an Item from the Inbox is placed like any other.
     ids.forEach((id, n) => {
       const already = board.cards.find((card) => card.itemId === id);
       if (already) {
         flash(already.id);
-        return;
-      }
-      const why = whyNotPlaceable(data, id);
-      if (why) {
-        refused.push(why);
         return;
       }
       const at = { x: point.x - CARD_W / 2, y: point.y - 20 + n * 80 };
@@ -1476,7 +1476,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         payload: { ...envelope(), cardId: uuidv7(), panelId, itemId: id, boxId: into?.id ?? null, ...relativeTo(board.boxes, into, at) },
       }).catch((failure: unknown) => setLine(whyNotDone(failure)));
     });
-    setLine(refused.length === 0 ? null : refused.length === 1 ? refused[0]! : `${refused.length} Items are in the Inbox. File them on a Panel or put them inside an Item first.`);
+    setLine(null);
   };
 
   // ---- Keys ----

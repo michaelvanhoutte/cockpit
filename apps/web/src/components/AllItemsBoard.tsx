@@ -19,7 +19,7 @@ import { PRIORITY_LABELS } from '../priority';
 import { swatchInk } from '../panelColour';
 import { DashboardFilterBar } from './DashboardFilterBar';
 import { LoadFailure } from './LoadFailure';
-import { endingFilterChoices, isFiltering, itemIdsWithAttachments, itemIdsWithRun, matchesDashboardFilter, dayOf, itemStatusLabel, whereItSits } from '@cockpit/shared';
+import { endingFilterChoices, isFiltering, itemIdsWithAttachments, itemIdsWithRun, matchesDashboardFilter, dayOf, itemStatusLabel, whereItSits, filingsThatFile } from '@cockpit/shared';
 
 /**
  * Every item of the workspace in one table, finished ones included ("Put each
@@ -65,7 +65,7 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
         },
         sort,
         // Inside the Items holding it, for one on no Panel, named from every Item read, a filter's left-outs too ("Brainstorming: an Item can't hold other Items", issue 1825).
-        (item) => whereItSits(item, data.filings, data.panels, data.dashboards, data.children, data.items),
+        (item) => whereItSits(item, filingsThatFile(data.filings, data.panels, data.whiteboards?.cards), data.panels, data.dashboards, data.children, data.items),
       )
     : [];
   const viewKey = JSON.stringify([sort, filter]);

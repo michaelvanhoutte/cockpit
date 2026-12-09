@@ -1,9 +1,10 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { itemLabel, type CommandPayload } from '@cockpit/shared';
-import { whereTheCardsAre, type BoardBox, type BoardCard, type ItemOnWhiteboards, type Swatch, type Whiteboards } from '@cockpit/shared/board';
+import { ACCOUNT_WIDE, type CommandPayload } from '@cockpit/shared';
+import type { BoardBox, BoardCard, Swatch, Whiteboards } from '@cockpit/shared/board';
 import type { AccountDb } from './client.js';
-import { boardBoxes, boardCards, commands, dashboards, panels } from './schema.js';
+import { boardBoxes, boardCards, commands, dashboards, items, panels } from './schema.js';
 import { getItem, withNoLiveParent, type ItemsOfTheRead } from './repo.js';
+import { decideWorkspace } from '../domain/items.js';
 import { LineNotFoundError, LinkNotFoundError, lineFacts, linkFacts, listLinksKindsAndLines, removeLinksAndLines, restoreLinksAndLines } from './links.js';
 import { ItemNotFoundError } from './command-service.js';
 import {
@@ -21,19 +22,20 @@ import { boxesParentsFirst, decideRemoval, decideRestore, type BoardThing, type 
 type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
 type Db = AccountDb | InATransaction;
 
+/** Whether an Item is in the Inbox (`withNoLiveParent`): what a Combine's new parent is asked, which holds no card yet. */
+function inTheInbox(db: Db, tenantId: string, itemId: string): boolean {
+  return (db.get<{ inbox: number }>(sql`SELECT (${withNoLiveParent(tenantId, itemId)}) AS inbox`)?.inbox ?? 1) === 1;
+}
+
 /**
  * A whiteboard ("Brainstorming: give every Dashboard a whiteboard of its own",
  * issue 1829), which is a Panel of its own kind ("Whiteboard Panels: the
  * whiteboard is a pane every Dashboard carries…", issue 1917): its boxes and
- * cards, each belonging to the Panel, what the Workspace's read
- * carries of them, and the rule every change that moves an Item keeps - **an
- * Item in the Inbox is never on a whiteboard**. A card is placed only for an
- * Item with a live parent (filed on a live Panel, or inside a live Item: the
- * Inbox rule, `withNoLiveParent`), and a change that takes that away either
- * takes the Item's cards off in its own transaction or is refused naming them.
- * Dismissing an Item takes its cards off; bringing it back puts them back. An
- * Item whose only parents are finished is in the Inbox but keeps its cards, and
- * the board treats it as placed (`finishedParentHolds`).
+ * cards, each belonging to the Panel, and what the Workspace's read carries of
+ * them. **A live card on a live whiteboard Panel files its Item** ("Whiteboard
+ * Panels: placing an Item on one files nothing…", issue 2281), so an Item with
+ * one is out of the Inbox (`withNoLiveParent`), and placing a card is filing.
+ * Dismissing an Item takes its cards off; bringing it back puts them back.
  */
 
 /** A box this account does not have on a live whiteboard, or one already deleted. A 404, as a missing Item is. */
@@ -52,38 +54,11 @@ export class CardNotFoundError extends Error {
   }
 }
 
-/** An Item in the Inbox dragged onto a board. A 400: the Item is there, and has to be given a place first. */
-export class NotPlaceableError extends Error {
-  /** @param finished a finished Item with no parent, which no Inbox shows, is said to have no place rather than to be in the Inbox. */
-  constructor(label: string, finished = false) {
-    super(`${label} ${finished ? 'is on no Panel and inside no Item' : 'is in the Inbox'}. File it on a Panel or put it inside an Item first.`);
-    this.name = 'NotPlaceableError';
-  }
-}
-
 /** A box moved into itself or into a box it holds. A 400, as an Item put inside itself is. */
 export class BoxInsideItselfError extends Error {
   constructor(label: string) {
     super(`${label || 'A box'} can't go inside itself or a box it holds.`);
     this.name = 'BoxInsideItselfError';
-  }
-}
-
-/**
- * A change that would send Items with cards to the Inbox, sent without
- * `takeCardsOff`. A 409 carrying every such Item and its cards
- * (`onWhiteboardsRefusalSchema`), so the screen can ask "Take it off there
- * too?" and send the change again with the flag. Nothing was written.
- */
-export class OnWhiteboardsError extends Error {
-  constructor(readonly onWhiteboards: ItemOnWhiteboards[]) {
-    const [first] = onWhiteboards;
-    super(
-      onWhiteboards.length === 1 && first
-        ? `${first.title} is also on ${whereTheCardsAre(first.cards)}. Take it off there too?`
-        : `${onWhiteboards.length} Items are also on whiteboards. Take them off there too?`,
-    );
-    this.name = 'OnWhiteboardsError';
   }
 }
 
@@ -139,105 +114,52 @@ export function listWhiteboards(db: AccountDb, tenantId: string, workspaceId: st
 }
 
 /**
- * The live cards of some Items on live whiteboard Panels, with each Panel's
- * Dashboard and its name, through `board_cards_tenant_item` and then each
- * card's Panel and Dashboard by key: what *On whiteboards* names and what a
- * change sending an Item to the Inbox has to take off. At most 49 Items a call,
- * under the 100 values a statement binds.
- */
-export function cardsOfItems(db: Db, tenantId: string, itemIds: readonly string[]) {
-  return db
-    .select({ cardId: boardCards.id, itemId: boardCards.itemId, panelId: boardCards.panelId, dashboardId: dashboards.id, dashboardName: dashboards.name, panelName: panels.name })
-    .from(boardCards)
-    .innerJoin(panels, eq(panels.id, boardCards.panelId))
-    .innerJoin(dashboards, eq(dashboards.id, panels.dashboardId))
-    .where(
-      and(
-        eq(boardCards.tenantId, tenantId),
-        inArray(boardCards.itemId, [...itemIds]),
-        isNull(boardCards.deletedAt),
-        isNull(panels.deletedAt),
-        eq(panels.kind, 'whiteboard'),
-        isNull(dashboards.deletedAt),
-      ),
-    )
-    .orderBy(asc(dashboards.position), asc(dashboards.createdAt), asc(boardCards.id));
-}
-
-function liveCardsOf(db: Db, tenantId: string, itemIds: readonly string[]) {
-  return inBatchesOf([...new Set(itemIds)], 2).flatMap((batch) => cardsOfItems(db, tenantId, batch).all());
-}
-
-/** Whether an Item has no place for the board: filed on no live Panel and inside no live Item, a finished one included. */
-function inTheInbox(db: Db, tenantId: string, itemId: string): boolean {
-  return (db.get<{ inbox: number }>(sql`SELECT (${withNoLiveParent(tenantId, itemId, { finishedParentHolds: true })}) AS inbox`)?.inbox ?? 1) === 1;
-}
-
-// --- the rule: an Item in the Inbox is never on a whiteboard --------------------
-
-/**
  * Called in the transaction of a change, after its writes, with every Item the
- * change could have left without a parent or dismissed. A dismissed one's cards
- * come off, stamped `at` so bringing it back puts them back. A finished one
- * keeps its cards, asked about nothing. One left in the Inbox with cards has
- * them taken off where `takeOff` says so, and otherwise the whole change is
- * refused, naming each and its Dashboards, and rolled back.
+ * change could have dismissed: a dismissed one's cards come off, stamped `at`
+ * so bringing it back puts them back. An Item still there keeps its cards,
+ * since a card files it.
  */
-export function keepNoCardInTheInbox(tx: InATransaction, tenantId: string, itemIds: readonly string[], takeOff: boolean, at: string): void {
-  const cards = liveCardsOf(tx, tenantId, itemIds);
-  if (cards.length === 0) return;
-  const goingOff: string[] = [];
-  const refused: ItemOnWhiteboards[] = [];
-  for (const itemId of new Set(cards.map((card) => card.itemId))) {
-    const item = getItem(tx as unknown as AccountDb, tenantId, itemId);
-    // A finished Item keeps its card, and no Inbox shows it, so there is nothing to ask about.
-    if (item && item.deletedAt === null && item.completedAt !== null) continue;
-    const its = cards.filter((card) => card.itemId === itemId);
-    if (!item || item.deletedAt !== null || takeOff) {
-      if (!item || item.deletedAt !== null || inTheInbox(tx, tenantId, itemId)) goingOff.push(...its.map((card) => card.cardId));
-      continue;
-    }
-    if (inTheInbox(tx, tenantId, itemId)) {
-      refused.push({
-        itemId,
-        title: itemLabel(item),
-        cards: its.map(({ cardId, dashboardId, dashboardName, panelName }) => ({ cardId, dashboardId, dashboardName, panelName })),
-      });
-    }
-  }
-  if (refused.length > 0) throw new OnWhiteboardsError(refused);
-  for (const batch of inBatchesOf(goingOff, 2)) {
+export function takeCardsOffDismissed(tx: InATransaction, tenantId: string, itemIds: readonly string[], at: string): void {
+  for (const batch of inBatchesOf([...new Set(itemIds)], 2)) {
     tx.update(boardCards)
       .set({ deletedAt: at })
-      .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.id, batch), isNull(boardCards.deletedAt)))
+      .where(
+        and(
+          eq(boardCards.tenantId, tenantId),
+          inArray(boardCards.itemId, batch),
+          isNull(boardCards.deletedAt),
+          sql`${boardCards.itemId} IN (SELECT id FROM items WHERE tenant_id = ${tenantId} AND deleted_at IS NOT NULL)`,
+        ),
+      )
       .run();
   }
 }
 
 /**
- * Called in the transaction of a change that may reopen an Item, after its
- * writes: a finished Item keeps its cards wherever it is, so one reopened with
- * no place for the board - its last Panel deleted while it was finished, say -
- * has them taken off, stamped `at` as a dismissal's are. Reopening never asks.
+ * *Move to… Inbox* ("Whiteboard Panels: placing an Item on one files nothing…",
+ * issue 2281): every live card of the Items comes off every board, stamped
+ * `at`, unasked, since a card files it. Undo puts them back by id.
  */
-export function offTheBoardsIfReopenedInTheInbox(
-  tx: InATransaction,
-  tenantId: string,
-  before: { id: string; completedAt: string | null },
-  after: { completedAt: string | null; deletedAt: string | null },
-  at: string,
-): void {
-  if (before.completedAt === null || after.completedAt !== null || after.deletedAt !== null) return;
-  if (!inTheInbox(tx, tenantId, before.id)) return;
+export function takeEveryCardOff(tx: InATransaction, tenantId: string, itemIds: readonly string[], at: string): void {
+  for (const batch of inBatchesOf([...new Set(itemIds)], 3)) {
+    tx.update(boardCards)
+      .set({ deletedAt: at })
+      .where(and(eq(boardCards.tenantId, tenantId), inArray(boardCards.itemId, batch), isNull(boardCards.deletedAt)))
+      .run();
+  }
+}
+
+/** Takes an Item's live cards off one whiteboard Panel, which is taking it off that Panel (`remove_item_from_panel`). */
+export function takeCardsOffPanel(tx: InATransaction, tenantId: string, panelId: string, itemId: string, at: string): void {
   tx.update(boardCards)
     .set({ deletedAt: at })
-    .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.itemId, before.id), isNull(boardCards.deletedAt)))
+    .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, panelId), eq(boardCards.itemId, itemId), isNull(boardCards.deletedAt)))
     .run();
 }
 
 /**
  * Brings back cards taken off, each one only where its Item may be on a board
- * again: not dismissed, out of the Inbox, its whiteboard Panel live on a live
+ * again: not dismissed, its whiteboard Panel live on a live
  * Dashboard, and no other card of it on that Panel by now. One whose box is gone comes back on open space.
  * Answers how many came back. `stampedAt` limits it to the cards one change
  * took off, which is how bringing an Item back finds the ones its dismissal took.
@@ -260,7 +182,7 @@ export function putBack(tx: InATransaction, tenantId: string, which: { cardIds: 
     if (card.deletedAt === null) continue;
     if (!isLiveWhiteboard(panelWithItsDashboard(tx, tenantId, card.panelId))) continue;
     const item = getItem(tx as unknown as AccountDb, tenantId, card.itemId);
-    if (!item || item.deletedAt !== null || inTheInbox(tx, tenantId, card.itemId)) continue;
+    if (!item || item.deletedAt !== null) continue;
     const already = tx
       .select({ id: boardCards.id })
       .from(boardCards)
@@ -548,9 +470,10 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
       const item = getItem(db, tenantId, cmd.itemId);
       // A dismissed Item is gone, and another Workspace's is not one this Workspace can name, as on a Panel.
       if (!item || item.deletedAt !== null || (item.workspaceDecided && item.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
-      // One belonging to no Workspace yet is in every Inbox, so it is refused by the rule below.
-      // A finished one with no parent is refused too: it has no place, and reopening it would take the card off again.
-      if (!item.workspaceDecided || inTheInbox(db, tenantId, item.id)) throw new NotPlaceableError(itemLabel(item), item.completedAt !== null);
+      // A card files its Item (issue 2281), so one in the Inbox is placed, and one belonging to no Workspace yet settles
+      // on this one, as filing it on a Panel does: it has just left every other Workspace's Inbox, so they read again.
+      const settled = decideWorkspace(item, cmd.workspaceId, cmd.issuedAt);
+      if (settled) commandRow.workspaceId = ACCOUNT_WIDE;
       parentBoxOn(db, tenantId, board.id, cmd.boxId);
       const already = db
         .select({ id: boardCards.id })
@@ -559,6 +482,12 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
         .get();
       if (already) return recordOnly();
       db.transaction((tx) => {
+        if (settled) {
+          tx.update(items)
+            .set({ workspaceId: settled.workspaceId, workspaceDecided: true, updatedAt: settled.updatedAt })
+            .where(and(eq(items.tenantId, tenantId), eq(items.id, item.id)))
+            .run();
+        }
         tx.insert(boardCards)
           .values({ id: cmd.cardId, tenantId, panelId: board.id, itemId: item.id, boxId: cmd.boxId, x: cmd.x, y: cmd.y, createdAt: cmd.issuedAt })
           .run();

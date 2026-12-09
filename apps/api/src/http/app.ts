@@ -187,7 +187,7 @@ import { attachmentLinksFor, sendPlanFor } from './send-plan.js';
 import { claudeOfferFor } from './claude-offer.js';
 import { storyCommandSchemas } from '@cockpit/shared/story-commands';
 import { boardCommandSchemas } from '@cockpit/shared/board-commands';
-import { onWhiteboardsRefusalSchema, whiteboardsSchema } from '@cockpit/shared/board';
+import { whiteboardsSchema } from '@cockpit/shared/board';
 import { draftMadeSchema, draftNotMadeSchema, draftRequestSchema } from '@cockpit/shared/draft';
 import { emailsSchema, followSentAnswerSchema, followSentAskedSchema, sentEmailsAvailableSchema, sentEmailsSchema } from '@cockpit/shared/sent-emails';
 import { followSentEmail, listEmails, listSentEmails, sentMailCanBeListed } from '../connectors/sent.js';
@@ -212,8 +212,7 @@ app.onError((err, c) => {
     return c.json({ error: err.message }, 404);
   }
   if (err instanceof ConflictInAccountError) {
-    // Items a change would send to the Inbox with their cards, for the screen to ask about (`onWhiteboardsRefusalSchema`).
-    return c.json({ error: err.message, ...(err.onWhiteboards ? { onWhiteboards: err.onWhiteboards } : {}) }, 409);
+    return c.json({ error: err.message }, 409);
   }
   // A 400 rather than a 409: nothing is in the way, the colors are simply not
   // on offer. Shaped like the wire schema's own refusals, which is what the
@@ -1211,7 +1210,7 @@ function forTheTab<T extends { looksAt: string | null }>(knowsRewrite: string | 
 // endpoint (`add_attachment`, `packages/shared/src/commands.ts`) must not be
 // wired onto this route at all, or it would accept a client-claimed
 // `size`/`contentType` the upload route exists specifically to not trust.
-function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: string; onWhiteboards?: true }) {
+function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: string }) {
   return createRoute({
     method: 'post',
     path: `/v1/commands/${name}`,
@@ -1238,17 +1237,13 @@ function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: 
         ? {
             409: {
               description: extra.conflict,
-              // A change that would send Items with cards to the Inbox names them, for the screen to ask about.
-              content: { 'application/json': { schema: extra.onWhiteboards ? errorSchema.extend({ onWhiteboards: onWhiteboardsRefusalSchema.shape.onWhiteboards.optional() }) : errorSchema } },
+              content: { 'application/json': { schema: errorSchema } },
             },
           }
         : {}),
     },
   });
 }
-
-/** The 409 of a change that would send Items with cards to the Inbox without `takeCardsOff` ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829). */
-const ON_WHITEBOARDS = 'Items it would send to the Inbox are on whiteboards: each is named with its cards, and nothing changed';
 
 /** The 409 of a line kind named as a live kind of the Workspace is, whatever its capitals ("Brainstorming: the whiteboard can't show how Items connect", issue 1831). */
 const LINE_KIND_NAME_TAKEN = 'The Workspace already has a line kind by that name';
@@ -1779,7 +1774,7 @@ const routes = app
     async (c) => c.json(await change(c, 'rename_dashboard', c.req.valid('json')), 200),
   )
   .openapi(
-    commandRoute('delete_dashboard', { conflict: `A workspace keeps at least one dashboard; or ${ON_WHITEBOARDS.toLowerCase()}`, onWhiteboards: true }),
+    commandRoute('delete_dashboard', { conflict: 'A workspace keeps at least one dashboard' }),
     async (c) => c.json(await change(c, 'delete_dashboard', c.req.valid('json')), 200),
   )
   .openapi(
@@ -1806,7 +1801,7 @@ const routes = app
     commandRoute('set_panel_settings', { conflict: 'The dashboard already has a panel by that name' }),
     async (c) => c.json(await change(c, 'set_panel_settings', c.req.valid('json')), 200),
   )
-  .openapi(commandRoute('delete_panel', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'delete_panel', c.req.valid('json')), 200))
+  .openapi(commandRoute('delete_panel'), async (c) => c.json(await change(c, 'delete_panel', c.req.valid('json')), 200))
   .openapi(commandRoute('move_panel_to_dashboard'), async (c) => c.json(await change(c, 'move_panel_to_dashboard', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_never_propose'), async (c) => c.json(await change(c, 'set_panel_never_propose', c.req.valid('json')), 200))
   .openapi(commandRoute('set_panel_colour'), async (c) => c.json(await change(c, 'set_panel_colour', c.req.valid('json')), 200))
@@ -1958,8 +1953,7 @@ const routes = app
   })
   .openapi(
     commandRoute('move_item_to_panel', {
-      conflict: `The order sent is not the order of that panel any more; or ${ON_WHITEBOARDS.toLowerCase()}`,
-      onWhiteboards: true,
+      conflict: 'The order sent is not the order of that panel any more',
     }),
     async (c) =>
       c.json(await changeThatMightSettleARouting(c, 'move_item_to_panel', c.req.valid('json')), 200),
@@ -1971,10 +1965,10 @@ const routes = app
     async (c) =>
       c.json(await changeThatMightSettleARouting(c, 'add_item_to_panel', c.req.valid('json')), 200),
   )
-  .openapi(commandRoute('remove_item_from_panel', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'remove_item_from_panel', c.req.valid('json')), 200))
+  .openapi(commandRoute('remove_item_from_panel'), async (c) => c.json(await change(c, 'remove_item_from_panel', c.req.valid('json')), 200))
   .openapi(commandRoute('add_children'), async (c) => c.json(await changeThatMightFileIntoAnItem(c, 'add_children', c.req.valid('json')), 200))
   .openapi(commandRoute('put_inside', { conflict: 'The item it goes inside has changed since the order was made' }), async (c) => c.json(await changeThatMightFileIntoAnItem(c, 'put_inside', c.req.valid('json')), 200))
-  .openapi(commandRoute('remove_child', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'remove_child', c.req.valid('json')), 200))
+  .openapi(commandRoute('remove_child'), async (c) => c.json(await change(c, 'remove_child', c.req.valid('json')), 200))
   .openapi(commandRoute('merge_items'), async (c) => {
     const payload = c.req.valid('json');
     // The row a ticked merge opened is the Worker's to queue, and never the browser's to read.
@@ -2096,7 +2090,7 @@ const routes = app
   .openapi(commandRoute('finish_agent_run'), async (c) =>
     c.json(await change(c, 'finish_agent_run', c.req.valid('json')), 200),
   )
-  .openapi(commandRoute('set_dismissed', { conflict: ON_WHITEBOARDS, onWhiteboards: true }), async (c) => c.json(await change(c, 'set_dismissed', c.req.valid('json')), 200))
+  .openapi(commandRoute('set_dismissed'), async (c) => c.json(await change(c, 'set_dismissed', c.req.valid('json')), 200))
   .openapi(commandRoute('associate'), async (c) => c.json(await change(c, 'associate', c.req.valid('json')), 200))
   .openapi(commandRoute('set_next_action'), async (c) => c.json(await change(c, 'set_next_action', c.req.valid('json')), 200))
   .openapi(commandRoute('set_priority'), async (c) => c.json(await change(c, 'set_priority', c.req.valid('json')), 200))

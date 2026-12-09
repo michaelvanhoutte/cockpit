@@ -21,7 +21,7 @@ export function useFirstFiled(workspaceId: string): boolean {
   const { data } = useSnapshot(workspaceId);
   const hint = useHint(FIRST_FILED_GUIDE, workspaceId);
   const guest = me?.user.id === GUEST_USER_ID;
-  const filed = data ? filingsThatFile(data.filings, data.panels) : null;
+  const filed = data ? filingsThatFile(data.filings, data.panels, data.whiteboards?.cards) : null;
   const inboxHolds = data && filed ? itemsInTheInbox(data.items, filed, data.children).length > 0 : null;
   const ahead =
     me !== undefined &&

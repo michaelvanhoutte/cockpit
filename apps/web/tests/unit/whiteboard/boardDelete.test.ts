@@ -95,6 +95,27 @@ describe('Whiteboard', () => {
       expect(whatWentSaid(rows)).toBe(said);
     });
 
+    it.each([
+      { situation: 'the one Item left with no place, by its title', back: ['Acme'], said: '2 cards taken off, “Acme” back in the Inbox' },
+      { situation: 'several Items left with no place, by their number', back: ['Acme', 'Beta'], said: '2 cards taken off, 2 items back in the Inbox' },
+      { situation: 'no Item left with no place', back: [], said: '2 cards taken off' },
+    ])('says, for two cards taken off, $situation', ({ back, said }) => {
+      expect(whatWentSaid(taken({ cards: [card('c1', 'a'), card('c2', 'b')] }), back)).toBe(said);
+    });
+
+    it('sends the removal with the Items it leaves in the Inbox in the line the bar says', () => {
+      const offerToUndo = vi.fn();
+      const send = vi.fn().mockResolvedValue({});
+      sendRemoval(
+        { send, offerToUndo, setLine: vi.fn(), why: String, remember: vi.fn(), envelope: () => ({ commandId: 'c', issuedAt: 'now', workspaceId: 'ws' }) },
+        { cards: [card('c1', 'a'), card('c2', 'b')], boxes: [], links: [], lines: [] },
+        'board',
+        { cardIds: ['c1', 'c2'], boxIds: [], linkIds: [], lineIds: [] },
+        ['Beta'],
+      );
+      expect(offerToUndo).toHaveBeenCalledWith(expect.objectContaining({ what: '2 cards taken off, “Beta” back in the Inbox' }));
+    });
+
     it('counts the cards and boxes inside a box deleted with it', () => {
       const rows = whatRemovalTakes(
         { cards: [card('c1', 'a', 'outer'), card('c2', 'b', 'inner'), card('c3', 'c')], boxes: [box('outer'), box('inner', 'outer')], links: [], lines: [] },

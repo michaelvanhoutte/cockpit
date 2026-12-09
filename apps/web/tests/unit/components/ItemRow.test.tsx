@@ -1166,7 +1166,7 @@ describe('Item editing', () => {
       });
       await user.click(screen.getByLabelText('Item actions'));
 
-      expect(await submenuEntries(user, 'Place')).toEqual(['Move to…', 'Also show on…', 'Remove from this panel', 'Take off the whiteboard']);
+      expect(await submenuEntries(user, 'Place')).toEqual(['Move to…', 'Also show on…', 'Remove from this panel', 'Remove from this panel']);
       await user.keyboard('{ArrowLeft}');
       expect(await submenuEntries(user, 'Children')).toEqual(['Split…']);
     });

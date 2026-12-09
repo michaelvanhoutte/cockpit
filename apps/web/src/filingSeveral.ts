@@ -1,7 +1,7 @@
 import { childIdsOf, itemLabel, parentIdsOf, uuidv7, workspaceIsDecided, type Filing, type Item, type StageLoss } from '@cockpit/shared';
 import { CommandRefused } from './api/client';
 import { refusalFrom, type CommandArgs } from './api/queries';
-import { putCardsBackAfter } from './whiteboardQuestion';
+import { putCardsBackAfter } from './cardsPutBack';
 import {
   allAnswered,
   filedOrderOnPanel,
@@ -326,7 +326,7 @@ export async function fileOnto(
       ...(decides
         ? {}
         : {
-            // Then the cards *Take off both* took with them (`putCardsBackAfter`).
+            // Then the cards the move to the Inbox took off (`putCardsBackAfter`).
             undo: putCardsBackAfter(d.send, d.workspaceId, [...sends], async () => {
               const { landed } = await answered;
               // On no Panel before a move to the Inbox is on none now: only the parents to go back into.

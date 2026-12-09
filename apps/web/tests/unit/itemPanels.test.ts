@@ -31,6 +31,14 @@ describe('Item editing', () => {
       expect(panelsFiledOn('a', [filed('x'), filed('f')], panels)).toEqual([on('x')]);
     });
 
+    it('lists a whiteboard the Item has a card on, beside the Panels it is filed on', () => {
+      const panels = [aPanel('x'), aPanel('w', 'whiteboard')];
+
+      expect(panelsFiledOn('a', [filed('x')], panels, [{ panelId: 'w', itemId: 'a' }])).toEqual([on('x'), on('w')]);
+      expect(panelsFiledOn('a', [], panels, [{ panelId: 'w', itemId: 'a' }])).toEqual([on('w')]);
+      expect(panelsFiledOn('a', [], panels, [{ panelId: 'w', itemId: 'b' }])).toEqual([]);
+    });
+
     it('lists nothing for an Item filed nowhere', () => {
       expect(panelsFiledOn('a', [filed('x', 'b')], [aPanel('x')])).toEqual([]);
     });

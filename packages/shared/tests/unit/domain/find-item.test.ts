@@ -74,6 +74,17 @@ describe('Dashboards', () => {
       expect(rowsFor(snapshot, 'o').rows.map((row) => row.itemId).toSorted()).toEqual(['away-o', 'here-o', 'inbox-o']);
     });
 
+    it('finds an Item with only a card on a whiteboard, naming the whiteboard', () => {
+      const base = aSnapshot([anItem('a-card')]);
+      const snapshot = {
+        ...base,
+        panels: [...base.panels, { id: 'sketch', dashboardId: 'later', name: 'Sketch', kind: 'whiteboard' } as Panel],
+        whiteboards: { cards: [{ id: 'k', panelId: 'sketch', itemId: 'a-card', boxId: null, x: 0, y: 0 }] },
+      } as unknown as WorkspaceSnapshot;
+
+      expect(rowsFor(snapshot, 'a-card').rows.map((row) => [row.where, row.panel?.panelName])).toEqual([['Later ▸ Sketch', 'Sketch']]);
+    });
+
     it('names an Item filed on a Filter panel only as the Inbox’s', () => {
       const snapshot = aSnapshot([anItem('a')], [['a', 'gather']]);
       expect(rowsFor(snapshot, 'a').rows.map((row) => [row.where, row.panel])).toEqual([['Inbox', null]]);

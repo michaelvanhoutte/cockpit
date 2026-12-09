@@ -76,7 +76,8 @@ export function searchTextOf(item: Pick<Item, 'title' | 'description' | 'nextAct
  * Every open Item of the Workspace with its search text and places, most
  * recently changed first. **Find never lists a finished Item**: it is on no
  * Dashboard, and *All items* is where one is found ("Fetch a Workspace's
- * finished Items the first time All items opens", issue 1434). **An Item filed on a Filter panel only is in the
+ * finished Items the first time All items opens", issue 1434). **An Item with a card on a whiteboard is on it** (issue 2281),
+ * and **an Item filed on a Filter panel only is in the
  * Inbox**, as the Inbox itself and *All items* read it (`filingsThatFile`).
  * **What a Filter panel gathers is read the way the board draws it**
  * (`panelAndFilterIdsByItem`, ignoring the Dashboard's own filter, which landing
@@ -84,7 +85,8 @@ export function searchTextOf(item: Pick<Item, 'title' | 'description' | 'nextAct
  */
 export function indexForFind(snapshot: WorkspaceSnapshot, today: Day): FindIndex {
   const panels = snapshot.panels;
-  const filings = filingsThatFile(snapshot.filings, panels);
+  const cards = snapshot.whiteboards?.cards ?? [];
+  const filings = filingsThatFile(snapshot.filings, panels, cards);
   const dashboardOrder = new Map(snapshot.dashboards.map((dashboard, at) => [dashboard.id, at]));
   const dashboardNames = new Map(snapshot.dashboards.map((dashboard) => [dashboard.id, dashboard.name]));
   const panelsById = new Map(panels.map((panel) => [panel.id, panel]));
@@ -96,6 +98,7 @@ export function indexForFind(snapshot: WorkspaceSnapshot, today: Day): FindIndex
     snapshot.dashboards,
     itemIdsWithRun(snapshot.agentRuns),
     today,
+    cards,
   );
   const placesOf = new Map<string, FoundPlace[]>();
   const gatheredOf = new Map<string, FoundPlace[]>();

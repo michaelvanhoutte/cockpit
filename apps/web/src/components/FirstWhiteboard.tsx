@@ -21,8 +21,8 @@ export default function FirstWhiteboard({ workspaceId }: { workspaceId: string }
       <p className="pt-1 text-ink-soft">Lay your Items out, group them and show how they connect.</p>
       <ol className="list-decimal space-y-1.5 pt-2.5 pl-5">
         <li>
-          <b>Drag a row</b> from the column on the left onto the board. It becomes a card, and the Item stays filed where
-          it was.
+          <b>Drag a row</b> from the column on the left onto the board. It becomes a card, which files the Item here as
+          well as where it was.
         </li>
         <li>
           <b>Draw box</b> above, then drag on the board, to group cards.

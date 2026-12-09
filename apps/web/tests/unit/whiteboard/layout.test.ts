@@ -3,7 +3,7 @@ import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox } from '@cockpit/shared/board';
 import { boardDrawnAhead } from '../../../src/whiteboard/boardDrawn';
 import type { BoardLine } from '@cockpit/shared/board';
-import { boxAt, pictureBounds, relativeTo, whyNotPlaceable } from '../../../src/whiteboard/layout';
+import { boxAt, pictureBounds, relativeTo } from '../../../src/whiteboard/layout';
 
 /**
  * L1 for the whiteboard's own reckoning ("Brainstorming: give every Dashboard a
@@ -70,16 +70,6 @@ describe('Whiteboard', () => {
       { situation: 'nothing', drawn: null, lines: [], fits: null },
     ])('$situation', ({ drawn, lines, fits }) => {
       expect(pictureBounds(drawn, lines)).toEqual(fits);
-    });
-  });
-
-  describe('an Inbox row dropped on the board is refused, with a line saying where to give it a place first', () => {
-    it.each([
-      { situation: 'an Item in the Inbox', over: {}, line: 'Ferry scene is in the Inbox. File it on a Panel or put it inside an Item first.' },
-      { situation: 'an Item filed on a Panel', over: { filings: [{ itemId: 'a', panelId: 'panel', position: 0 }] }, line: null },
-      { situation: 'an Item inside another', over: { children: [{ parentId: 'p', childId: 'a', position: 0 }] }, line: null },
-    ])('$situation', ({ over, line }) => {
-      expect(whyNotPlaceable(aSnapshot(over as Partial<WorkspaceSnapshot>), 'a')).toBe(line);
     });
   });
 

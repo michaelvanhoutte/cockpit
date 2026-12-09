@@ -1694,7 +1694,7 @@ export const commandSchemas = {
  * the story, the whiteboard and a Panel's stages add (`commands-combine.ts` and its siblings,
  * each its own entry point so the app does not carry their schemas in its
  * initial bundle - the API mounts them all, `apps/api/src/http/app.ts`). The
- * whiteboard's entries replace the changes they give `takeCardsOff`.
+ * whiteboard's entries replace the changes they give `takeCardsOff`, which is ignored.
  */
 type Registered = Omit<typeof commandSchemas, keyof typeof boardCommandSchemas> &
   typeof combineCommandSchemas &

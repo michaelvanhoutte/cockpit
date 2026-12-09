@@ -348,6 +348,20 @@ describe('MCP connections', () => {
       expect(titlesIn(await findItems(token, { panel: 'Admin' })).toSorted()).toEqual(['Admin here', 'Admin there']);
     });
 
+    it('finds an item that has only a card on a whiteboard by that whiteboard’s name, and says it is there', async () => {
+      const { token } = await connected();
+      const panelId = nextId();
+      expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId, name: 'Plan', kind: 'whiteboard' })).status).toBe(200);
+      const onTheBoard = await anItem('Ferry scene');
+      await anItem('Loose thought');
+      expect((await send('place_card', { cardId: nextId(), panelId, itemId: onTheBoard, boxId: null, x: 0, y: 0 })).status).toBe(200);
+
+      const found = await findItems(token, { panel: 'Plan' });
+
+      expect(titlesIn(found)).toEqual(['Ferry scene']);
+      expect(found.content[0]!.text).toMatch(/Where: .*▸ Plan/);
+    });
+
     it('narrows the items on a panel by every other criterion given', async () => {
       const { token } = await connected();
       const admin = await aPanel('Admin');

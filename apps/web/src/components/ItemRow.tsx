@@ -39,7 +39,7 @@ import {
 } from '@cockpit/shared';
 import { QueryClientContext } from '@tanstack/react-query';
 import { useCommand, useSendCommand, whyNotDone } from '../api/queries';
-import { putCardsBackAfter } from '../whiteboardQuestion';
+import { putCardsBackAfter } from '../cardsPutBack';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
 import { FOLLOW_AN_EMAIL, askToFollowAnEmail } from '../followEmailAsk';
 import { draftBeingStarted, emailEntryFor, emailFromItem, lastMailboxIn, useDraftReplacing, useDraftStarting, writeEntryFor } from '../emailDraft';
@@ -174,7 +174,7 @@ export function ItemRow({
   endings?: { choices: readonly StageGroup[]; named: string | null } | undefined;
   /** What the row's status is called, as every screen names it: its stage or its ending, a deleted one marked (`itemStatusLabel`, issue 2135). Resolved by the list, as `stages` is. */
   statusName?: string | undefined;
-  /** *Take off the whiteboard*, on a card's menu ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830): the card comes off its board and nothing else changes. */
+  /** *Remove from this panel*, on a card's menu ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830): the card comes off its board and nothing else changes. */
   onTakeOffTheWhiteboard?: (() => void) | undefined;
   /** *Add a child item…* ("Panels: a new Item can't be added straight inside another Item or under a category heading", issue 2088): Capture with this row as the parent, whether or not it holds children yet. */
   onAddChild?: (() => void) | undefined;
@@ -1062,7 +1062,7 @@ export function ItemRow({
       ),
       takeOff: onTakeOffTheWhiteboard && (
         <M.Item key="take-off-the-whiteboard" className={menuItemClass} onSelect={onTakeOffTheWhiteboard}>
-          Take off the whiteboard
+          Remove from this panel
         </M.Item>
       ),
     };

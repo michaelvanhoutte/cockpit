@@ -7,7 +7,8 @@ import { swatchSchema } from './swatches.js';
  * whiteboard is a pane every Dashboard carries…", issue 1917): boxes you draw
  * and cards you place, each one row of its own belonging to that Panel, never
  * an Item. A card is one Item placed on one whiteboard Panel, at most once;
- * placing it files nothing and filing places nothing.
+ * **a live card files its Item** ("Whiteboard Panels: placing an Item on one
+ * files nothing…", issue 2281), so an Item with one is out of the Inbox.
  *
  * **Positions are in board units, as the board draws them.** A card or box
  * inside a box is placed relative to that box's top left corner; on open space,
@@ -77,33 +78,6 @@ export const dashboardLayoutSchema = z.object({
   splitShare: z.number().nullable(),
 });
 export type DashboardLayout = z.infer<typeof dashboardLayoutSchema>;
-
-/**
- * The answer, with status 409, to a change that would send an Item with cards
- * to the Inbox without `takeCardsOff` (an Item in the Inbox is never on a
- * whiteboard): every such Item, and each card it has, with the whiteboard
- * Panel it is on and that Panel's Dashboard. Nothing was changed. Sent again with `takeCardsOff: true`, the change
- * takes those cards off in the same step, and `put_cards_back` with their ids
- * is its Undo's other half.
- */
-export const onWhiteboardsRefusalSchema = z.object({
-  error: z.string(),
-  onWhiteboards: z.array(
-    z.object({
-      itemId: z.string(),
-      title: z.string(),
-      cards: z.array(z.object({ cardId: z.string(), dashboardId: z.string(), dashboardName: z.string(), panelName: z.string() })),
-    }),
-  ),
-});
-export type OnWhiteboardsRefusal = z.infer<typeof onWhiteboardsRefusalSchema>;
-export type ItemOnWhiteboards = OnWhiteboardsRefusal['onWhiteboards'][number];
-
-/** Where an Item's cards are, for the question about them: *the whiteboard Plan of Job search*, or *the whiteboards Plan of Job search, Ideas of Novel*. */
-export function whereTheCardsAre(cards: ItemOnWhiteboards['cards']): string {
-  const places = [...new Set(cards.map((card) => `${card.panelName} of ${card.dashboardName}`))];
-  return `the whiteboard${places.length === 1 ? '' : 's'} ${places.join(', ')}`;
-}
 
 /**
  * Links between Items, their line kinds, and free lines ("Brainstorming: the

@@ -86,7 +86,7 @@ import { sayWhatLettingGoDoes } from '../dragKeyLabel';
 import { andItsStatus, takesStatus } from '../takesStatus';
 import type { AlsoChanged, AndThen } from '../filingSeveral';
 import { addGreyedFor, andTheirStages, cannotAddOn, leavingWithOtherLists, lossesOf, otherListPanelIds, selectionLosses, stageLossLine } from '../stageLoss';
-import { putCardsBackAfter } from '../whiteboardQuestion';
+import { putCardsBackAfter } from '../cardsPutBack';
 import { ItemRow } from './ItemRow';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { SelectionBar } from './SelectionBar';
@@ -237,7 +237,7 @@ export function ItemList({
    * consequence of the Item, not a filing anybody made.
    */
   gathered?: boolean;
-  /** Draws *Take off the whiteboard* on each row's menu: the list is a card's menu on a whiteboard (issue 1830). */
+  /** Draws *Remove from this panel* on each row's menu: the list is a card's menu on a whiteboard (issue 1830). */
   onTakeOffTheWhiteboard?: (() => void) | undefined;
   /**
    * That the list is mounted but not on screen - a Panel collapsed on a phone.
@@ -297,8 +297,8 @@ export function ItemList({
    * every filed item due in a window", issue 463).
    */
   const filed = useMemo(
-    () => filingsThatFile(data?.filings ?? [], data?.panels ?? []),
-    [data?.filings, data?.panels],
+    () => filingsThatFile(data?.filings ?? [], data?.panels ?? [], data?.whiteboards?.cards),
+    [data?.filings, data?.panels, data?.whiteboards?.cards],
   );
   /** What `alsoRead` holds that the Workspace's read does not: an Item both hold is the Workspace's. */
   const beyond = useMemo(() => {
@@ -702,7 +702,7 @@ export function ItemList({
       ...(decides
         ? {}
         : {
-            // And the cards *Take off both* took with it, behind the move back (`putCardsBackAfter`).
+            // And the cards the move to the Inbox took off, behind the move back (`putCardsBackAfter`).
             undo: andItsStatus(andTheirStages(putCardsBackAfter(send, inWorkspace, [answer], () =>
               wasInside.length > 0
                 ? // Inside its parents first, then off only the Panel it landed on: never through the Inbox.

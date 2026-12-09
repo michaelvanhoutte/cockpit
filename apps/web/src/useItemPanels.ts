@@ -16,7 +16,7 @@ import {
 import { useUndo } from './undo';
 import { askAboutStages } from './stageQuestion';
 import { andTheirStages, lossesOf, stageLossLine } from './stageLoss';
-import { KeptOnTheWhiteboard, putCardsBackAfter } from './whiteboardQuestion';
+import { putCardsBackAfter } from './cardsPutBack';
 
 /** What Save answers when *Cancel* is pressed on the stage question: kept as it was, with nothing failed. */
 const KEPT_FOR_ITS_STAGE = 'Kept as it was: it keeps its stage.';
@@ -61,7 +61,7 @@ export function useItemPanels({
   const inTurn = useRef<Promise<void>>(Promise.resolve());
 
   const itemId = item?.id ?? '';
-  const held = item ? panelsFiledOn(itemId, data?.filings ?? [], data?.panels ?? []) : [];
+  const held = item ? panelsFiledOn(itemId, data?.filings ?? [], data?.panels ?? [], data?.whiteboards?.cards) : [];
   const shown = panelsWithEdits(held, edits);
   const heldRef = useRef(held);
   heldRef.current = held;
@@ -165,9 +165,7 @@ export function useItemPanels({
     // A Panel it leaves with its stage is asked about first; *Cancel* leaves the chip where it is.
     if (!(await keepsGoing(one.panelId))) return;
     const lost = await stagesLeft(one.panelId);
-    // Kept on a whiteboard at "Take it off there too?" is nothing to say: the chip simply stays.
-    const failed = (error: unknown) =>
-      error instanceof KeptOnTheWhiteboard ? undefined : setRefusal(`It was not taken off “${one.name}”. ${failureOf(error)}`);
+    const failed = (error: unknown) => setRefusal(`It was not taken off “${one.name}”. ${failureOf(error)}`);
     let sent: Awaited<ReturnType<typeof startTakeOff>>;
     try {
       sent = await startTakeOff(one.panelId);

@@ -2,7 +2,7 @@ import { isWaiting, itemLabel, itemStatus, endingOfPick, pickOf, type Item, type
 import { CommandRefused } from './api/client';
 import type { CommandArgs } from './api/queries';
 import { fieldWrites } from './itemFieldCommands';
-import { KeptOnTheWhiteboard, cardsTakenOffBy, putCardsBack } from './whiteboardQuestion';
+import { cardsTakenOffBy, putCardsBack } from './cardsPutBack';
 
 /**
  * Changing one field of everything a selection holds ("Change the priority, due
@@ -183,8 +183,7 @@ async function answered<T extends { item: Item }>(
       }
       changed.push(changing);
     } catch (error) {
-      // Kept on a whiteboard at "Take it off there too?": not done, and nothing to say.
-      if (!(error instanceof KeptOnTheWhiteboard)) refused.push({ item: changing.item, why: whyNot(error) });
+      refused.push({ item: changing.item, why: whyNot(error) });
     }
   }
   return { changed, refused };
@@ -332,7 +331,7 @@ export async function undismissSeveral(sending: Sending, dismissed: readonly Dis
       throw new Error(`${at} of ${dismissed.length} put back, the rest still dismissed. ${whyNot(error)}`);
     }
   }
-  // Then the cards of the Items they held that *Take off both* took off, behind them.
+  // Then any cards the dismissals took off by name, behind them.
   const taken = dismissed.flatMap((one) => one.cardsTakenOff ?? []);
   const first = dismissed[0];
   if (taken.length > 0 && first) await putCardsBack(sending.send, sending.envelope(first.item.id)().workspaceId, taken);

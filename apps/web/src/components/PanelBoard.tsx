@@ -42,7 +42,6 @@ import type {
 import { useSendCommand, whyNotDone } from '../api/queries';
 import type { CommandArgs } from '../api/queries';
 import { useUndo } from '../undo';
-import { KeptOnTheWhiteboard } from '../whiteboardQuestion';
 import { scrollWhileDragging } from '../dragScroll';
 import { filtersUsingPanel, isGrouped, joinedBy } from '../filters';
 import { browserStore } from '../lastVisited';
@@ -250,8 +249,7 @@ export function PanelBoard({
    */
   const sendAhead = (change: CommandArgs, notDone: string) => {
     send(change).catch((failure: unknown) => {
-      // Kept on a whiteboard at "Take it off there too?": nothing was done, and nothing to say.
-      if (!(failure instanceof KeptOnTheWhiteboard)) offerToUndo({ what: `${notDone} ${whyNotDone(failure)}` });
+      offerToUndo({ what: `${notDone} ${whyNotDone(failure)}` });
     });
   };
   const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId });
