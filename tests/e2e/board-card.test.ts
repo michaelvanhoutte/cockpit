@@ -121,12 +121,12 @@ test.describe('Panels', () => {
     }
 
     /** A Panel of `count` Items drawn as a board in a row made as short as a row can be. */
-    async function aShortPanel(page: Page, isMobile: boolean, count: number, height = 160) {
+    async function aShortPanel(page: Page, isMobile: boolean, count: number) {
       await signIn(page, ADA, isMobile);
       const board = await giveADashboard(page, uniqueTitle('Short'), [uniqueTitle('Tasks')]);
       const panel = board.panels[0]!;
       await giveToAPanel(page, panel, Array.from({ length: count }, (_, at) => uniqueTitle(`Card ${at}`)));
-      await giveAnArrangement(page, board, [{ panels: [panel], height }]);
+      await giveAnArrangement(page, board, [{ panels: [panel], height: 160 }]);
       return { board, panel };
     }
 
