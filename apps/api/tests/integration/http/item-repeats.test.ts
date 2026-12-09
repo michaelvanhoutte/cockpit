@@ -162,6 +162,64 @@ describe('Item editing', () => {
     });
   });
 
+  describe('a schedule is set with the day it counts from and the due date this one has as one change, and the next Item follows the rule', () => {
+    const quarterlyOnTheLastDay = { frequency: 'quarterly', timeZone: 'UTC', anchorOn: '2026-12-31', dueDate: '2026-12-31' };
+
+    it('quarterly on the last day of the 3rd month, the Item reads all three, and finishing it makes the next due 31 March', async () => {
+      const itemId = await anItem({ dueDate: '2026-12-24' });
+
+      expect((await send('set_repeat', { itemId, repeat: quarterlyOnTheLastDay })).status).toBe(200);
+
+      expect(await rowOf(itemId)).toMatchObject({ repeat_frequency: 'quarterly', repeat_anchor_on: '2026-12-31', due_date: '2026-12-31' });
+      await send('set_done', { itemId, done: true });
+      const [next] = await othersThan(itemId);
+      expect(next).toMatchObject({ due_date: '2027-03-31', repeat_frequency: 'quarterly', repeat_anchor_on: '2026-12-31' });
+    });
+
+    it('an existing schedule on the 30th, set again counting from the 30th, still counts from the 30th', async () => {
+      const itemId = await anItem({ dueDate: '2026-11-30' });
+      await send('set_repeat', { itemId, repeat: { frequency: 'monthly', timeZone: 'UTC' } });
+      expect(await rowOf(itemId)).toMatchObject({ repeat_anchor_on: '2026-11-30' });
+
+      expect((await send('set_repeat', { itemId, repeat: { frequency: 'monthly', timeZone: 'UTC', anchorOn: '2026-12-30', dueDate: '2026-12-30' } })).status).toBe(200);
+
+      expect(await rowOf(itemId)).toMatchObject({ repeat_frequency: 'monthly', repeat_anchor_on: '2026-12-30', due_date: '2026-12-30' });
+    });
+
+    it('a command from an older tab, without the two fields, keeps the day it counts from', async () => {
+      const itemId = await anItem({ dueDate: '2026-12-24' });
+      await send('set_repeat', { itemId, repeat: quarterlyOnTheLastDay });
+
+      expect((await send('set_repeat', { itemId, repeat: { frequency: 'monthly', timeZone: 'UTC' } })).status).toBe(200);
+
+      expect(await rowOf(itemId)).toMatchObject({ repeat_frequency: 'monthly', repeat_anchor_on: '2026-12-31', due_date: '2026-12-31' });
+    });
+
+    it('the same command sent twice leaves one schedule, as written once', async () => {
+      const itemId = await anItem({ dueDate: '2026-12-24' });
+      const command = { commandId: nextId(), issuedAt: nextAt(), workspaceId: WORKSPACE_ID, itemId, repeat: quarterlyOnTheLastDay };
+      for (let again = 0; again < 2; again++) {
+        await asUser('http://cockpit.test/v1/commands/set_repeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(command) });
+      }
+
+      expect(await rowOf(itemId)).toMatchObject({ repeat_frequency: 'quarterly', repeat_anchor_on: '2026-12-31', due_date: '2026-12-31' });
+      expect((await rows()).filter((row) => row.title === 'Pay the rent')).toHaveLength(1);
+    });
+
+    it.each([
+      { situation: 'a due date that is not a day the schedule falls on', repeat: { ...quarterlyOnTheLastDay, dueDate: '2026-12-30' } },
+      { situation: 'a day it counts from after the due date', repeat: { ...quarterlyOnTheLastDay, anchorOn: '2027-03-31' } },
+      { situation: 'one of the two without the other', repeat: { frequency: 'quarterly', timeZone: 'UTC', dueDate: '2026-12-31' } },
+    ])('$situation is refused, and the Item is unchanged', async ({ repeat }) => {
+      const itemId = await anItem({ dueDate: '2026-12-24' });
+
+      const refused = await send('set_repeat', { itemId, repeat });
+
+      expect(refused.status).toBe(400);
+      expect(await rowOf(itemId)).toMatchObject({ repeat_frequency: null, repeat_anchor_on: null, due_date: '2026-12-24' });
+    });
+  });
+
   describe('finishing or dismissing a repeating Item makes exactly one next Item, in the same step', () => {
     const repeating = async (extra: Record<string, unknown> = {}) => {
       const itemId = await anItem({ dueDate: MONDAY, ...extra });

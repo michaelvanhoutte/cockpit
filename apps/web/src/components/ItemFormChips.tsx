@@ -179,63 +179,66 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         </MenuContent>
       </DropdownMenu.Root>
 
-      <Popover.Root open={dueOpen} onOpenChange={setDueOpen}>
-        <Popover.Trigger
-          disabled={disabled}
-          className={`${CHIP} ${
-            dueDate === null
-              ? UNSET
-              : deadline
-                ? `${DEADLINE_PILLS[deadline.level]} ${deadline.level === 'week' ? '' : 'border border-transparent'}`
-                : `${SET} bg-shade/5 text-ink`
-          }`}
-        >
-          {dueDate === null ? 'Due date' : (deadline?.label ?? `Due ${dueText ?? dueDate}`)}
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content
-            align="start"
-            sideOffset={4}
-            role="group"
-            aria-label="Due date"
-            className="z-floating flex w-64 flex-col gap-2 rounded-md border border-shade/10 bg-surface p-3 shadow-lg"
+      {/* Once the Item repeats its Repeats chip is its only date control ("Repeating Items: the Repeats box shows a due date you can’t set there…", issue 2287). */}
+      {!props.repeats?.frequency && (
+        <Popover.Root open={dueOpen} onOpenChange={setDueOpen}>
+          <Popover.Trigger
+            disabled={disabled}
+            className={`${CHIP} ${
+              dueDate === null
+                ? UNSET
+                : deadline
+                  ? `${DEADLINE_PILLS[deadline.level]} ${deadline.level === 'week' ? '' : 'border border-transparent'}`
+                  : `${SET} bg-shade/5 text-ink`
+            }`}
           >
-            <div className="flex gap-2">
-              {days.map(([name, dayOf]) => (
+            {dueDate === null ? 'Due date' : (deadline?.label ?? `Due ${dueText ?? dueDate}`)}
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content
+              align="start"
+              sideOffset={4}
+              role="group"
+              aria-label="Due date"
+              className="z-floating flex w-64 flex-col gap-2 rounded-md border border-shade/10 bg-surface p-3 shadow-lg"
+            >
+              <div className="flex gap-2">
+                {days.map(([name, dayOf]) => (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => chooseDue(dayOf(new Date()))}
+                    className="h-9 flex-1 rounded-md border border-shade/10 text-sm text-ink hover:border-accent hover:bg-accent-tint"
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <label className="block text-xs font-semibold uppercase tracking-wide text-ink-faint">
+                Pick a date
+                <input
+                  type="date"
+                  value={dueDate ?? ''}
+                  // Held, not chosen: a typed date reports a whole value after its first digit, so the popover stays open until it is dismissed.
+                  onChange={(e) => {
+                    if (e.target.value) props.onDueDate(e.target.value);
+                  }}
+                  className="mt-1 h-9 w-full rounded-md border border-shade/10 bg-field px-3 text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
+                />
+              </label>
+              {dueDate !== null && (
                 <button
-                  key={name}
                   type="button"
-                  onClick={() => chooseDue(dayOf(new Date()))}
-                  className="h-9 flex-1 rounded-md border border-shade/10 text-sm text-ink hover:border-accent hover:bg-accent-tint"
+                  onClick={() => chooseDue(null)}
+                  className="h-9 rounded-md text-sm text-over-ink hover:bg-over/10"
                 >
-                  {name}
+                  Clear
                 </button>
-              ))}
-            </div>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-ink-faint">
-              Pick a date
-              <input
-                type="date"
-                value={dueDate ?? ''}
-                // Held, not chosen: a typed date reports a whole value after its first digit, so the popover stays open until it is dismissed.
-                onChange={(e) => {
-                  if (e.target.value) props.onDueDate(e.target.value);
-                }}
-                className="mt-1 h-9 w-full rounded-md border border-shade/10 bg-field px-3 text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
-              />
-            </label>
-            {dueDate !== null && (
-              <button
-                type="button"
-                onClick={() => chooseDue(null)}
-                className="h-9 rounded-md text-sm text-over-ink hover:bg-over/10"
-              >
-                Clear
-              </button>
-            )}
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+              )}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
 
       {props.repeats && (
         <RepeatsChip

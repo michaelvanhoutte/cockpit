@@ -961,13 +961,30 @@ export type SetDueDateCommand = z.infer<typeof setDueDateSchema>;
  * set_repeat ("Recurring items: there is no way to make an Item repeat from the
  * Item itself", issue 2234) - sets, changes and stops an Item's own schedule:
  * how often, and the time zone "never before today" is judged in, or `null` to
- * stop. **The day it counts from is the store's to decide**: the Item's due
- * date, or the day it was made to repeat where it has none, kept when only the
- * frequency changes. Finishing or dismissing the Item makes the next one.
+ * stop. **The day it counts from is the store's to decide** unless the command
+ * names it: the Item's due date, or the day it was made to repeat where it has
+ * none, kept when only the frequency changes. Finishing or dismissing the Item
+ * makes the next one.
+ *
+ * **`anchorOn` and `dueDate` are written together or not at all** ("Repeating Items: the Repeats box shows a due date you can’t set there…",
+ * issue 2287): the day the schedule counts from and this one's due
+ * date, which the store refuses unless the date is a day the schedule falls on
+ * and the day it counts from is not after it. Both are optional so a command
+ * from a tab on the older release keeps its meaning.
  */
 export const setRepeatSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
-  repeat: z.object({ frequency: repeatFrequencySchema, timeZone: captureTimeZoneSchema }).nullable(),
+  repeat: z
+    .object({
+      frequency: repeatFrequencySchema,
+      timeZone: captureTimeZoneSchema,
+      anchorOn: z.iso.date().optional(),
+      dueDate: z.iso.date().optional(),
+    })
+    .refine((repeat) => (repeat.anchorOn === undefined) === (repeat.dueDate === undefined), {
+      message: 'The day a schedule counts from and its due date are sent together.',
+    })
+    .nullable(),
 });
 export type SetRepeatCommand = z.infer<typeof setRepeatSchema>;
 

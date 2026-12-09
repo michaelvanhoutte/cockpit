@@ -1,6 +1,6 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, startRefusal, isAskLabel, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
-import { REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeFolderRefusal, claudeResultLink, claudeSessionLink, repositoryOf, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
+import { scheduleRefusal, REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeFolderRefusal, claudeResultLink, claudeSessionLink, repositoryOf, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
@@ -4942,6 +4942,12 @@ export function runCommand<N extends CommandName>(
       const existing = getItem(db, tenantId, cmd.itemId);
       if (!existing || (existing.workspaceDecided && existing.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
       if (cmd.repeat !== null && captureDay(cmd.issuedAt, cmd.repeat.timeZone) === null) throw new RepeatRefusedError(UNKNOWN_TIME_ZONE);
+      // A due date that is not on the schedule, or a day it counts from after it, writes nothing ("Repeating Items: the Repeats box shows a due date you can’t set there…",
+      // issue 2287): MCP and a tab on an older release send the same command, so the device is not trusted.
+      if (cmd.repeat?.anchorOn !== undefined && cmd.repeat.dueDate !== undefined) {
+        const refusal = scheduleRefusal(cmd.repeat.frequency, cmd.repeat.anchorOn, cmd.repeat.dueDate);
+        if (refusal !== null) throw new RepeatRefusedError(refusal);
+      }
       if (!existing.workspaceDecided) everyWorkspaceSees(commandRow);
       const updated = applySetRepeat(existing, cmd, dayOn(cmd.issuedAt, cmd.repeat?.timeZone ?? null));
       db.transaction((tx) => {

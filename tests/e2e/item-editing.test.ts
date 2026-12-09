@@ -507,34 +507,55 @@ test.describe('Item editing', () => {
   });
 
   test.describe('an Item repeats from its own form, and finishing it makes the next one', () => {
-    // The box's sentence, the day the next one is due and what a close of each kind makes are F1 and L2
-    // (RepeatsChip in ItemForm.test.tsx, apps/api/tests/integration/http/item-repeats.test.ts); only a browser shows the whole walk.
-    test('the Repeats chip set to Weekly and Saved, then Done and Saved: the next Item is on the Panel wearing ↻', async ({ page, isMobile }) => {
+    // The box's sentence, what day a rule gives, the count behind it and what a close of each kind makes are F1, L1 and L2
+    // (ItemForm.test.tsx, repeat-rule.test.ts, item-repeats.test.ts); the walk is the chip being the only date control at both
+    // widths, the row wearing ↻, and finishing making the next Item a quarter on.
+    test('Quarterly on the last day of the 3rd month: the chip is the only date control, finishing makes the next a quarter on, and Stop repeating brings the quick days back', async ({ page, isMobile }) => {
       await signIn(page, ADA, isMobile);
-      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every week')]);
+      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every quarter')]);
       const panel = dashboard.panels[0]!;
-      const title = uniqueTitle('Pay the rent');
+      const title = uniqueTitle('Send the invoices');
       await giveToAPanel(page, panel, [title]);
       await page.reload();
       await openDashboard(page, dashboard.name, isMobile);
       await openItem(page, title, isMobile);
+      const fields = form(page).getByRole('group', { name: 'Fields' });
 
-      await press(form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Repeats' }), isMobile);
-      await press(page.getByRole('radio', { name: 'Weekly' }), isMobile);
+      await press(fields.getByRole('button', { name: 'Repeats' }), isMobile);
+      await page.getByRole('combobox', { name: 'How often' }).selectOption('Quarterly');
+      await page.getByRole('combobox', { name: 'Day of the month' }).selectOption({ label: 'the last day' });
+      await page.getByRole('combobox', { name: 'Month of the quarter' }).selectOption({ label: 'the 3rd month (Mar, Jun, Sep, Dec)' });
+      await expect(page.getByText(/^This one is due .*, the next /)).toBeVisible();
       await press(page.getByRole('button', { name: 'Repeat', exact: true }), isMobile);
+
+      // The chip is the only date control, with the schedule and this one's date; the date chips are gone.
+      const chip = fields.getByRole('button', { name: /^↻ Quarterly · / });
+      await expect(chip).toBeVisible();
+      const first = (await chip.textContent())!;
+      for (const gone of ['Today', 'Tmrw', '+7d', 'Pick a due date', /^Due/]) await expect(fields.getByRole('button', { name: gone, exact: typeof gone === 'string' })).toHaveCount(0);
       await saveTheItem(page, isMobile);
-      await expect(itemRow(page, title).getByRole('img', { name: /^Recurring weekly on \w+$/ })).toBeVisible();
+      await expect(itemRow(page, title).getByRole('img', { name: /^Recurring quarterly/ })).toBeVisible();
 
       await openItem(page, title, isMobile);
       await setFormStatus(page, 'done', isMobile);
       await saveTheItem(page, isMobile);
-
-      // The finished one leaves the Panel's open Items; the next, due a week on, is there with the same title and ↻.
+      // The Panel hides the next Item as later, so the bar offers Show.
+      await press(page.getByRole('status').filter({ hasText: 'is due' }).getByRole('button', { name: 'Show' }), isMobile);
       await expect.poll(() => itemsOn(page, panel.name)).toEqual([title]);
-      await expect(itemRow(page, title)).toHaveCount(1);
-      await expect(itemRow(page, title).getByRole('img', { name: /^Recurring weekly on \w+$/ })).toBeVisible();
-      // It had no due date, so it counted from the day it was made to repeat: the next is due a week on.
-      await expect(itemRow(page, title).getByText('In 7 days', { exact: true })).toBeVisible();
+      await expect(itemRow(page, title).getByRole('img', { name: /^Recurring quarterly/ })).toBeVisible();
+
+      // The next Item is due a quarter on, still on the last day of a 3rd month.
+      await openItem(page, title, isMobile);
+      const next = form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: /^↻ Quarterly · / });
+      await expect(next).toBeVisible();
+      expect(await next.textContent()).not.toBe(first);
+
+      await press(next, isMobile);
+      await press(page.getByRole('button', { name: 'Stop repeating' }), isMobile);
+      const after = form(page).getByRole('group', { name: 'Fields' });
+      await expect(after.getByRole('button', { name: 'Repeats' })).toBeVisible();
+      if (isMobile) await expect(after.getByRole('button', { name: /^Due/ })).toBeVisible();
+      else for (const back of ['Today', 'Tmrw', '+7d']) await expect(after.getByRole('button', { name: back, exact: true })).toBeVisible();
     });
   });
 
@@ -551,7 +572,7 @@ test.describe('Item editing', () => {
       await openDashboard(page, dashboard.name, isMobile);
       await openItem(page, title, isMobile);
       await press(form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Repeats' }), isMobile);
-      await press(page.getByRole('radio', { name: 'Quarterly' }), isMobile);
+      await page.getByRole('combobox', { name: 'How often' }).selectOption('Quarterly');
       await press(page.getByRole('button', { name: 'Repeat', exact: true }), isMobile);
       await saveTheItem(page, isMobile);
 

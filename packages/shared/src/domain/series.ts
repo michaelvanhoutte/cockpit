@@ -188,3 +188,150 @@ export function ruleLabel(rule: Pick<RepeatRule, 'frequency' | 'nextOn'>): strin
 export function recurringTitle(rule: Pick<RepeatRule, 'frequency' | 'nextOn'>): string {
   return `Recurring ${ruleLabel(rule).replace(/^./u, (first) => first.toLowerCase())}`;
 }
+
+// --- A schedule as the Repeats box says it: how often, and the day within that period ("Repeating Items: the Repeats box shows a due date you can’t set there…",
+// --- issue 2287). The rule is chosen in the box and
+// --- stored as one day the schedule counts from (`repeatAnchorOn`); the count above is unchanged, so every rule has to
+// --- be carried by choosing that day well.
+
+/** A day of the month the box offers: the 1st to the 30th, or the last day. */
+export type MonthDay = number | 'last';
+
+/** How many days of the month the box offers by number; the 31st is *the last day*. */
+export const MOST_MONTH_DAY = 30;
+
+/** What the Repeats box holds: how often, and the day within that period. Only the fields of `frequency` count. */
+export interface RepeatChoice {
+  frequency: RepeatFrequency;
+  /** Weekly: 0 Sunday to 6 Saturday. */
+  weekday: number;
+  /** Monthly, quarterly and yearly. */
+  monthDay: MonthDay;
+  /** Quarterly: which month of the quarter, 0 to 2. */
+  quarterMonth: number;
+  /** Yearly: 1 to 12. */
+  month: number;
+}
+
+const weekdayOf = (day: string): number => {
+  const { year, month, date } = partsOf(day);
+  return utcDay(year, month, date).getUTCDay();
+};
+
+/** A day in a month, or the month's last day where it is shorter (`monthDay` over its length). */
+function onMonthDay(year: number, month: number, monthDay: MonthDay): string {
+  const last = daysInMonth(year, month);
+  return dayFrom(year, month, monthDay === 'last' ? last : Math.min(monthDay, last));
+}
+
+/**
+ * The rule a day carries, which is where the box opens: a stored schedule reads its rule back from the day it counts
+ * from, and an Item that does not repeat from its own due date. A 31st is *the last day*, and so is 29 February for a
+ * yearly schedule; any other day is that day, so a schedule that counts from 30 November opens on *the 30th*.
+ */
+export function choiceOf(frequency: RepeatFrequency, day: string): RepeatChoice {
+  const { month, date } = partsOf(day);
+  const last = date === 31 || (frequency === 'yearly' && month === 2 && date === 29);
+  return { frequency, weekday: weekdayOf(day), monthDay: last ? 'last' : date, quarterMonth: (month - 1) % 3, month };
+}
+
+/** Whether two choices are the same rule, judged on the fields their frequency uses. */
+export function sameChoice(a: RepeatChoice, b: RepeatChoice): boolean {
+  if (a.frequency !== b.frequency) return false;
+  switch (a.frequency) {
+    case 'daily':
+      return true;
+    case 'weekly':
+      return a.weekday === b.weekday;
+    case 'monthly':
+      return a.monthDay === b.monthDay;
+    case 'quarterly':
+      return a.monthDay === b.monthDay && a.quarterMonth === b.quarterMonth;
+    case 'yearly':
+      return a.monthDay === b.monthDay && a.month === b.month;
+  }
+}
+
+/** Whether `month` (1 to 12) is one the choice falls in. */
+function inChoiceMonth(choice: RepeatChoice, month: number): boolean {
+  if (choice.frequency === 'quarterly') return (month - 1) % 3 === choice.quarterMonth;
+  if (choice.frequency === 'yearly') return month === choice.month;
+  return true;
+}
+
+/** The first day on or after `from` the choice falls on. */
+function firstDayOnFrom(choice: RepeatChoice, from: string): string {
+  if (choice.frequency === 'daily') return from;
+  if (choice.frequency === 'weekly') return daysOnFrom(from, (choice.weekday - weekdayOf(from) + 7) % 7);
+  const { year, month } = partsOf(from);
+  for (let step = 0; step < 25; step += 1) {
+    const index = year * 12 + (month - 1) + step;
+    const [onYear, onMonth] = [Math.floor(index / 12), (index % 12) + 1];
+    if (!inChoiceMonth(choice, onMonth)) continue;
+    const candidate = onMonthDay(onYear, onMonth, choice.monthDay);
+    if (candidate >= from) return candidate;
+  }
+  return from;
+}
+
+/** The first day of the period `day` is in: its week (Monday first), month, quarter or year; a day for daily. */
+function periodStart(frequency: RepeatFrequency, day: string): string {
+  const { year, month } = partsOf(day);
+  switch (frequency) {
+    case 'daily':
+      return day;
+    case 'weekly':
+      return daysOnFrom(day, -((weekdayOf(day) + 6) % 7));
+    case 'monthly':
+      return dayFrom(year, month, 1);
+    case 'quarterly':
+      return dayFrom(year, month - ((month - 1) % 3), 1);
+    case 'yearly':
+      return dayFrom(year, 1, 1);
+  }
+}
+
+/**
+ * The day this one is due, worked out from the choice: the first day it falls on, counted from the start of the period
+ * `dueDate` is already in, and never before `today`. An Item with no due date counts from `today`. So Thursday 17
+ * December changed to Friday becomes Friday 18 December, in the same week.
+ */
+export function dueDayFor(choice: RepeatChoice, dueDate: string | null, today: string): string {
+  const start = dueDate === null ? today : periodStart(choice.frequency, dueDate);
+  return firstDayOnFrom(choice, start > today ? start : today);
+}
+
+/**
+ * The day a schedule counts from that makes today's count (`periodsAfter`, every period counted from this day itself)
+ * fall where the choice says, never after `dueDay`: the latest day on or before it that carries the rule. *The last
+ * day* is carried by a 31st in a matching month, so a shorter month falls on its last day; for a yearly February it is
+ * 29 February of a leap year; *the 29th* and *the 30th* by that day, which a shorter month clamps.
+ */
+export function anchorFor(choice: RepeatChoice, dueDay: string): string {
+  if (choice.frequency === 'daily' || choice.frequency === 'weekly') return dueDay;
+  const { year, month } = partsOf(dueDay);
+  for (let back = 0; back < 12 * 9; back += 1) {
+    const index = year * 12 + (month - 1) - back;
+    const [onYear, onMonth] = [Math.floor(index / 12), (index % 12) + 1];
+    if (!inChoiceMonth(choice, onMonth)) continue;
+    const length = daysInMonth(onYear, onMonth);
+    let date: number;
+    if (choice.monthDay !== 'last') date = choice.monthDay;
+    else if (choice.frequency === 'yearly') date = onMonth === 2 ? 29 : length;
+    else date = 31;
+    if (date > length) continue;
+    const candidate = dayFrom(onYear, onMonth, date);
+    if (candidate <= dueDay) return candidate;
+  }
+  return dueDay;
+}
+
+/**
+ * Why a schedule counting from `anchorOn` cannot have `dueDate` as this one's day, or null where it can: the due date
+ * has to be a day the schedule falls on, and the day it counts from cannot come after it.
+ */
+export function scheduleRefusal(frequency: RepeatFrequency, anchorOn: string, dueDate: string): string | null {
+  if (anchorOn > dueDate) return 'A schedule cannot count from a day after the day this one is due.';
+  if (firstDayAfter(anchorOn, frequency, daysOnFrom(dueDate, -1)) !== dueDate) return 'That due date is not a day this schedule falls on.';
+  return null;
+}
