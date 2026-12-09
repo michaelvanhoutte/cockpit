@@ -84,6 +84,13 @@ vi.mock('../../../src/api/queries', async () => {
   return { ...actual, useCommand: vi.fn(), useSendCommand: vi.fn() };
 });
 
+// The form is the shell's: a row's request to open one is what a board owns.
+const formOpened = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/itemForm', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/itemForm')>()),
+  useOpenItem: () => formOpened,
+}));
+
 const mockUseSendCommand = vi.mocked(useSendCommand);
 const mockUseCommand = vi.mocked(useCommand);
 
@@ -4848,6 +4855,7 @@ describe('Dashboards', () => {
     beforeEach(() => {
       screenIs(1280);
       vi.useFakeTimers();
+      formOpened.mockClear();
     });
     afterEach(() => {
       act(() => forgetLanding());
@@ -4876,6 +4884,22 @@ describe('Dashboards', () => {
       expect(rowOf('Pay the rent')).toHaveAttribute('data-shown');
       act(() => rowOf('Pay the rent').blur());
       expect(rowOf('Pay the rent')).not.toHaveAttribute('data-shown');
+    });
+
+    it('opens no form for a landing that is not a double-click', () => {
+      showBoard({ items: [vat, rent], filings: FILED });
+
+      land(ID(2), true);
+
+      expect(formOpened).not.toHaveBeenCalled();
+    });
+
+    it('opens the form of the row a double-click on a Find result asked for, and no other row', () => {
+      showBoard({ items: [vat, rent], filings: FILED });
+
+      act(() => askToLand({ itemId: ID(2), place: { kind: 'panel', dashboardId: DASHBOARD.id, panelId: 'falcon' }, focus: true, open: true }));
+
+      expect(formOpened.mock.calls).toEqual([[ID(2)]]);
     });
 
     it('clears a Dashboard filter that hides the row, then lands', () => {

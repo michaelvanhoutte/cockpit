@@ -228,7 +228,7 @@
     {
       "key": "Dashboards",
       "label": "Dashboards",
-      "browserWalks": 9,
+      "browserWalks": 10,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/api/src/domain/dashboards.ts",

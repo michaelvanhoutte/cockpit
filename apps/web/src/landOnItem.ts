@@ -17,12 +17,16 @@ import { useRef, useState, useSyncExternalStore } from 'react';
  * Item gone meanwhile - must not pull focus from wherever the person has gone
  * since. A new request replaces the one waiting, so the second of two quick
  * Enters is the only one that lands.
+ *
+ * **A double-click on a result also asks for the form** (`open`): once the row
+ * is landed on, it is opened as a double-click on it would, wherever the board
+ * that draws it is.
  */
 export type LandingPlace =
   | { kind: 'panel'; dashboardId: string; panelId: string }
   | { kind: 'inbox' };
 
-export type LandingRequest = { itemId: string; place: LandingPlace; focus: boolean; at: number };
+export type LandingRequest = { itemId: string; place: LandingPlace; focus: boolean; open?: boolean; at: number };
 
 /** How long a request waits for its row to be drawn, in milliseconds. */
 export const LANDING_WAIT_MS = 2000;
@@ -105,6 +109,86 @@ export function landOn(row: HTMLElement, focus: boolean): void {
 }
 
 /**
+ * The longest the follow-up of a double-click is held back from the screen, in
+ * milliseconds: a backstop past any double-click speed a system is set to, since
+ * a fresh press or the pointer moving away ends the guard first.
+ */
+export const DOUBLE_CLICK_GUARD_MS = 2000;
+
+/**
+ * Holds back the second half of a double-click whose first click has just made
+ * the column hide. The Dashboard widens into the room the column leaves, so the
+ * second press, click and double-click would land on whatever row slid under
+ * the pointer and open, pick, tick or pick up it. **A capture listener on the
+ * document**, since the column and the button clicked are gone or going by then,
+ * swallows what the rest of the same series sends: the mouse events of a second
+ * or third click (`detail` above 1), and the pointer presses near where the first
+ * click was, which carry no click count of their own. Only what the person sends
+ * is held back, never the double-click a board dispatches to open a landed row,
+ * which carries no click count.
+ * **A fresh series ends it**: a press with `detail` 1, the pointer moving away
+ * from where the first click was, or the backstop passing, so a click or
+ * double-click made elsewhere straight after is untouched.
+ * `onDouble` is told of the double-click itself, once, so the caller can act on
+ * it in the column's place.
+ */
+export function guardDoubleClick(at: { x: number; y: number }, onDouble?: () => void): void {
+  // One at a time: a new first click ends the guard of the one before it.
+  lift?.();
+  const mouse = ['mousedown', 'mouseup', 'click', 'dblclick'] as const;
+  const pointer = ['pointerdown', 'pointerup', 'pointermove'] as const;
+  const hold = (event: MouseEvent) => {
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  };
+  const onMouse = (event: MouseEvent) => {
+    if (event.type === 'mousedown' && event.detail === 1) {
+      lift?.();
+      return;
+    }
+    // A board's own double-click on a landed row carries no click count, and passes.
+    if (event.detail < 2) return;
+    hold(event);
+    if (event.type === 'dblclick') {
+      const told = onDouble;
+      onDouble = undefined;
+      told?.();
+    }
+  };
+  const onPointer = (event: PointerEvent) => {
+    const away = Math.abs(event.clientX - at.x) > DOUBLE_CLICK_SLOP_PX || Math.abs(event.clientY - at.y) > DOUBLE_CLICK_SLOP_PX;
+    // Moved away, the next press starts a series of its own.
+    if (event.type === 'pointermove') {
+      if (away) lift?.();
+      return;
+    }
+    if (away || event.button !== 0) return;
+    // Not prevented: that would also hold back the mouse events, and with them the press that tells a fresh series.
+    event.stopImmediatePropagation();
+  };
+  mouse.forEach((type) => document.addEventListener(type, onMouse, true));
+  pointer.forEach((type) => document.addEventListener(type, onPointer, true));
+  const timer = window.setTimeout(() => lift?.(), DOUBLE_CLICK_GUARD_MS);
+  lift = () => {
+    window.clearTimeout(timer);
+    mouse.forEach((type) => document.removeEventListener(type, onMouse, true));
+    pointer.forEach((type) => document.removeEventListener(type, onPointer, true));
+    lift = null;
+  };
+}
+
+/** How far from the first click a press still counts as the same series, in pixels. */
+const DOUBLE_CLICK_SLOP_PX = 8;
+
+/** Takes the guard on the screen off. */
+let lift: (() => void) | null = null;
+
+/** Takes any guard on the screen off, as a test does between cases. */
+export function liftDoubleClickGuard(): void {
+  lift?.();
+}
+
+/**
  * One step of a board's landing, run from an effect that runs on every render:
  * the row now drawn is landed on, and looked at again shortly until it has
  * stayed `LANDING_STAYS_MS`, since a list just switched to redraws its rows as
@@ -113,6 +197,7 @@ export function landOn(row: HTMLElement, focus: boolean): void {
  */
 export function useLandingStep(): (request: LandingRequest, row: HTMLElement | null) => () => void {
   const landed = useRef<{ request: LandingRequest; row: HTMLElement; at: number } | null>(null);
+  const opened = useRef<LandingRequest | null>(null);
   const [, again] = useState(0);
   return (request, row) => {
     const timer = window.setTimeout(() => again((n) => n + 1), 100);
@@ -121,6 +206,11 @@ export function useLandingStep(): (request: LandingRequest, row: HTMLElement | n
     if (last?.request !== request || last.row !== row) {
       landed.current = { request, row, at: Date.now() };
       landOn(row, request.focus);
+      // Once per request: a row redrawn as its list loads is landed on again, not opened again.
+      if (request.open && opened.current !== request) {
+        opened.current = request;
+        row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      }
     } else if (Date.now() - last.at > LANDING_STAYS_MS) {
       window.clearTimeout(timer);
       settleLanding(request);

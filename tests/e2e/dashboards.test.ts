@@ -744,6 +744,43 @@ test.describe('Dashboards', () => {
       await expectPinned();
     });
   });
+  test.describe('a double-click on a Find result opens that Item, not the row the Dashboard slides under the pointer', () => {
+    /**
+     * F3, because only a real layout widens the Dashboard into the column's room
+     * and puts another row under the pointer for the second click; what the
+     * click pair asks for is apps/web/tests/unit (components/PanelList).
+     */
+    test('opens the form of the Item double-clicked in Find, with every other row left shut', async ({ page, isMobile }) => {
+      // The column is not drawn on a phone.
+      test.skip(isMobile, 'Find item has no column on a phone');
+      await openFirstWorkspace(page, isMobile);
+      const workspace = await giveAWorkspace(page, uniqueTitle('Notes'));
+      await page.reload();
+      await switchTo(page, workspace.name, isMobile);
+      const board = await giveAnEmptyDashboard(page, uniqueTitle('Thoughts'), [uniqueTitle('Reading')]);
+      const found = uniqueTitle('Gedachten');
+      const others = ['Reservatie', 'Tandarts', 'Belasting', 'Loodgieter', 'Fiets'].map((title) => uniqueTitle(title));
+      // The found Item last, so the rows above it are what slides under the pointer.
+      await giveToAPanel(page, board.panels[0]!, [...others, found]);
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+
+      await page.keyboard.press('f');
+      const find = page.getByRole('complementary', { name: 'Find item' });
+      await expect(page.getByRole('searchbox', { name: /^Find an Item/ })).toBeFocused();
+      await page.keyboard.type(found);
+      const result = find.getByRole('button', { name: new RegExp(`^${found}`) });
+      await expect(result).toBeVisible();
+      await result.dblclick();
+
+      await expect(find).toHaveCount(0);
+      // One form, and its title is the found Item's, so no row under the pointer was opened instead.
+      const title = page.getByRole('textbox', { name: 'Title' });
+      await expect(title).toHaveCount(1);
+      await expect(title).toHaveValue(found);
+    });
+  });
+
   test.describe('a Dashboard’s Panels are found by name at its right, and G goes to one', () => {
     /**
      * F3, because where a header lands is layout and a scroll position, which

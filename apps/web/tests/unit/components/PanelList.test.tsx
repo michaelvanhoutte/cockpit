@@ -7,7 +7,7 @@ import { readDashboardFilter, writeDashboardFilter } from '../../../src/dashboar
 import type { PanelListing } from '../../../src/panelList';
 import type { Reach, ReachWorkspace } from '../../../src/panelReach';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
-import { forgetLanding, useLanding } from '../../../src/landOnItem';
+import { DOUBLE_CLICK_GUARD_MS, forgetLanding, liftDoubleClickGuard, useLanding } from '../../../src/landOnItem';
 import type { DashboardFilter } from '@cockpit/shared';
 
 /**
@@ -120,9 +120,83 @@ beforeEach(() => {
   scroller.scrollTop = 120;
   localStorage.clear();
 });
-afterEach(() => scroller.remove());
+afterEach(() => {
+  scroller.remove();
+  liftDoubleClickGuard();
+});
 
 const three = (jumpTo = vi.fn()) => aListing([[['One', 1], ['Two', 2]], [['Three', 3]]], jumpTo);
+
+/** What is waiting to be landed on, as the board that draws the row would read it. */
+const Probe = () => {
+  const waiting = useLanding();
+  return <output data-testid="landing">{waiting ? JSON.stringify({ item: waiting.itemId, place: waiting.place, focus: waiting.focus, open: waiting.open }) : ''}</output>;
+};
+/** The row of the Dashboard that slides under the pointer once the column hides, and what reaches it. */
+const reached = vi.fn();
+beforeEach(() => reached.mockClear());
+const Under = () => (
+  <ul>
+    <li
+      data-testid="under"
+      onMouseDown={() => reached('mousedown')}
+      onPointerDown={() => reached('pointerdown')}
+      onClick={() => reached('click')}
+      onDoubleClick={() => reached('dblclick')}
+    >
+      Slid under the pointer
+    </li>
+  </ul>
+);
+const shownOver = (reach: Reach, listing = aListing([[['One', 1]]])) => (
+  <>
+    <Held listing={listing} reach={reach} />
+    <Probe />
+    <Under />
+  </>
+);
+/** The second press, click and double-click of a double-click, landing where the pointer now is. */
+const secondClick = (detail = 2) => {
+  const under = screen.getByTestId('under');
+  fireEvent.mouseDown(under, { detail });
+  fireEvent.mouseUp(under, { detail });
+  fireEvent.click(under, { detail });
+  fireEvent.doubleClick(under, { detail });
+};
+
+describe('Dashboards', () => {
+  describe('a double-click on a Panel goes to it and nothing more, and never reaches the row that slides under the pointer', () => {
+    afterEach(() => act(() => forgetLanding()));
+
+    it('jumps to the Panel, hides the column and asks for no form', () => {
+      const jumpTo = vi.fn();
+      render(shownOver(aReach(), three(jumpTo)));
+
+      fireEvent.keyDown(document, { key: 'g' });
+      fireEvent.click(entry('Two'), { detail: 1 });
+      secondClick();
+
+      expect(jumpTo).toHaveBeenCalledOnce();
+      expect(jumpTo).toHaveBeenCalledWith('id-Two');
+      expect(shownList()).toBeNull();
+      expect(screen.getByTestId('landing')).toHaveTextContent('');
+      expect(reached).not.toHaveBeenCalled();
+    });
+
+    it('lets a fresh click on a row through once the double-click interval has passed', async () => {
+      render(shownOver(aReach(), three()));
+      fireEvent.keyDown(document, { key: 'g' });
+      vi.useFakeTimers();
+      fireEvent.click(entry('Two'), { detail: 1 });
+
+      act(() => vi.advanceTimersByTime(DOUBLE_CLICK_GUARD_MS + 50));
+      vi.useRealTimers();
+      fireEvent.click(screen.getByTestId('under'), { detail: 1 });
+
+      expect(reached).toHaveBeenCalledWith('click');
+    });
+  });
+});
 
 describe('Dashboards', () => {
   describe('the column is Go to panel, with a strip when hidden, and both controls name G', () => {
@@ -1331,11 +1405,6 @@ describe('Dashboards', () => {
     const finderBox = () => screen.getByRole('searchbox', { name: /^Find an Item/ });
     const rows = () => within(findList()!).queryAllByRole('listitem').map((row) => row.textContent);
     const calls = (go: Reach['go']) => vi.mocked(go).mock.calls.map(([to, how]) => [to.dashboardId, how]);
-    /** What is waiting to be landed on, as the board that draws the row would read it. */
-    const Probe = () => {
-      const waiting = useLanding();
-      return <output data-testid="landing">{waiting ? JSON.stringify({ item: waiting.itemId, place: waiting.place, focus: waiting.focus }) : ''}</output>;
-    };
     const landing = () => screen.getByTestId('landing').textContent;
     const shown = (reach: Reach) => (
       <>
@@ -1343,6 +1412,7 @@ describe('Dashboards', () => {
         <Probe />
       </>
     );
+    const aFoundRow = (name: RegExp) => screen.getByRole('button', { name });
 
     afterEach(() => act(() => forgetLanding()));
 
@@ -1583,6 +1653,140 @@ describe('Dashboards', () => {
         expect(landing()).toContain('"item":"vat"');
         expect(landing()).toContain('"focus":true');
         expect(calls(reach.go)).toEqual([['research', 'push']]);
+      });
+
+      describe('a double-click on a result goes to the Item and opens its form, and never reaches the row that slides under the pointer', () => {
+        const doubleClick = async (reach: Reach, typed: string, name: RegExp) => {
+          const user = userEvent.setup();
+          render(shownOver(reach));
+          await user.keyboard('f');
+          await user.keyboard(typed);
+          fireEvent.click(aFoundRow(name), { detail: 1 });
+          secondClick();
+        };
+
+        it('asks for the form of an Item on a Panel of this Dashboard', async () => {
+          const reach = finder();
+          await doubleClick(reach, 'pay', /^Pay the rent/);
+
+          expect(landing()).toContain('"item":"rent"');
+          expect(landing()).toContain('"open":true');
+          expect(calls(reach.go)).toEqual([]);
+          expect(reached).not.toHaveBeenCalled();
+        });
+
+        it('asks for the form of an Item on another Dashboard, after one history entry', async () => {
+          const reach = finder();
+          await doubleClick(reach, 'return', /^VAT return/);
+
+          expect(landing()).toContain('"dashboardId":"research"');
+          expect(landing()).toContain('"open":true');
+          expect(calls(reach.go)).toEqual([['research', 'push']]);
+          expect(reached).not.toHaveBeenCalled();
+        });
+
+        it('asks for the form of an Item only in the Inbox', async () => {
+          const reach = finder();
+          await doubleClick(reach, 'stray', /^Stray VAT note/);
+
+          expect(landing()).toContain('"kind":"inbox"');
+          expect(landing()).toContain('"open":true');
+          expect(reached).not.toHaveBeenCalled();
+        });
+
+        it('lands on the row and opens nothing for a single click', async () => {
+          const user = userEvent.setup();
+          render(shownOver(finder()));
+          await user.keyboard('f');
+          await user.keyboard('pay');
+
+          fireEvent.click(aFoundRow(/^Pay the rent/), { detail: 1 });
+
+          expect(findList()).toBeNull();
+          expect(landing()).toContain('"item":"rent"');
+          expect(landing()).toContain('"focus":true');
+          expect(landing()).not.toContain('"open":true');
+        });
+
+        it('asks for the form once for a triple-click, and no row under the pointer reacts', async () => {
+          const user = userEvent.setup();
+          render(shownOver(finder()));
+          await user.keyboard('f');
+          await user.keyboard('pay');
+          const asked: (boolean | undefined)[] = [];
+          const Watch = () => {
+            const waiting = useLanding();
+            if (waiting && asked.at(-1) !== waiting.open) asked.push(waiting.open);
+            return null;
+          };
+          render(<Watch />);
+
+          fireEvent.click(aFoundRow(/^Pay the rent/), { detail: 1 });
+          secondClick(2);
+          secondClick(3);
+
+          expect(asked).toEqual([false, true]);
+          expect(reached).not.toHaveBeenCalled();
+        });
+
+        it('lets a fresh click on a row through once the double-click interval has passed', async () => {
+          const user = userEvent.setup();
+          render(shownOver(finder()));
+          await user.keyboard('f');
+          await user.keyboard('pay');
+          vi.useFakeTimers();
+          fireEvent.click(aFoundRow(/^Pay the rent/), { detail: 1 });
+
+          act(() => vi.advanceTimersByTime(DOUBLE_CLICK_GUARD_MS + 50));
+          vi.useRealTimers();
+          fireEvent.mouseDown(screen.getByTestId('under'), { detail: 1 });
+          fireEvent.click(screen.getByTestId('under'), { detail: 1 });
+          secondClick(2);
+
+          expect(reached.mock.calls.map(([what]) => what)).toEqual(['mousedown', 'click', 'mousedown', 'click', 'dblclick']);
+        });
+        it('opens the row double-clicked straight after a single click on a result, never the result', async () => {
+          const user = userEvent.setup();
+          render(shownOver(finder()));
+          await user.keyboard('f');
+          await user.keyboard('pay');
+          fireEvent.click(aFoundRow(/^Pay the rent/), { detail: 1 });
+
+          fireEvent.mouseDown(screen.getByTestId('under'), { detail: 1 });
+          fireEvent.click(screen.getByTestId('under'), { detail: 1 });
+          secondClick(2);
+
+          expect(reached.mock.calls.map(([what]) => what)).toEqual(['mousedown', 'click', 'mousedown', 'click', 'dblclick']);
+          expect(landing()).not.toContain('"open":true');
+        });
+
+        it('holds back the second press near the first click from a Panel that would pick up on it, and lets one elsewhere through', async () => {
+          const user = userEvent.setup();
+          render(shownOver(finder()));
+          await user.keyboard('f');
+          await user.keyboard('pay');
+          fireEvent.click(aFoundRow(/^Pay the rent/), { detail: 1, clientX: 40, clientY: 60 });
+
+          fireEvent.pointerDown(screen.getByTestId('under'), { button: 0, clientX: 42, clientY: 61 });
+          expect(reached).not.toHaveBeenCalled();
+          fireEvent.pointerDown(screen.getByTestId('under'), { button: 0, clientX: 300, clientY: 60 });
+          expect(reached).toHaveBeenCalledWith('pointerdown');
+        });
+
+        it('lets the next press reach the row once the pointer has moved away from the first click', async () => {
+          const user = userEvent.setup();
+          render(shownOver(finder()));
+          await user.keyboard('f');
+          await user.keyboard('pay');
+          fireEvent.click(aFoundRow(/^Pay the rent/), { detail: 1, clientX: 40, clientY: 60 });
+
+          fireEvent.pointerMove(document, { clientX: 300, clientY: 60 });
+          fireEvent.pointerDown(screen.getByTestId('under'), { button: 0, clientX: 40, clientY: 60 });
+          secondClick(2);
+
+          expect(reached.mock.calls.map(([what]) => what)).toEqual(['pointerdown', 'mousedown', 'click', 'dblclick']);
+          expect(landing()).not.toContain('"open":true');
+        });
       });
 
       describe('Find searches open Items only', () => {
