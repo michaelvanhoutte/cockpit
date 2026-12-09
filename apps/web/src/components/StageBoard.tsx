@@ -668,7 +668,7 @@ export default function StageBoard({
     <>
       {column.kind === 'done' && <p className="px-1 text-[11px] text-ink-faint">Last day</p>}
       {column.kind === 'unsupported' && <p className="px-1 text-[11px] text-ink-faint">Not a stage of this Panel</p>}
-      <ul data-cards className={`flex min-h-0 flex-1 flex-col overflow-y-auto p-0.5 ${onAPhone ? 'gap-2.5' : 'gap-2'}`}>
+      <ul data-cards data-drag-scroll="panel" className={`flex min-h-0 flex-1 flex-col overflow-y-auto p-0.5 ${onAPhone ? 'gap-2.5' : 'gap-2'}`}>
         {headed
           ? headed.map((group) => {
               const key = group.key ?? '';
@@ -727,7 +727,7 @@ export default function StageBoard({
           <li aria-hidden="true" className="h-0.5 shrink-0 rounded bg-accent" />
         )}
         {column.cards.length === 0 && column.kind !== 'unsupported' && (
-          <li className="rounded-md border-[1.5px] border-dashed border-shade/25 px-2 py-3.5 text-center text-xs text-ink-faint">
+          <li className="shrink-0 rounded-md border-[1.5px] border-dashed border-shade/25 px-2 py-3.5 text-center text-xs text-ink-faint">
             {oneAtATime ? 'Nothing here' : 'Drop an item here'}
           </li>
         )}
@@ -744,7 +744,7 @@ export default function StageBoard({
    * are always open.
    */
   const closedOf = (column: BoardColumn, rowFor: (item: Item) => React.ReactNode) => (
-    <div data-closed className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+    <div data-closed data-drag-scroll="panel" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
       {(column.rows ?? []).map((row) => {
         const endingId = row.endingId ?? null;
         const read = pages.get(closedRowEnding(endingId));
@@ -1022,7 +1022,7 @@ function CardFrame({
       <li
         data-card={item.id}
         {...(category !== undefined ? { 'data-card-category': category } : {})}
-        className={`overflow-hidden bg-surface shadow-sm ring-1 ring-shade/10 ${phone ? 'rounded-lg' : 'rounded-md'} ${done ? 'opacity-70' : ''}`}
+        className={`shrink-0 overflow-hidden bg-surface shadow-sm ring-1 ring-shade/10 ${phone ? 'rounded-lg' : 'rounded-md'} ${done ? 'opacity-70' : ''}`}
       >
         {has && <p className="px-2.5 pt-2 text-[11px] font-medium text-over-ink">{has}</p>}
         <ul role="list">{children}</ul>

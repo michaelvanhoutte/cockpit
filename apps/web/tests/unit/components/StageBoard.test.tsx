@@ -292,6 +292,19 @@ describe('Panels', () => {
       expect(within(column('Interview')).getByText('Drop an item here')).toBeTruthy();
     });
 
+    it('lets a drag held near the bottom of a column scroll that column, which Chromium scrolls on its own so no browser walk can tell', async () => {
+      held.endings = [{ id: 'hired', name: 'Hired', deleted: false }];
+      await showBoard();
+
+      // An opened Closed row draws its own card list, which scrolls with the Closed column around it.
+      const lists = [...document.querySelectorAll('[data-cards]'), ...document.querySelectorAll('[data-closed]')].filter(
+        (list) => !list.parentElement?.closest('[data-closed]'),
+      );
+      expect(lists.length).toBeGreaterThan(1);
+      expect(document.querySelector('[data-closed]')).not.toBeNull();
+      for (const list of lists) expect(list.getAttribute('data-drag-scroll')).toBe('panel');
+    });
+
     it('shows a parent as n of m done and unfolds its children inside the card, each with its own wait', async () => {
       const parent = anItem('parent', 'Acme loop', { startedAt: '2026-11-20T09:00:00.000Z', stageId: 'interview', childrenCount: 3, childrenDone: 2 });
       const open = anItem('kid', 'Email recruiter', { waitingSince: '2026-11-19T09:00:00.000Z' });

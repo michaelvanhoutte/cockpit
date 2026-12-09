@@ -147,6 +147,26 @@ describe('Panels', () => {
       expect(chosen?.id).toBe('panel-1');
     });
 
+    it('scrolls the column inside a panel body that also has room, whichever comes first in the document', () => {
+      const body = list({ id: 'panel-0', left: 320, right: 1000, top: 500, bottom: 700, scrollTop: 0, scrollHeight: 250, clientHeight: 200, depth: 1 });
+      const column = list({ id: 'panel-1', left: 400, right: 600, top: 540, bottom: 695, depth: 2 });
+      const pointer = { x: 500, y: 680 };
+      expect(boxToScroll(pointer, [dashboard, body, column], null, 'item')?.id).toBe('panel-1');
+      expect(boxToScroll(pointer, [dashboard, column, body], null, 'item')?.id).toBe('panel-1');
+    });
+
+    it('scrolls the panel body around a column that has no room', () => {
+      const body = list({ id: 'panel-0', left: 320, right: 1000, top: 500, bottom: 700, scrollTop: 0, scrollHeight: 250, clientHeight: 200, depth: 1 });
+      const column = list({ id: 'panel-1', left: 400, right: 600, top: 540, bottom: 695, scrollHeight: 155, clientHeight: 155, depth: 2 });
+      expect(boxToScroll({ x: 500, y: 680 }, [dashboard, body, column], null, 'item')?.id).toBe('panel-0');
+    });
+
+    it('keeps document order for two panels that overlap without one holding the other, rather than taking the smaller', () => {
+      const first = list({ id: 'panel-0', left: 320, right: 1000, top: 500, bottom: 700, scrollTop: 0, scrollHeight: 250, clientHeight: 200, depth: 1 });
+      const under = list({ id: 'panel-1', left: 400, right: 600, top: 540, bottom: 695, depth: 1 });
+      expect(boxToScroll({ x: 500, y: 680 }, [dashboard, first, under], null, 'item')?.id).toBe('panel-0');
+    });
+
     it('scrolls the dashboard where nothing was scrolling and the list is already at its end', () => {
       const chosen = boxToScroll(
         { x: 500, y: 875 },

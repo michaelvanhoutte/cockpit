@@ -28,6 +28,8 @@ export interface ScrollBox {
   scrollTop: number;
   scrollHeight: number;
   clientHeight: number;
+  /** How many scrollable boxes this one sits inside: a board column in a Panel's body is one deeper than the body. */
+  depth?: number;
 }
 
 /** How far in from a box's edge a drag starts scrolling it. */
@@ -112,8 +114,10 @@ export function boxToScroll(
     const speed = scrollSpeed(point.y, held);
     if (speed !== 0 || held.kind === 'dashboard') return { id: held.id, speed };
   }
+  // Innermost first, by nesting rather than size: boxes that merely overlap keep their document order.
+  const innermostFirst = [...candidates].sort((a, b) => (b.depth ?? 0) - (a.depth ?? 0));
   for (const kind of ['panel', 'dashboard'] as const) {
-    for (const box of candidates) {
+    for (const box of innermostFirst) {
       // Already known, above: a held box only reaches here out of band or exhausted, either way 0.
       if (box.id === held?.id) continue;
       if (box.kind !== kind || point.x < box.left || point.x >= box.right) continue;
@@ -128,6 +132,12 @@ const SELECTOR = '[data-drag-scroll]';
 
 const kind = (element: HTMLElement) =>
   element.getAttribute('data-drag-scroll') === 'dashboard' ? 'dashboard' : 'panel';
+
+function depthOf(element: HTMLElement): number {
+  let depth = 0;
+  for (let up = element.parentElement?.closest(SELECTOR); up; up = up.parentElement?.closest(SELECTOR)) depth += 1;
+  return depth;
+}
 
 function boxesOnScreen(): { element: HTMLElement; box: ScrollBox }[] {
   return [...document.querySelectorAll<HTMLElement>(SELECTOR)].map((element, index) => {
@@ -144,6 +154,7 @@ function boxesOnScreen(): { element: HTMLElement; box: ScrollBox }[] {
         scrollTop: element.scrollTop,
         scrollHeight: element.scrollHeight,
         clientHeight: element.clientHeight,
+        depth: depthOf(element),
       },
     };
   });
