@@ -350,6 +350,7 @@ describe('Item editing', () => {
     it.each([
       ['Ctrl+click on a Mac, which asks for the menu there', MAC, { ctrlKey: true }],
       ['the Windows key and a click', WINDOWS, { metaKey: true }],
+      ['AltGr and a click, which Windows reports as Ctrl with Alt', WINDOWS, { ctrlKey: true, altKey: true }],
     ])('opens nothing on %s', async (_name, userAgent, modifier) => {
       vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
       const open = opened();
@@ -449,6 +450,41 @@ describe('Item editing', () => {
       expect(link.closest('[title]')?.getAttribute('title')).toBe(
         `https://example.com/runbook\n${key}+click to open`,
       );
+    });
+
+    it.each([
+      ['Ctrl on Windows or Linux', 'Mozilla/5.0 (Windows NT 10.0) Chrome/126.0', 'Control', { ctrlKey: true }],
+      ['Cmd on a Mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) Chrome/126.0', 'Meta', { metaKey: true }],
+    ])('looks clickable while %s is held, and no longer once it is let go', async (_name, userAgent, key, held) => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+      render(<RichDescription initial={doc} onChange={() => {}} editable />);
+      const link = await screen.findByText('the runbook');
+      const text = screen.getByLabelText('Description');
+      const clickable = () => text.hasAttribute('data-opens-links') && link.closest('.opens-on-click') !== null;
+      expect(clickable()).toBe(false);
+
+      // Pressed with the cursor in no text, as it is with the mouse resting on a link.
+      fireEvent.keyDown(document.body, { key, ...held });
+      expect(clickable()).toBe(true);
+
+      fireEvent.keyUp(document.body, { key });
+      expect(clickable()).toBe(false);
+
+      // Held on the way in from another window, which sent no key here.
+      fireEvent.mouseMove(link, held);
+      expect(clickable()).toBe(true);
+
+      fireEvent.blur(window);
+      expect(clickable()).toBe(false);
+    });
+
+    it('never looks clickable in the read view, where a tap opens the link', async () => {
+      render(<RichDescription initial={doc} onChange={() => {}} editable={false} reading fill />);
+      await screen.findByText('the runbook');
+
+      fireEvent.keyDown(document.body, { key: 'Control', ctrlKey: true });
+
+      expect(document.querySelector('[data-opens-links]')).toBeNull();
     });
 
     it('is not in the text that is stored once it is edited', async () => {
