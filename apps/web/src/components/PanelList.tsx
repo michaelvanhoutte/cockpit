@@ -331,18 +331,23 @@ export function PanelList({
    * board drawing the row (or the shell, for the Inbox) takes: a highlight lands
    * on the row outlined, and going (`commit`) focuses it.
    */
-  const showFound = (item: FoundItem, commit: boolean, open = false) => {
-    const from = start.current;
+  const landOnFound = (item: FoundItem, commit: boolean, open = false) => {
     const target = item.panel;
-    // One held by an Item is drawn under it once it is unfolded
-    // ("Brainstorming: an Item can't hold other Items", issue 1825).
-    unfoldAll(ancestorIdsOf(reach.snapshot?.children ?? [], item.itemId));
     askToLand({
       itemId: item.itemId,
       place: target ? { kind: 'panel', dashboardId: target.dashboardId, panelId: target.panelId } : { kind: 'inbox' },
       focus: commit,
       open,
     });
+  };
+
+  const showFound = (item: FoundItem, commit: boolean) => {
+    const from = start.current;
+    const target = item.panel;
+    // One held by an Item is drawn under it once it is unfolded
+    // ("Brainstorming: an Item can't hold other Items", issue 1825).
+    unfoldAll(ancestorIdsOf(reach.snapshot?.children ?? [], item.itemId));
+    landOnFound(item, commit);
     // The Inbox is the Workspace's, drawn beside every Dashboard of it.
     if (!target) return;
     const to = { workspaceId: reach.workspaceId, dashboardId: target.dashboardId };
@@ -494,7 +499,7 @@ export function PanelList({
           data-current={highlighted ? '' : undefined}
           onClick={(event) => {
             // The click that hides the column may be the first of a double-click: the rest of it goes nowhere.
-            if (event.detail === 1) guardDoubleClick();
+            if (event.detail === 1) guardDoubleClick({ x: event.clientX, y: event.clientY });
             goTo(entry);
           }}
           className={`flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm ${
@@ -547,8 +552,9 @@ export function PanelList({
           data-current={highlighted ? '' : undefined}
           onClick={(event) => {
             // As for a Panel, but the double-click itself asks for the Item's form, since the
-            // column is gone before it arrives to open it.
-            if (event.detail === 1) guardDoubleClick(() => showFound(item, true, true));
+            // column is gone before it arrives to open it. The first click has already gone
+            // there, so it asks only to land again, opening, and moves no history.
+            if (event.detail === 1) guardDoubleClick({ x: event.clientX, y: event.clientY }, () => landOnFound(item, true, true));
             goToFound(item);
           }}
           className={`flex w-full flex-col px-4 py-1.5 text-left text-sm text-ink ${

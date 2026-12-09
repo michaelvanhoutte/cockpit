@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { LANDING_WAIT_MS, askToLand, forgetLanding, landOn, useLanding, useLandingStep } from '../../src/landOnItem';
+import { LANDING_WAIT_MS, askToLand, forgetLanding, guardDoubleClick, landOn, useLanding, useLandingStep } from '../../src/landOnItem';
 
 /**
  * F1: the request to land on an Item's row, which outlives the column that made
@@ -79,6 +79,14 @@ describe('Dashboards', () => {
 
     it('opens nothing for a single click or Enter, which only land', () => {
       expect(landedRow(undefined)).not.toHaveBeenCalled();
+    });
+
+    it('opens the row at once while the double-click is still held back, and is not taken for the double-click itself', () => {
+      const onDouble = vi.fn();
+      guardDoubleClick({ x: 0, y: 0 }, onDouble);
+
+      expect(landedRow(true)).toHaveBeenCalledOnce();
+      expect(onDouble).not.toHaveBeenCalled();
     });
   });
 });

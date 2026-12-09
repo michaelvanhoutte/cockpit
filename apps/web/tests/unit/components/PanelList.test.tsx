@@ -137,6 +137,7 @@ const Under = () => (
     <li
       data-testid="under"
       onMouseDown={() => reached('mousedown')}
+      onPointerDown={() => reached('pointerdown')}
       onClick={() => reached('click')}
       onDoubleClick={() => reached('dblclick')}
     >
@@ -1736,6 +1737,33 @@ describe('Dashboards', () => {
           secondClick(2);
 
           expect(reached.mock.calls.map(([what]) => what)).toEqual(['mousedown', 'click', 'mousedown', 'click', 'dblclick']);
+        });
+        it('opens the row double-clicked straight after a single click on a result, never the result', async () => {
+          const user = userEvent.setup();
+          render(shownOver(finder()));
+          await user.keyboard('f');
+          await user.keyboard('pay');
+          fireEvent.click(aFoundRow(/^Pay the rent/), { detail: 1 });
+
+          fireEvent.mouseDown(screen.getByTestId('under'), { detail: 1 });
+          fireEvent.click(screen.getByTestId('under'), { detail: 1 });
+          secondClick(2);
+
+          expect(reached.mock.calls.map(([what]) => what)).toEqual(['mousedown', 'click', 'mousedown', 'click', 'dblclick']);
+          expect(landing()).not.toContain('"open":true');
+        });
+
+        it('holds back the second press near the first click from a Panel that would pick up on it, and lets one elsewhere through', async () => {
+          const user = userEvent.setup();
+          render(shownOver(finder()));
+          await user.keyboard('f');
+          await user.keyboard('pay');
+          fireEvent.click(aFoundRow(/^Pay the rent/), { detail: 1, clientX: 40, clientY: 60 });
+
+          fireEvent.pointerDown(screen.getByTestId('under'), { button: 0, clientX: 42, clientY: 61 });
+          expect(reached).not.toHaveBeenCalled();
+          fireEvent.pointerDown(screen.getByTestId('under'), { button: 0, clientX: 300, clientY: 60 });
+          expect(reached).toHaveBeenCalledWith('pointerdown');
         });
       });
 

@@ -774,9 +774,10 @@ test.describe('Dashboards', () => {
       await result.dblclick();
 
       await expect(find).toHaveCount(0);
-      const form = page.getByRole('dialog').or(page.getByRole('complementary', { name: /item/i }));
-      await expect(form.getByText(found).first()).toBeVisible();
-      for (const other of others) await expect(form.getByText(other)).toHaveCount(0);
+      // One form, and its title is the found Item's, so no row under the pointer was opened instead.
+      const title = page.getByRole('textbox', { name: 'Title' });
+      await expect(title).toHaveCount(1);
+      await expect(title).toHaveValue(found);
     });
   });
 
