@@ -174,7 +174,7 @@ export function ItemRow({
   endings?: { choices: readonly StageGroup[]; named: string | null } | undefined;
   /** What the row's status is called, as every screen names it: its stage or its ending, a deleted one marked (`itemStatusLabel`, issue 2135). Resolved by the list, as `stages` is. */
   statusName?: string | undefined;
-  /** *Remove from this panel*, on a card's menu ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830): the card comes off its board and nothing else changes. */
+  /** *Remove from this panel*, on a card's menu ("Brainstorming: cards on the whiteboard can't be nested, combined or moved between boxes", issue 1830): the card comes off its board, which sends an Item held only by it back to the Inbox. */
   onTakeOffTheWhiteboard?: (() => void) | undefined;
   /** *Add a child item…* ("Panels: a new Item can't be added straight inside another Item or under a category heading", issue 2088): Capture with this row as the parent, whether or not it holds children yet. */
   onAddChild?: (() => void) | undefined;

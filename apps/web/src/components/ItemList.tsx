@@ -1011,7 +1011,7 @@ export function ItemList({
 
   /**
    * This panel stops showing the item; every other panel holding it carries on,
-   * and one that was its only panel leaves it back in the Inbox.
+   * and one that was its only place, a whiteboard's card included, leaves it back in the Inbox.
    */
   const removeFromHere = (item: Item, panelId: string) =>
     afterAsking(stageLossLine(lossesOf(data, [item.id], { kind: 'filing', leaves: [panelId] }), { kind: 'leaves' }), () => removeNow(item, panelId));

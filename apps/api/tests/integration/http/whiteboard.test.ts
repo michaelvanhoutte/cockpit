@@ -523,7 +523,7 @@ describe('Whiteboard', () => {
       expect((await place(itemId)).res.status).toBe(200);
     });
 
-    it('writes one card for the same placing sent twice, and one more for the same Item on that board with a new card id', async () => {
+    it('writes one card for the same placing sent twice, and none more for the same Item on that board with a new card id', async () => {
       const itemId = await anItem('Loose thought');
       const { cardId } = await place(itemId);
       await send('place_card', { cardId, panelId: BOARD, itemId, boxId: null, x: 10, y: 20 });

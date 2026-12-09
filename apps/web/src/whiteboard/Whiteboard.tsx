@@ -78,8 +78,8 @@ import './boardDrawn';
  * between boxes" (issue 1830): **a card dropped on a card** - a row from the
  * Panels or another card - offers *Child of* (the Item joins it as a child
  * and shows in its unfolded card) or *Merge into*; a card dropped anywhere
- * else moves between boxes and open space and files nothing; *Take off the
- * whiteboard* is in a card's menu; and a selected card's title or a box's name
+ * else moves between boxes and open space and files nothing; *Remove from this
+ * panel* is in a card's menu; and a selected card's title or a box's name
  * renames in place from a click on it or F2.
  *
  * "Brainstorming: the whiteboard can't show how Items connect" (issue 1831):
@@ -785,10 +785,13 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     void run({ name: 'set_box_colour', payload: { ...envelope(), boxId: box.id, colour } }, 'The colour was not changed.');
   const deleteBox = (box: BoardBox) => {
     setDeleting(null);
+    // The Items whose last card the box held are in the Inbox then, which the bar says as a card's removal does.
+    const inside = whatRemovalTakes({ cards: board.cards, boxes: board.boxes, links: [], lines: [] }, panelId, { cardIds: [], boxIds: [box.id], linkIds: [], lineIds: [] }).cards;
+    const left = data ? itemsLeftInTheInboxByTakingOff(data, inside.map((card) => card.id)).map(itemLabel) : [];
     const answer = send({ name: 'delete_box', payload: { ...envelope(), boxId: box.id } });
     answer.catch(() => {});
     offerToUndo({
-      what: `“${box.label || 'Box'}” deleted`,
+      what: `“${box.label || 'Box'}” deleted${left.length === 1 ? `, “${left[0]}” back in the Inbox` : left.length > 1 ? `, ${left.length} items back in the Inbox` : ''}`,
       unlessRefused: answer,
       undo: () => send({ name: 'restore_box', payload: { ...envelope(), boxId: box.id } }),
     });
@@ -1890,7 +1893,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
 
       <DeleteQuestion
         open={deleting !== null}
-        question={`Delete box “${deleting?.label || 'Box'}”? The boxes and cards in it come off the whiteboard; their Items stay where they are.`}
+        question={`Delete box “${deleting?.label || 'Box'}”? The boxes and cards in it come off the whiteboard; an Item whose only place was a card in it goes back to the Inbox.`}
         confirmText="Delete box"
         confirmLabel="Delete box"
         onCancel={() => setDeleting(null)}
