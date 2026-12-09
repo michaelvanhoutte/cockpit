@@ -91,6 +91,7 @@ describe('Item editing', () => {
       { situation: 'two Panels, top then bottom', shown: [on('x'), on('y')], panels: [top, bottom], place: 'top' },
       { situation: 'two Panels, bottom then top', shown: [on('y'), on('x')], panels: [top, bottom], place: 'bottom' },
       { situation: 'a first Panel this read does not hold', shown: [on('gone'), on('x')], panels: [top], place: 'bottom' },
+      { situation: 'a whiteboard first, then a Panel set to top', shown: [on('w'), on('x')], panels: [aPanel('w', 'whiteboard'), top], place: 'top' },
     ])('puts it at the $place for $situation', ({ shown, panels, place }) => {
       expect(newSectionPlace(shown, panels)).toBe(place);
     });

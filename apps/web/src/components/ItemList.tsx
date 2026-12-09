@@ -1034,7 +1034,7 @@ export function ItemList({
       unlessRefused: answer,
       // Back on, in the order the panel was in - which still names it,
       // because that order was read before it was taken off; then any cards
-      // *Take off both* took with it.
+      // the move to the Inbox took with it.
       undo: andTheirStages(
         putCardsBackAfter(send, workspaceId, [answer], () =>
           send({

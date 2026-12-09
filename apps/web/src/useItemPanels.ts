@@ -104,8 +104,12 @@ export function useItemPanels({
    * ("Open a Workspace without its finished Items", issue 1435): its own filing
    * is taken from there, so it is taken off and Undo names it again.
    */
-  const startTakeOff = async (panelId: string): Promise<{ answer: Promise<unknown>; before: string[] } | null> => {
+  const startTakeOff = async (panelId: string): Promise<{ answer: Promise<unknown>; before: string[] | null } | null> => {
     const latest = await latestSnapshot(workspaceId);
+    // A whiteboard files the Item by a card, which only the take-off's own answer can put back (`putCardsBackAfter`).
+    if ((latest.whiteboards?.cards ?? []).some((card) => card.itemId === itemId && card.panelId === panelId)) {
+      return { answer: send({ name: 'remove_item_from_panel', payload: { ...envelope(), panelId } }), before: null };
+    }
     const isThisOne = (filing: Filing) => filing.itemId === itemId && filing.panelId === panelId;
     const filings = latest.items.some((one) => one.id === itemId) ? latest.filings : [...latest.filings, ...(data?.filings ?? []).filter(isThisOne)];
     if (!filings.some(isThisOne)) return null;
@@ -179,7 +183,7 @@ export function useItemPanels({
     offerToUndo({
       what: `“${itemLabel(item)}” removed from ${one.name}`,
       unlessRefused: sent.answer,
-      undo: andTheirStages(putCardsBackAfter(send, workspaceId, [sent.answer], () => putOn(one.panelId, before)), send, workspaceId, lost),
+      undo: andTheirStages(putCardsBackAfter(send, workspaceId, [sent.answer], () => (before ? putOn(one.panelId, before) : Promise.resolve())), send, workspaceId, lost),
     });
     sent.answer.catch(failed);
   };

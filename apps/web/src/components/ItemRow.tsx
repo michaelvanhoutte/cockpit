@@ -643,7 +643,7 @@ export function ItemRow({
     offerToUndo({
       what: `“${itemLabel(item)}” dismissed`,
       unlessRefused: answer,
-      // Its own cards come back with it; those of the Items it held that *Take off both* took, after it.
+      // Its own cards come back with it; those of the Items it held that the move to the Inbox took, after it.
       undo: putCardsBackAfter(send, workspaceId, [answer], () =>
         send({
           name: 'set_dismissed',

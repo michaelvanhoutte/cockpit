@@ -58,12 +58,14 @@ export async function putItBackOn(d: Putting, item: Item, panels: readonly WasOn
 }
 
 /**
- * Back on no Panel: the Inbox by a move there where no Item holds it, and off
- * each Panel it is on now where one does, since a move to the Inbox takes it
- * out of every Item holding it too.
+ * Back on no Panel: the Inbox by a move there where no Item holds it and no
+ * whiteboard has a card on it, and off each Panel it is on now where one does,
+ * since a move to the Inbox takes it out of every Item holding it and takes its
+ * cards off their boards (issue 2281).
  */
 function backOnNoPanel(d: Pick<Putting, 'workspaceId' | 'send'>, itemId: string, now: WorkspaceSnapshot): Promise<unknown>[] {
-  if (parentIdsOf(now.children ?? [], itemId).length === 0) {
+  const onABoard = (now.whiteboards?.cards ?? []).some((card) => card.itemId === itemId);
+  if (!onABoard && parentIdsOf(now.children ?? [], itemId).length === 0) {
     return [d.send({ name: 'move_item_to_panel', payload: { ...envelope(d, itemId), panelId: null, order: [] } })];
   }
   return now.filings

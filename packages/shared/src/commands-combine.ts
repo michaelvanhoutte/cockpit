@@ -93,8 +93,8 @@ export type UnmergeItemsCommand = z.infer<typeof unmergeItemsSchema>;
  * the whiteboard Panel and the id the new parent's card is made with. Where the
  * first Item has a card on that board, the new parent gets a card at its spot,
  * in its box, and the cards of the Items it now holds come off that board,
- * since the parent's card unfolds to them; where the first has none, or the
- * parent lands in the Inbox, which no board holds, nothing is placed. A tab of
+ * since the parent's card unfolds to them; where the first has none,
+ * nothing is placed. A tab of
  * the release before names the Dashboard instead of the Panel, and nothing is
  * placed for it ("Whiteboard Panels: the whiteboard is a pane every Dashboard
  * carries…", issue 1917).

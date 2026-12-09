@@ -3,7 +3,7 @@ import { ACCOUNT_WIDE, type CommandPayload } from '@cockpit/shared';
 import type { BoardBox, BoardCard, Swatch, Whiteboards } from '@cockpit/shared/board';
 import type { AccountDb } from './client.js';
 import { boardBoxes, boardCards, commands, dashboards, items, panels } from './schema.js';
-import { getItem, withNoLiveParent, type ItemsOfTheRead } from './repo.js';
+import { getItem, type ItemsOfTheRead } from './repo.js';
 import { decideWorkspace } from '../domain/items.js';
 import { LineNotFoundError, LinkNotFoundError, lineFacts, linkFacts, listLinksKindsAndLines, removeLinksAndLines, restoreLinksAndLines } from './links.js';
 import { ItemNotFoundError } from './command-service.js';
@@ -21,11 +21,6 @@ import { boxesParentsFirst, decideRemoval, decideRestore, type BoardThing, type 
 
 type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
 type Db = AccountDb | InATransaction;
-
-/** Whether an Item is in the Inbox (`withNoLiveParent`): what a Combine's new parent is asked, which holds no card yet. */
-function inTheInbox(db: Db, tenantId: string, itemId: string): boolean {
-  return (db.get<{ inbox: number }>(sql`SELECT (${withNoLiveParent(tenantId, itemId)}) AS inbox`)?.inbox ?? 1) === 1;
-}
 
 /**
  * A whiteboard ("Brainstorming: give every Dashboard a whiteboard of its own",
@@ -241,9 +236,9 @@ export function restampCards(tx: InATransaction, tenantId: string, itemIds: read
  * its transaction after the new parent holds its children: the parent's card
  * goes where the first Item's card is on that whiteboard Panel, in its box, and
  * the cards of the Items it holds come off that board, which its card unfolds
- * to. Nothing is placed where the first Item has no card there, or the parent
- * landed in the Inbox, which no board holds; a Panel gone meanwhile places
- * nothing and fails nothing. Answers whether a card was made.
+ * to, which files the parent too (issue 2281). Nothing is placed where the
+ * first Item has no card there; a Panel gone meanwhile places nothing and
+ * fails nothing. Answers whether a card was made.
  */
 export function placeCombinedParent(
   tx: InATransaction,
@@ -258,7 +253,7 @@ export function placeCombinedParent(
       .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, on.panelId), eq(boardCards.itemId, itemId), isNull(boardCards.deletedAt)))
       .get();
   const first = liveCard(on.childIds[0]!);
-  if (!first || inTheInbox(tx, tenantId, on.parentId)) return false;
+  if (!first) return false;
   // A box the first card was in is live: `liveCard` found it on a live board, and a deleted box takes its cards off with it.
   tx.insert(boardCards).values({ id: on.cardId, tenantId, panelId: on.panelId, itemId: on.parentId, boxId: first.boxId, x: first.x, y: first.y, createdAt: on.at }).run();
   for (const batch of inBatchesOf([...on.childIds], 2)) {
@@ -366,7 +361,7 @@ function factsOfTheSelection(
 /**
  * Brings a deleted box back with everything its delete took (what carries its
  * stamp), inside its parent box where that is live, else on open space. A card
- * whose Item has since gone to the Inbox, been dismissed or been placed again on
+ * whose Item has since been dismissed or been placed again on
  * that board stays off. Answers whether the box was brought back; with `onlyStamp`, only a box deleted under that stamp is.
  */
 function bringBoxBack(tx: InATransaction, tenantId: string, boxId: string, onlyStamp?: string): boolean {

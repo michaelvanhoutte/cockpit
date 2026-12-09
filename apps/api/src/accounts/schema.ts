@@ -1462,10 +1462,10 @@ export const boardBoxes = sqliteTable(
 /**
  * One Item placed on one whiteboard Panel (issues 1829 and 1917): at most one
  * live card per Item per whiteboard Panel, on open space or in one box of that
- * board. Placing files nothing and filing places nothing. An Item in the Inbox
- * is never on a whiteboard, so a card exists only for an Item filed on a live
- * Panel or inside a live Item, and the changes that would take that away take
- * its cards off in the same transaction (`board.ts`). `x` and `y` are relative
+ * board. A live card files its Item (issue 2281), so one with a card is out of
+ * the Inbox, and the changes that would take it off the board - dismissing it,
+ * moving it to the Inbox, taking it off the Panel - take its cards off in the
+ * same transaction (`board.ts`). `x` and `y` are relative
  * to its box, else to the board.
  *
  * Tombstoned: taking a card off, dismissing its Item or deleting its box stamps

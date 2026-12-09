@@ -897,15 +897,16 @@ describe('Whiteboard', () => {
       expect((await snapshot()).whiteboards.cards.map((card) => card.id)).toEqual([secondCard]);
     });
 
-    it('places no card for a parent that lands in the Inbox, and leaves the cards of what it holds', async () => {
+    it('places the card of a parent that lands in the Inbox, which files it, and takes the cards of what it holds off', async () => {
       const first = await aFiledItem('Storm scene');
       const second = await aFiledItem('Ferry scene');
       const firstCard = await aCard(first.itemId);
 
-      const { parentId } = await combine([first.itemId, second.itemId], null);
+      const { parentId, cardId } = await combine([first.itemId, second.itemId], null);
 
-      expect(await inTheInbox(parentId)).toBe(true);
-      expect((await snapshot()).whiteboards.cards.map((card) => card.id)).toEqual([firstCard]);
+      expect(await inTheInbox(parentId)).toBe(false);
+      expect((await snapshot()).whiteboards.cards).toEqual([expect.objectContaining({ id: cardId, itemId: parentId })]);
+      expect(firstCard).not.toBe(cardId);
     });
   });
 });

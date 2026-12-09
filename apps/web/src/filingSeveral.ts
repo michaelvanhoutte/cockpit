@@ -133,7 +133,7 @@ export async function fileOnto(
     leftParents: ReadonlyMap<string, readonly LeftParent[]>;
     /** The parents each was dragged out of onto a column, which Undo goes back into before it leaves that Panel. */
     leftOut: ReadonlyMap<string, readonly LeftParent[]>;
-    /** The moves themselves, whose answers say which cards *Take off both* took with them. */
+    /** The moves themselves, whose answers say which cards the move to the Inbox took with them. */
     sends: readonly Promise<unknown>[];
     /** What each took on landing, which Undo puts back. */
     thenBack: ReadonlyMap<string, Then>;

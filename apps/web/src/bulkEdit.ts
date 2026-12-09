@@ -276,7 +276,7 @@ export function stopWaitingSeveral(
 export interface Dismissed {
   item: Item;
   endedRunId?: string;
-  /** The cards of the Items it held that *Take off both* took off the whiteboards with it, for the Undo to put back. */
+  /** The cards of the Items it held that the move to the Inbox took off the whiteboards with it, for the Undo to put back. */
   cardsTakenOff?: string[];
 }
 

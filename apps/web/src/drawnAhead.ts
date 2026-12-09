@@ -195,8 +195,7 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
         endingId: !done ? null : (endingId ?? (wasFinished ? (held?.endingId ?? null) : null)),
         ...(done ? { stageId: null } : landing ? { stageId: landing.stageId, startedAt: landing.started ? (held!.startedAt ?? issuedAt) : held!.startedAt } : {}),
       });
-      const drawn = children ? children.done(snapshot, finished, change.payload) : finished;
-      return change.payload.done ? drawn : offTheBoardsIfNoPlace(drawn, snapshot, change.payload.itemId);
+      return children ? children.done(snapshot, finished, change.payload) : finished;
     }
     case 'set_started': {
       const { itemId, started, stageId, issuedAt } = change.payload;
@@ -957,20 +956,6 @@ export interface ChildrenDrawn {
 let children: ChildrenDrawn | null = null;
 export function drawChildrenWith(drawers: ChildrenDrawn): void {
   children = drawers;
-}
-
-/**
- * A finished Item keeps its cards wherever it is; reopened with no filing and
- * no parent - finished or not, as the server counts one - it leaves every
- * board, as the server takes its cards off in the same change.
- */
-function offTheBoardsIfNoPlace(drawn: WorkspaceSnapshot, was: WorkspaceSnapshot, itemId: string): WorkspaceSnapshot {
-  const before = was.items.find((item) => item.id === itemId);
-  const boards = drawn.whiteboards;
-  if (!before || before.completedAt === null || !boards) return drawn;
-  const placed = drawn.filings.some((filing) => filing.itemId === itemId) || (drawn.children ?? []).some((row) => row.childId === itemId);
-  if (placed || !boards.cards.some((card) => card.itemId === itemId)) return drawn;
-  return { ...drawn, whiteboards: { ...boards, cards: boards.cards.filter((card) => card.itemId !== itemId) } };
 }
 
 export function withItem(snapshot: WorkspaceSnapshot, itemId: string, fields: Partial<Item>): WorkspaceSnapshot {

@@ -373,10 +373,17 @@ async function sendChange(args: CommandArgs, queryClient: QueryClient, behind?: 
     );
   // *Move to… Inbox* takes every card off, unasked, since a card files its Item (issue 2281): the cards it takes are named
   // on its answer from the copy held before the move, for its Undo to put back (`putCardsBackAfter`).
-  if (args.name !== 'move_item_to_panel' || args.payload.panelId !== null) return enqueue(args);
-  const itemId = args.payload.itemId;
+  // *Remove from a whiteboard* takes that board's cards of it, named the same way.
+  const takesCards =
+    (args.name === 'move_item_to_panel' && args.payload.panelId === null) || args.name === 'remove_item_from_panel';
+  if (!takesCards) return enqueue(args);
+  const itemId = (args.payload as { itemId: string }).itemId;
+  const onlyPanel = args.name === 'remove_item_from_panel' ? args.payload.panelId : null;
   const held = queryClient.getQueryData<WorkspaceSnapshot>(snapshotQuery(args.payload.workspaceId).queryKey);
-  const cardsTaken = (held ? changes.drawnOver(held) : undefined)?.whiteboards?.cards.filter((card) => card.itemId === itemId).map((card) => card.id) ?? [];
+  const cardsTaken =
+    (held ? changes.drawnOver(held) : undefined)?.whiteboards?.cards
+      .filter((card) => card.itemId === itemId && (onlyPanel === null || card.panelId === onlyPanel))
+      .map((card) => card.id) ?? [];
   const answer: CommandResult & { cardsTakenOff?: string[] } = { ...(await enqueue(args)) };
   if (cardsTaken.length > 0) answer.cardsTakenOff = cardsTaken;
   return answer;

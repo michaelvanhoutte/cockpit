@@ -75,12 +75,13 @@ export function afterRemoving(edits: PanelEdits, held: readonly PanelOn[], panel
 /**
  * Where *New section* puts its heading in the description of an Item shown on
  * these Panels ("Description notebook: today's notes need a heading typed by
- * hand", issue 1959): the first Panel's setting, in the order the *On panels*
+ * hand", issue 1959): the first Panel that takes Items' setting, in the order the *On panels*
  * field lists them. An Item on no Panel, or on one this read does not hold, adds
  * at the bottom.
  */
 export function newSectionPlace(shown: readonly PanelOn[], panels: readonly Panel[]): 'top' | 'bottom' {
-  const first = shown[0];
-  const panel = first ? panels.find((one) => one.id === first.panelId) : undefined;
+  // A whiteboard sets no place for new sections, so the first Panel that is not one decides.
+  const found = shown.map((one) => panels.find((there) => there.id === one.panelId));
+  const panel = found.find((there) => !there || !panelIsAWhiteboard(there));
   return panel?.newSectionsAt === 'top' ? 'top' : 'bottom';
 }

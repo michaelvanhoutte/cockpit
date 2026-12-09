@@ -381,10 +381,10 @@ describe('Item editing', () => {
     });
 
     it.each([
-      { situation: 'with no Panel and no parent left', filed: false, held: false, cardsLeft: 0 },
+      { situation: 'with no Panel and no parent left, since a card files it', filed: false, held: false, cardsLeft: 1 },
       { situation: 'still filed on a Panel', filed: true, held: false, cardsLeft: 1 },
       { situation: 'still inside an Item', filed: false, held: true, cardsLeft: 1 },
-    ])('takes a finished Item’s card off its board as it is reopened $situation', ({ filed, held, cardsLeft }) => {
+    ])('keeps a finished Item’s card on its board as it is reopened $situation', ({ filed, held, cardsLeft }) => {
       const copy = {
         ...workspace([anItem(BART, { completedAt: '2026-10-19T09:00:00.000Z' }), anItem(LISA)]),
         filings: filed ? [{ itemId: BART, panelId: 'p1', position: 0 }] : [],

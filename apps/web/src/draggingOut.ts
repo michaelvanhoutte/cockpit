@@ -22,7 +22,7 @@ export function takeOutOffering(
   d.offerToUndo({
     what: `“${itemLabel(item)}” taken out of ${typeof parent === 'string' ? 'its parent' : itemLabel(parent)}`,
     unlessRefused: answer,
-    // Then any cards *Take off both* took with it, as it went to the Inbox.
+    // Then any cards the move to the Inbox took with it, as it went to the Inbox.
     undo: putCardsBackAfter(d.send, d.workspaceId, [answer], () =>
       d.send({ name: 'add_children', payload: { ...envelope(), parentId, childIds: [item.id] } }),
     ),

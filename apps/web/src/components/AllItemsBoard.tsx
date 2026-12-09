@@ -55,6 +55,8 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
   const withAttachments = itemIdsWithAttachments(data?.attachments ?? []);
   const withRun = itemIdsWithRun(data?.agentRuns ?? []);
   const today = dayOf(new Date());
+  // Once for every row, not once per row.
+  const filed = data ? filingsThatFile(data.filings, data.panels, data.whiteboards?.cards) : [];
   const rows = data
     ? allItemsRows(
         {
@@ -65,7 +67,7 @@ export default function AllItemsBoard({ workspaceId }: { workspaceId: string }) 
         },
         sort,
         // Inside the Items holding it, for one on no Panel, named from every Item read, a filter's left-outs too ("Brainstorming: an Item can't hold other Items", issue 1825).
-        (item) => whereItSits(item, filingsThatFile(data.filings, data.panels, data.whiteboards?.cards), data.panels, data.dashboards, data.children, data.items),
+        (item) => whereItSits(item, filed, data.panels, data.dashboards, data.children, data.items),
       )
     : [];
   const viewKey = JSON.stringify([sort, filter]);

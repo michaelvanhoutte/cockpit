@@ -349,8 +349,6 @@
         "apps/web/src/whiteboard/**",
         "apps/web/src/pages/WhiteboardPage.tsx",
         "apps/web/src/components/BoardColumn.tsx",
-        "apps/web/src/components/TakeOffQuestion.tsx",
-        "apps/web/src/whiteboardQuestion.ts",
         "apps/web/src/boardFocus.ts",
         "apps/web/src/boardView.ts",
         "apps/api/src/accounts/board.ts",

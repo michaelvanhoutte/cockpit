@@ -45,10 +45,9 @@ const boardPanelId = z.uuid().optional();
 
 /**
  * place_card — an Item dragged onto a whiteboard Panel becomes a card there.
- * Refused for an Item in the Inbox, which has to be filed on a Panel or put
- * inside an Item first. An Item already on that
- * board keeps the card it has: nothing is written, and the answer is not
- * applied. Files nothing.
+ * An Item already on that board keeps the card it has: nothing is written, and
+ * the answer is not applied. The card files the Item, so one from the Inbox
+ * leaves it (issue 2281).
  */
 export const placeCardSchema = commandEnvelopeSchema.extend({
   cardId: z.uuid(),
@@ -138,7 +137,7 @@ export type DeleteBoxCommand = z.infer<typeof deleteBoxSchema>;
 /**
  * restore_box — the Undo of `delete_box`: the box and everything that one
  * delete took with it come back, inside its parent box where that is still
- * there, else on open space. A card whose Item has since gone to the Inbox, been
+ * there, else on open space. A card whose Item has since been
  * dismissed or been placed again on that board stays off.
  */
 export const restoreBoxSchema = commandEnvelopeSchema.extend({ boxId: z.uuid() });
