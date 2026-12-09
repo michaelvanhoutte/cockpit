@@ -26,7 +26,7 @@ import { changes } from '../../../src/api/changes';
 import { CommandRefused, attachmentUrl, uploadAttachment } from '../../../src/api/client';
 import { makeADraft } from '../../../src/api/drafts';
 import { askToFollowAnEmail } from '../../../src/followEmailAsk';
-import { dateTimeLabel, timeOfDayLabel, weekdayDayLabel } from '../../../src/dateFormat';
+import { dateTimeLabel, timeOfDayLabel, weekdayDayYearLabel } from '../../../src/dateFormat';
 import { ItemForm, whatChanged } from '../../../src/components/ItemForm';
 import { DESCRIPTION_TEXT_CLASS } from '../../../src/description/textClass';
 import { DEADLINE_PILLS, dueDateLabel } from '../../../src/dueDate';
@@ -5097,67 +5097,131 @@ describe('Item editing', () => {
   });
 
   /**
-   * "Recurring items: there is no way to make an Item repeat from the Item itself" (issue 2234): the ↻ Repeats chip after
-   * the due date. What the next day is is tests/unit/domain/series.test.ts's (shared); what is asked here is what the chip
-   * and its box say, where the chip sits, and when its choice is sent.
+   * "Repeats: its box sets the whole schedule, so a schedule can say the last day of the month" (issue 2287; first made by
+   * "Recurring items…", issue 2234): the ↻ Repeats chip beside Due. What day a rule gives is
+   * packages/shared/tests/unit/domain/repeat-rule.test.ts's; what is asked here is what the chip and its box say, which
+   * date controls go once the Item repeats, and what is sent and when.
    */
-  describe('the Repeats chip after the due date says how often the Item repeats and sends what is picked, at once docked and on Save otherwise', () => {
+  describe('the Repeats chip beside Due asks how often, then the day, and sends the whole schedule, at once docked and on Save otherwise', () => {
     // Far enough on that today never moves the days the box says, which are written as the screen writes them, in the device's own region.
-    const MONDAY = '2090-01-08';
-    const says = (day: string) => weekdayDayLabel(day);
+    const MONDAY = '2090-01-09';
+    const says = (day: string) => weekdayDayYearLabel(day);
     const repeating = (over: Partial<Item> = {}) =>
       anItem({ dueDate: MONDAY, repeatFrequency: 'weekly', repeatAnchorOn: MONDAY, repeatTimeZone: 'UTC', ...over });
     const chip = (name: RegExp) => screen.findByRole('button', { name });
-    const box = () => screen.findByRole('radiogroup', { name: 'How often' });
+    const howOften = async () => screen.findByRole('combobox', { name: 'How often' });
     const choose = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
-      await user.click(within(await box()).getByRole('radio', { name }));
+      await user.selectOptions(await howOften(), name);
     };
     const sentence = () => document.querySelector('[data-radix-popper-content-wrapper] p')?.textContent ?? '';
+    const quickDays = () => within(screen.getByRole('group', { name: 'Fields' })).queryByRole('group', { name: 'Due' });
 
-    it('on an Item that does not repeat it reads ↻ Repeats, right after the due date, and the box offers five choices and Repeat', async () => {
+    it('on an Item that does not repeat the Due line is unchanged and ↻ Repeats follows it, opening on weekly on the due date\'s weekday', async () => {
       const user = await theForm(anItem({ dueDate: MONDAY }));
 
       const open = await chip(/Repeats/);
-      expect(open).toHaveTextContent('↻Repeats');
+      expect(open).toHaveTextContent('↻ Repeats');
+      expect(quickDays()).not.toBeNull();
       const line = within(screen.getByRole('group', { name: 'Fields' })).getAllByRole('button');
-      expect(line.indexOf(open)).toBeGreaterThan(line.findIndex((one) => /due|Due/.test(one.textContent ?? '')));
+      expect(line.indexOf(open)).toBeGreaterThan(line.findIndex((one) => /Today/.test(one.textContent ?? '')));
       await user.click(open);
 
-      expect(within(await box()).getAllByRole('radio').map((one) => one.textContent)).toEqual(['Daily', 'Weekly✓', 'Monthly', 'Quarterly', 'Yearly']);
-      expect(sentence()).toBe(`This one is due ${says(MONDAY)}. When you finish it, the next is due ${says('2090-01-15')}.`);
+      expect(await howOften()).toHaveValue('weekly');
+      expect(screen.getByRole('radio', { name: 'Mon' })).toBeChecked();
+      expect(sentence()).toBe(`This one is due ${says(MONDAY)}, the next ${says('2090-01-16')}.`);
       expect(screen.getByRole('button', { name: 'Repeat' })).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Stop repeating' })).toBeNull();
     });
 
-    it('on an Item that repeats it reads ↻ Weekly, and the box ticks it and offers Save and Stop repeating', async () => {
-      const user = await theForm(repeating());
-
-      const open = await chip(/Weekly/);
-      expect(open).toHaveTextContent('↻Weekly');
-      await user.click(open);
-
-      expect(within(await box()).getByRole('radio', { name: 'Weekly' })).toBeChecked();
-      expect(within((await box()).parentElement!).getByRole('button', { name: 'Save' })).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Stop repeating' })).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Repeat' })).toBeNull();
-    });
-
-    it('picking another frequency changes the day the sentence says the next is due', async () => {
-      const user = await theForm(anItem({ dueDate: MONDAY }));
-      await user.click(await chip(/Repeats/));
-
-      await choose(user, 'Monthly');
-      expect(sentence().endsWith(`the next is due ${says('2090-02-08')}.`)).toBe(true);
-      await choose(user, 'Daily');
-      expect(sentence().endsWith(`the next is due ${says('2090-01-09')}.`)).toBe(true);
-    });
-
-    it('an Item with no due date says so and counts from the day it is made to repeat', async () => {
+    it('on an Item with no due date the box opens on weekly and works its date out from today', async () => {
       const user = await theForm(anItem({ dueDate: null }));
 
       await user.click(await chip(/Repeats/));
 
-      expect(sentence()).toMatch(/^This one has no due date\. When you finish it, the next is due /);
+      expect(await howOften()).toHaveValue('weekly');
+      expect(sentence()).toMatch(/^This one is due .*, the next /);
+    });
+
+    it.each([
+      { situation: 'daily', frequency: 'Daily', controls: [] as string[], absent: ['radiogroup:On', 'combobox:Day of the month', 'combobox:Month of the quarter', 'combobox:Month'] },
+      { situation: 'weekly', frequency: 'Weekly', controls: ['radiogroup:On'], absent: ['combobox:Day of the month', 'combobox:Month of the quarter', 'combobox:Month'] },
+      { situation: 'monthly', frequency: 'Monthly', controls: ['combobox:Day of the month'], absent: ['radiogroup:On', 'combobox:Month of the quarter', 'combobox:Month'] },
+      { situation: 'quarterly', frequency: 'Quarterly', controls: ['combobox:Day of the month', 'combobox:Month of the quarter'], absent: ['radiogroup:On', 'combobox:Month'] },
+      { situation: 'yearly', frequency: 'Yearly', controls: ['combobox:Day of the month', 'combobox:Month'], absent: ['radiogroup:On', 'combobox:Month of the quarter'] },
+    ])('$situation shows its own day controls', async ({ frequency, controls, absent }) => {
+      const user = await theForm(anItem({ dueDate: MONDAY }));
+      await user.click(await chip(/Repeats/));
+
+      await choose(user, frequency);
+
+      const find = (spec: string) => screen.queryByRole(spec.split(':')[0] as 'combobox' | 'radiogroup', { name: spec.split(':')[1]! });
+      for (const spec of controls) expect(find(spec), spec).not.toBeNull();
+      for (const spec of absent) expect(find(spec), spec).toBeNull();
+    });
+
+    it('the days of the month are the 1st to the 30th and the last day', async () => {
+      const user = await theForm(anItem({ dueDate: MONDAY }));
+      await user.click(await chip(/Repeats/));
+      await choose(user, 'Monthly');
+
+      const days = within(screen.getByRole('combobox', { name: 'Day of the month' })).getAllByRole('option').map((one) => one.textContent);
+
+      expect(days).toHaveLength(31);
+      expect([days[0], days[28], days[29], days[30]]).toEqual(['the 1st', 'the 29th', 'the 30th', 'the last day']);
+    });
+
+    it('a choice changed moves the sentence, with the year on a date outside this year', async () => {
+      const user = await theForm(anItem({ dueDate: MONDAY }));
+      await user.click(await chip(/Repeats/));
+
+      await choose(user, 'Quarterly');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Day of the month' }), 'the last day');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Month of the quarter' }), 'the 3rd month (Mar, Jun, Sep, Dec)');
+
+      expect(sentence()).toBe(`This one is due ${says('2090-03-31')}, the next ${says('2090-06-30')}.`);
+    });
+
+    it('Escape on a box opened from ↻ Repeats leaves the Item as it was', async () => {
+      held.itemFormPresentation = 'docked';
+      const user = await theForm(anItem({ dueDate: MONDAY }));
+      await user.click(await chip(/Repeats/));
+      await choose(user, 'Monthly');
+
+      await user.keyboard('{Escape}');
+
+      expect(await chip(/Repeats/)).toHaveTextContent('↻ Repeats');
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('once the Item repeats the chip reads the schedule and its date, and Today, Tmrw, +7d and the date picker are gone', async () => {
+      await theForm(repeating());
+
+      const open = await chip(/Every Mon/);
+      expect(open).toHaveTextContent(`↻ Every Mon · ${dueDateLabel(MONDAY)}`);
+      expect(quickDays()).toBeNull();
+      for (const gone of ['Today', 'Tmrw', '+7d']) expect(screen.queryByRole('button', { name: gone })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Pick a due date|Due /u })).toBeNull();
+    });
+
+    it('on an Item that repeats the box opens on its rule and offers Save and Stop repeating', async () => {
+      const user = await theForm(repeating());
+
+      await user.click(await chip(/Every Mon/));
+
+      expect(await howOften()).toHaveValue('weekly');
+      expect(screen.getByRole('radio', { name: 'Mon' })).toBeChecked();
+      expect(within((await howOften()).parentElement!).getByRole('button', { name: 'Save' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Stop repeating' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Repeat' })).toBeNull();
+    });
+
+    it('a schedule counting from the 30th opens on the 30th', async () => {
+      const user = await theForm(repeating({ repeatFrequency: 'monthly', repeatAnchorOn: '2089-11-30', dueDate: '2090-01-30' }));
+
+      await user.click(await chip(/Monthly/));
+
+      expect(await howOften()).toHaveValue('monthly');
+      expect(screen.getByRole('combobox', { name: 'Day of the month' })).toHaveValue('30');
     });
 
     it('in the modal, holds the choice until Save, and Cancel writes nothing', async () => {
@@ -5174,42 +5238,87 @@ describe('Item editing', () => {
       expect(held.send).not.toHaveBeenCalled();
     });
 
-    it('in the modal, sends the schedule on Save with the device’s time zone', async () => {
+    it('in the modal, Save sends one change with how often, the day it counts from and the due date, in the device’s time zone', async () => {
       const user = await theForm(anItem({ dueDate: MONDAY }));
 
       await user.click(await chip(/Repeats/));
-      await choose(user, 'Monthly');
+      await choose(user, 'Quarterly');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Day of the month' }), 'the last day');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Month of the quarter' }), 'the 3rd month (Mar, Jun, Sep, Dec)');
       await user.click(screen.getByRole('button', { name: 'Repeat' }));
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
       await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
       expect(sent()).toEqual([
-        expect.objectContaining({ name: 'set_repeat', payload: expect.objectContaining({ itemId: 'item-1', repeat: { frequency: 'monthly', timeZone: expect.any(String) } }) }),
+        expect.objectContaining({
+          name: 'set_repeat',
+          payload: expect.objectContaining({
+            itemId: 'item-1',
+            repeat: { frequency: 'quarterly', timeZone: expect.any(String), anchorOn: '2090-03-31', dueDate: '2090-03-31' },
+          }),
+        }),
       ]);
     });
 
-    it('docked, Repeat sends the schedule at once', async () => {
+    it('docked, Repeat sends the schedule at once, as one change', async () => {
       held.itemFormPresentation = 'docked';
       const user = await theForm(anItem({ dueDate: MONDAY }));
 
       await user.click(await chip(/Repeats/));
       await user.click(screen.getByRole('button', { name: 'Repeat' }));
 
-      await waitFor(() => expect(sent()).toEqual([expect.objectContaining({ name: 'set_repeat', payload: expect.objectContaining({ repeat: expect.objectContaining({ frequency: 'weekly' }) }) })]));
+      await waitFor(() =>
+        expect(sent()).toEqual([
+          expect.objectContaining({
+            name: 'set_repeat',
+            payload: expect.objectContaining({ repeat: expect.objectContaining({ frequency: 'weekly', anchorOn: MONDAY, dueDate: MONDAY }) }),
+          }),
+        ]),
+      );
     });
 
-    it('docked, Stop repeating stops it at once, without asking', async () => {
+    it('docked, Save on a schedule moved to another day sends the new day and date in one change', async () => {
       held.itemFormPresentation = 'docked';
       const user = await theForm(repeating());
 
-      await user.click(await chip(/Weekly/));
+      await user.click(await chip(/Every Mon/));
+      await user.click(screen.getByRole('radio', { name: 'Fri' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() =>
+        expect(sent()).toEqual([
+          expect.objectContaining({
+            name: 'set_repeat',
+            payload: expect.objectContaining({ repeat: expect.objectContaining({ frequency: 'weekly', anchorOn: '2090-01-13', dueDate: '2090-01-13' }) }),
+          }),
+        ]),
+      );
+    });
+
+    it('docked, Save with nothing changed sends nothing', async () => {
+      held.itemFormPresentation = 'docked';
+      const user = await theForm(repeating());
+
+      await user.click(await chip(/Every Mon/));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(held.send).not.toHaveBeenCalled();
+    });
+
+    it('docked, Stop repeating stops it at once and keeps the date, and the Due line comes back', async () => {
+      held.itemFormPresentation = 'docked';
+      const user = await theForm(repeating());
+
+      await user.click(await chip(/Every Mon/));
       await user.click(screen.getByRole('button', { name: 'Stop repeating' }));
 
       await waitFor(() => expect(sent()).toEqual([expect.objectContaining({ name: 'set_repeat', payload: expect.objectContaining({ itemId: 'item-1', repeat: null }) })]));
       expect(await chip(/Repeats/)).toBeVisible();
+      expect(quickDays()).not.toBeNull();
+      expect(screen.getByRole('button', { name: `Due ${dueDateLabel(MONDAY)}` })).toBeVisible();
     });
 
-    it('on a phone, sits among the chips, right after the due date, opens the same box and is sent on Save', async () => {
+    it('on a phone, sits among the chips, takes the Due chip\'s place once it repeats, and is sent on Save', async () => {
       await atWidth(390, async () => {
         const user = await theEditingPhonePage(anItem({ dueDate: MONDAY }));
 
@@ -5220,6 +5329,7 @@ describe('Item editing', () => {
         await choose(user, 'Quarterly');
         await user.click(screen.getByRole('button', { name: 'Repeat' }));
         expect(held.send).not.toHaveBeenCalled();
+        expect(within(screen.getByRole('group', { name: 'Fields' })).queryByRole('button', { name: /^Due/ })).toBeNull();
         await user.click(screen.getByRole('button', { name: 'Save' }));
 
         await screen.findByRole('button', { name: 'Edit' });

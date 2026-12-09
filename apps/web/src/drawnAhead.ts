@@ -262,8 +262,11 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
           ? { repeatFrequency: null, repeatAnchorOn: null, repeatTimeZone: null }
           : {
               repeatFrequency: repeat.frequency,
-              repeatAnchorOn: held.repeatFrequency ? (held.repeatAnchorOn ?? null) : (held.dueDate ?? dayOf(new Date(issuedAt))),
+              // Named by the Repeats box with the due date it gives, as the store writes them together (issue 2287).
+              repeatAnchorOn:
+                repeat.anchorOn ?? (held.repeatFrequency ? (held.repeatAnchorOn ?? null) : (held.dueDate ?? dayOf(new Date(issuedAt)))),
               repeatTimeZone: repeat.timeZone,
+              ...(repeat.dueDate !== undefined && { dueDate: repeat.dueDate }),
             },
       );
     }

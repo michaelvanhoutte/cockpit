@@ -1,16 +1,28 @@
 import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { dayOf, nextRepeatDay, recurringTitle, type RepeatFrequency } from '@cockpit/shared';
-import { weekdayDayLabel } from '../dateFormat';
+import {
+  MOST_MONTH_DAY,
+  anchorFor,
+  choiceOf,
+  dayOf,
+  dueDayFor,
+  nextRepeatDay,
+  sameChoice,
+  type MonthDay,
+  type RepeatChoice,
+  type RepeatFrequency,
+} from '@cockpit/shared';
+import { weekdayDayLabel, weekdayDayYearLabel } from '../dateFormat';
+import { dueDateLabel } from '../dueDate';
 import { LIT_BUTTON, QUIET_BUTTON, STRIP_BUTTON } from './StripChoices';
 
 /**
- * The Repeats chip on the Item form's line, after the due date ("Recurring
- * items: there is no way to make an Item repeat from the Item itself", issue
- * 2234). Its box asks only how often: the schedule counts from the Item's own
- * due date, which the form already holds, and finishing or dismissing the Item
- * makes the next one. A choice is reported, never written here: the form writes
- * it by its usual rule, at once docked and on Save otherwise.
+ * The Repeats chip on the Item form's line, beside Due ("Repeats: its box sets the whole schedule, so a schedule can
+ * say the last day of the month", issue 2287; first made by "Recurring items: there is no way to make an Item repeat
+ * from the Item itself", issue 2234). Its box asks how often first, then the day within that period, and works this
+ * one's due date out from them, so the date is always on the schedule. Once the Item repeats the chip is its only date
+ * control. A choice is reported, never written here: the form writes it by its usual rule, at once docked and on Save
+ * otherwise.
  */
 
 const FREQUENCIES: readonly [RepeatFrequency, string][] = [
@@ -21,23 +33,77 @@ const FREQUENCIES: readonly [RepeatFrequency, string][] = [
   ['yearly', 'Yearly'],
 ];
 
-const POPOVER =
-  'z-floating w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-shade/10 bg-surface p-3 text-sm text-ink shadow-lg';
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** Monday first, as a week is read here. */
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const QUARTER_MONTHS = ['1st month (Jan, Apr, Jul, Oct)', '2nd month (Feb, May, Aug, Nov)', '3rd month (Mar, Jun, Sep, Dec)'];
+
+/** What the box reports for a schedule it has worked out: how often, the day it counts from and this one's due date. */
+export interface RepeatChosen {
+  frequency: RepeatFrequency;
+  anchorOn: string;
+  dueDate: string;
+}
 
 export interface RepeatsChoice {
   /** How often the Item repeats as the form holds it, or null for an Item that does not. */
   frequency: RepeatFrequency | null;
   /** The Item's due date as the form holds it. */
   dueDate: string | null;
-  /** The day the schedule counts from where it has one (a repeating Item's), which the sentence counts on from. */
+  /** The day the schedule counts from where it has one (a repeating Item's), which the box reads its rule back from. */
   anchorOn: string | null;
-  /** Repeats it this often, or stops it with null. */
-  onRepeat: (frequency: RepeatFrequency | null) => void;
+  /** Repeats it by this schedule, or stops it with null (which keeps the date as a plain due date). */
+  onRepeat: (repeat: RepeatChosen | null) => void;
+}
+
+/** What the chip says once the Item repeats: *↻ Every Fri · 18 Dec 2026*, *↻ Quarterly · 31 Dec 2026*. */
+export function repeatsLabel(frequency: RepeatFrequency, dueDate: string | null): string {
+  const name =
+    frequency === 'weekly' && dueDate !== null
+      ? `Every ${WEEKDAY_SHORT[choiceOf('weekly', dueDate).weekday]}`
+      : FREQUENCIES.find(([value]) => value === frequency)![1];
+  const date = dueDateLabel(dueDate);
+  return `↻ ${name}${date ? ` · ${date}` : ''}`;
+}
+
+/** A day as the box says it: with its year where that is not this year's. */
+const sayDay = (day: string, today: string) => (day.slice(0, 4) === today.slice(0, 4) ? weekdayDayLabel(day) : weekdayDayYearLabel(day));
+
+/** A weekday button: seven share the box's width, so they may shrink and carry no padding (`STRIP_BUTTON` would not let them). */
+const DAY_BUTTON =
+  'inline-flex min-h-9 min-w-0 flex-1 items-center justify-center rounded-md border text-sm disabled:opacity-50 sm:min-h-0 sm:py-0.5 sm:text-xs';
+
+const FIELD =
+  'h-9 rounded-md border border-shade/10 bg-field px-2 text-sm text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40';
+
+function ordinal(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'}`;
+}
+
+function MonthDayPicker({ value, onChange }: { value: MonthDay; onChange: (day: MonthDay) => void }) {
+  return (
+    <select
+      aria-label="Day of the month"
+      value={String(value)}
+      onChange={(e) => onChange(e.target.value === 'last' ? 'last' : Number(e.target.value))}
+      className={FIELD}
+    >
+      {Array.from({ length: MOST_MONTH_DAY }, (_, i) => i + 1).map((n) => (
+        <option key={n} value={n}>
+          the {ordinal(n)}
+        </option>
+      ))}
+      <option value="last">the last day</option>
+    </select>
+  );
 }
 
 export function RepeatsChip({
   frequency: held,
-  dueDate,
+  dueDate: dueDateHeld,
   anchorOn,
   onRepeat,
   disabled,
@@ -49,55 +115,127 @@ export function RepeatsChip({
   className?: ((set: boolean) => string) | undefined;
   arrow?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [frequency, setFrequency] = useState<RepeatFrequency>('weekly');
-  const running = held !== null;
   const today = dayOf(new Date());
-  // The day the next one is due: a period after this one's due date, or after the day it was made to repeat where it has
-  // none, and never before today. The same sum the store makes when the Item is finished.
-  const nextDue = nextRepeatDay({ frequency, anchorOn: anchorOn ?? dueDate ?? today }, dueDate, today);
+  const dueDate = dueDateHeld ?? null;
+  const running = held !== null;
+  const [open, setOpen] = useState(false);
+  /** The rule the box opened on, so a Save that changes nothing keeps the day the schedule counts from. */
+  const opened = (): RepeatChoice => choiceOf(held ?? 'weekly', (running ? anchorOn : null) ?? dueDate ?? today);
+  const [rule, setRule] = useState<RepeatChoice>(opened);
+  const change = (patch: Partial<RepeatChoice>) => setRule({ ...rule, ...patch });
+
+  const due = dueDayFor(rule, dueDate, today);
+  const unchanged = running && anchorOn !== null && due === dueDate && sameChoice(rule, opened());
+  const counts = unchanged ? anchorOn : anchorFor(rule, due);
+  const next = nextRepeatDay({ frequency: rule.frequency, anchorOn: counts }, due, today);
 
   return (
     <Popover.Root
       open={open}
-      onOpenChange={(next) => {
-        // Opened on what the Item holds: the schedule it is on, or weekly.
-        if (next) setFrequency(held ?? 'weekly');
-        setOpen(next);
+      onOpenChange={(opening) => {
+        // Opened on the rule this one's due date sits on: its schedule, or weekly where it has none.
+        if (opening) setRule(opened());
+        setOpen(opening);
       }}
     >
       <Popover.Trigger
         disabled={disabled}
-        title={running ? recurringTitle({ frequency: held, nextOn: anchorOn ?? dueDate ?? today }) : 'Repeats'}
         className={className ? className(running) : `${STRIP_BUTTON} gap-1 ${running ? LIT_BUTTON : QUIET_BUTTON}`}
       >
-        <span aria-hidden="true">↻</span>
-        {running ? FREQUENCIES.find(([value]) => value === held)?.[1] : 'Repeats'}
+        {running ? (
+          repeatsLabel(held, dueDate)
+        ) : (
+          <>
+            <span aria-hidden="true">↻</span> Repeats
+          </>
+        )}
         {arrow && <span aria-hidden="true">▾</span>}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="start" sideOffset={6} className={POPOVER}>
-          <div role="radiogroup" aria-label="How often" className="flex flex-col">
+        <Popover.Content
+          align="start"
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-floating flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-lg border border-shade/10 bg-surface p-3 text-sm text-ink shadow-lg"
+        >
+          <select
+            aria-label="How often"
+            value={rule.frequency}
+            onChange={(e) => change({ frequency: e.target.value as RepeatFrequency })}
+            className={`${FIELD} w-full`}
+          >
             {FREQUENCIES.map(([value, name]) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={frequency === value}
-                onClick={() => setFrequency(value)}
-                className={`flex items-center justify-between rounded-md px-2 py-1 text-left hover:bg-accent-tint ${frequency === value ? 'text-accent-deep' : 'text-ink-soft'}`}
-              >
-                <span>{name}</span>
-                {frequency === value && <span aria-hidden="true">✓</span>}
-              </button>
+              <option key={value} value={value}>
+                {name}
+              </option>
             ))}
-          </div>
-          <p className="mt-2 border-t border-shade/10 px-2 pt-3 text-ink-soft">
-            {dueDate
-              ? `This one is due ${weekdayDayLabel(dueDate)}. When you finish it, the next is due ${weekdayDayLabel(nextDue)}.`
-              : `This one has no due date. When you finish it, the next is due ${weekdayDayLabel(nextDue)}.`}
+          </select>
+
+          {rule.frequency === 'weekly' && (
+            <div role="radiogroup" aria-label="On" className="flex gap-1">
+              {WEEK.map((weekday) => (
+                <button
+                  key={weekday}
+                  type="button"
+                  role="radio"
+                  aria-checked={rule.weekday === weekday}
+                  onClick={() => change({ weekday })}
+                  className={`${DAY_BUTTON} ${rule.weekday === weekday ? LIT_BUTTON : QUIET_BUTTON}`}
+                >
+                  {WEEKDAY_SHORT[weekday]}
+                </button>
+              ))}
+            </div>
+          )}
+          {rule.frequency === 'monthly' && (
+            <label className="flex items-center gap-2">
+              <span className="text-ink-faint">On</span>
+              <MonthDayPicker value={rule.monthDay} onChange={(monthDay) => change({ monthDay })} />
+            </label>
+          )}
+          {rule.frequency === 'quarterly' && (
+            <div className="flex flex-col gap-2">
+              <label className="flex items-center gap-2">
+                <span className="w-6 text-ink-faint">On</span>
+                <MonthDayPicker value={rule.monthDay} onChange={(monthDay) => change({ monthDay })} />
+              </label>
+              <label className="flex items-center gap-2">
+                <span className="w-6 text-ink-faint">of</span>
+                <select
+                  aria-label="Month of the quarter"
+                  value={rule.quarterMonth}
+                  onChange={(e) => change({ quarterMonth: Number(e.target.value) })}
+                  className={`${FIELD} flex-1`}
+                >
+                  {QUARTER_MONTHS.map((name, i) => (
+                    <option key={name} value={i}>
+                      the {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+          {rule.frequency === 'yearly' && (
+            <label className="flex items-center gap-2">
+              <span className="text-ink-faint">On</span>
+              <MonthDayPicker value={rule.monthDay} onChange={(monthDay) => change({ monthDay })} />
+              <span className="text-ink-faint">of</span>
+              <select aria-label="Month" value={rule.month} onChange={(e) => change({ month: Number(e.target.value) })} className={FIELD}>
+                {MONTHS.map((name, i) => (
+                  <option key={name} value={i + 1}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <p className="text-ink-soft">
+            This one is due <span className="font-medium text-ink">{sayDay(due, today)}</span>, the next {sayDay(next, today)}.
           </p>
-          <div className="mt-3 flex items-center gap-2 px-2">
+
+          <div className="flex items-center gap-2">
             {running && (
               <button
                 type="button"
@@ -113,7 +251,7 @@ export function RepeatsChip({
             <button
               type="button"
               onClick={() => {
-                onRepeat(frequency);
+                onRepeat({ frequency: rule.frequency, anchorOn: counts, dueDate: due });
                 setOpen(false);
               }}
               className="milled ml-auto rounded-md bg-accent px-3 py-1 font-medium text-on-accent hover:bg-accent-hover"

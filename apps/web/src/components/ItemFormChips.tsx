@@ -179,6 +179,8 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         </MenuContent>
       </DropdownMenu.Root>
 
+      {/* Once the Item repeats its Repeats chip is its only date control (issue 2287). */}
+      {!props.repeats?.frequency && (
       <Popover.Root open={dueOpen} onOpenChange={setDueOpen}>
         <Popover.Trigger
           disabled={disabled}
@@ -236,6 +238,7 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
+      )}
 
       {props.repeats && (
         <RepeatsChip

@@ -22,6 +22,30 @@ export interface Wait {
 }
 
 /**
+ * The schedule the Repeats chip holds: how often, and the day it counts from where the box chose one (`null` for one the
+ * Item already had that the box has not touched, or for a schedule whose day the store decides).
+ */
+export interface Repeat {
+  frequency: RepeatFrequency;
+  anchorOn: string | null;
+}
+
+/**
+ * What the `repeat` field writes: how often, and where the box chose the day it counts from, that day with the due date
+ * it gives, which travel in the one change ("Repeats: its box sets the whole schedule…", issue 2287). `null` stops it.
+ */
+export type RepeatWrite = { frequency: RepeatFrequency; schedule?: { anchorOn: string; dueDate: string } } | null;
+
+/** What a draft's schedule writes: the schedule alone, or with the due date it gives where the box chose its day. */
+export const repeatWrite = (draft: Pick<Draft, 'repeat' | 'dueDate'>): RepeatWrite =>
+  draft.repeat === null
+    ? null
+    : {
+        frequency: draft.repeat.frequency,
+        ...(draft.repeat.anchorOn !== null && draft.dueDate !== null && { schedule: { anchorOn: draft.repeat.anchorOn, dueDate: draft.dueDate } }),
+      };
+
+/**
  * What the two boxes, the priority and status controls and the due date
  * hold, before anything is sent. `status` is what the Status control holds;
  * `started` and `waiting` are never picked, only what the item carries, and
@@ -42,7 +66,7 @@ export interface Draft extends StatusState {
   /** The colour chosen in its chip, or `null` for none ("Item colour", issue 2152). */
   colour: Swatch | null;
   /** How often the Item repeats as its chip holds it, or `null` for not at all ("Recurring items: there is no way to make an Item repeat from the Item itself", issue 2234). */
-  repeat: RepeatFrequency | null;
+  repeat: Repeat | null;
 }
 
 /**
@@ -84,14 +108,15 @@ export type WaitValue = number | WaitPutBack;
  * the same reading `whatChanged` compares on, so a value sent and a value
  * compared can never differ.
  */
-export function asStored(draft: Draft, field: Field): string | Priority | StatusPick | number | null {
+export function asStored(draft: Draft, field: Field): string | Priority | StatusPick | number | RepeatWrite {
   if (field === 'title') return draft.title.trim();
   if (field === 'description') return draft.description.trim() || null;
   if (field === 'nextAction') return asNextAction(draft.nextAction);
   // The status as picked: a stage's id where it is In progress at one ("Board view: an Item's step in a process can't be recorded", issue 1895).
   if (field === 'status') return pickOf(draft);
   if (field === 'wait') return draft.wait?.days ?? null;
-  return draft[field];
+  if (field === 'repeat') return repeatWrite(draft);
+  return draft[field] as string | Priority | null;
 }
 
 /**
@@ -130,7 +155,7 @@ export interface FieldWrite {
 export function fieldWrites(
   field: Field,
   envelope: () => Envelope,
-  value: string | Priority | StatusPick | WaitValue | null,
+  value: string | Priority | StatusPick | WaitValue | RepeatWrite,
   from: StatusState,
   timeZone = 'UTC',
 ): FieldWrite[] {
@@ -185,7 +210,17 @@ export function fieldWrites(
     case 'repeat':
       return one((e) => ({
         name: 'set_repeat',
-        payload: { ...e, repeat: value === null ? null : { frequency: value as RepeatFrequency, timeZone } },
+        payload: {
+          ...e,
+          repeat:
+            value === null
+              ? null
+              : {
+                  frequency: (value as NonNullable<RepeatWrite>).frequency,
+                  timeZone,
+                  ...((value as NonNullable<RepeatWrite>).schedule ?? {}),
+                },
+        },
       }));
     case 'status':
       return stepped(pickSteps(from, value as StatusPick));

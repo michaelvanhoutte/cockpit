@@ -69,8 +69,11 @@ import {
   FIELD_NAMES,
   asStored,
   fieldWrites,
+  repeatWrite,
   type Draft,
   type Field,
+  type Repeat,
+  type RepeatWrite,
   type Wait,
   type WaitPutBack,
 } from '../itemFieldCommands';
@@ -159,16 +162,27 @@ const draftOf = (from: Item): Draft => ({
   wait: null,
   category: from.category ?? null,
   colour: from.colour ?? null,
-  repeat: from.repeatFrequency ?? null,
+  repeat: from.repeatFrequency ? { frequency: from.repeatFrequency, anchorOn: from.repeatAnchorOn ?? null } : null,
 });
+
+/** The boxes once the Repeats box has chosen a schedule, or stopped it: the due date it gives moves with it, and a stopped one keeps its date. */
+const repeatChosen = (
+  draft: Draft,
+  repeat: { frequency: RepeatFrequency; anchorOn: string; dueDate: string } | null,
+): Draft =>
+  repeat === null
+    ? { ...draft, repeat: null }
+    : { ...draft, repeat: { frequency: repeat.frequency, anchorOn: repeat.anchorOn }, dueDate: repeat.dueDate };
 
 /**
  * What a field's box and its baseline hold once its write has landed: the
  * value, or - for the status - the item's own times, and for a wait those with
  * the due date it gave.
  */
-const landedAs = (field: Field, drafted: Draft[Field], held: StatusState | null): Partial<Draft> => {
+const landedAs = (field: Field, drafted: Draft[Field], held: StatusState | null, now: Pick<Draft, 'dueDate'>): Partial<Draft> => {
   if (field === 'wait' && drafted) return { ...held, wait: drafted as Wait, dueDate: (drafted as Wait).dueDate };
+  // A schedule that names its day is written with the due date it gives, so the baseline takes both.
+  if (field === 'repeat' && drafted && (drafted as Repeat).anchorOn !== null && now.dueDate !== null) return { repeat: drafted as Repeat, dueDate: now.dueDate };
   return held ?? { [field]: drafted };
 };
 
@@ -239,7 +253,7 @@ export function whatChanged(
   wait?: number;
   category?: string | null;
   colour?: Swatch | null;
-  repeat?: RepeatFrequency | null;
+  repeat?: RepeatWrite;
 } {
   const changed: {
     title?: string;
@@ -251,7 +265,7 @@ export function whatChanged(
     wait?: number;
     category?: string | null;
     colour?: Swatch | null;
-    repeat?: RepeatFrequency | null;
+    repeat?: RepeatWrite;
   } = {};
   const title = now.title.trim();
   const description = now.description.trim();
@@ -268,13 +282,16 @@ export function whatChanged(
   if (waits) changed.wait = now.wait!.days;
   // A calendar date or null - nothing to trim either.
   // Beside a wait, a date is typed only where it differs from the one the wait gives - even back to the stored one.
-  if (waits ? now.dueDate !== now.wait!.dueDate : now.dueDate !== was.dueDate) changed.dueDate = now.dueDate;
+  // Not beside a schedule that names its day, which is written with the due date it gives ("Repeats: its box sets the whole schedule…", issue 2287).
+  const repeats = now.repeat?.frequency !== was.repeat?.frequency || now.repeat?.anchorOn !== was.repeat?.anchorOn;
+  const carried = repeats && now.repeat !== null && now.repeat.anchorOn !== null && now.dueDate !== null;
+  if (!carried && (waits ? now.dueDate !== now.wait!.dueDate : now.dueDate !== was.dueDate)) changed.dueDate = now.dueDate;
   // Compared as the status chosen - a stage's id where one is - never the start time it may keep.
   if (pickOf(now) !== pickOf(was)) changed.status = pickOf(now);
   // Already trimmed by its picker, so compared as it is.
   if (now.category !== was.category) changed.category = now.category;
   if (now.colour !== was.colour) changed.colour = now.colour;
-  if (now.repeat !== was.repeat) changed.repeat = now.repeat;
+  if (repeats) changed.repeat = repeatWrite(now);
   return changed;
 }
 
@@ -1366,7 +1383,7 @@ function TheForm({
      */
     const landed = async (what: Field, value: ReturnType<typeof asStored>): Promise<boolean> => {
       const { failure, held } = await writeField(what, value, editingRef.current!.was);
-      const settled = failure === null ? landedAs(what, editing.now[what], held) : (held ?? {});
+      const settled = failure === null ? landedAs(what, editing.now[what], held, editing.now) : (held ?? {});
       const waitRefused = ({ was, now }: { was: Draft; now: Draft }): Partial<Draft> =>
         what === 'wait' && now.wait ? waitTakenBack(now, now.wait.dueDate, was.dueDate) : {};
       changeEditing((now) =>
@@ -1480,7 +1497,7 @@ function TheForm({
       const endedRunId =
         field === 'status' && (value === 'done' || endingOfPick(String(value)) !== null) ? data?.agentRuns?.find((run) => run.itemId === itemId)?.id : undefined;
       const { reaches, settled } = startField(field, value, editingRef.current!.was);
-      const after = landedAs(field, held.now[field], reaches);
+      const after = landedAs(field, held.now[field], reaches, held.now);
       // A status goes back as the pick it was, its stage with it ("Board view: an Item's step in a process can't be recorded", issue 1895).
       const before =
         field === 'wait' ? putBackFrom(editingRef.current!.was) : field === 'status' ? pickOf(held.was) : held.was[field];
@@ -1514,7 +1531,10 @@ function TheForm({
           // A status that did not all land shows what the item holds.
           settleOn(reached);
         } else {
-          changeEditing((now) => (now ? { now: now.now, was: { ...now.was, [write.field]: write.before } } : now));
+          // A schedule that named its day went with its due date, which goes back with it.
+          changeEditing((now) =>
+            now ? { now: now.now, was: { ...now.was, [write.field]: write.before, ...(write.field === 'repeat' && 'dueDate' in write.after && { dueDate: held.was.dueDate }) } } : now,
+          );
         }
       }
       if (stopped !== null) {
@@ -1548,7 +1568,9 @@ function TheForm({
           const run = inTurn.current.then(async () => {
             for (const { field, before, after, endedRunId } of [...committed].reverse()) {
               const back =
-                field === 'wait' || field === 'status' ? (before as WaitPutBack | StatusPick) : asStored({ ...held.now, [field]: before }, field);
+                field === 'wait' || field === 'status'
+                  ? (before as WaitPutBack | StatusPick)
+                  : asStored(field === 'repeat' ? { ...held.now, repeat: before as Repeat | null, dueDate: held.was.dueDate } : { ...held.now, [field]: before }, field);
               const { failure, held: reached } = await writeField(field, back, { ...held.now, ...after }, endedRunId);
               if (failure !== null) {
                 if (reached) settleOn(reached);
@@ -1558,7 +1580,7 @@ function TheForm({
               settleOn(
                 field === 'wait'
                   ? { ...reached, wait: null, dueDate: (before as WaitPutBack).dueDate }
-                  : landedAs(field, before as Draft[Field], reached),
+                  : landedAs(field, before as Draft[Field], reached, field === 'repeat' ? { dueDate: held.was.dueDate } : held.now),
               );
               // The editor owns its document once made, so a description put
               // back from outside needs it rebuilt (`readingPicked`).
@@ -1688,15 +1710,12 @@ function TheForm({
   const repeatChoice =
     draft && item
       ? {
-          frequency: draft.repeat,
+          frequency: draft.repeat?.frequency ?? null,
           dueDate: draft.dueDate,
-          // The day the stored schedule counts from; a due date moved in the form and not yet saved moves it on Save.
-          anchorOn:
-            item.repeatAnchorOn && (draft.dueDate === null || draft.dueDate === (editing?.was.dueDate ?? item.dueDate))
-              ? item.repeatAnchorOn
-              : null,
-          onRepeat: (repeat: RepeatFrequency | null) => {
-            setDraft({ ...draft, repeat });
+          // The day the schedule counts from, which the box reads its rule back from.
+          anchorOn: draft.repeat?.anchorOn ?? null,
+          onRepeat: (repeat: { frequency: RepeatFrequency; anchorOn: string; dueDate: string } | null) => {
+            setDraft(repeatChosen(draft, repeat));
             if (docked) void commitFields(['repeat']);
           },
         }
@@ -2518,7 +2537,7 @@ function TheForm({
                             editing!.was.category,
                             editing!.was.priority ? `${PRIORITY_LABELS[editing!.was.priority]} priority` : null,
                             dueDateLabel(editing!.was.dueDate) ? `Due ${dueDateLabel(editing!.was.dueDate)}` : null,
-                            editing!.was.repeat ? `Repeats ${editing!.was.repeat}` : null,
+                            editing!.was.repeat ? `Repeats ${editing!.was.repeat.frequency}` : null,
                           ]
                             .filter((part) => part !== null)
                             .join(' · ')}
@@ -2579,7 +2598,7 @@ function TheForm({
                             onStatus={(status) => pickStatus(status, false)}
                             category={categoryChoice && { ...categoryChoice, onCategory: (category: string | null) => setDraft({ ...draft, category }) }}
                             colour={colourChoice && { ...colourChoice, onColour: (colour: Swatch | null) => setDraft({ ...draft, colour }) }}
-                            repeats={repeatChoice && { ...repeatChoice, onRepeat: (repeat: RepeatFrequency | null) => setDraft({ ...draft, repeat }) }}
+                            repeats={repeatChoice && { ...repeatChoice, onRepeat: (repeat: { frequency: RepeatFrequency; anchorOn: string; dueDate: string } | null) => setDraft(repeatChosen(draft, repeat)) }}
                             onPriority={(priority) => setDraft({ ...draft, priority })}
                             onDueDate={(dueDate) => setDraft({ ...draft, dueDate })}
                             wait={waitChoice}

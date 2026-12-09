@@ -26,11 +26,20 @@ export function applySetRepeat(item: Item, cmd: SetRepeatCommand, today: string)
   if (cmd.repeat === null) {
     return { ...item, repeatFrequency: null, repeatAnchorOn: null, repeatTimeZone: null, updatedAt: cmd.issuedAt };
   }
+  const { anchorOn, dueDate } = cmd.repeat;
   return {
     ...item,
     repeatFrequency: cmd.repeat.frequency,
-    repeatAnchorOn: repeatOf(item)?.anchorOn ?? item.dueDate ?? today,
+    repeatAnchorOn: anchorOn ?? repeatOf(item)?.anchorOn ?? item.dueDate ?? today,
     repeatTimeZone: cmd.repeat.timeZone,
+    // The due date as `applySetDueDate` writes it: the ramp it colours along restarts only where the date moves.
+    ...(dueDate === undefined
+      ? {}
+      : {
+          dueDate,
+          dueDateSetAt: dueDate === item.dueDate ? item.dueDateSetAt : cmd.issuedAt,
+          dueDateChosenAt: item.dueDateChosenAt ?? cmd.issuedAt,
+        }),
     updatedAt: cmd.issuedAt,
   };
 }
