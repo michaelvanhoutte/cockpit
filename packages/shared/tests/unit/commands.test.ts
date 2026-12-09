@@ -6,6 +6,7 @@ import {
   endClaudeRunSchema,
   followConversationSchema,
   recordConversationTurnSchema,
+  addItemToPanelSchema,
   moveItemToPanelSchema,
   proposeFilingSuggestionsSchema,
   proposeItemPanelSchema,
@@ -287,6 +288,33 @@ describe('Panels', () => {
       { situation: 'a move to the Inbox with no order', move: { ...envelope, panelId: null, order: [] } },
     ])('accepts $situation', ({ move }) => {
       expect(moveItemToPanelSchema.safeParse(move).success).toBe(true);
+    });
+  });
+
+  describe('a card let go on a whiteboard is placed on the board or not at all', () => {
+    const item = uuidv7();
+    const board = uuidv7();
+    const envelope = { commandId: uuidv7(), issuedAt: '2026-11-13T09:00:00.000Z', workspaceId: 'ws-work', itemId: item, panelId: board, order: [item] };
+    const card = (over: Record<string, unknown>) => ({ cardId: uuidv7(), boxId: null, x: 120, y: 80, ...over });
+
+    it.each([
+      { situation: 'a point left of the board', over: { x: -1_000_001 } },
+      { situation: 'a point below the board', over: { y: 1_000_001 } },
+      { situation: 'a point that is not a number', over: { x: 'left' } },
+      { situation: 'a box that is not an id', over: { boxId: 'the People box' } },
+      { situation: 'no card id', over: { cardId: undefined } },
+    ])('refuses $situation, moving or adding', ({ over }) => {
+      expect(moveItemToPanelSchema.safeParse({ ...envelope, card: card(over) }).success).toBe(false);
+      expect(addItemToPanelSchema.safeParse({ ...envelope, card: card(over) }).success).toBe(false);
+    });
+
+    it.each([
+      { situation: 'on open space', over: {} },
+      { situation: 'at the very edge of the board', over: { x: -1_000_000, y: 1_000_000 } },
+      { situation: 'in a box', over: { boxId: uuidv7() } },
+    ])('accepts a card $situation, moving or adding', ({ over }) => {
+      expect(moveItemToPanelSchema.safeParse({ ...envelope, card: card(over) }).success).toBe(true);
+      expect(addItemToPanelSchema.safeParse({ ...envelope, card: card(over) }).success).toBe(true);
     });
   });
 

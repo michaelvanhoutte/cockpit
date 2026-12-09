@@ -181,8 +181,9 @@ test.describe('Whiteboard', () => {
 
       // A row from the list Panel, let go on blank space, becomes a card there, and the row stays on its list.
       const area = (await inPanel.boundingBox())!;
-      const placed = answerTo(page, 'place_card');
+      const placed = answerTo(page, 'add_item_to_panel');
       await rowOf(page, harbour).dragTo(inPanel, { targetPosition: { x: area.width * 0.15, y: area.height * 0.8 } });
+      await page.getByRole('button', { name: 'Add it here as well' }).click();
       expect((await placed).status()).toBe(200);
       await expect(cardOn(inPanel, harbour)).toBeVisible();
       await expect(rowOf(page, harbour)).toBeVisible();
@@ -326,6 +327,76 @@ test.describe('Whiteboard', () => {
       await dragBetween(page, from, { x: from.x - 150, y: from.y - 60 }, 'right');
       await page.getByRole('region', { name: plan.name }).getByRole('button', { name: 'Open Plan' }).click();
       await everyCardIn(page.locator('[data-whiteboard]'));
+    });
+  });
+  // "Whiteboard Panels: a drop on a whiteboard always adds a card where other Panels ask Move or Add" (issue 2282): which question a
+  // drop asks, which key answers it and what Undo puts back are F1 (apps/web/tests/unit/dragKeys.test.ts, whiteboard/filingOnABoard.test.ts)
+  // and what the store writes is the API's (apps/api/tests/integration/http/whiteboard.test.ts).
+  test.describe('a drop on a whiteboard Panel files its Item as on any Panel', () => {
+    test('a row dragged from a list Panel onto the live board with Shift held is moved: its card is drawn there, the row leaves the list, and Undo puts both back', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone has no drag');
+      await signIn(page, ADA, isMobile);
+      const [ferry, storm, harbour] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene'), uniqueTitle('Harbour scene')];
+      const { inPanel } = await aDashboardWithPlan(page, isMobile, [ferry, storm, harbour]);
+      const area = (await inPanel.boundingBox())!;
+
+      // Shift answers the question: the row is moved, and nothing is asked. Held as it is let go, which is when the keys are read.
+      const row = (await rowOf(page, harbour).boundingBox())!;
+      const drop = { x: area.x + area.width * 0.15, y: area.y + area.height * 0.8 };
+      const moved = answerTo(page, 'move_item_to_panel');
+      await page.mouse.move(row.x + row.width / 2, row.y + row.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(drop.x, drop.y, { steps: 12 });
+      await page.keyboard.down('Shift');
+      await page.mouse.move(drop.x + 2, drop.y, { steps: 2 });
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+      expect((await moved).status()).toBe(200);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+      await expect(cardOn(inPanel, harbour)).toBeVisible();
+      await expect(rowOf(page, harbour)).toHaveCount(0);
+
+      // Filed by its card alone, it is not in the Inbox, and Undo puts the row back and takes the card off.
+      await page.getByRole('button', { name: 'Undo' }).click();
+      await expect(rowOf(page, harbour)).toBeVisible();
+      await expect(cardOn(inPanel, harbour)).toHaveCount(0);
+    });
+
+    test('a card dragged off the live board onto another Panel asks Move or Add, and Move takes the card off the board', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone has no drag');
+      await signIn(page, ADA, isMobile);
+      const [ferry, shelved] = [uniqueTitle('Ferry scene'), uniqueTitle('Shelved scene')];
+      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People'), uniqueTitle('Shelf')]);
+      const shelf = board.panels[1]!;
+      await giveToAPanel(page, shelf, [shelved]);
+      const plan = await giveAPanel(page, board, 'Plan', 'whiteboard');
+      // An Item that lives on the board alone: its card is the only place it has.
+      const itemId = randomUUID();
+      await arrange(page, 'capture_item', { itemId, message: ferry });
+      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId, boxId: null, x: 0, y: 0 });
+      await page.setViewportSize({ width: 1280, height: 1100 });
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      const inPanel = inPanelOf(page, plan);
+      await inPanel.scrollIntoViewIfNeeded();
+      await expect(cardOn(inPanel, ferry)).toBeVisible();
+
+      const target = page.locator(`[data-panel-cell="${shelf.id}"]`);
+      const from = (await cardOn(inPanel, ferry).boundingBox())!;
+      const into = (await target.boundingBox())!;
+      await dragBetween(page, { x: from.x + from.width / 2, y: from.y + from.height - 6 }, { x: into.x + into.width / 2, y: into.y + into.height - 20 });
+      await expect(page.getByRole('alertdialog')).toContainText(`Move “${ferry}” to`);
+
+      const moved = answerTo(page, 'move_item_to_panel');
+      await page.getByRole('button', { name: 'Move it here' }).click();
+      expect((await moved).status()).toBe(200);
+      await expect(cardOn(inPanel, ferry)).toHaveCount(0);
+      await expect(rowOf(page, ferry)).toBeVisible();
+
+      // Undo puts the card back before it takes the Item off the Panel.
+      await page.getByRole('button', { name: 'Undo' }).click();
+      await expect(cardOn(inPanel, ferry)).toBeVisible();
+      await expect(rowOf(page, ferry)).toHaveCount(0);
     });
   });
 });

@@ -20,6 +20,7 @@ import {
   type AgentRun,
   type CommandPayload,
   type Dashboard,
+  type FilingCard,
   type Item,
   type Panel,
   type PanelKind,
@@ -760,12 +761,14 @@ function dashboardDeleted(
  */
 function filedAhead(
   snapshot: WorkspaceSnapshot,
-  filing: { workspaceId: string; itemId: string; panelId: string | null; order: string[]; fromPanelIds?: string[] | undefined },
+  filing: { workspaceId: string; itemId: string; panelId: string | null; order: string[]; fromPanelIds?: string[] | undefined; card?: FilingCard | undefined },
   how: 'move' | 'add',
 ): WorkspaceSnapshot {
   if (filing.workspaceId !== snapshot.workspace.id) return snapshot;
   const item = snapshot.items.find((one) => one.id === filing.itemId);
   if (!item) return snapshot;
+  // Onto a whiteboard the card is the filing, as the server writes it (issue 2282): drawn in place of a Panel row.
+  if (filing.panelId !== null && snapshot.panels.find((one) => one.id === filing.panelId)?.kind === 'whiteboard') return filedOnABoardAhead(snapshot, item, filing, how);
   const named = filing.panelId === null ? [] : (filing.fromPanelIds ?? []);
   const takenOff = (panelId: string) => how === 'move' && (named.length === 0 || named.includes(panelId));
   // A finished Item the order leaves out keeps its place, as the server keeps one finished more than a day ago
@@ -787,6 +790,32 @@ function filedAhead(
   return item.workspaceDecided === false
     ? withItem(filed, item.id, { workspaceDecided: true, workspaceId: filing.workspaceId })
     : filed;
+}
+
+/**
+ * A filing onto a whiteboard, drawn as the server makes it ("Whiteboard Panels: a drop on a whiteboard always adds a card where
+ * other Panels ask Move or Add", issue 2282): the card at the point named, unless the Item has one on that board already, which
+ * keeps it and changes nothing at all; and, for a move, the Panels it names taken off, and the cards it has on the whiteboards among them.
+ */
+function filedOnABoardAhead(
+  snapshot: WorkspaceSnapshot,
+  item: Item,
+  filing: { itemId: string; panelId: string | null; fromPanelIds?: string[] | undefined; card?: FilingCard | undefined },
+  how: 'move' | 'add',
+): WorkspaceSnapshot {
+  const boards = snapshot.whiteboards;
+  const board = filing.panelId!;
+  if (!filing.card || boards?.cards.some((card) => card.panelId === board && card.itemId === filing.itemId)) return snapshot;
+  const from = how === 'move' ? (filing.fromPanelIds ?? []) : [];
+  // A move naming none takes it off every Panel, which is the Panels it has rows on: its cards are named by their board, never taken that way.
+  const takenOff = (panelId: string) => how === 'move' && (from.length === 0 || from.includes(panelId));
+  const { cardId, boxId, x, y } = filing.card;
+  const filings = snapshot.filings.filter((held) => !(held.itemId === filing.itemId && takenOff(held.panelId)));
+  const placed: BoardCard = { id: cardId, panelId: board, itemId: filing.itemId, boxId, x, y };
+  const cards = [...(boards?.cards ?? []).filter((card) => !(card.itemId === filing.itemId && from.includes(card.panelId))), placed];
+  const filed = { ...snapshot, filings, whiteboards: { layouts: [], boxes: [], lineKinds: [], links: [], lines: [], linkEnds: [], ...boards, cards } };
+  // Filing is what settles which Workspace an Item belongs to.
+  return item.workspaceDecided === false ? withItem(filed, item.id, { workspaceDecided: true, workspaceId: snapshot.workspace.id }) : filed;
 }
 
 /**

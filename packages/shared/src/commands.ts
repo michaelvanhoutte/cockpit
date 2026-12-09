@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { swatchSchema } from './domain/swatches.js';
+import { boardCoordinateSchema } from './domain/board.js';
 import {
   attachmentContentTypeSchema,
   attachmentFilenameSchema,
@@ -585,6 +586,21 @@ const ONCE = { message: 'an item can only be in one place in the order', path: [
 export const filedHowSchema = z.enum(['suggestion', 'chosen', 'named']);
 export type FiledHow = z.infer<typeof filedHowSchema>;
 
+/**
+ * Where the card goes when the Panel a filing names is a whiteboard ("Whiteboard Panels: a drop on a whiteboard always adds a card where other Panels ask Move or Add", issue 2282):
+ * **a card on a whiteboard is the filing**, so `move_item_to_panel` and `add_item_to_panel` write that card in place of a Panel row,
+ * in the same transaction as what the move leaves. The card's id is made by the tab, as `place_card`'s is, so a resend names the same row;
+ * `boxId` is the box of that board it lands in, or null for open space. `order` is not read for a whiteboard, which holds no order
+ * (a caller sends the Item alone).
+ */
+export const filingCardSchema = z.object({
+  cardId: z.uuid(),
+  boxId: z.uuid().nullable(),
+  x: boardCoordinateSchema,
+  y: boardCoordinateSchema,
+});
+export type FilingCard = z.infer<typeof filingCardSchema>;
+
 /** move_item_to_panel — where an Item lives now, and the target Panel's whole order ("Panels hold the items filed into them, and the Inbox holds the rest", issue 36; architecture.md §4.4). */
 export const moveItemToPanelSchema = commandEnvelopeSchema
   .extend({
@@ -615,6 +631,8 @@ export const moveItemToPanelSchema = commandEnvelopeSchema
     fromParentIds: z.array(z.uuid()).max(CHILDREN_ADDED_AT_ONCE).optional(),
     /** How the filing was made, where it is a first filing out of the Inbox; absent is unknown. */
     how: filedHowSchema.optional(),
+    /** The card it becomes where `panelId` is a whiteboard; a whiteboard named in `fromPanelIds` has its card of the Item taken off. */
+    card: filingCardSchema.optional(),
   })
   .refine(namesEachItemOnce, ONCE)
   .refine((cmd) => (cmd.panelId === null ? cmd.order.length === 0 : cmd.order.includes(cmd.itemId)), {
@@ -631,6 +649,8 @@ export const addItemToPanelSchema = commandEnvelopeSchema
     order: z.array(z.uuid()),
     /** How the filing was made, where it is a first filing out of the Inbox; absent is unknown. */
     how: filedHowSchema.optional(),
+    /** The card it becomes where `panelId` is a whiteboard. */
+    card: filingCardSchema.optional(),
   })
   .refine(namesEachItemOnce, ONCE)
   .refine((cmd) => cmd.order.includes(cmd.itemId), {

@@ -40,7 +40,13 @@ export type LetGoOn =
   /** A row armed for *Child or merge*. */
   | { kind: 'row' }
   /** A Filter panel, which takes no drop. */
-  | { kind: 'filter' };
+  | { kind: 'filter' }
+  /**
+   * A whiteboard Panel's board, live or opened ("Whiteboard Panels: a drop on a whiteboard always adds a card where other
+   * Panels ask Move or Add", issue 2282): a card is the filing, so an Item that is somewhere else asks as it does on a Panel. A
+   * card of this very board moved about it (`from.panelId` is the board) is moved between boxes and open space, which asks nothing.
+   */
+  | { kind: 'whiteboard'; panelId: string };
 
 export type LettingGo =
   /** The Item leaves where it was. */
@@ -81,6 +87,14 @@ export function whatLettingGoDoes(from: LetGoFrom, on: LetGoOn, keys: DropKeys):
       // A row already in the Inbox goes nowhere new; from a Panel it is a move whichever key is held.
       if (!from.arriving) return { does: 'nothing', label: null };
       return { does: 'move', label: keys.move ? MOVE : null };
+    case 'whiteboard': {
+      if (from.panelId === on.panelId) return { does: 'nothing', label: null };
+      // From the Inbox, or already on the board (which keeps its card): nothing to leave, so nothing to ask.
+      if (!from.arriving) return { does: 'file', label: null };
+      if (keys.move) return { does: 'move', label: MOVE };
+      if (keys.add) return { does: 'add', label: ADD };
+      return { does: 'ask', label: null };
+    }
     case 'panel': {
       if (!from.arriving) return { does: from.panelId === on.panelId ? 'reorder' : 'file', label: null };
       if (keys.move) return { does: 'move', label: MOVE };

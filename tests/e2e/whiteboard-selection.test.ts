@@ -112,8 +112,9 @@ test.describe('Whiteboard', () => {
 
       // Placed on the board: the new card is filled, the pick is still held and focus is on neither card.
       const area = (await page.locator('[data-whiteboard]').boundingBox())!;
-      const placed = answerTo(page, 'place_card');
+      const placed = answerTo(page, 'add_item_to_panel');
       await rowOf(page, ferry).dragTo(page.locator('[data-whiteboard]'), { targetPosition: { x: area.width * 0.2, y: area.height / 2 } });
+      await page.getByRole('button', { name: 'Add it here as well' }).click();
       expect((await placed).status()).toBe(200);
       await expect(cardOnTheBoard(page, ferry)).toBeVisible();
       await expect(cardOnTheBoard(page, ferry).locator('[data-card]')).toHaveAttribute('data-picked');

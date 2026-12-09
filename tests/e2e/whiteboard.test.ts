@@ -158,8 +158,10 @@ test.describe('Whiteboard', () => {
 
       const area = (await whiteboard.boundingBox())!;
       for (const [title, at] of [[storm, 0.3], [ferry, 0.7]] as const) {
-        const placed = answerTo(page, 'place_card');
+        // A row from a Panel of items asks Move or Add as on any Panel; the Item stays where it is filed, so Add.
+        const placed = answerTo(page, 'add_item_to_panel');
         await row(page, title).dragTo(whiteboard, { targetPosition: { x: area.width * at, y: area.height / 3 } });
+        await page.getByRole('button', { name: 'Add it here as well' }).click();
         expect((await placed).status()).toBe(200);
         await expect(card(page, title)).toBeVisible();
       }

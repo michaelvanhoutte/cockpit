@@ -22,8 +22,8 @@ import type { AccountDb } from './client.js';
  * | Writer | Here |
  * |---|---|
  * | `capture_item` naming Panels | the new Item added to each, first stage list wins |
- * | `move_item_to_panel` | off the Panels named (all where none, or to the Inbox), then on |
- * | `add_item_to_panel` | on, unless it would put the Item on a second stage list |
+ * | `move_item_to_panel` | off the Panels named (all where none, or to the Inbox), then on, unless it is a whiteboard, which a card files |
+ * | `add_item_to_panel` | on, unless it would put the Item on a second stage list or is a whiteboard |
  * | `remove_item_from_panel` | off |
  * | `merge_items` into a new Item | the new Item on every Panel the originals sat on |
  * | `split_item` placed beside | each new Item on every Panel the original sat on |
@@ -129,6 +129,7 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
   let order = 0;
   let at = '';
   const on = (itemId: string): Map<string, { order: number; at: string }> => sat.get(itemId) ?? sat.set(itemId, new Map()).get(itemId)!;
+  const isABoard = (panelId: string) => panels.get(panelId)?.kind === 'whiteboard';
   const putOn = (itemId: string, panelId: string) => {
     on(itemId).set(panelId, { order: (order += 1), at });
   };
@@ -158,12 +159,13 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
         if (named.length === 0) held.clear();
         // One that has gone is nothing to take it off, and every one named gone takes it off none.
         else for (const from of named) if (panels.has(from)) held.delete(from);
-        if (cmd.panelId !== null) putOn(cmd.itemId, cmd.panelId);
+        // A whiteboard is filed on by a card, never a `panel_items` row, which is all this rebuilds (issue 2282).
+        if (cmd.panelId !== null && !isABoard(cmd.panelId)) putOn(cmd.itemId, cmd.panelId);
         break;
       }
       case 'add_item_to_panel': {
         const cmd = payload as CommandPayload<'add_item_to_panel'>;
-        if (on(cmd.itemId).has(cmd.panelId)) break;
+        if (on(cmd.itemId).has(cmd.panelId) || isABoard(cmd.panelId)) break;
         // A source's filing that would put the Item on two stage lists is skipped, and a person's is refused before it is logged.
         const target = panels.get(cmd.panelId);
         if (target && panelsAnAutomaticFilingKeeps([target], taking(cmd.itemId)).kept.length === 0) break;

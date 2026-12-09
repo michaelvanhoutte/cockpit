@@ -1747,6 +1747,74 @@ describe('Inbox', () => {
   });
 });
 
+// "Whiteboard Panels: a drop on a whiteboard always adds a card where other Panels ask Move or Add" (issue 2282): a filing onto a
+// whiteboard is drawn as the card it writes, never as a Panel row, and a move takes off what it leaves.
+describe('Inbox', () => {
+  describe('a filing onto a whiteboard is drawn as a card at the point it was let go, with what a move leaves taken off', () => {
+    const BOARD = '11111111-1111-7111-8111-0000000000e1';
+    const SCENES = '11111111-1111-7111-8111-0000000000d1';
+    const OTHER_BOARD = '11111111-1111-7111-8111-0000000000e2';
+    const snapshot = (): WorkspaceSnapshot =>
+      ({
+        workspace: { id: 'ws-work' },
+        items: [anItem(BART), anItem(LISA)],
+        filings: [{ panelId: SCENES, itemId: BART, position: 0 }],
+        panels: [
+          { id: BOARD, dashboardId: 'd', name: 'Plan', kind: 'whiteboard' },
+          { id: OTHER_BOARD, dashboardId: 'd', name: 'Ideas', kind: 'whiteboard' },
+          { id: SCENES, dashboardId: 'd', name: 'Scenes', kind: 'items' },
+        ],
+        children: [],
+        whiteboards: { boxes: [], links: [], lines: [], lineKinds: [], layouts: [], cards: [{ id: 'k0', panelId: OTHER_BOARD, itemId: BART, boxId: null, x: 5, y: 5 }] },
+      }) as unknown as WorkspaceSnapshot;
+    const card = { cardId: 'k1', boxId: null, x: 120, y: 80 };
+    const inbox = (copy: WorkspaceSnapshot) => itemsInTheInbox(copy.items, filingsThatFile(copy.filings, copy.panels, copy.whiteboards?.cards), []).map((item) => item.id);
+
+    it.each([
+      {
+        situation: 'a move from a Panel and a board',
+        change: { name: 'move_item_to_panel', payload: { ...envelope(BART), panelId: BOARD, order: [BART], fromPanelIds: [SCENES, OTHER_BOARD], card } },
+        filed: [],
+        cards: ['k1'],
+      },
+      {
+        situation: 'a move naming only the Panel, which leaves its other board alone',
+        change: { name: 'move_item_to_panel', payload: { ...envelope(BART), panelId: BOARD, order: [BART], fromPanelIds: [SCENES], card } },
+        filed: [],
+        cards: ['k0', 'k1'],
+      },
+      {
+        situation: 'an add, which leaves every place',
+        change: { name: 'add_item_to_panel', payload: { ...envelope(BART), panelId: BOARD, order: [BART], card } },
+        filed: [BART],
+        cards: ['k0', 'k1'],
+      },
+    ])('draws $situation', ({ change, filed, cards }) => {
+      const drawn = drawnAhead(snapshot(), change as CommandArgs);
+
+      expect(drawn.filings.map((held) => held.itemId)).toEqual(filed);
+      expect(drawn.whiteboards?.cards.map((one) => one.id)).toEqual(cards);
+      expect(drawn.whiteboards?.cards.find((one) => one.id === 'k1')).toEqual({ id: 'k1', panelId: BOARD, itemId: BART, boxId: null, x: 120, y: 80 });
+      // Never a Panel row for a whiteboard.
+      expect(drawn.filings.some((held) => held.panelId === BOARD)).toBe(false);
+    });
+
+    it('takes an Item out of the Inbox by drawing its card there', () => {
+      const drawn = drawnAhead(snapshot(), { name: 'move_item_to_panel', payload: { ...envelope(LISA), panelId: BOARD, order: [LISA], card } } as CommandArgs);
+
+      expect(inbox(snapshot())).toEqual([LISA]);
+      expect(inbox(drawn)).toEqual([]);
+    });
+
+    it('draws nothing for an Item that has a card on that board already, as the server writes nothing', () => {
+      const held = snapshot();
+      const drawn = drawnAhead(held, { name: 'move_item_to_panel', payload: { ...envelope(BART), panelId: OTHER_BOARD, order: [BART], fromPanelIds: [SCENES], card } } as CommandArgs);
+
+      expect(drawn).toEqual(held);
+    });
+  });
+});
+
 // "Waiting for reply: ending a wait, or their reply in a followed conversation, leaves the wrong due date" (issue 1952).
 describe('Settings', () => {
   describe('a Follow-ups number chosen shows in every Workspace the moment it is chosen, before the server has answered', () => {
