@@ -45,10 +45,9 @@ const boardPanelId = z.uuid().optional();
 
 /**
  * place_card — an Item dragged onto a whiteboard Panel becomes a card there.
- * Refused for an Item in the Inbox, which has to be filed on a Panel or put
- * inside an Item first. An Item already on that
- * board keeps the card it has: nothing is written, and the answer is not
- * applied. Files nothing.
+ * An Item already on that board keeps the card it has: nothing is written, and
+ * the answer is not applied. The card files the Item, so one from the Inbox
+ * leaves it (issue 2281).
  */
 export const placeCardSchema = commandEnvelopeSchema.extend({
   cardId: z.uuid(),
@@ -76,11 +75,10 @@ export type TakeCardOffCommand = z.infer<typeof takeCardOffSchema>;
 
 /**
  * put_cards_back — cards taken off brought back where they were: the Undo of
- * taking one off, and the other half of the Undo of a change sent with
- * `takeCardsOff`, sent after the changes that give the Item its place back.
- * A card whose Item is in the Inbox or dismissed, whose Panel is gone, or
- * whose Item has another card on that board by now stays off; one whose box is
- * gone comes back on open space. Applied where any came back.
+ * taking one off, and the Undo of *Move to… Inbox*, which takes every card off.
+ * A card whose Item is dismissed, whose Panel is gone, or whose Item has
+ * another card on that board by now stays off; one whose box is gone comes back
+ * on open space. Applied where any came back.
  */
 export const putCardsBackSchema = commandEnvelopeSchema.extend({
   cardIds: z.array(z.uuid()).min(1).max(CARDS_PUT_BACK_AT_ONCE),
@@ -139,7 +137,7 @@ export type DeleteBoxCommand = z.infer<typeof deleteBoxSchema>;
 /**
  * restore_box — the Undo of `delete_box`: the box and everything that one
  * delete took with it come back, inside its parent box where that is still
- * there, else on open space. A card whose Item has since gone to the Inbox, been
+ * there, else on open space. A card whose Item has since been
  * dismissed or been placed again on that board stays off.
  */
 export const restoreBoxSchema = commandEnvelopeSchema.extend({ boxId: z.uuid() });
@@ -379,22 +377,20 @@ export const restoreToBoardSchema = commandEnvelopeSchema.extend({ ...selectionF
 export type RestoreToBoardCommand = z.infer<typeof restoreToBoardSchema>;
 
 /**
- * Whether a change that would leave an Item in the Inbox while it has cards
- * takes those cards off every board as well (an Item in the Inbox is never on a
- * whiteboard). Absent or false, such a change is refused naming the Items and
- * the Dashboards of their whiteboard Panels (`onWhiteboardsRefusalSchema`), which is what a tab of the
- * release before gets; true, the cards come off in the same step. A change
- * leaving no such Item ignores it.
+ * What a tab of the release before sent to take an Item's cards off with a
+ * change that would leave it in the Inbox, after the question "Take it off there
+ * too?". **Accepted and ignored** ("Whiteboard Panels: placing an Item on one
+ * files nothing…", issue 2281): a card files its Item, so no such change is
+ * refused or takes a card off. Kept in the contract until a later release drops it.
  */
 const takeCardsOff = { takeCardsOff: z.boolean().optional() };
 
 /**
- * The changes that can leave an Item in the Inbox, each with `takeCardsOff`:
- * taking it off its last Panel, *Move to…* Inbox, taking it out of its last
- * parent, deleting the Panel or the Dashboard it was last filed on, and
- * dismissing the Item that last held it (dismissing an Item takes its own cards
- * off without asking, and bringing it back puts them back). Mounted in place of
- * the plain ones (`apps/api/src/http/app.ts`); a selection sends one per Item.
+ * The changes a tab of the release before sent with `takeCardsOff`: taking an
+ * Item off its last Panel, *Move to…* Inbox, taking it out of its last parent,
+ * deleting the Panel or the Dashboard it was last filed on, and dismissing the
+ * Item that last held it. Mounted in place of the plain ones
+ * (`apps/api/src/http/app.ts`) so they still validate.
  */
 export const takingCardsOffSchemas = {
   move_item_to_panel: moveItemToPanelSchema.safeExtend(takeCardsOff),

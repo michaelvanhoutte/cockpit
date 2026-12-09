@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
 import { filingsThatFile, itemsInTheInbox, type WorkspaceSnapshot } from '@cockpit/shared';
-import { SWATCHES, type OnWhiteboardsRefusal, type Whiteboards } from '@cockpit/shared/board';
+import { SWATCHES, type Whiteboards } from '@cockpit/shared/board';
 import { createAccountDb } from '../../../src/accounts/client.js';
-import { boxesOfTheBoards, cardsOfItems, cardsOfTheBoards } from '../../../src/accounts/board.js';
+import { sql as sqlOf } from 'drizzle-orm';
+import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
+import { boxesOfTheBoards, cardsOfTheBoards } from '../../../src/accounts/board.js';
+import { withNoLiveParent } from '../../../src/accounts/repo.js';
 import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, alsoWorkspaces, asUser, inTheStore, seedRegister, startFromEmpty, storeNamed, withoutTheGuide } from '../seed.js';
 import { ORIGIN } from './connected-apps.support.js';
 
@@ -119,7 +122,14 @@ const cardsOf = async (itemId: string) => (await snapshot()).whiteboards.cards.f
 
 async function inTheInbox(itemId: string): Promise<boolean> {
   const read = await snapshot();
-  return itemsInTheInbox(read.items, filingsThatFile(read.filings, read.panels), read.children ?? []).some((item) => item.id === itemId);
+  return itemsInTheInbox(read.items, filingsThatFile(read.filings, read.panels, read.whiteboards.cards), read.children ?? []).some((item) => item.id === itemId);
+}
+
+/** The Inbox the store reads for itself, which a filing re-proposes the rest of. */
+async function inTheStoresInbox(itemId: string): Promise<boolean> {
+  const answer = await storeNamed(ACCOUNT_NAME).unfiledItemsInWorkspace(ACCOUNT_NAME, WORKSPACE_ID);
+  if (answer.status !== 'ok') throw new Error(JSON.stringify(answer));
+  return answer.value.some((item) => item.id === itemId);
 }
 
 async function rowsIn(table: 'board_cards' | 'board_boxes' | 'board_lines' | 'items'): Promise<number> {
@@ -127,7 +137,7 @@ async function rowsIn(table: 'board_cards' | 'board_boxes' | 'board_lines' | 'it
 }
 
 describe('Whiteboard', () => {
-  describe('a card is one Item placed on one whiteboard Panel, at most once, and placing neither files nor is filing', () => {
+  describe('a card is one Item placed on one whiteboard Panel, at most once', () => {
     it('places a Panel’s row as one card, leaving where it is filed as it was', async () => {
       const { itemId, panelId } = await aFiledItem('Storm scene');
       const filedBefore = (await snapshot()).filings;
@@ -291,9 +301,11 @@ describe('Whiteboard', () => {
       { situation: 'a board’s cards', query: cardsOfTheBoards, index: /board_cards USING INDEX board_cards_tenant_panel/ },
       { situation: 'the whiteboard Panels the boards hang off', query: cardsOfTheBoards, index: /panels USING INDEX panels_tenant_dashboard/ },
       {
-        situation: 'the cards of one Item, for On whiteboards',
-        query: (db: ReturnType<typeof createAccountDb>, tenantId: string) => cardsOfItems(db, tenantId, ['it-1']),
-        index: /board_cards USING INDEX board_cards_tenant_item/,
+        situation: 'the cards of one Item, for the Inbox rule',
+        query: (_db: ReturnType<typeof createAccountDb>, tenantId: string) => ({
+          toSQL: () => new SQLiteSyncDialect().sqlToQuery(sqlOf`SELECT (${withNoLiveParent(tenantId, 'it-1')})`),
+        }),
+        index: /SEARCH c USING INDEX board_cards_tenant_item \(tenant_id=\? AND item_id=\?\)/,
       },
     ])('reads $situation', async ({ query, index }) => {
       await inTheStore(() => undefined);
@@ -426,15 +438,15 @@ describe('Whiteboard', () => {
       expect((await snapshot()).whiteboards).toEqual(before);
     });
 
-    it('takes an Item’s cards off both whiteboard Panels of one Dashboard with Take off both, and Undo puts both back', async () => {
+    it('takes an Item’s cards off both whiteboard Panels of one Dashboard with Move to… Inbox, and Undo puts both back', async () => {
       const { itemId, panelId } = await aFiledItem('Storm scene');
       const cardIds = [await aCard(itemId), await aCard(itemId, await aWhiteboard('Ideas'))];
       const before = (await snapshot()).whiteboards.cards;
 
-      await ok('remove_item_from_panel', { itemId, panelId, takeCardsOff: true });
+      await ok('move_item_to_panel', { itemId, panelId: null, order: [] });
       expect(await cardsOf(itemId)).toEqual([]);
 
-      await ok('add_item_to_panel', { itemId, panelId, order: [itemId] });
+      await ok('move_item_to_panel', { itemId, panelId, order: [itemId] });
       await ok('put_cards_back', { cardIds });
       expect((await snapshot()).whiteboards.cards).toEqual(before);
     });
@@ -494,56 +506,50 @@ describe('Whiteboard', () => {
     });
   });
 
-  describe('an Item in the Inbox can’t be placed', () => {
-    it('refuses an Inbox Item, saying to file it or put it inside an Item first, and writes nothing', async () => {
+  describe('placing a card files its Item', () => {
+    it('places an Item from the Inbox, which takes it out of the Inbox', async () => {
       const itemId = await anItem('Loose thought');
-      const { res } = await place(itemId);
-      expect(res.status).toBe(400);
-      expect(((await res.json()) as { error: string }).error).toBe('Loose thought is in the Inbox. File it on a Panel or put it inside an Item first.');
-      expect(await rowsIn('board_cards')).toBe(0);
+      expect(await inTheInbox(itemId)).toBe(true);
+
+      const cardId = await aCard(itemId);
+
+      expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
+      expect(await inTheInbox(itemId)).toBe(false);
     });
 
-    it('refuses a finished Item filed nowhere, saying to give it a place first', async () => {
+    it('places a finished Item that has no other place', async () => {
       const itemId = await anItem('Loose thought');
       await ok('set_done', { itemId, done: true });
-      const { res } = await place(itemId);
-      expect(res.status).toBe(400);
-      expect(((await res.json()) as { error: string }).error).toBe('Loose thought is on no Panel and inside no Item. File it on a Panel or put it inside an Item first.');
+      expect((await place(itemId)).res.status).toBe(200);
     });
 
-    it('places the same Item once it is filed on a Panel', async () => {
+    it('writes one card for the same placing sent twice, and none more for the same Item on that board with a new card id', async () => {
       const itemId = await anItem('Loose thought');
-      const panelId = await aPanel('Ideas');
-      await ok('move_item_to_panel', { itemId, panelId, order: [itemId] });
-      expect((await place(itemId)).res.status).toBe(200);
+      const { cardId } = await place(itemId);
+      await send('place_card', { cardId, panelId: BOARD, itemId, boxId: null, x: 10, y: 20 });
+      await ok('place_card', { cardId: nextId(), panelId: BOARD, itemId, boxId: null, x: 90, y: 90 });
+      expect(await cardsOf(itemId)).toHaveLength(1);
+    });
+
+    it('settles the Workspace of an Item that belonged to none, as filing it on a Panel does', async () => {
+      const itemId = nextId();
+      await ok('capture_item', { itemId, message: 'Anywhere thought', workspaceDecided: false });
+      const decided = () => inTheStore((sql) => sql.exec<{ decided: number }>('SELECT workspace_decided AS decided FROM items WHERE id = ?', itemId).one().decided);
+      expect(await decided()).toBe(0);
+
+      await aCard(itemId);
+
+      expect(await decided()).toBe(1);
     });
   });
 
-  describe('an Item in the Inbox is never on a whiteboard', () => {
-    /** An Item with a card on each of two boards, and one way of sending it to the Inbox with its Undo. */
+  describe('a card is a filing, so changes that leave an Item with a card on no Panel of items keep it filed', () => {
+    /** An Item with a card on each of two boards, and one way of taking its other places away. */
     const ways = [
       {
         situation: 'taken off its last Panel',
         arrange: async () => aFiledItem('Storm scene'),
         change: ({ itemId, panelId }: Placed) => ['remove_item_from_panel', { itemId, panelId }] as const,
-        undo: ({ itemId, panelId }: Placed) => ['add_item_to_panel', { itemId, panelId, order: [itemId] }] as const,
-      },
-      {
-        situation: 'moved to the Inbox',
-        arrange: async () => aFiledItem('Storm scene'),
-        change: ({ itemId }: Placed) => ['move_item_to_panel', { itemId, panelId: null, order: [] }] as const,
-        undo: ({ itemId, panelId }: Placed) => ['move_item_to_panel', { itemId, panelId, order: [itemId] }] as const,
-      },
-      {
-        situation: 'moved to the Inbox from inside its last parent',
-        arrange: async () => {
-          const { itemId: parentId, panelId } = await aFiledItem('Chapter 3');
-          const itemId = await anItem('Storm scene');
-          await ok('add_children', { parentId, childIds: [itemId] });
-          return { itemId, panelId, parentId };
-        },
-        change: ({ itemId }: Placed) => ['move_item_to_panel', { itemId, panelId: null, order: [] }] as const,
-        undo: ({ itemId, parentId }: Placed) => ['add_children', { parentId, childIds: [itemId] }] as const,
       },
       {
         situation: 'taken out of its last parent',
@@ -554,7 +560,6 @@ describe('Whiteboard', () => {
           return { itemId, panelId, parentId };
         },
         change: ({ itemId, parentId }: Placed) => ['remove_child', { parentId, childId: itemId }] as const,
-        undo: ({ itemId, parentId }: Placed) => ['add_children', { parentId, childIds: [itemId] }] as const,
       },
       {
         situation: 'left by the Item holding it, dismissed',
@@ -565,13 +570,11 @@ describe('Whiteboard', () => {
           return { itemId, panelId, parentId };
         },
         change: ({ parentId }: Placed) => ['set_dismissed', { itemId: parentId, dismissed: true }] as const,
-        undo: ({ parentId }: Placed) => ['set_dismissed', { itemId: parentId, dismissed: false }] as const,
       },
       {
         situation: 'left by its Panel, deleted',
         arrange: async () => aFiledItem('Storm scene'),
         change: ({ panelId }: Placed) => ['delete_panel', { panelId }] as const,
-        undo: null,
       },
       {
         situation: 'left by its Panel’s Dashboard, deleted',
@@ -580,7 +583,6 @@ describe('Whiteboard', () => {
           return { ...(await aFiledItem('Storm scene', await aPanel('Scenes', dashboardId))), dashboardId };
         },
         change: ({ dashboardId }: Placed) => ['delete_dashboard', { dashboardId }] as const,
-        undo: null,
       },
     ];
     type Placed = { itemId: string; panelId: string; parentId?: string; dashboardId?: string };
@@ -593,196 +595,136 @@ describe('Whiteboard', () => {
     }
 
     describe.each(ways)('an Item with cards $situation', ({ arrange, change }) => {
-      it('is refused without taking its cards off, naming the Item and each Dashboard, and nothing changes', async () => {
-        const { placed, plot, cardIds } = await placedTwice(arrange);
-        const before = await snapshot();
-        const [command, body] = change(placed);
-
-        const res = await send(command, body);
-        expect(res.status).toBe(409);
-        const refusal = (await res.json()) as OnWhiteboardsRefusal;
-        expect(refusal.onWhiteboards).toEqual([
-          {
-            itemId: placed.itemId,
-            title: 'Storm scene',
-            cards: [
-              { cardId: cardIds[0], dashboardId: DASHBOARD_ID, dashboardName: expect.any(String), panelName: 'Plan' },
-              { cardId: cardIds[1], dashboardId: plot, dashboardName: 'Plot', panelName: 'Plan' },
-            ],
-          },
-        ]);
-        expect(refusal.error).toMatch(/^Storm scene is also on the whiteboards Plan of .*, Plan of Plot\. Take it off there too\?$/);
-        const after = await snapshot();
-        expect(after.whiteboards).toEqual(before.whiteboards);
-        expect(after.filings).toEqual(before.filings);
-        expect(after.children).toEqual(before.children);
-        expect(after.items).toEqual(before.items);
-      });
-
-      it('sends it to the Inbox taking its cards off every board, when asked to', async () => {
-        const { placed } = await placedTwice(arrange);
-        const [command, body] = change(placed);
-        await ok(command, { ...body, takeCardsOff: true });
-        expect(await inTheInbox(placed.itemId)).toBe(true);
-        expect(await cardsOf(placed.itemId)).toEqual([]);
-      });
-
-    });
-
-    describe.each(ways)('a finished Item with cards $situation', ({ arrange, change }) => {
-      it('keeps its cards, asking nothing, since no Inbox shows it', async () => {
+      it('is applied without a question, and the Item stays filed on its boards', async () => {
         const { placed, cardIds } = await placedTwice(arrange);
-        await ok('set_done', { itemId: placed.itemId, done: true });
         const [command, body] = change(placed);
 
         await ok(command, body);
 
+        expect(await inTheInbox(placed.itemId)).toBe(false);
+        expect((await cardsOf(placed.itemId)).map((card) => card.id).sort()).toEqual([...cardIds].sort());
+      });
+
+      it('ignores `takeCardsOff` from a tab of the previous release, and keeps the cards', async () => {
+        const { placed, cardIds } = await placedTwice(arrange);
+        const [command, body] = change(placed);
+
+        await ok(command, { ...body, takeCardsOff: true });
+
+        expect(await inTheInbox(placed.itemId)).toBe(false);
         expect((await cardsOf(placed.itemId)).map((card) => card.id).sort()).toEqual([...cardIds].sort());
       });
     });
 
-    describe.each(ways.filter((way) => way.undo !== null))('an Item with cards $situation', ({ arrange, change, undo }) => {
-      it('is put back, its cards with it, by one Undo', async () => {
-        const { placed, cardIds } = await placedTwice(arrange);
-        const before = await snapshot();
-        const [command, body] = change(placed);
-        await ok(command, { ...body, takeCardsOff: true });
-
-        const [undoing, undoBody] = undo!(placed);
-        await ok(undoing, undoBody);
-        await ok('put_cards_back', { cardIds });
-        const back = await snapshot();
-        expect(await inTheInbox(placed.itemId)).toBe(false);
-        expect(back.whiteboards.cards).toEqual(before.whiteboards.cards);
-      });
-    });
-
-    it('names every Item a change sends to the Inbox with its cards, once, for a selection of 3', async () => {
-      const panelId = await aPanel('Scenes');
-      const placed = [];
-      for (const message of ['Storm scene', 'Harbour scene', 'Market scene']) {
-        const { itemId } = await aFiledItem(message, panelId);
-        await aCard(itemId);
-        placed.push(itemId);
-      }
-      const res = await send('delete_panel', { panelId });
-      expect(res.status).toBe(409);
-      const refusal = (await res.json()) as OnWhiteboardsRefusal;
-      expect(refusal.onWhiteboards.map((item) => item.itemId).sort()).toEqual([...placed].sort());
-      expect(refusal.error).toBe('3 Items are also on whiteboards. Take them off there too?');
-    });
-
-    it.each([
-      { situation: 'taken off a Panel while filed on another', other: 'panel' },
-      { situation: 'taken off its last Panel while inside an Item', other: 'parent' },
-    ])('keeps the cards of an Item $situation, asking nothing', async ({ other }) => {
-      const { itemId, panelId } = await aFiledItem('Storm scene');
-      if (other === 'panel') {
-        await ok('add_item_to_panel', { itemId, panelId: await aPanel('Elsewhere'), order: [itemId] });
-      } else {
-        const { itemId: parentId } = await aFiledItem('Chapter 3');
-        await ok('add_children', { parentId, childIds: [itemId] });
-      }
-      const cardId = await aCard(itemId);
-      await ok('remove_item_from_panel', { itemId, panelId });
-      expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
-    });
-
-    it('asks nothing for an Item with no cards', async () => {
-      const { itemId, panelId } = await aFiledItem('Storm scene');
-      await ok('remove_item_from_panel', { itemId, panelId });
-      expect(await inTheInbox(itemId)).toBe(true);
-    });
-
-    it('takes a finished Item’s card off once it is reopened with no Panel or parent left, asking nothing', async () => {
-      const { itemId, panelId } = await aFiledItem('Storm scene');
+    it('sends an Item filed only on a whiteboard to the Inbox when that whiteboard is deleted, with no write to its cards', async () => {
+      const itemId = await anItem('Storm scene');
       await aCard(itemId);
+      const written = await inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM board_cards WHERE deleted_at IS NOT NULL').one().n);
+
+      await ok('delete_panel', { panelId: BOARD });
+
+      expect(await inTheInbox(itemId)).toBe(true);
+      expect(await inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM board_cards WHERE deleted_at IS NOT NULL').one().n)).toBe(written);
+    });
+
+    it('keeps an Item filed that is also on another Panel when its board is deleted', async () => {
+      const { itemId } = await aFiledItem('Storm scene');
+      await aCard(itemId);
+      await ok('delete_panel', { panelId: BOARD });
+      expect(await inTheInbox(itemId)).toBe(false);
+    });
+
+    it('keeps a finished Item’s cards, and a reopened Item stays filed by them', async () => {
+      const itemId = await anItem('Storm scene');
+      const cardId = await aCard(itemId);
       await ok('set_done', { itemId, done: true });
-      await ok('delete_panel', { panelId });
-      expect(await cardsOf(itemId)).toHaveLength(1);
+      expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
 
       await ok('set_done', { itemId, done: false });
 
-      expect(await cardsOf(itemId)).toEqual([]);
-      expect(await inTheInbox(itemId)).toBe(true);
+      expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
+      expect(await inTheInbox(itemId)).toBe(false);
     });
 
-    it('takes a finished Item’s card off once a Claude run finishes it Still to do with no Panel or parent left', async () => {
-      const { itemId, panelId } = await aFiledItem('Storm scene');
-      await aCard(itemId);
-      await ok('set_done', { itemId, done: true });
-      await ok('delete_panel', { panelId });
-      const runId = nextId();
-      await inTheStore((sql) =>
-        sql.exec(
-          `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at)
-           SELECT ?, tenant_id, workspace_id, id, 'claude', 'working', ? FROM items WHERE id = ?`,
-          runId,
-          later(),
-          itemId,
-        ),
-      );
-
-      await ok('finish_agent_run', { runId, itemId, outcome: 'still_to_do' });
-
-      expect(await cardsOf(itemId)).toEqual([]);
-      expect(await inTheInbox(itemId)).toBe(true);
-    });
-
-    it('keeps a finished Item’s card', async () => {
-      const { itemId } = await aFiledItem('Storm scene');
+    it('keeps the cards of a child whose parent is dismissed, since they file it', async () => {
+      const { itemId: parentId } = await aFiledItem('Chapter 3');
+      const itemId = await anItem('Storm scene');
+      await ok('add_children', { parentId, childIds: [itemId] });
       const cardId = await aCard(itemId);
-      await ok('set_done', { itemId, done: true });
-      const read = await snapshot();
-      expect(read.whiteboards.cards.map((card) => card.id)).toEqual([cardId]);
-      expect(read.items.find((item) => item.id === itemId)?.completedAt).not.toBeNull();
+
+      await ok('set_dismissed', { itemId: parentId, dismissed: true });
+
+      expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
+      expect(await inTheInbox(itemId)).toBe(false);
+    });
+  });
+
+  describe('moving an Item to the Inbox takes every card off, and Undo puts them back', () => {
+    it('takes the cards off both boards unasked, and the move back with the cards put back restores them', async () => {
+      const { itemId, panelId } = await aFiledItem('Storm scene');
+      const cardIds = [await aCard(itemId), await aCard(itemId, await aWhiteboard('Plan', await aDashboard('Plot')))];
+      const before = (await snapshot()).whiteboards.cards;
+
+      await ok('move_item_to_panel', { itemId, panelId: null, order: [] });
+      expect(await inTheInbox(itemId)).toBe(true);
+      expect(await cardsOf(itemId)).toEqual([]);
+
+      await ok('move_item_to_panel', { itemId, panelId, order: [itemId] });
+      await ok('put_cards_back', { cardIds });
+      expect((await snapshot()).whiteboards.cards).toEqual(before);
+      expect(await inTheInbox(itemId)).toBe(false);
     });
 
-    /**
-     * "An open Item inside only a finished Item shows in no list" (issue 1852): such an Item is in the Inbox, and the
-     * board still treats the finished parent as its place, so it keeps its cards and acts as placed.
-     */
-    describe('an Item inside only a finished Item keeps its cards, and the board treats it as placed', () => {
-      async function insideAFinishedParent() {
-        const { itemId: parentId } = await aFiledItem('Chapter 3');
-        const itemId = await anItem('Storm scene');
-        await ok('add_children', { parentId, childIds: [itemId] });
-        const cardId = await aCard(itemId);
-        await ok('set_done', { itemId: parentId, done: true });
-        return { parentId, itemId, cardId };
-      }
+    it('takes the card off an Item that lives on a whiteboard alone', async () => {
+      const itemId = await anItem('Storm scene');
+      const cardId = await aCard(itemId);
 
-      it('is in the Inbox, and keeps its card', async () => {
-        const { itemId, cardId } = await insideAFinishedParent();
-        expect(await inTheInbox(itemId)).toBe(true);
-        expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
-      });
+      await ok('move_item_to_panel', { itemId, panelId: null, order: [] });
+      expect(await inTheInbox(itemId)).toBe(true);
 
-      it('is placed on another board', async () => {
-        const { itemId } = await insideAFinishedParent();
-        const { res } = await place(itemId, await aWhiteboard('Ideas'));
-        expect(res.status).toBe(200);
-      });
+      await ok('put_cards_back', { cardIds: [cardId] });
+      expect(await inTheInbox(itemId)).toBe(false);
+    });
+  });
 
-      it('keeps its card, asking nothing, when taken off a Panel it was also on', async () => {
-        const { itemId, cardId } = await insideAFinishedParent();
-        const panelId = await aPanel('Scenes');
-        await ok('add_item_to_panel', { itemId, panelId, order: [itemId] });
+  describe('removing an Item’s only card puts it in the Inbox, and Undo puts the card back', () => {
+    it('is in the Inbox once its only card is taken off, and out of it once the card is put back', async () => {
+      const itemId = await anItem('Storm scene');
+      const cardId = await aCard(itemId);
 
-        await ok('remove_item_from_panel', { itemId, panelId });
+      await ok('take_card_off', { cardId });
+      expect(await inTheInbox(itemId)).toBe(true);
+      expect(await inTheStoresInbox(itemId)).toBe(true);
 
-        expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
-      });
+      expect((await ok('put_cards_back', { cardIds: [cardId] })).applied).toBe(true);
+      expect(await inTheInbox(itemId)).toBe(false);
+    });
 
-      it('gets its card back with Undo of a dismissal of its finished parent', async () => {
-        const { parentId, itemId, cardId } = await insideAFinishedParent();
-        await ok('set_dismissed', { itemId: parentId, dismissed: true, takeCardsOff: true });
-        expect(await cardsOf(itemId)).toEqual([]);
+    it('takes an Item’s card off a whiteboard when it is removed from that Panel, which is how the Item form removes one', async () => {
+      const { itemId } = await aFiledItem('Storm scene');
+      await aCard(itemId);
 
-        await ok('set_dismissed', { itemId: parentId, dismissed: false });
+      await ok('remove_item_from_panel', { itemId, panelId: BOARD });
 
-        expect((await cardsOf(itemId)).map((card) => card.id)).toEqual([cardId]);
-      });
+      expect(await cardsOf(itemId)).toEqual([]);
+      expect(await inTheInbox(itemId)).toBe(false);
+    });
+
+    it.each([
+      { situation: 'the Panel first', order: ['panel', 'card'] },
+      { situation: 'the card first', order: ['card', 'panel'] },
+    ])('leaves an Item in the Inbox when one tab removes its Panel and another its only card, $situation', async ({ order }) => {
+      const { itemId, panelId } = await aFiledItem('Acme');
+      const cardId = await aCard(itemId);
+      const removals = {
+        panel: () => ok('remove_item_from_panel', { itemId, panelId }),
+        card: () => ok('take_card_off', { cardId }),
+      };
+
+      for (const which of order as ('panel' | 'card')[]) await removals[which]();
+
+      expect(await inTheInbox(itemId)).toBe(true);
+      expect(await inTheStoresInbox(itemId)).toBe(true);
     });
 
     it('takes a dismissed Item’s cards off every board, and Undo of the dismiss brings them back', async () => {
@@ -808,13 +750,13 @@ describe('Whiteboard', () => {
       expect((await snapshot()).whiteboards.cards).toEqual(before);
     });
 
-    it('puts back no card whose Item is in the Inbox by then', async () => {
-      const { itemId, panelId } = await aFiledItem('Storm scene');
+    it('keeps a finished Item’s card', async () => {
+      const { itemId } = await aFiledItem('Storm scene');
       const cardId = await aCard(itemId);
-      await ok('take_card_off', { cardId });
-      await ok('remove_item_from_panel', { itemId, panelId });
-      expect((await ok('put_cards_back', { cardIds: [cardId] })).applied).toBe(false);
-      expect(await cardsOf(itemId)).toEqual([]);
+      await ok('set_done', { itemId, done: true });
+      const read = await snapshot();
+      expect(read.whiteboards.cards.map((card) => card.id)).toEqual([cardId]);
+      expect(read.items.find((item) => item.id === itemId)?.completedAt).not.toBeNull();
     });
   });
 });
@@ -955,15 +897,16 @@ describe('Whiteboard', () => {
       expect((await snapshot()).whiteboards.cards.map((card) => card.id)).toEqual([secondCard]);
     });
 
-    it('places no card for a parent that lands in the Inbox, and leaves the cards of what it holds', async () => {
+    it('places the card of a parent that lands in the Inbox, which files it, and takes the cards of what it holds off', async () => {
       const first = await aFiledItem('Storm scene');
       const second = await aFiledItem('Ferry scene');
       const firstCard = await aCard(first.itemId);
 
-      const { parentId } = await combine([first.itemId, second.itemId], null);
+      const { parentId, cardId } = await combine([first.itemId, second.itemId], null);
 
-      expect(await inTheInbox(parentId)).toBe(true);
-      expect((await snapshot()).whiteboards.cards.map((card) => card.id)).toEqual([firstCard]);
+      expect(await inTheInbox(parentId)).toBe(false);
+      expect((await snapshot()).whiteboards.cards).toEqual([expect.objectContaining({ id: cardId, itemId: parentId })]);
+      expect(firstCard).not.toBe(cardId);
     });
   });
 });

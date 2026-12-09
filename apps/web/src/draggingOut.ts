@@ -2,7 +2,7 @@ import { ancestorIdsOf, childIdsOf, itemLabel, panelTakesItems, uuidv7, type Chi
 import { refusalFrom, type CommandArgs } from './api/queries';
 import { fetchedChunk, filedOrderOnPanel, orderWithItemAt } from './filing';
 import type { Undoable } from './undo';
-import { putCardsBackAfter } from './whiteboardQuestion';
+import { putCardsBackAfter } from './cardsPutBack';
 
 /**
  * Taking a child out of its parent: a child's *Move to…* › *Out of <parent>* (`HeldRows`) and a drag out onto the Inbox's rows
@@ -22,7 +22,7 @@ export function takeOutOffering(
   d.offerToUndo({
     what: `“${itemLabel(item)}” taken out of ${typeof parent === 'string' ? 'its parent' : itemLabel(parent)}`,
     unlessRefused: answer,
-    // Then any cards *Take off both* took with it, as it went to the Inbox.
+    // Then any cards the move to the Inbox took with it, as it went to the Inbox.
     undo: putCardsBackAfter(d.send, d.workspaceId, [answer], () =>
       d.send({ name: 'add_children', payload: { ...envelope(), parentId, childIds: [item.id] } }),
     ),
@@ -166,7 +166,7 @@ export function droppedOutOf(
     // By id, so a parent this copy no longer holds is still left; the failure is said above the rows.
     d.failed(null);
     takeOutOffering(d, parent ?? parentId, child).catch((error: unknown) => {
-      // Null is a choice made on purpose (Keep at *Take it off there too?*), said nowhere, as filing does.
+      // Null is a filing sent back with the Panel it was built on, said nowhere (`PanelNotMade`).
       const why = refusalFrom({ error });
       if (why !== null) d.failed({ itemId: child.id, why });
     });

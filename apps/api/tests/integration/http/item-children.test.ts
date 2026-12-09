@@ -70,6 +70,15 @@ async function aPanel(name: string): Promise<string> {
   return panelId;
 }
 
+/** A whiteboard Panel, with a card of the Item on it: a live card files the Item (issue 2281). */
+async function aCardOnAWhiteboard(itemId: string, name = 'Plan', dashboardId = DASHBOARD_ID): Promise<{ panelId: string; cardId: string }> {
+  const panelId = nextId();
+  expect((await send('add_panel', { dashboardId, panelId, name, kind: 'whiteboard' })).status).toBe(200);
+  const cardId = nextId();
+  expect((await send('place_card', { cardId, panelId, itemId, boxId: null, x: 10, y: 20 })).status).toBe(200);
+  return { panelId, cardId };
+}
+
 async function putInside(parentId: string, ...childIds: string[]) {
   return send('add_children', { parentId, childIds });
 }
@@ -83,7 +92,7 @@ async function snapshot(): Promise<WorkspaceSnapshot> {
 /** The Inbox the app draws, from the Workspace's read. */
 async function inTheAppsInbox(itemId: string): Promise<boolean> {
   const read = await snapshot();
-  return itemsInTheInbox(read.items, filingsThatFile(read.filings, read.panels), read.children ?? []).some(
+  return itemsInTheInbox(read.items, filingsThatFile(read.filings, read.panels, read.whiteboards?.cards), read.children ?? []).some(
     (item) => item.id === itemId,
   );
 }
@@ -126,7 +135,7 @@ describe('Inbox', () => {
    * a Panel is read from the Panel's filings, inside an Item from the rows of
    * Items alone.
    */
-  describe('the Inbox holds exactly the open Items filed on no live Panel and inside no open Item, wherever it is read', () => {
+  describe('the Inbox holds exactly the open Items filed on no live Panel, with no live card on a live whiteboard and inside no open Item, wherever it is read', () => {
     it.each([
       {
         situation: 'filed on a live Panel',
@@ -203,6 +212,61 @@ describe('Inbox', () => {
         inTheInbox: true,
         where: /^Workspace 1 ▸ Inbox$/,
       },
+      {
+        situation: 'a live card on a whiteboard only',
+        arrange: async (itemId: string) => void (await aCardOnAWhiteboard(itemId)),
+        inTheInbox: false,
+        where: /▸ Plan$/,
+      },
+      {
+        situation: 'a card that was taken off',
+        arrange: async (itemId: string) => {
+          const { cardId } = await aCardOnAWhiteboard(itemId);
+          expect((await send('take_card_off', { cardId })).status).toBe(200);
+        },
+        inTheInbox: true,
+        where: /^Workspace 1 ▸ Inbox$/,
+      },
+      {
+        situation: 'a card on a deleted whiteboard',
+        arrange: async (itemId: string) => {
+          const { panelId } = await aCardOnAWhiteboard(itemId);
+          expect((await send('delete_panel', { panelId })).status).toBe(200);
+        },
+        inTheInbox: true,
+        where: /^Workspace 1 ▸ Inbox$/,
+      },
+      {
+        situation: 'a card on a whiteboard of a deleted Dashboard',
+        arrange: async (itemId: string) => {
+          const dashboardId = nextId();
+          expect((await send('add_dashboard', { dashboardId, panelId: nextId(), name: 'Drafts' })).status).toBe(200);
+          await aCardOnAWhiteboard(itemId, 'Plan', dashboardId);
+          expect((await send('delete_dashboard', { dashboardId })).status).toBe(200);
+        },
+        inTheInbox: true,
+        where: /^Workspace 1 ▸ Inbox$/,
+      },
+      {
+        situation: 'inside a finished Item only, with a card',
+        arrange: async (itemId: string) => {
+          const chapter = await anItem('Chapter 3');
+          expect((await putInside(chapter, itemId)).status).toBe(200);
+          await aCardOnAWhiteboard(itemId);
+          expect((await send('set_done', { itemId: chapter, done: true })).status).toBe(200);
+        },
+        inTheInbox: false,
+        where: /▸ Plan$/,
+      },
+      {
+        situation: 'filed on a Panel of items and with a card',
+        arrange: async (itemId: string) => {
+          expect((await fileOn(await aPanel('Scenes'), itemId)).status).toBe(200);
+          await aCardOnAWhiteboard(itemId);
+        },
+        inTheInbox: false,
+        where: /▸ Scenes; Workspace 1 ▸ Dashboard 1 ▸ Plan$/,
+      },
     ])('$situation', async ({ arrange, inTheInbox, where }) => {
       const { token } = await connected();
       const storm = await anItem('Storm scene');
@@ -225,8 +289,8 @@ describe('Inbox', () => {
 
   /**
    * "Move to… Inbox leaves an Item inside its parent Items" (issue 1847): the
-   * move itself takes it out, so it lands in the Inbox whoever sends it. Asked
-   * about its cards as the Inbox Item it becomes: whiteboard.test.ts.
+   * move itself takes it out, so it lands in the Inbox whoever sends it. Its
+   * cards come off with it, unasked: whiteboard.test.ts.
    */
   describe('an Item moved to the Inbox is in it, out of every Item that held it', () => {
     const toTheInbox = (itemId: string) => send('move_item_to_panel', { itemId, panelId: null, order: [] });

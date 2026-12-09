@@ -4,7 +4,7 @@ import { scheduleRefusal, REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotR
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
-import { isBoardCommand, keepNoCardInTheInbox, offTheBoardsIfReopenedInTheInbox, placeCombinedParent, putBack, restampCards, runBoardCommand } from './board.js';
+import { isBoardCommand, placeCombinedParent, putBack, restampCards, runBoardCommand, takeCardsOffDismissed, takeCardsOffPanel, takeEveryCardOff } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
 import { isStageCommand, listStageLists, offeredEndingsOf, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
@@ -1027,7 +1027,7 @@ function writeFollowing(tx: InATransaction, tenantId: string, following: Followi
   if (following.kind === 'takes away') {
     // As any dismissal ends the Item's run and takes its whiteboard cards off, so none is left on a dismissed Item.
     endTheOpenRun(tx, tenantId, following.item.id, at);
-    keepNoCardInTheInbox(tx, tenantId, following.held, true, at);
+    takeCardsOffDismissed(tx, tenantId, following.held, at);
   } else {
     putBack(tx, tenantId, { itemIds: following.held, stampedAt: following.dismissedAt });
   }
@@ -1986,9 +1986,6 @@ export function runCommand<N extends CommandName>(
   if (isStageCommand(name)) {
     return { ok: true, applied: runStageCommand(db, tenantId, payload as CommandPayload<'set_panel_stages'>, commandRow), at: commandRow.receivedAt };
   }
-  // Whether a change that leaves an Item with cards in the Inbox takes them off every board too (`keepNoCardInTheInbox`).
-  const takeCardsOff = (payload as { takeCardsOff?: boolean }).takeCardsOff === true;
-
   switch (name) {
     case 'create_workspace': {
       const cmd = payload as CommandPayload<'create_workspace'>;
@@ -2147,7 +2144,6 @@ export function runCommand<N extends CommandName>(
           .set({ deletedAt: cmd.issuedAt })
           .where(and(eq(dashboards.tenantId, tenantId), eq(dashboards.id, cmd.dashboardId)))
           .run();
-        keepNoCardInTheInbox(tx, tenantId, filedThere, takeCardsOff, cmd.issuedAt);
         settleOneFlow(tx, tenantId, filedThere);
         tx.insert(commands).values(commandRow).run();
       });
@@ -2384,7 +2380,6 @@ export function runCommand<N extends CommandName>(
           .set({ deletedAt: cmd.issuedAt })
           .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
           .run();
-        keepNoCardInTheInbox(tx, tenantId, filedThere, takeCardsOff, cmd.issuedAt);
         settleOneFlow(tx, tenantId, filedThere);
         tx.insert(commands).values(commandRow).run();
       });
@@ -2723,8 +2718,8 @@ export function runCommand<N extends CommandName>(
       db.transaction((tx) => {
         writeFiling(tx, tenantId, cmd.itemId, decided);
         for (const parentId of leftParents) takeOut(tx, tenantId, parentId, cmd.itemId, cmd.issuedAt);
-        // After the take-out, so an Item with cards is asked about as the Inbox Item it now is.
-        keepNoCardInTheInbox(tx, tenantId, [cmd.itemId], takeCardsOff, cmd.issuedAt);
+        // To the Inbox takes every card off, unasked: a card files its Item (issue 2281).
+        if (cmd.panelId === null) takeEveryCardOff(tx, tenantId, [cmd.itemId], cmd.issuedAt);
         // A stage no Panel it is on offers any more goes with the Panel it left ("One flow per Item", issue 1991).
         settleOneFlow(tx, tenantId, [cmd.itemId]);
         tx.insert(commands).values(commandRow).run();
@@ -2779,7 +2774,8 @@ export function runCommand<N extends CommandName>(
             ),
           )
           .run();
-        keepNoCardInTheInbox(tx, tenantId, [cmd.itemId], takeCardsOff, cmd.issuedAt);
+        // On a whiteboard the filing is the card, so taking it off is taking that Panel's card off (issue 2281).
+        if (panel.kind === 'whiteboard') takeCardsOffPanel(tx, tenantId, panel.id, cmd.itemId, cmd.issuedAt);
         settleOneFlow(tx, tenantId, [cmd.itemId]);
         tx.insert(commands).values(commandRow).run();
       });
@@ -2881,7 +2877,6 @@ export function runCommand<N extends CommandName>(
       db.transaction((tx) => {
         if (applied) {
           takeOut(tx, tenantId, parent.id, cmd.childId, cmd.issuedAt);
-          keepNoCardInTheInbox(tx, tenantId, [cmd.childId], takeCardsOff, cmd.issuedAt);
         }
         tx.insert(commands).values(commandRow).run();
       });
@@ -2966,7 +2961,7 @@ export function runCommand<N extends CommandName>(
             endTheOpenRun(tx, tenantId, one.id, cmd.issuedAt);
           }
           // They leave every whiteboard, and so does anything they held that is in the Inbox now; the target's cards stay.
-          keepNoCardInTheInbox(tx, tenantId, inTheInboxNow, true, cmd.issuedAt);
+          takeCardsOffDismissed(tx, tenantId, inTheInboxNow, cmd.issuedAt);
           recordFilingChoices(tx, tenantId, 'merge', notes, cmd, into);
           // The words it is asked about are the row's before, which the job later writes only against.
           if (rewriteRow !== null && notRewritten === null) {
@@ -3055,7 +3050,7 @@ export function runCommand<N extends CommandName>(
         }
         // Dismissed as merged, the originals leave every whiteboard; anything they held that the new Item does not is
         // in the Inbox now, and leaves too ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
-        keepNoCardInTheInbox(tx, tenantId, [...cmd.originalIds, ...itemChildrenHeldBy(db, tenantId, cmd.originalIds)], true, cmd.issuedAt);
+        takeCardsOffDismissed(tx, tenantId, [...cmd.originalIds, ...itemChildrenHeldBy(db, tenantId, cmd.originalIds)], cmd.issuedAt);
         // Combine names no Item it went into, so nothing is learned from it.
         tx.insert(commands).values(commandRow).run();
       });
@@ -3125,7 +3120,7 @@ export function runCommand<N extends CommandName>(
           recountHoldersOf(tx, tenantId, merged.id);
           endTheOpenRun(tx, tenantId, merged.id, cmd.issuedAt);
           // It leaves every whiteboard, and so does anything it held that is in the Inbox now.
-          keepNoCardInTheInbox(tx, tenantId, [merged.id, ...itemChildrenHeldBy(db, tenantId, [merged.id])], true, cmd.issuedAt);
+          takeCardsOffDismissed(tx, tenantId, [merged.id, ...itemChildrenHeldBy(db, tenantId, [merged.id])], cmd.issuedAt);
           for (const runId of reopened) {
             tx.update(agentRuns)
               .set({ endedAt: null })
@@ -3357,7 +3352,7 @@ export function runCommand<N extends CommandName>(
           }
           // Dismissed, they leave every whiteboard, and so does anything they held that is in the Inbox now ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
           const gone = back.map((child) => child.itemId);
-          keepNoCardInTheInbox(tx, tenantId, [...gone, ...itemChildrenHeldBy(db, tenantId, gone)], true, cmd.issuedAt);
+          takeCardsOffDismissed(tx, tenantId, [...gone, ...itemChildrenHeldBy(db, tenantId, gone)], cmd.issuedAt);
           for (const gone of goingBack) {
             tx.update(items).set({ thumbnailAttachmentId: null }).where(and(eq(items.tenantId, tenantId), eq(items.id, gone.child))).run();
           }
@@ -4905,7 +4900,7 @@ export function runCommand<N extends CommandName>(
           storeItem(tx, tenantId, updated);
           if (decided?.kind === 'dismiss') {
             // As `set_dismissed` has it: what the Item held that is in the Inbox leaves with it.
-            keepNoCardInTheInbox(tx, tenantId, [cmd.itemId, ...itemChildrenHeldBy(db, tenantId, [cmd.itemId])], takeCardsOff || fromTheSource, updated.deletedAt!);
+            takeCardsOffDismissed(tx, tenantId, [cmd.itemId, ...itemChildrenHeldBy(db, tenantId, [cmd.itemId])], updated.deletedAt!);
             endTheOpenRun(tx, tenantId, cmd.itemId, cmd.issuedAt);
           }
         }
@@ -5255,8 +5250,6 @@ export function runCommand<N extends CommandName>(
         if (settled) {
           storeItem(tx, tenantId, settled);
           writeFollowing(tx, tenantId, following, cmd.issuedAt);
-          // Back to To do from Done with no place for the board, it leaves every board.
-          offTheBoardsIfReopenedInTheInbox(tx, tenantId, item, settled, cmd.issuedAt);
           // As set_done records it: "Agent finished: Done" on a Gmail Task
           // takes its label off (issue 944).
           wantPulledOpenStateMirrored(tx, tenantId, item, settled, mirroring);
@@ -5347,14 +5340,12 @@ export function runCommand<N extends CommandName>(
           // Both source columns, as the capture above (`asStored`, domain/items.ts).
           storeItem(tx, tenantId, updated);
           writeFollowing(tx, tenantId, following, cmd.issuedAt);
-          // Reopened with no place for the board - a finished Item keeps its cards wherever it is - it leaves every board.
-          offTheBoardsIfReopenedInTheInbox(tx, tenantId, existing, updated, cmd.issuedAt);
           // Dismissed, it leaves every whiteboard, and what it held that is in the Inbox now leaves too where the change
           // says so (a source's dismissal always does); brought back, the cards that dismissal took come back with it
           // ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
           if (name === 'set_dismissed' && existing.deletedAt === null && updated.deletedAt !== null) {
             const held = [cmd.itemId, ...itemChildrenHeldBy(db, tenantId, [cmd.itemId])];
-            keepNoCardInTheInbox(tx, tenantId, held, takeCardsOff || fromTheSource, updated.deletedAt);
+            takeCardsOffDismissed(tx, tenantId, held, updated.deletedAt);
           } else if (name === 'set_dismissed' && existing.deletedAt !== null && updated.deletedAt === null) {
             putBack(tx, tenantId, { itemIds: [cmd.itemId, ...itemChildrenHeldBy(db, tenantId, [cmd.itemId])], stampedAt: existing.deletedAt });
             // An original merged away and brought back without Undo has its files on the merged Item still.

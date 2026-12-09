@@ -17,7 +17,6 @@ import type {
   WorkspaceSnapshot,
 } from '@cockpit/shared';
 import { CommandRefused } from '../../../src/api/client';
-import { KeptOnTheWhiteboard } from '../../../src/whiteboardQuestion';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { landItem, liftItem, selectionCarried } from '../../../src/itemInTheAir';
 import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useEndingTheSelection } from '../../../src/selection';
@@ -768,7 +767,7 @@ describe('Panels', () => {
       for (const gone of ['Add as child of…', 'Combine with…']) expect(entries).not.toContain(gone);
     });
 
-    it('draws a whiteboard card’s menu as a row’s, with Take off the whiteboard in Place ▸ and no Combine with…', async () => {
+    it('draws a whiteboard card’s menu as a row’s, with Remove from this panel in Place ▸ and no Combine with…', async () => {
       const user = await showList({ openDashboardId: TODAY.id, gathered: true });
 
       const entries = await menuOf(user);
@@ -2071,14 +2070,14 @@ describe('Panels', () => {
 });
 
 describe('Whiteboard', () => {
-  describe('a card’s menu is its row’s, with Take off the whiteboard added', () => {
+  describe('a card’s menu is its row’s, with Remove from this panel added', () => {
     it('offers it where the list is a card’s menu, and sends nothing until it is chosen', async () => {
       const takenOff = vi.fn();
       const user = await showList({ items: [BART], gathered: true, openDashboardId: TODAY.id, onTakeOffTheWhiteboard: takenOff });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
       expect(takenOff).not.toHaveBeenCalled();
-      await chooseFromSubmenu(user, 'Place', 'Take off the whiteboard');
+      await chooseFromSubmenu(user, 'Place', 'Remove from this panel');
       expect(takenOff).toHaveBeenCalledTimes(1);
     });
 
@@ -2087,7 +2086,8 @@ describe('Whiteboard', () => {
       const user = await showList({ items: [BART], openDashboardId: TODAY.id, panelId: 'p-falcon' });
 
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
-      expect(await submenuEntries(user, 'Place')).not.toContain('Take off the whiteboard');
+      // The row's own entry alone: a card's menu is the one that draws it twice over.
+      expect((await submenuEntries(user, 'Place')).filter((entry) => entry === 'Remove from this panel')).toHaveLength(1);
     });
   });
 });
@@ -5025,15 +5025,6 @@ describe('Panels', () => {
       expect(held.send).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'add_children' }));
     });
 
-    it('offers no Undo when a child’s move to the Inbox is kept at “Take it off there too?”', async () => {
-      // As Cancel answers: the move changed nothing, so there is nothing to put back.
-      held.refuses = new KeptOnTheWhiteboard();
-      await moveStormToTheInbox();
-
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
-      expect(held.send).not.toHaveBeenCalled();
-    });
-
     it('puts a child inside another Item from its Move to…, out of the parent it was drawn under', async () => {
       const user = await onAPanel();
       // Found rather than got: the unfolder is a lazy chunk, so a sync query races its load (issue 1851).
@@ -6109,19 +6100,6 @@ describe('Panels', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent('that item is gone');
       expect(held.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'remove_child', payload: expect.objectContaining({ parentId: LISA.id }) }));
-    });
-
-    it('says nothing when Keep was answered to taking its cards off the whiteboard', async () => {
-      held.items = [BART, LISA];
-      held.children = [{ parentId: LISA.id, childId: BART.id, position: 0 }];
-      held.send = vi.fn(() => Promise.reject(new KeptOnTheWhiteboard()));
-      await showList({ items: [LISA] });
-
-      await dragOut();
-
-      await waitFor(() => expect(held.send).toHaveBeenCalledTimes(1));
-      await act(async () => {});
-      expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('takes it out of that parent only among the Inbox’s rows', async () => {

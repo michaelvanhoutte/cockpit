@@ -10,6 +10,7 @@ import type {
 import { isWaiting, itemStatus } from './item.js';
 import type { Dashboard, Item } from './item.js';
 import { filingsThatFile, itemsThatAreFiled } from './filing.js';
+import type { BoardCard } from './board.js';
 import { DEFAULT_FILTER_SORT, inSortOrder } from './sorting.js';
 
 /**
@@ -383,9 +384,11 @@ export function panelAndFilterIdsByItem(
   dashboards: readonly Pick<Dashboard, 'id'>[],
   withRun: ReadonlySet<string>,
   on: Day,
+  /** The live cards on the Workspace's whiteboards, each a Panel its Item is on (`cardFilings`, issue 2281). */
+  cards: readonly Pick<BoardCard, 'panelId' | 'itemId'>[] = [],
 ): Map<string, Set<string>> {
   const byItem = new Map<string, Set<string>>();
-  for (const [itemId, panelIds] of panelIdsFiledOnto(filingsThatFile(filings, panelsInWorkspace))) {
+  for (const [itemId, panelIds] of panelIdsFiledOnto(filingsThatFile(filings, panelsInWorkspace, cards))) {
     for (const panelId of panelIds) addToSetMap(byItem, itemId, panelId);
   }
   for (const filter of panelsInWorkspace.filter(panelGathers)) {

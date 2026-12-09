@@ -78,13 +78,18 @@ export function whatRemovalTakes(board: BoardRows, panelId: string, removal: Pic
   };
 }
 
-/** The undo bar's line for what went, leaving out a kind with none: "1 box deleted, 6 cards taken off, 2 lines removed". */
-export function whatWentSaid(taken: Taken): string {
+/**
+ * The undo bar's line for what went, leaving out a kind with none: "1 box deleted, 6 cards taken off, 2 lines removed". A card
+ * files its Item, so taking off its last one puts the Item in the Inbox, which the line says ("Whiteboard Panels: placing an Item
+ * on one files nothing…", issue 2281): the one Item by its title, several by their number.
+ */
+export function whatWentSaid(taken: Taken, backInTheInbox: readonly string[] = []): string {
   const lines = taken.links.length + taken.lines.length;
   const parts = [
     taken.boxes.length > 0 ? `${taken.boxes.length} ${taken.boxes.length === 1 ? 'box' : 'boxes'} deleted` : null,
     taken.cards.length > 0 ? `${taken.cards.length} ${taken.cards.length === 1 ? 'card' : 'cards'} taken off` : null,
     lines > 0 ? `${lines} ${lines === 1 ? 'line' : 'lines'} removed` : null,
+    backInTheInbox.length === 1 ? `“${backInTheInbox[0]}” back in the Inbox` : backInTheInbox.length > 1 ? `${backInTheInbox.length} items back in the Inbox` : null,
   ].filter((part): part is string => part !== null);
   return parts.join(', ');
 }
@@ -129,13 +134,13 @@ export interface RemovalDeps {
  * a card that could not be placed, so it never replaces a later change's Undo on the bar. The Undo names the stamp this removal carried
  * (`removedAt`), so it brings back only what this removal took.
  */
-export function sendRemoval(deps: RemovalDeps, rows: BoardRows, panelId: string, removal: Removal): void {
+export function sendRemoval(deps: RemovalDeps, rows: BoardRows, panelId: string, removal: Removal, backInTheInbox: readonly string[] = []): void {
   const taken = whatRemovalTakes(rows, panelId, removal);
   const removeEnvelope = deps.envelope();
   const answer = (deps.send as (change: unknown) => Promise<unknown>)({ name: 'remove_from_board', payload: { ...removeEnvelope, panelId, ...removal } });
   answer.catch((failure: unknown) => deps.setLine(`Nothing was deleted. ${deps.why(failure)}`));
   deps.offerToUndo({
-    what: whatWentSaid(taken),
+    what: whatWentSaid(taken, backInTheInbox),
     unlessRefused: answer,
     undo: () => {
       const restore = deps.envelope();

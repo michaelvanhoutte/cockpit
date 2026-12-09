@@ -31,6 +31,8 @@ export interface WorkspaceBoard {
   dashboards: readonly Dashboard[];
   /** The ids of the Items with an open run, which an Agent running condition is read against. */
   withRun: ReadonlySet<string>;
+  /** The live cards on the Workspace's whiteboards: a card is a Panel its Item is on (issue 2281). */
+  cards?: readonly { panelId: string; itemId: string }[];
 }
 
 /** The Panels of these going by this name, named the way the account compares names (case folded, trimmed). */
@@ -41,7 +43,7 @@ export function panelsNamed(panels: readonly Panel[], name: string): Panel[] {
 
 /**
  * The open Items of one Workspace that sit on a Panel going by `name`: filed on
- * a Panel of items of that name, or gathered by a Filter panel of that name, on
+ * a Panel of items of that name, with a card on a whiteboard of that name, or gathered by a Filter panel of that name, on
  * any Dashboard. None where no Panel of the Workspace has the name.
  *
  * **Open Items only**, as the Dashboard draws them: a finished Item is on no
@@ -50,7 +52,7 @@ export function panelsNamed(panels: readonly Panel[], name: string): Panel[] {
 export function itemsOnPanelsNamed(board: WorkspaceBoard, name: string, today: Day): Item[] {
   const named = new Set(panelsNamed(board.panels, name).map((panel) => panel.id));
   if (named.size === 0) return [];
-  const heldBy = panelAndFilterIdsByItem(board.items, board.filings, board.panels, board.dashboards, board.withRun, today);
+  const heldBy = panelAndFilterIdsByItem(board.items, board.filings, board.panels, board.dashboards, board.withRun, today, board.cards ?? []);
   return board.items.filter((item) => {
     if (!stillOpen(item)) return false;
     const held = heldBy.get(item.id);

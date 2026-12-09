@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORKSPACE_THEMES, attachmentSchema, itemSchema, itemStatus, itemsInTheInbox, type AgentRun, type Attachment, type Item, type Workspace, type WorkspaceList, type WorkspaceSnapshot } from '@cockpit/shared';
+import { WORKSPACE_THEMES, attachmentSchema, filingsThatFile, itemSchema, itemStatus, itemsInTheInbox, type AgentRun, type Attachment, type Item, type Workspace, type WorkspaceList, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
 import { createChangeQueue } from '../../src/changeQueue';
 import { DRAWN_AHEAD, drawnAhead, drawnOver, listDrawnOver, noSnapshotYet, type Drawn } from '../../src/drawnAhead';
@@ -381,10 +381,10 @@ describe('Item editing', () => {
     });
 
     it.each([
-      { situation: 'with no Panel and no parent left', filed: false, held: false, cardsLeft: 0 },
+      { situation: 'with no Panel and no parent left, since a card files it', filed: false, held: false, cardsLeft: 1 },
       { situation: 'still filed on a Panel', filed: true, held: false, cardsLeft: 1 },
       { situation: 'still inside an Item', filed: false, held: true, cardsLeft: 1 },
-    ])('takes a finished Item’s card off its board as it is reopened $situation', ({ filed, held, cardsLeft }) => {
+    ])('keeps a finished Item’s card on its board as it is reopened $situation', ({ filed, held, cardsLeft }) => {
       const copy = {
         ...workspace([anItem(BART, { completedAt: '2026-10-19T09:00:00.000Z' }), anItem(LISA)]),
         filings: filed ? [{ itemId: BART, panelId: 'p1', position: 0 }] : [],
@@ -1700,6 +1700,49 @@ describe('Panels', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(queue.drawnOver(copy)).toEqual(copy);
+    });
+  });
+});
+
+// "Whiteboard Panels: placing an Item on one files nothing…" (issue 2281): a card files its Item, so an Item sent to the Inbox
+// or taken off its whiteboard is drawn in the Inbox, and an Item placed on a board out of it.
+describe('Inbox', () => {
+  describe('a card is a filing, so the Inbox is drawn without the Items with one the moment a change is made', () => {
+    const BOARD = '11111111-1111-7111-8111-0000000000e1';
+    const SCENES = '11111111-1111-7111-8111-0000000000d1';
+    const snapshot = (): WorkspaceSnapshot =>
+      ({
+        workspace: { id: 'ws-work' },
+        items: [anItem(BART), anItem(LISA)],
+        filings: [{ panelId: SCENES, itemId: BART, position: 0 }],
+        panels: [
+          { id: BOARD, dashboardId: 'd', name: 'Plan', kind: 'whiteboard' },
+          { id: SCENES, dashboardId: 'd', name: 'Scenes', kind: 'items' },
+        ],
+        children: [],
+        whiteboards: { boxes: [], links: [], lines: [], lineKinds: [], layouts: [], cards: [{ id: 'k1', panelId: BOARD, itemId: BART, boxId: null, x: 0, y: 0 }, { id: 'k2', panelId: BOARD, itemId: LISA, boxId: null, x: 0, y: 0 }] },
+      }) as unknown as WorkspaceSnapshot;
+    const inbox = (copy: WorkspaceSnapshot) => itemsInTheInbox(copy.items, filingsThatFile(copy.filings, copy.panels, copy.whiteboards?.cards), []).map((item) => item.id);
+
+    it('draws Move to… Inbox with every card of the Item off, so it is in the Inbox', () => {
+      const drawn = drawnAhead(snapshot(), { name: 'move_item_to_panel', payload: { ...envelope(BART), panelId: null, order: [] } } as CommandArgs);
+
+      expect(inbox(drawn)).toEqual([BART]);
+      expect(drawn.whiteboards?.cards.map((card) => card.itemId)).toEqual([LISA]);
+    });
+
+    it('draws removing an Item from a whiteboard with its card off', () => {
+      const drawn = drawnAhead(snapshot(), { name: 'remove_item_from_panel', payload: { ...envelope(LISA), panelId: BOARD } } as CommandArgs);
+
+      expect(inbox(drawn)).toEqual([LISA]);
+      expect(drawn.whiteboards?.cards.map((card) => card.itemId)).toEqual([BART]);
+    });
+
+    it('draws removing an Item from a Panel of items with its card kept, so it is not in the Inbox', () => {
+      const drawn = drawnAhead(snapshot(), { name: 'remove_item_from_panel', payload: { ...envelope(BART), panelId: SCENES } } as CommandArgs);
+
+      expect(inbox(drawn)).toEqual([]);
+      expect(drawn.whiteboards?.cards).toHaveLength(2);
     });
   });
 });

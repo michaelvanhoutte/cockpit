@@ -15,7 +15,7 @@ import { ConceptDrawing } from './ConceptDrawing';
 export function EmptyDashboard({ workspaceId, filtered = false }: { workspaceId: string; filtered?: boolean }) {
   const { data } = useSnapshot(workspaceId);
   const desk = useRoomForTheInbox();
-  const waiting = data ? itemsInTheInbox(data.items, filingsThatFile(data.filings, data.panels), data.children).length > 0 : false;
+  const waiting = data ? itemsInTheInbox(data.items, filingsThatFile(data.filings, data.panels, data.whiteboards?.cards), data.children).length > 0 : false;
   const addPanel = () =>
     document.querySelector<HTMLButtonElement>('button[data-add-panel]')?.click();
   return (

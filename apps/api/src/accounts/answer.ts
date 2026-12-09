@@ -13,7 +13,7 @@ import type {
   PossibleDuplicate,
   Workspace,
 } from '@cockpit/shared';
-import type { ItemOnWhiteboards, Whiteboards } from '@cockpit/shared/board';
+import type { Whiteboards } from '@cockpit/shared/board';
 import type { StageList } from '@cockpit/shared/stages';
 
 /** The full read model for one workspace, as the store answers it. */
@@ -74,7 +74,7 @@ export interface AccountSnapshot {
 export type Answer<T> =
   | { status: 'ok'; value: T }
   | { status: 'missing'; what: string }
-  | { status: 'conflict'; what: string; onWhiteboards?: ItemOnWhiteboards[] }
+  | { status: 'conflict'; what: string }
   | { status: 'refused'; what: string }
   | { status: 'not-up-to-date'; failure: string }
   | { status: 'allowance-spent' };

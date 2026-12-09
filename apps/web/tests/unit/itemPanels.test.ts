@@ -31,6 +31,14 @@ describe('Item editing', () => {
       expect(panelsFiledOn('a', [filed('x'), filed('f')], panels)).toEqual([on('x')]);
     });
 
+    it('lists a whiteboard the Item has a card on, beside the Panels it is filed on', () => {
+      const panels = [aPanel('x'), aPanel('w', 'whiteboard')];
+
+      expect(panelsFiledOn('a', [filed('x')], panels, [{ panelId: 'w', itemId: 'a' }])).toEqual([on('x'), on('w')]);
+      expect(panelsFiledOn('a', [], panels, [{ panelId: 'w', itemId: 'a' }])).toEqual([on('w')]);
+      expect(panelsFiledOn('a', [], panels, [{ panelId: 'w', itemId: 'b' }])).toEqual([]);
+    });
+
     it('lists nothing for an Item filed nowhere', () => {
       expect(panelsFiledOn('a', [filed('x', 'b')], [aPanel('x')])).toEqual([]);
     });
@@ -83,6 +91,7 @@ describe('Item editing', () => {
       { situation: 'two Panels, top then bottom', shown: [on('x'), on('y')], panels: [top, bottom], place: 'top' },
       { situation: 'two Panels, bottom then top', shown: [on('y'), on('x')], panels: [top, bottom], place: 'bottom' },
       { situation: 'a first Panel this read does not hold', shown: [on('gone'), on('x')], panels: [top], place: 'bottom' },
+      { situation: 'a whiteboard first, then a Panel set to top', shown: [on('w'), on('x')], panels: [aPanel('w', 'whiteboard'), top], place: 'top' },
     ])('puts it at the $place for $situation', ({ shown, panels, place }) => {
       expect(newSectionPlace(shown, panels)).toBe(place);
     });

@@ -28,7 +28,7 @@ const NONE_TO_CHECK: readonly { sourceAccountId: string; name: string }[] = [];
 function useInboxCount(workspaceId: string): number | null {
   const { data } = useSnapshot(workspaceId);
   return data
-    ? itemsInTheInbox(data.items, filingsThatFile(data.filings, data.panels), data.children).length
+    ? itemsInTheInbox(data.items, filingsThatFile(data.filings, data.panels, data.whiteboards?.cards), data.children).length
     : null;
 }
 
@@ -227,8 +227,8 @@ export function InboxPanel({ workspaceId }: { workspaceId: string }) {
 
   // Everything still yours to handle that is on no panel.
   // A filing onto a Filter is no filing at all (`filingsThatFile`), so the item
-  // it names is still here - which is the whole of what makes one harmless.
-  const filed = filingsThatFile(data.filings, data.panels);
+  // it names is still here - which is the whole of what makes one harmless. A card on a whiteboard files its Item (issue 2281).
+  const filed = filingsThatFile(data.filings, data.panels, data.whiteboards?.cards);
   // Held by an Item is out of it too ("Brainstorming: an Item can't hold other Items", issue 1825), as filed on a Panel is.
   const inbox = itemsInTheInbox(data.items, filed, data.children);
 

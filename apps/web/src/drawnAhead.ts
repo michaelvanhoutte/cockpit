@@ -29,6 +29,7 @@ import {
   type WorkspaceList,
   type WorkspaceSnapshot,
 } from '@cockpit/shared';
+import type { BoardCard } from '@cockpit/shared/board';
 import type { CommandArgs } from './api/queries';
 import { endedRun } from './endedRuns';
 import { mergedAhead, unmergedAhead } from './mergeDrawn';
@@ -127,6 +128,13 @@ function stagesTouchedBy(snapshot: WorkspaceSnapshot, change: Drawn): ReadonlySe
   }
 }
 
+/** The copy without the cards `gone` names, which it leaves alone where it holds no whiteboards. */
+function withoutCards(snapshot: WorkspaceSnapshot, gone: (card: BoardCard) => boolean): WorkspaceSnapshot {
+  const boards = snapshot.whiteboards;
+  if (!boards || !boards.cards.some(gone)) return snapshot;
+  return { ...snapshot, whiteboards: { ...boards, cards: boards.cards.filter((card) => !gone(card)) } };
+}
+
 function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapshot {
   switch (change.name) {
     case 'end_claude_run':
@@ -187,8 +195,7 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
         endingId: !done ? null : (endingId ?? (wasFinished ? (held?.endingId ?? null) : null)),
         ...(done ? { stageId: null } : landing ? { stageId: landing.stageId, startedAt: landing.started ? (held!.startedAt ?? issuedAt) : held!.startedAt } : {}),
       });
-      const drawn = children ? children.done(snapshot, finished, change.payload) : finished;
-      return change.payload.done ? drawn : offTheBoardsIfNoPlace(drawn, snapshot, change.payload.itemId);
+      return children ? children.done(snapshot, finished, change.payload) : finished;
     }
     case 'set_started': {
       const { itemId, started, stageId, issuedAt } = change.payload;
@@ -292,20 +299,27 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       const { commandId, issuedAt, workspaceId, itemId, panelId, fromParentIds } = change.payload;
       const out =
         panelId === null ? (filed.children ?? []).filter((row) => row.childId === itemId).map((row) => row.parentId) : (fromParentIds ?? []);
-      return children && out.length > 0
-        ? out.reduce((drawn, parentId) => children!.takenOut(drawn, { commandId, issuedAt, workspaceId, parentId, childId: itemId }), filed)
-        : filed;
+      const outOfParents =
+        children && out.length > 0
+          ? out.reduce((drawn, parentId) => children!.takenOut(drawn, { commandId, issuedAt, workspaceId, parentId, childId: itemId }), filed)
+          : filed;
+      // To the Inbox takes every card off too, unasked: a card files its Item (issue 2281).
+      return panelId === null ? withoutCards(outOfParents, (card) => card.itemId === itemId) : outOfParents;
     }
     case 'add_item_to_panel':
       return filedAhead(snapshot, change.payload, 'add');
     case 'remove_item_from_panel':
       if (change.payload.workspaceId !== snapshot.workspace.id) return snapshot;
-      return {
-        ...snapshot,
-        filings: snapshot.filings.filter(
-          (filing) => !(filing.itemId === change.payload.itemId && filing.panelId === change.payload.panelId),
-        ),
-      };
+      // On a whiteboard the filing is the card, which comes off with it (issue 2281).
+      return withoutCards(
+        {
+          ...snapshot,
+          filings: snapshot.filings.filter(
+            (filing) => !(filing.itemId === change.payload.itemId && filing.panelId === change.payload.panelId),
+          ),
+        },
+        (card) => card.itemId === change.payload.itemId && card.panelId === change.payload.panelId,
+      );
     case 'add_children':
       return children ? children.put(snapshot, change.payload) : snapshot;
     case 'put_inside':
@@ -945,20 +959,6 @@ export interface ChildrenDrawn {
 let children: ChildrenDrawn | null = null;
 export function drawChildrenWith(drawers: ChildrenDrawn): void {
   children = drawers;
-}
-
-/**
- * A finished Item keeps its cards wherever it is; reopened with no filing and
- * no parent - finished or not, as the server counts one - it leaves every
- * board, as the server takes its cards off in the same change.
- */
-function offTheBoardsIfNoPlace(drawn: WorkspaceSnapshot, was: WorkspaceSnapshot, itemId: string): WorkspaceSnapshot {
-  const before = was.items.find((item) => item.id === itemId);
-  const boards = drawn.whiteboards;
-  if (!before || before.completedAt === null || !boards) return drawn;
-  const placed = drawn.filings.some((filing) => filing.itemId === itemId) || (drawn.children ?? []).some((row) => row.childId === itemId);
-  if (placed || !boards.cards.some((card) => card.itemId === itemId)) return drawn;
-  return { ...drawn, whiteboards: { ...boards, cards: boards.cards.filter((card) => card.itemId !== itemId) } };
 }
 
 export function withItem(snapshot: WorkspaceSnapshot, itemId: string, fields: Partial<Item>): WorkspaceSnapshot {

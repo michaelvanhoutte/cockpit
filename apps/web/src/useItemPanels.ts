@@ -16,7 +16,7 @@ import {
 import { useUndo } from './undo';
 import { askAboutStages } from './stageQuestion';
 import { andTheirStages, lossesOf, stageLossLine } from './stageLoss';
-import { KeptOnTheWhiteboard, putCardsBackAfter } from './whiteboardQuestion';
+import { putCardsBackAfter } from './cardsPutBack';
 
 /** What Save answers when *Cancel* is pressed on the stage question: kept as it was, with nothing failed. */
 const KEPT_FOR_ITS_STAGE = 'Kept as it was: it keeps its stage.';
@@ -61,7 +61,7 @@ export function useItemPanels({
   const inTurn = useRef<Promise<void>>(Promise.resolve());
 
   const itemId = item?.id ?? '';
-  const held = item ? panelsFiledOn(itemId, data?.filings ?? [], data?.panels ?? []) : [];
+  const held = item ? panelsFiledOn(itemId, data?.filings ?? [], data?.panels ?? [], data?.whiteboards?.cards) : [];
   const shown = panelsWithEdits(held, edits);
   const heldRef = useRef(held);
   heldRef.current = held;
@@ -104,8 +104,12 @@ export function useItemPanels({
    * ("Open a Workspace without its finished Items", issue 1435): its own filing
    * is taken from there, so it is taken off and Undo names it again.
    */
-  const startTakeOff = async (panelId: string): Promise<{ answer: Promise<unknown>; before: string[] } | null> => {
+  const startTakeOff = async (panelId: string): Promise<{ answer: Promise<unknown>; before: string[] | null } | null> => {
     const latest = await latestSnapshot(workspaceId);
+    // A whiteboard files the Item by a card, which only the take-off's own answer can put back (`putCardsBackAfter`).
+    if ((latest.whiteboards?.cards ?? []).some((card) => card.itemId === itemId && card.panelId === panelId)) {
+      return { answer: send({ name: 'remove_item_from_panel', payload: { ...envelope(), panelId } }), before: null };
+    }
     const isThisOne = (filing: Filing) => filing.itemId === itemId && filing.panelId === panelId;
     const filings = latest.items.some((one) => one.id === itemId) ? latest.filings : [...latest.filings, ...(data?.filings ?? []).filter(isThisOne)];
     if (!filings.some(isThisOne)) return null;
@@ -165,9 +169,7 @@ export function useItemPanels({
     // A Panel it leaves with its stage is asked about first; *Cancel* leaves the chip where it is.
     if (!(await keepsGoing(one.panelId))) return;
     const lost = await stagesLeft(one.panelId);
-    // Kept on a whiteboard at "Take it off there too?" is nothing to say: the chip simply stays.
-    const failed = (error: unknown) =>
-      error instanceof KeptOnTheWhiteboard ? undefined : setRefusal(`It was not taken off “${one.name}”. ${failureOf(error)}`);
+    const failed = (error: unknown) => setRefusal(`It was not taken off “${one.name}”. ${failureOf(error)}`);
     let sent: Awaited<ReturnType<typeof startTakeOff>>;
     try {
       sent = await startTakeOff(one.panelId);
@@ -181,7 +183,7 @@ export function useItemPanels({
     offerToUndo({
       what: `“${itemLabel(item)}” removed from ${one.name}`,
       unlessRefused: sent.answer,
-      undo: andTheirStages(putCardsBackAfter(send, workspaceId, [sent.answer], () => putOn(one.panelId, before)), send, workspaceId, lost),
+      undo: andTheirStages(putCardsBackAfter(send, workspaceId, [sent.answer], () => (before ? putOn(one.panelId, before) : Promise.resolve())), send, workspaceId, lost),
     });
     sent.answer.catch(failed);
   };

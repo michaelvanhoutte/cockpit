@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Dashboard, Item } from '../../../src/domain/item.js';
 import type { Filing, Panel } from '../../../src/domain/panel.js';
-import { itemsInTheInbox, itemsOnPanel, itemsThatAreFiled, whereItIs } from '../../../src/domain/filing.js';
+import { filingsThatFile, itemsInTheInbox, itemsLeftInTheInboxByTakingOff, itemsOnPanel, itemsThatAreFiled, whereItIs } from '../../../src/domain/filing.js';
 import { whereItSits } from '../../../src/domain/held-places.js';
 
 /**
@@ -200,6 +200,49 @@ describe('Panels', () => {
   });
 
   /**
+   * "Whiteboard Panels: placing an Item on one files nothing…" (issue 2281): a
+   * live card on a whiteboard Panel the Workspace carries is a filing, read
+   * from the cards the snapshot holds (`filingsThatFile`).
+   */
+  describe('a card on a whiteboard files its Item, so the Inbox holds only an Item with none', () => {
+    const board = { id: 'plan', dashboardId: 'd-work', name: 'Plan', kind: 'whiteboard' } as Panel;
+    const scenes = { id: 'scenes', dashboardId: 'd-work', name: 'Scenes', kind: 'items' } as Panel;
+    const card = (panelId: string, itemId = 'a') => ({ panelId, itemId });
+
+    it.each([
+      { situation: 'a card on a whiteboard only', panels: [board], filings: [], cards: [card('plan')], inTheInbox: false },
+      { situation: 'no card', panels: [board], filings: [], cards: [], inTheInbox: true },
+      { situation: 'a card of another Item', panels: [board], filings: [], cards: [card('plan', 'b')], inTheInbox: true },
+      { situation: 'a card on a whiteboard the Workspace no longer carries', panels: [scenes], filings: [], cards: [card('plan')], inTheInbox: true },
+      { situation: 'a card and a filing on a Panel of items', panels: [board, scenes], filings: [filed('scenes', 'a', 0)], cards: [card('plan')], inTheInbox: false },
+    ])('$situation', ({ panels, filings, cards, inTheInbox }) => {
+      const read = itemsInTheInbox([anItem('a')], filingsThatFile(filings, panels, cards), []).map((item) => item.id);
+
+      expect(read.includes('a')).toBe(inTheInbox);
+    });
+
+    it('does not file an Item inside only a finished Item through that parent, but through its card', () => {
+      const items = [anItem('a'), anItem('chapter', FINISHED)];
+      const children = [{ parentId: 'chapter', childId: 'a', position: 0 }];
+
+      expect(itemsInTheInbox(items, filingsThatFile([], [board], []), children).map((i) => i.id)).toEqual(['a']);
+      expect(itemsInTheInbox(items, filingsThatFile([], [board], [card('plan')]), children)).toEqual([]);
+    });
+
+    it.each([
+      { situation: 'its only card', filings: [], cards: [{ id: 'k1', ...card('plan') }], taking: ['k1'], backInTheInbox: ['a'] },
+      { situation: 'one of two cards', filings: [], cards: [{ id: 'k1', ...card('plan') }, { id: 'k2', ...card('plan2') }], taking: ['k1'], backInTheInbox: [] },
+      { situation: 'its only card, filed on a Panel of items too', filings: [filed('scenes', 'a', 0)], cards: [{ id: 'k1', ...card('plan') }], taking: ['k1'], backInTheInbox: [] },
+    ])('says an Item is left in the Inbox by taking off $situation: $backInTheInbox', ({ filings, cards, taking, backInTheInbox }) => {
+      const panels = [board, { ...board, id: 'plan2' }, scenes];
+
+      const left = itemsLeftInTheInboxByTakingOff({ items: [anItem('a')], filings, panels, whiteboards: { cards } as never }, taking);
+
+      expect(left.map((item) => item.id)).toEqual(backInTheInbox);
+    });
+  });
+
+  /**
    * The complement of `itemsInTheInbox`, built the same direct way rather than
    * by inverting that function's own result ("Flag a duplicate between two
    * cards on dashboards", issue 410) - so it is proved the same way, at the
@@ -251,6 +294,17 @@ const PANELS = [
 ] as Panel[];
 
 describe('Inbox', () => {
+  describe('All items names a whiteboard an Item has a card on among the places it is', () => {
+    it('lists the Panel of items and the whiteboard, or only the whiteboard', () => {
+      const whiteboard = { id: 'p-plan', dashboardId: 'd-work', name: 'Plan', kind: 'whiteboard' } as Panel;
+      const panels = [...PANELS, whiteboard];
+      const cardOn = filingsThatFile([], panels, [{ panelId: 'p-plan', itemId: 'x' }]);
+
+      expect(whereItSits(anItem('x'), [...filingsThatFile([filed('p-calls', 'x', 0)], panels), ...cardOn], panels, DASHBOARDS)).toBe('Work ▸ Calls, Work ▸ Plan');
+      expect(whereItSits(anItem('x'), cardOn, panels, DASHBOARDS)).toBe('Work ▸ Plan');
+    });
+  });
+
   describe('All items says where each item is: the panels it is filed on, or the Inbox', () => {
     it.each([
       {

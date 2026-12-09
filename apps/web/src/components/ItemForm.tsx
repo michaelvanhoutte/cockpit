@@ -90,7 +90,7 @@ import { phoneLinksOnThisDevice } from '../phoneDevice';
 import { openEntryFor } from '../conversationLine';
 import { isTypedInto } from '../inboxCollapsed';
 import { useUndo } from '../undo';
-import { KeptOnTheWhiteboard, putCardsBackAfter } from '../whiteboardQuestion';
+import { putCardsBackAfter } from '../cardsPutBack';
 import { copyItemLinkAndSay } from '../itemLink';
 import { browserStore } from '../lastVisited';
 import { rememberItemFormSize, rememberedItemFormSize, type Size } from '../itemFormSize';
@@ -425,7 +425,7 @@ function TheForm({
    * brings the button.
    */
   const filedOnAPanel =
-    !!item && filingsThatFile(data?.filings ?? [], data?.panels ?? []).some((filing) => filing.itemId === itemId);
+    !!item && filingsThatFile(data?.filings ?? [], data?.panels ?? [], data?.whiteboards?.cards).some((filing) => filing.itemId === itemId);
   const copyLink = () => {
     if (item) void copyItemLinkAndSay(workspaceId, item, offerToUndo);
   };
@@ -572,7 +572,7 @@ function TheForm({
     // snapshot" above means: a filing onto a Filter leaves its Item in the
     // Inbox (`filingsThatFile`), and which Items are in the Inbox is half of
     // the rule a pair is offered by.
-    filingsThatFile(data?.filings ?? [], data?.panels ?? []),
+    filingsThatFile(data?.filings ?? [], data?.panels ?? [], data?.whiteboards?.cards),
     data?.duplicates ?? [],
     data?.children,
   );
@@ -645,14 +645,13 @@ function TheForm({
     // offer was - also once the form has moved on to the other note.
     const answer = send({ name: 'set_dismissed', payload: endedFor(true) });
     answer.catch((failure: unknown) => {
-      if (failure instanceof KeptOnTheWhiteboard) return;
       offerToUndo({
         what: `“${label}” was not dismissed. ${failure instanceof Error ? failure.message : 'That could not be dismissed'}`,
       });
     });
     offerToUndo({
       what: `“${label}” dismissed`,
-      // Gone with a refusal, *Cancel* at "Take it off there too?" included: nothing was dismissed.
+      // Gone with a refusal: nothing was dismissed.
       unlessRefused: answer,
       undo: putCardsBackAfter(send, workspaceId, [answer], () => send({ name: 'set_dismissed', payload: endedFor(false) })),
     });

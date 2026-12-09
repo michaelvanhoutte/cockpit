@@ -309,7 +309,7 @@ async function openRowMenu(user: ReturnType<typeof userEvent.setup>, where: 'inb
   else await user.click(await screen.findByRole('menuitem', { name: entry }));
 }
 
-const PLACE_ENTRIES = ['Move to…', 'Also show on…', 'Remove from this panel', 'Take off the whiteboard', 'Move to this workspace'];
+const PLACE_ENTRIES = ['Move to…', 'Also show on…', 'Remove from this panel', 'Remove from this panel', 'Move to this workspace'];
 
 async function chooseInThePicker(user: ReturnType<typeof userEvent.setup>, name: string) {
   const dialog = await screen.findByRole('dialog');

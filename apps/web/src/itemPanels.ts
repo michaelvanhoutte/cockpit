@@ -1,5 +1,6 @@
-import { panelTakesItems, filingsThatFile } from '@cockpit/shared';
+import { panelIsAWhiteboard, panelTakesItems, filingsThatFile } from '@cockpit/shared';
 import type { Filing, Panel } from '@cockpit/shared';
+import type { BoardCard } from '@cockpit/shared/board';
 
 /**
  * The Item form's *On panels* field ("List and change an Item's Panels in its
@@ -25,17 +26,23 @@ export const hasPanelEdits = (edits: PanelEdits) => edits.added.length > 0 || ed
 
 /**
  * The Panels the Item is filed on, in the order the snapshot holds Panels.
- * **Only Panels that take Items**: a Filter that shows the Item is not a place it
- * is filed, and a filing onto one files nothing (`filingsThatFile`).
+ * **Only Panels that take Items, and each whiteboard it has a card on** (issue
+ * 2281): a Filter that shows the Item is not a place it is filed, and a filing
+ * onto one files nothing (`filingsThatFile`).
  */
-export function panelsFiledOn(itemId: string, filings: readonly Filing[], panels: readonly Panel[]): PanelOn[] {
+export function panelsFiledOn(
+  itemId: string,
+  filings: readonly Filing[],
+  panels: readonly Panel[],
+  cards: readonly Pick<BoardCard, 'panelId' | 'itemId'>[] = [],
+): PanelOn[] {
   const mine = new Set(
-    filingsThatFile(filings, panels)
+    filingsThatFile(filings, panels, cards)
       .filter((filing) => filing.itemId === itemId)
       .map((filing) => filing.panelId),
   );
   return panels
-    .filter((panel) => panelTakesItems(panel) && mine.has(panel.id))
+    .filter((panel) => (panelTakesItems(panel) || panelIsAWhiteboard(panel)) && mine.has(panel.id))
     .map((panel) => ({ panelId: panel.id, name: panel.name }));
 }
 
@@ -68,12 +75,13 @@ export function afterRemoving(edits: PanelEdits, held: readonly PanelOn[], panel
 /**
  * Where *New section* puts its heading in the description of an Item shown on
  * these Panels ("Description notebook: today's notes need a heading typed by
- * hand", issue 1959): the first Panel's setting, in the order the *On panels*
+ * hand", issue 1959): the first Panel that takes Items' setting, in the order the *On panels*
  * field lists them. An Item on no Panel, or on one this read does not hold, adds
  * at the bottom.
  */
 export function newSectionPlace(shown: readonly PanelOn[], panels: readonly Panel[]): 'top' | 'bottom' {
-  const first = shown[0];
-  const panel = first ? panels.find((one) => one.id === first.panelId) : undefined;
+  // A whiteboard sets no place for new sections, so the first Panel that is not one decides.
+  const found = shown.map((one) => panels.find((there) => there.id === one.panelId));
+  const panel = found.find((there) => !there || !panelIsAWhiteboard(there));
   return panel?.newSectionsAt === 'top' ? 'top' : 'bottom';
 }
