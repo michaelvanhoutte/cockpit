@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { LANDING_WAIT_MS, askToLand, forgetLanding, landOn, useLanding } from '../../src/landOnItem';
+import { LANDING_WAIT_MS, askToLand, forgetLanding, landOn, useLanding, useLandingStep } from '../../src/landOnItem';
 
 /**
  * F1: the request to land on an Item's row, which outlives the column that made
@@ -56,6 +56,29 @@ describe('Dashboards', () => {
 
       vi.advanceTimersByTime(5000);
       expect(row).not.toHaveAttribute('data-shown');
+    });
+  });
+
+  describe('a double-click on a Find result opens the form once its row is landed on', () => {
+    const landedRow = (open: boolean | undefined) => {
+      const row = document.body.appendChild(document.createElement('li'));
+      const opened = vi.fn();
+      row.addEventListener('dblclick', opened);
+      const { result } = renderHook(() => ({ step: useLandingStep(), waiting: useLanding() }));
+      act(() => askToLand({ ...inTheInbox('a'), ...(open && { open }) }));
+      const request = result.current.waiting!;
+      // The step runs on every render of the board, and again while the row stays drawn.
+      act(() => void result.current.step(request, row)());
+      act(() => void result.current.step(request, row)());
+      return opened;
+    };
+
+    it('opens the row once, however often the board draws it', () => {
+      expect(landedRow(true)).toHaveBeenCalledOnce();
+    });
+
+    it('opens nothing for a single click or Enter, which only land', () => {
+      expect(landedRow(undefined)).not.toHaveBeenCalled();
     });
   });
 });

@@ -47,6 +47,12 @@ const held = vi.hoisted(() => ({
   opened: vi.fn(),
 }));
 
+const formOpened = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/itemForm', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/itemForm')>()),
+  useOpenItem: () => formOpened,
+}));
+
 vi.mock('../../../src/api/queries', () => ({
   meQuery: { queryKey: ['me'], queryFn: () => Promise.resolve({ user: { id: held.userId } }) },
   useCommand: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null }),
@@ -259,6 +265,7 @@ describe('Connector management', () => {
 describe('Dashboards', () => {
   describe('Find lands on an Item of the Inbox, focusing its row', () => {
     it('focuses the row asked for, outlined, and settles the request', async () => {
+      formOpened.mockClear();
       await showWorkspace([anItem('Buy milk'), anItem('Call Ann')]);
       const row = screen.getByText('Call Ann').closest<HTMLElement>('[data-item-id]')!;
 
@@ -266,6 +273,19 @@ describe('Dashboards', () => {
 
       expect(row).toHaveFocus();
       expect(row).toHaveAttribute('data-shown');
+      expect(formOpened).not.toHaveBeenCalled();
+      act(() => forgetLanding());
+    });
+
+    it('opens the form of the row a double-click on a Find result asked for', async () => {
+      formOpened.mockClear();
+      await showWorkspace([anItem('Buy milk'), anItem('Call Ann')]);
+      const row = screen.getByText('Call Ann').closest<HTMLElement>('[data-item-id]')!;
+      const id = row.getAttribute('data-item-id')!;
+
+      act(() => askToLand({ itemId: id, place: { kind: 'inbox' }, focus: true, open: true }));
+
+      expect(formOpened.mock.calls).toEqual([[id]]);
       act(() => forgetLanding());
     });
   });

@@ -4,7 +4,7 @@ import { clearDashboardFilter } from '../dashboardFilter';
 import { isTypedInto, somethingIsOpenOverThePage } from '../inboxCollapsed';
 import { browserStore } from '../lastVisited';
 import { useFindIndex } from '../itemFind';
-import { askToLand, forgetLanding } from '../landOnItem';
+import { askToLand, forgetLanding, guardDoubleClick } from '../landOnItem';
 import { unfoldAll } from '../unfoldedParents';
 import { entriesIn, FIND_ITEM_KEY, isListedSection, modeOfKeyPress, PANEL_LIST_KEY, rowsLeftBy, rowsOfRun } from '../panelList';
 import type { PanelListEntry, PanelListing, PanelListMode, PanelListRow, PanelListSection } from '../panelList';
@@ -331,7 +331,7 @@ export function PanelList({
    * board drawing the row (or the shell, for the Inbox) takes: a highlight lands
    * on the row outlined, and going (`commit`) focuses it.
    */
-  const showFound = (item: FoundItem, commit: boolean) => {
+  const showFound = (item: FoundItem, commit: boolean, open = false) => {
     const from = start.current;
     const target = item.panel;
     // One held by an Item is drawn under it once it is unfolded
@@ -341,6 +341,7 @@ export function PanelList({
       itemId: item.itemId,
       place: target ? { kind: 'panel', dashboardId: target.dashboardId, panelId: target.panelId } : { kind: 'inbox' },
       focus: commit,
+      open,
     });
     // The Inbox is the Workspace's, drawn beside every Dashboard of it.
     if (!target) return;
@@ -491,7 +492,11 @@ export function PanelList({
           type="button"
           tabIndex={-1}
           data-current={highlighted ? '' : undefined}
-          onClick={() => goTo(entry)}
+          onClick={(event) => {
+            // The click that hides the column may be the first of a double-click: the rest of it goes nowhere.
+            if (event.detail === 1) guardDoubleClick();
+            goTo(entry);
+          }}
           className={`flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm ${
             highlighted ? 'bg-accent-tint' : 'hover:bg-accent-tint/40'
           } ${entry.hidden ? 'text-ink-faint' : 'text-ink'}`}
@@ -540,7 +545,12 @@ export function PanelList({
           type="button"
           tabIndex={-1}
           data-current={highlighted ? '' : undefined}
-          onClick={() => goToFound(item)}
+          onClick={(event) => {
+            // As for a Panel, but the double-click itself asks for the Item's form, since the
+            // column is gone before it arrives to open it.
+            if (event.detail === 1) guardDoubleClick(() => showFound(item, true, true));
+            goToFound(item);
+          }}
           className={`flex w-full flex-col px-4 py-1.5 text-left text-sm text-ink ${
             highlighted ? 'bg-accent-tint' : 'hover:bg-accent-tint/40'
           }`}
