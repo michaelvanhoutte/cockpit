@@ -281,12 +281,12 @@ export default function DueBoard({
   const cardsOf = (column: DueColumn<Item>, rowFor: (item: Item, headed?: boolean) => React.ReactNode) => (
     <ul data-cards className={`flex min-h-0 flex-1 flex-col overflow-y-auto p-0.5 ${onAPhone ? 'gap-2.5' : 'gap-2'}`}>
       {column.cards.map((item) => (
-        <li key={item.id} data-card={item.id} className={`overflow-hidden bg-surface shadow-sm ring-1 ring-shade/10 ${onAPhone ? 'rounded-lg' : 'rounded-md'}`}>
+        <li key={item.id} data-card={item.id} className={`shrink-0 overflow-hidden bg-surface shadow-sm ring-1 ring-shade/10 ${onAPhone ? 'rounded-lg' : 'rounded-md'}`}>
           <ul role="list">{rowFor(item)}</ul>
         </li>
       ))}
       {column.cards.length === 0 && (
-        <li className="rounded-md border-[1.5px] border-dashed border-shade/25 px-2 py-3.5 text-center text-xs text-ink-faint">
+        <li className="shrink-0 rounded-md border-[1.5px] border-dashed border-shade/25 px-2 py-3.5 text-center text-xs text-ink-faint">
           {column.key === 'overdue' ? 'Nothing overdue' : 'Drop an item here'}
         </li>
       )}

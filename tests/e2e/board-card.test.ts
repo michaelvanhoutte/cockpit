@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
-import { arrange, giveADashboard, giveToAPanel } from './support/arrange';
+import { arrange, giveADashboard, giveAnArrangement, giveToAPanel } from './support/arrange';
 import { ADA, expect, openDashboard, press, signIn, test, uniqueTitle } from './support/app';
 
 /**
@@ -95,6 +95,73 @@ test.describe('Panels', () => {
         await pill.hover();
         await expect(pill).toHaveAttribute('title', /^since \S/);
       }
+    });
+  });
+  /**
+   * "Board view: a column with more cards than fit squashes each card to a sliver instead of scrolling" (issue 2279).
+   * **Only a browser lays out a flex column**, so these walks measure the cards of an overflowing column in a Panel
+   * made short, against a card alone in another column.
+   */
+  test.describe('a board card keeps its height however short the Panel is, and its column scrolls instead', () => {
+    /** Every card of the column is as tall as `lone`, and the column scrolls to its last card. */
+    async function expectCardsWholeAndScrolling(column: Locator, lone: number) {
+      const list = column.locator('[data-cards]');
+      const cards = list.locator('[data-card]');
+      const heights = await cards.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+      expect(heights.length).toBeGreaterThan(5);
+      for (const height of heights) expect(height).toBeCloseTo(lone, 0);
+      const room = await list.evaluate((one) => ({ over: one.scrollHeight - one.clientHeight }));
+      expect(room.over).toBeGreaterThan(0);
+      await list.evaluate((one) => void (one.scrollTop = one.scrollHeight));
+      const last = await cards.last().evaluate((one) => {
+        const list = one.closest('[data-cards]') as HTMLElement;
+        return { bottom: one.getBoundingClientRect().bottom, listBottom: list.getBoundingClientRect().bottom };
+      });
+      expect(last.bottom).toBeLessThanOrEqual(last.listBottom + 1);
+    }
+
+    /** A Panel of `count` Items drawn as a board in a row made as short as a row can be. */
+    async function aShortPanel(page: Page, isMobile: boolean, count: number) {
+      await signIn(page, ADA, isMobile);
+      const board = await giveADashboard(page, uniqueTitle('Short'), [uniqueTitle('Tasks')]);
+      const panel = board.panels[0]!;
+      await giveToAPanel(page, panel, Array.from({ length: count }, (_, at) => uniqueTitle(`Card ${at}`)));
+      await giveAnArrangement(page, board, [{ panels: [panel], height: 160 }]);
+      return { board, panel };
+    }
+
+    for (const width of ['desk', 'phone'] as const) {
+      test(`a due-date column with more cards than fit scrolls, its cards as tall as a lone one, at ${width} width`, async ({ page, isMobile }) => {
+        test.skip((width === 'phone') !== !!isMobile, `${width} width is walked on the ${width} project`);
+        const { board, panel } = await aShortPanel(page, isMobile, 9);
+        // One card has a date today, so it stands alone in its column; the rest are under No date.
+        const today = new Date().toLocaleDateString('en-CA'); // clock-ok: the board is measured from the real clock's local day
+        await arrange(page, 'set_due_date', { itemId: panel.itemIds[0], dueDate: today });
+        await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'due' });
+        await page.reload();
+        await openDashboard(page, board.name, isMobile);
+        const region = page.getByRole('region', { name: panel.name });
+        const lone = await region.locator('[data-column="today"] [data-card]').evaluate((one) => one.getBoundingClientRect().height);
+        await expectCardsWholeAndScrolling(region.locator('[data-column="none"]'), lone);
+      });
+    }
+
+    test('a stage column with more cards than fit scrolls, its cards as tall as a lone one', async ({ page, isMobile }) => {
+      test.skip(!!isMobile, 'a phone draws one stage at a time, with the same card');
+      const { board, panel } = await aShortPanel(page, isMobile, 9);
+      const researching = randomUUID();
+      const reading = randomUUID();
+      await arrange(page, 'set_panel_stages', {
+        panelId: panel.id,
+        stages: { use: 'own', listId: randomUUID(), stages: [{ id: researching, name: 'Researching' }, { id: reading, name: 'Reading' }] },
+      });
+      for (const [at, itemId] of panel.itemIds.entries()) await arrange(page, 'set_started', { itemId, started: true, stageId: at === 0 ? reading : researching });
+      await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'board' });
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      const region = page.getByRole('region', { name: panel.name });
+      const lone = await region.locator(`[data-column="${reading}"] [data-card]`).evaluate((one) => one.getBoundingClientRect().height);
+      await expectCardsWholeAndScrolling(region.locator(`[data-column="${researching}"]`), lone);
     });
   });
 });
