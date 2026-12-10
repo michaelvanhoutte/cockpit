@@ -3,7 +3,7 @@ import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../../src/api/queries';
 import { CommandRefused } from '../../../src/api/client';
 import type { Undoable } from '../../../src/undo';
-import { fileCardOnAPanel, fileOnABoard, filingOntoABoard, isFiledElsewhere, whatARowLeaves } from '../../../src/whiteboard/filingOnABoard';
+import { fileCardOnAPanel, fileOnABoard, filingOntoABoard, growthOf, isFiledElsewhere, whatARowLeaves } from '../../../src/whiteboard/filingOnABoard';
 
 /**
  * F1 for filing onto a whiteboard ("Whiteboard Panels: a drop on a whiteboard always adds a card where other Panels ask Move or
@@ -133,6 +133,48 @@ describe('Whiteboard', () => {
 
     it('offers no way back for an Item that belonged to no Workspace, since filing it settles that for good', () => {
       expect(dropping('move', { decided: false }).offered().undo).toBeUndefined();
+    });
+  });
+
+  describe('a row let go over a box too small for its card grows the box first, and Undo puts the frame back', () => {
+    it('sends resize_box ahead of the filing, and Undo takes the card off then resizes the box back', async () => {
+      const sent: CommandArgs[] = [];
+      let offered: Undoable | undefined;
+      const data = held();
+      const grew = { boxId: 'box', was: { x: 10, y: 20, w: 160, h: 100 }, now: { x: 10, y: 20, w: 236, h: 100 } };
+      fileOnABoard(
+        {
+          workspaceId: WORKSPACE,
+          send: (change: CommandArgs) => {
+            sent.push(change);
+            return Promise.resolve({ ok: true });
+          },
+          latest: () => Promise.resolve(data),
+          offerToUndo: (change: Undoable) => {
+            offered = change;
+          },
+          data,
+        },
+        BOARD,
+        'Plan',
+        'add',
+        [{ item: item(ACME), card: { ...CARD, boxId: 'box' }, leaving: { panelIds: [], parentIds: [] }, grew }],
+      );
+
+      expect(sent.map((change) => change.name)).toEqual(['resize_box', 'add_item_to_panel']);
+      expect(sent[0]!.payload).toMatchObject({ boxId: 'box', x: 10, y: 20, w: 236, h: 100 });
+      sent.length = 0;
+      await offered!.undo!();
+      expect(sent.map((change) => change.name)).toEqual(['remove_item_from_panel', 'resize_box']);
+      expect(sent[1]!.payload).toMatchObject({ boxId: 'box', w: 160, h: 100 });
+    });
+
+    it('counts a box grown by two rows once, from the frame the first found to the one the last left', () => {
+      const a = { boxId: 'box', was: { x: 0, y: 0, w: 100, h: 100 }, now: { x: 0, y: 0, w: 200, h: 100 } };
+      const b = { boxId: 'box', was: { x: 0, y: 0, w: 200, h: 100 }, now: { x: 0, y: 0, w: 200, h: 180 } };
+      expect(growthOf([{ item: item(ACME), card: CARD, leaving: { panelIds: [], parentIds: [] }, grew: a }, { item: item(LOOSE), card: CARD, leaving: { panelIds: [], parentIds: [] }, grew: b }])).toEqual([
+        { boxId: 'box', was: a.was, now: b.now },
+      ]);
     });
   });
 

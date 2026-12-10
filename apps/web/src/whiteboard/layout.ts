@@ -132,6 +132,17 @@ export function boxAt(boxes: readonly BoardBox[], point: { x: number; y: number 
   return found;
 }
 
+/** How far in from a dragged card's or box's top left corner its point is read, for the box it lands in. */
+export const GRAB = 12;
+
+/**
+ * The box a card or box dragged to `topLeft` lands in, leaving out `skip`: what the drop files it in and what the drag outlines,
+ * so the outline always names the box it will join ("Whiteboard: a card dropped over a box's edge…", issue 2295).
+ */
+export function boxUnder(boxes: readonly BoardBox[], topLeft: { x: number; y: number }, skip: ReadonlySet<string> = new Set()): BoardBox | null {
+  return boxAt(boxes, { x: topLeft.x + GRAB, y: topLeft.y + GRAB }, skip);
+}
+
 /** A point on the board, relative to the box it lands in (none: the board's own origin), kept below a box's header. */
 export function relativeTo(boxes: readonly BoardBox[], box: BoardBox | null, point: { x: number; y: number }): { x: number; y: number } {
   if (!box) return { x: Math.round(point.x), y: Math.round(point.y) };
