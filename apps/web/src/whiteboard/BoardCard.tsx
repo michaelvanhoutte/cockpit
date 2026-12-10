@@ -1,10 +1,13 @@
-import { useState, type HTMLAttributes, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { asNextAction, doneOfHeld, holdsItems, itemLabel, itemStatus, thumbnailAddress, type Item } from '@cockpit/shared';
 import { DEADLINE_PILLS, deadlineOf } from '../dueDate';
 import { capturingApp, sourceOnARow, type SourceNames } from '../itemSource';
 import { PRIORITY_FLAG_COLOURS, PRIORITY_LABELS } from '../priority';
 import { swatchInk } from '../panelColour';
-import { CARD_W, THUMB, THUMB_GAP } from './layout';
+import { CARD_H, CARD_W, GRID, THUMB, THUMB_GAP } from './layout';
+
+/** The space above an unfolded card's list of children, in points (`mt-1.5`). */
+const LIST_GAP = 6;
 
 const STATUS_WORDS = { to_do: null, in_progress: 'In progress', waiting: 'Waiting', done: 'Done' } as const;
 
@@ -25,6 +28,9 @@ const STATUS_WORDS = { to_do: null, in_progress: 'In progress', waiting: 'Waitin
  * leave the id naming a file now on another Item. The card is that much wider
  * and no taller; the picture is part of the card, so it handles no pointer
  * event of its own; a copy that does not load is left out.
+ *
+ * **Every folded card is `CARD_H` tall** ("Whiteboard cards: every card is one height", issue 2301), whatever it holds, so cards
+ * snapped to the grid line up. An unfolded parent adds its children's list rounded up to whole grid steps.
  */
 export function BoardCard({
   item,
@@ -79,6 +85,21 @@ export function BoardCard({
   const statusWord = status === 'to_do' ? null : (statusName ?? STATUS_WORDS[status]);
   const thumbnailId = item.thumbnailAttachmentId ?? null;
   const [unreadable, setUnreadable] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const [listHeight, setListHeight] = useState(0);
+  const open = holds && unfolded && !nested;
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!open || !el) return;
+    const read = () => setListHeight(el.offsetHeight);
+    read();
+    if (typeof ResizeObserver !== 'function') return;
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [open, children]);
+  // The list and its top margin, rounded up to whole grid steps so the card stays on the grid.
+  const grown = open ? Math.ceil((listHeight + LIST_GAP) / GRID) * GRID : 0;
   const picture = thumbnailId !== null && thumbnailId !== unreadable && (attachmentIdsOf?.(item.id) ?? []).includes(thumbnailId) ? thumbnailId : null;
   return (
     <div
@@ -89,6 +110,7 @@ export function BoardCard({
       className={`group/card flex flex-col rounded-md border border-shade/10 ${picked ? 'card-picked' : 'bg-field'} px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
       style={{
         width: nested ? undefined : CARD_W + (picture ? THUMB + THUMB_GAP : 0),
+        ...(nested ? {} : { height: CARD_H + grown }),
         // The Item's colour, a stripe down the card's left edge ("Item colour", issue 2152): painted in the card's own
         // background, where a row's is an element of its own, because a card that is positioned is drawn over the dots
         // a line is dragged from, which come before it in its node.
@@ -166,8 +188,8 @@ export function BoardCard({
           </span>
         </div>
       </div>
-      {holds && unfolded && !nested && (
-        <ul aria-label={`Inside ${label}`} className="mt-1.5 grid grid-cols-2 gap-1.5">
+      {open && (
+        <ul ref={list} aria-label={`Inside ${label}`} className="mt-1.5 grid grid-cols-2 gap-1.5">
           {children.map((child) => (
             <li
               key={child.id}

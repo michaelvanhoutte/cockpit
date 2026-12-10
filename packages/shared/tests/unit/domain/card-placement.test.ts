@@ -48,6 +48,11 @@ describe('Whiteboard', () => {
       expect(third).toEqual({ x: first.x, y: first.y + 2 * STACK });
     });
 
+    it('takes every card to be a whole number of 20 point grid steps tall, so a placed one lines up with a snapped one', () => {
+      expect(CARD_HEIGHT % 20).toBe(0);
+      expect(nextCardPlace(board({ cards: [card(0, 0)] })).y).toBe(CARD_HEIGHT + PLACED_GAP_Y);
+    });
+
     it('stacks the first card of an empty board and the second under it', () => {
       expect(nextCardPlace(board({ cards: [card(0, 0)] }))).toEqual({ x: 0, y: STACK });
     });

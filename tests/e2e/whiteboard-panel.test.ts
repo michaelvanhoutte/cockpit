@@ -215,8 +215,8 @@ test.describe('Whiteboard', () => {
         expect([await viewOf(inPanel), await pane.boundingBox()]).toEqual([was, size]);
       }).toPass();
       const box = (await pane.boundingBox())!;
-      // Clear of every edge, which a box dragged against would scroll, and above the one row of cards the board fits to.
-      const at = { x: box.x + box.width / 2 - 100, y: box.y + 75 };
+      // Clear of every edge, which a box dragged against would scroll, and right of the one row of cards the board fits to.
+      const at = { x: box.x + box.width - 140, y: box.y + box.height / 2 };
 
       // A left-drag on blank space draws a box and moves nothing; the cursor is an arrow.
       expect(await cursor()).toBe('default');

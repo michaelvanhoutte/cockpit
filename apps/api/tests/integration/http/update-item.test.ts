@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { env, applyD1Migrations } from 'cloudflare:test';
-import { isWaiting, itemHasOpenReadings, itemStatus, type Filing, type FinishedItems, type Item, type ServerEvent } from '@cockpit/shared';
+import { CARD_HEIGHT, PLACED_GAP_Y, isWaiting, itemHasOpenReadings, itemStatus, type Filing, type FinishedItems, type Item, type ServerEvent } from '@cockpit/shared';
 import {
   ACCOUNT_NAME,
   DASHBOARD_ID,
@@ -459,7 +459,7 @@ describe('MCP connections', () => {
       expect((await updateItem(token, { id: first, add_panels: ['Plan'] })).isError).toBeFalsy();
       expect((await updateItem(token, { id: second, move_to_panel: 'plan' })).isError).toBeFalsy();
 
-      expect(await cardsOn(plan)).toEqual({ [first]: { x: 0, y: 0 }, [second]: { x: 0, y: 80 } });
+      expect(await cardsOn(plan)).toEqual({ [first]: { x: 0, y: 0 }, [second]: { x: 0, y: CARD_HEIGHT + PLACED_GAP_Y } });
       expect((await snapshot()).filings.filter((filing) => filing.panelId === plan)).toEqual([]);
     });
 

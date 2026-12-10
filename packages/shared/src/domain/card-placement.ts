@@ -7,15 +7,18 @@ import type { BoardBox, BoardCard, BoardLine } from './board.js';
  * *Fit in window* shows it. A pure function of the board's rows, so the
  * store places a card by it and the device draws the same card ahead of the answer; the store's point wins on the next read.
  *
- * Card heights are not stored, so a card is taken to be `CARD_WIDTH` wide and `CARD_HEIGHT` tall, which is what a title and a
- * line of detail make of it. A taller one (a long next action, an unfolded parent) can touch the one placed under it, never
- * one placed to its right.
+ * Card heights are not stored: every folded card is drawn `CARD_WIDTH` wide and exactly `CARD_HEIGHT` tall ("Whiteboard cards:
+ * every card is one height", issue 2301), so the card placed and the card drawn agree. An unfolded parent is taller, by whole
+ * grid steps, and can touch the one placed under it, never one placed to its right.
  */
 
 /** A card's width on the board; the whiteboard draws every card this wide (a thumbnail adds its own). */
 export const CARD_WIDTH = 220;
-/** What a card placed by the rule is taken to be tall. */
-export const CARD_HEIGHT = 64;
+/**
+ * How tall every folded card is drawn: room for two title lines, a *Next* line and the status line whether it has them or not,
+ * a whole number of the whiteboard's 20 point grid steps so cards snapped to the grid line up.
+ */
+export const CARD_HEIGHT = 100;
 /** The space left between the content and the first card placed beside it. */
 export const PLACED_GAP_X = 40;
 /** The space left between one card placed by the rule and the next under it. */
