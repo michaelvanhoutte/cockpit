@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_HEIGHT, CARD_WIDTH, PLACED_GAP_X, PLACED_GAP_Y, cardIdFor, nextCardPlace, type BoardRows } from '../../../src/domain/card-placement.js';
+import { BOX_PADDING_BOTTOM, BOX_PADDING_TOP, BOX_PADDING_X, CARD_HEIGHT, CARD_WIDTH, PLACED_GAP_X, PLACED_GAP_Y, cardIdFor, nextCardPlace, stackInBox, type BoardRows } from '../../../src/domain/card-placement.js';
 import { z } from 'zod';
 
 const STACK = CARD_HEIGHT + PLACED_GAP_Y;
@@ -104,5 +104,65 @@ describe('Whiteboard', () => {
         },
       },
     ])('$situation', ({ check }) => check());
+  });
+});
+
+describe('Whiteboard', () => {
+  describe('a card or box put in a box with no point goes under that box\'s last card, and the box grows to fit', () => {
+    const SIZE = { w: CARD_WIDTH, h: CARD_HEIGHT };
+
+    it('puts the first card of an empty box at its top left inside the padding', () => {
+      const at = stackInBox(board({ boxes: [box('b', 100, 100, 500, 400)] }), 'b', SIZE);
+      expect(at).toEqual({ x: BOX_PADDING_X, y: BOX_PADDING_TOP, grown: [] });
+    });
+
+    it('puts a card under the lowest one of a box that has cards, at the gap the rule uses', () => {
+      const at = stackInBox(board({ boxes: [box('b', 0, 0, 500, 600)], cards: [card(16, 40, 'b'), card(30, 200, 'b'), card(16, 120, 'b')] }), 'b', SIZE);
+      expect(at).toMatchObject({ x: 30, y: 200 + CARD_HEIGHT + PLACED_GAP_Y, grown: [] });
+    });
+
+    it('counts a box inside the box as content, by its bottom', () => {
+      const at = stackInBox(board({ boxes: [box('b', 0, 0, 800, 800), box('c', 0, 0, 300, 250, 'b')], cards: [card(16, 40, 'b')] }), 'b', SIZE);
+      expect(at).toMatchObject({ x: 0, y: 250 + PLACED_GAP_Y });
+    });
+
+    it('puts each of several cards one under the last when the caller keeps what it placed', () => {
+      let rows = board({ boxes: [box('b', 0, 0, 300, 200)] });
+      const ys: number[] = [];
+      for (let i = 0; i < 4; i += 1) {
+        const at = stackInBox(rows, 'b', SIZE)!;
+        ys.push(at.y);
+        rows = board({ boxes: rows.boxes.map((one) => ({ ...one, ...at.grown.find((g) => g.id === one.id) })), cards: [...rows.cards, card(at.x, at.y, 'b')] });
+      }
+      expect(ys).toEqual([0, 1, 2, 3].map((i) => BOX_PADDING_TOP + i * (CARD_HEIGHT + PLACED_GAP_Y)));
+    });
+
+    it('resizes a box too short for the card to hold it with the bottom padding, and not one tall enough', () => {
+      const short = stackInBox(board({ boxes: [box('b', 5, 6, 400, 60)] }), 'b', SIZE)!;
+      expect(short.grown).toEqual([{ id: 'b', x: 5, y: 6, w: 400, h: BOX_PADDING_TOP + CARD_HEIGHT + BOX_PADDING_BOTTOM }]);
+      const tall = stackInBox(board({ boxes: [box('b', 5, 6, 400, BOX_PADDING_TOP + CARD_HEIGHT + BOX_PADDING_BOTTOM)] }), 'b', SIZE)!;
+      expect(tall.grown).toEqual([]);
+    });
+
+    it('widens a box too narrow for the card', () => {
+      const narrow = stackInBox(board({ boxes: [box('b', 0, 0, 100, 400)] }), 'b', SIZE)!;
+      expect(narrow.grown).toEqual([{ id: 'b', x: 0, y: 0, w: BOX_PADDING_X + CARD_WIDTH + BOX_PADDING_X, h: 400 }]);
+    });
+
+    it('grows the box it sits in as well where the grown box no longer fits there, and stops where it does', () => {
+      const rows = board({ boxes: [box('outer', 0, 0, 500, 160), box('inner', 20, 30, 300, 100, 'outer')] });
+      const at = stackInBox(rows, 'inner', SIZE)!;
+      const innerH = BOX_PADDING_TOP + CARD_HEIGHT + BOX_PADDING_BOTTOM;
+      expect(at.grown).toEqual([
+        { id: 'inner', x: 20, y: 30, w: 300, h: innerH },
+        { id: 'outer', x: 0, y: 0, w: 500, h: 30 + innerH + BOX_PADDING_BOTTOM },
+      ]);
+      const roomy = stackInBox(board({ boxes: [box('outer', 0, 0, 500, 600), box('inner', 20, 30, 300, 100, 'outer')] }), 'inner', SIZE)!;
+      expect(roomy.grown.map((one) => one.id)).toEqual(['inner']);
+    });
+
+    it('is no answer for a box the board does not hold', () => {
+      expect(stackInBox(board({}), 'gone', SIZE)).toBeNull();
+    });
   });
 });

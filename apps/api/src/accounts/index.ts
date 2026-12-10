@@ -29,7 +29,7 @@ import {
 import { describeForeignRows, type AccountBackup } from './backup.js';
 import { ALLOWANCE_SPENT_MESSAGE } from './allowance.js';
 import type { RestoreReport } from './rpc.js';
-import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
+import type { AccountSnapshot, AllOrNoneApplied, Answer, ChangeToRun, ChangesApplied, CommandToRun } from './answer.js';
 import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StartExample, StorySources, UnfiledCandidate } from './repo.js';
 import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
@@ -402,6 +402,8 @@ export interface Account {
    * partway is in the answer's `stopped`, not thrown.
    */
   applyChanges(changes: readonly ChangeToRun[]): Promise<ChangesApplied>;
+  /** A list of whiteboard commands applied all or none in one transaction of the store; a refusal writes nothing and is in the answer, not thrown (issue 2299). */
+  applyAllOrNone(commands: readonly CommandToRun[], watch: readonly string[]): Promise<AllOrNoneApplied>;
   /**
    * A delivered check of one pulled connection taking its lease, or learning
    * it does nothing ("Check a pulled connector on its cadence through the
@@ -598,6 +600,7 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     changesSince: async (since) => unwrap(await store.changesSince(accountName, since)),
     applyChange: async (name, payload) => unwrap(await store.applyChange(accountName, name, payload)),
     applyChanges: async (changes) => unwrap(await store.applyChanges(accountName, changes)),
+    applyAllOrNone: async (commands, watch) => unwrap(await store.applyAllOrNone(accountName, commands, watch)),
     beginPulledRun: async (sourceAccountId) => unwrap(await store.beginPulledRun(accountName, sourceAccountId)),
     checkNow: async (workspaceId, sourceAccountId) =>
       unwrap(await store.checkPulledConnectionNow(accountName, workspaceId, sourceAccountId)),

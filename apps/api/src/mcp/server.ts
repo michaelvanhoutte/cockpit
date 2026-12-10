@@ -53,6 +53,7 @@ import {
   readCreateWhiteboard,
   readWhiteboardTool,
 } from './whiteboards.js';
+import { EDIT_WHITEBOARD, describeEdited, describeRefused, editWhiteboardTool, planEdit, readEdit } from './edit-whiteboard.js';
 import { MOST_BODY_BYTES, bytesOf, describeAdded, recordFile, resolveRemovals, type FileStored, type FileToAdd } from './files.js';
 import { noteCapture } from './connected-apps.js';
 import { grantHolder } from './grant.js';
@@ -70,12 +71,13 @@ import type { FoundPage } from '../domain/item-search.js';
  * the account as it is now: a workspace renamed a moment ago is listed by its
  * new name on the next `tools/list`, with nothing to invalidate.
  *
- * Eight tools, `create_item`, `report_run` (issue 1160), `find_items`
+ * Nine tools, `create_item`, `report_run` (issue 1160), `find_items`
  * (issue 1242, which reads Items), `update_item` (issue 1811, which
  * changes an Item's texts, priority, due date and status), `delete_item`
  * with `restore_item` (issue 1810, which dismiss and bring back), and
  * `read_whiteboard` with `create_whiteboard` (issue 2298, which read the
- * whiteboards and add one to a Dashboard), and no
+ * whiteboards and add one to a Dashboard), `edit_whiteboard` (issue 2299, which
+ * arranges one, all or none), and no
  * resources or prompts: the server declares the tools capability alone, so a
  * client never asks for the others.
  */
@@ -141,6 +143,7 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
           restoreItemTool(),
           readWhiteboardTool(),
           createWhiteboardTool(catalogue),
+          editWhiteboardTool(),
         ],
       };
     } catch (error) {
@@ -149,7 +152,7 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
     }
   });
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const known = [CREATE_ITEM, REPORT_RUN, FIND_ITEMS, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM, READ_WHITEBOARD, CREATE_WHITEBOARD];
+    const known = [CREATE_ITEM, REPORT_RUN, FIND_ITEMS, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM, READ_WHITEBOARD, CREATE_WHITEBOARD, EDIT_WHITEBOARD];
     if (!known.includes(params.name)) {
       return toolError(`There is no tool called ${params.name}.`);
     }
@@ -167,7 +170,9 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
                   ? await readBoard(account, app, params.arguments)
                   : params.name === CREATE_WHITEBOARD
                     ? await createBoard(account, app, params.arguments)
-                    : await capture(env, ctx, account, holder.accountName, app, params.arguments);
+                    : params.name === EDIT_WHITEBOARD
+                      ? await editBoard(account, app, params.arguments)
+                      : await capture(env, ctx, account, holder.accountName, app, params.arguments);
       return 'refusal' in said ? toolError(said.refusal) : { content: [{ type: 'text', text: said.reply }] };
     } catch (error) {
       logged(error);
@@ -708,6 +713,46 @@ async function createBoard(
     throw error;
   }
   return { reply: `Added the whiteboard ${JSON.stringify(read.name)} to ${dashboard.place} (id ${panelId}). Read it with ${READ_WHITEBOARD}.` };
+}
+
+/**
+ * One `edit_whiteboard` call (issue 2299): admitted at the rate capture is (once,
+ * whatever it holds), its arguments read, the whiteboard found and read whole, the
+ * changes planned into commands against that read, and the commands sent to the
+ * account's store in one call, which applies all of them or none (`applyAllOrNone`).
+ * **Everything that can be refused is refused before the store is asked**; what only
+ * the store knows (an Item dismissed a moment ago, a box a person deleted since the
+ * read) it refuses as it applies, rolling the rest back, and the refusal names the
+ * change.
+ */
+async function editBoard(
+  account: Account,
+  app: { grantId: string },
+  args: unknown,
+): Promise<{ reply: string } | { refusal: string }> {
+  if ((await account.appCaptureArrived(app.grantId, new Date().toISOString())) === 'too-many') {
+    return { refusal: 'Too many calls in the last minute. Wait a minute and try again.' };
+  }
+  const read = readEdit(args);
+  if (!read.ok) return { refusal: read.refusal };
+
+  const found = findWhiteboard(await account.panelCatalogue(), read.whiteboard);
+  if (!found.ok) return { refusal: found.refusal };
+  let board: Awaited<ReturnType<Account['whiteboard']>>;
+  try {
+    board = await account.whiteboard(found.panel.id);
+  } catch (error) {
+    if (error instanceof NotFoundInAccountError) return { refusal: 'That whiteboard was just removed. Read the list of whiteboards again.' };
+    throw error;
+  }
+  const planned = planEdit(read.changes, board, { newId: uuidv7, at: new Date().toISOString(), untitled: UNTITLED });
+  if (!planned.ok) return { refusal: planned.refusal };
+  const { plan } = planned;
+
+  const done = await account.applyAllOrNone(plan.steps.map((step) => step.command), plan.watch);
+  if (!done.applied) return { refusal: describeRefused(plan, done.stopped, read.changes) };
+  const titles = new Map(board.cards.map((card) => [card.itemId, card.title.trim() || UNTITLED]));
+  return { reply: describeEdited(plan, placeOf(found.panel), done.results, done.inInbox, (itemId) => titles.get(itemId) ?? itemId) };
 }
 
 /**

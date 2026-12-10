@@ -30,7 +30,15 @@ const envelope = () => ({ commandId: nextId(), issuedAt: issuedAt(), workspaceId
 
 async function anItem(message = 'Let a Filter panel show what is due next week'): Promise<string> {
   const itemId = nextId();
-  await captureANote({ itemId, message });
+  // Captured with no key, so the capture queues no reading: the reading would run on the Worker's real queue after the case that
+  // wanted it has ended, and rewrite the words the case asks about. Only the send's own calls (restating, labelling) spend the key.
+  const key = env.ANTHROPIC_API_KEY ?? '';
+  env.ANTHROPIC_API_KEY = '';
+  try {
+    await captureANote({ itemId, message });
+  } finally {
+    env.ANTHROPIC_API_KEY = key;
+  }
   return itemId;
 }
 
