@@ -1571,7 +1571,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       }
       if (!item || !stillOpen(item)) return;
       const n = dropped.length;
-      const at = { x: point.x - cardWidth / 2, y: point.y - 20 + n * 80 };
+      // Each one card height and a grid step under the last, so dropped cards never cover each other.
+      const at = { x: point.x - cardWidth / 2, y: point.y - 20 + n * (CARD_H + GRID) };
       const into = boxAt(board.boxes, point);
       dropped.push({
         item,
