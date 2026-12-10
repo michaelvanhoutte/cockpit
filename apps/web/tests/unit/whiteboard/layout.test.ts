@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
+import { CARD_HEIGHT, CARD_WIDTHS, PLACED_GAP_Y, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox } from '@cockpit/shared/board';
 import { boardDrawnAhead } from '../../../src/whiteboard/boardDrawn';
 import type { BoardLine } from '@cockpit/shared/board';
-import { boxAt, pictureBounds, relativeTo } from '../../../src/whiteboard/layout';
+import { boxAt, droppedAt, pictureBounds, relativeTo } from '../../../src/whiteboard/layout';
 
 /**
  * L1 for the whiteboard's own reckoning ("Brainstorming: give every Dashboard a
@@ -50,6 +50,15 @@ describe('Whiteboard', () => {
       const into = boxAt(boxes, point);
       expect(into?.id ?? null).toBe(box);
       expect(relativeTo(boxes, into, point)).toEqual(place);
+    });
+
+    it.each([
+      { situation: 'open space', point: { x: 500, y: 500 }, box: null, first: { x: 330, y: 480 } },
+      { situation: 'a box\'s header', point: { x: 400, y: 105 }, box: people, first: { x: 130, y: 40 } },
+    ])('stacks rows dropped together on $situation a folded card and a gap apart, so none covers the next (issue 2302)', ({ point, box, first }) => {
+      const dropped = [0, 1, 2].map((n) => droppedAt([people], box, point, CARD_WIDTHS.wide, n));
+
+      expect(dropped).toEqual([0, 1, 2].map((n) => ({ x: first.x, y: first.y + n * (CARD_HEIGHT + PLACED_GAP_Y) })));
     });
 
     it('never lands a box in itself or a box it holds, and not in what a collapsed box hides', () => {

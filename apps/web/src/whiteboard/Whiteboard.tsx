@@ -55,7 +55,7 @@ import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
 import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot, type Point } from './snapping';
 import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
-import { BOX_HEAD, CARD_H, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
+import { BOX_HEAD, CARD_H, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, droppedAt, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
 import { fileCardOnAPanel, fileOnABoard, isFiledElsewhere, whatARowLeaves, type Dropped, type FilingAnswer } from './filingOnABoard';
 import './boardDrawn';
 
@@ -1570,13 +1570,10 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         return;
       }
       if (!item || !stillOpen(item)) return;
-      const n = dropped.length;
-      // Each one card height and a grid step under the last, so dropped cards never cover each other.
-      const at = { x: point.x - cardWidth / 2, y: point.y - 20 + n * (CARD_H + GRID) };
       const into = boxAt(board.boxes, point);
       dropped.push({
         item,
-        card: { cardId: uuidv7(), boxId: into?.id ?? null, ...relativeTo(board.boxes, into, at) },
+        card: { cardId: uuidv7(), boxId: into?.id ?? null, ...droppedAt(board.boxes, into, point, cardWidth, dropped.length) },
         leaving: whatARowLeaves(data, id, panelId, { selectionDashboardId: pickedOn, panelId: lifted?.panelId ?? null, parentId: lifted?.parentId ?? null }),
       });
     });
