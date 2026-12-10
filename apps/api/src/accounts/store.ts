@@ -242,6 +242,8 @@ import {
   type WhatStood,
 } from '../domain/text-corrections.js';
 import { finishedKeptAfter } from '../domain/workspace-read.js';
+import { readWhiteboard } from './whiteboard-read.js';
+import type { WhiteboardRead } from '../domain/whiteboard-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, cardsOfTheBoards, listWhiteboards } from './board.js';
 import { WhiteboardMovedError } from './whiteboard-panels.js';
 import { FixedLineKindError, HeldEndNotOnTheBoardError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkEndRefusedError, LinkNotFoundError, LinkNotOnTheBoardError } from './links.js';
@@ -449,6 +451,15 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         layouts: listLayoutsInWorkspace(db, accountName, workspace.id),
       })),
     );
+  }
+
+  /**
+   * One whiteboard with what it holds, bounded by that board ("Whiteboard Panels
+   * over MCP", issue 2298). `missing` for a Panel that is deleted, never held, in a
+   * deleted Workspace or not a whiteboard, the same answer for each.
+   */
+  whiteboard(accountName: string, panelId: string): Answer<WhiteboardRead> {
+    return this.#answer(accountName, (db) => readWhiteboard(db, accountName, panelId));
   }
 
   /**

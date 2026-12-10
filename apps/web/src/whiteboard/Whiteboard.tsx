@@ -19,7 +19,7 @@ import {
   type NodeChange,
   type NodeProps,
 } from '@xyflow/react';
-import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { childIdsOf, itemFromASource, itemLabel, itemStatusLabel, itemsLeftInTheInboxByTakingOff, panelTakesItems, stillOpen, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
@@ -234,8 +234,9 @@ function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
           isVisible={selected}
           minWidth={MIN_BOX.w}
           minHeight={MIN_BOX.h}
-          lineClassName="!border-accent"
-          handleClassName="!size-2.5 !border-accent !bg-surface"
+          lineClassName="box-resize-band"
+          handleClassName="box-resize-corner"
+          autoScale={false}
           onResizeEnd={(_, frame) => ctx.resized(box, frame)}
         />
       )}
@@ -786,11 +787,12 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (label === null || label === box.label) return;
     void run({ name: 'rename_box', payload: { ...envelope(), boxId: box.id, label } }, 'The box was not renamed.');
   };
-  const resized = (box: BoardBox, frame: { x: number; y: number; width: number; height: number }) =>
-    void run(
-      { name: 'resize_box', payload: { ...envelope(), boxId: box.id, x: Math.round(frame.x), y: Math.round(frame.y), w: Math.round(frame.width), h: Math.round(frame.height) } },
-      'The box was not resized.',
-    );
+  const resized = (box: BoardBox, frame: { x: number; y: number; width: number; height: number }) => {
+    const [x, y, w, h] = [Math.round(frame.x), Math.round(frame.y), Math.round(frame.width), Math.round(frame.height)];
+    // A press on the resize band that never moved ends with the same frame, and is no resize.
+    if (x === box.x && y === box.y && w === box.w && h === box.h) return;
+    void run({ name: 'resize_box', payload: { ...envelope(), boxId: box.id, x, y, w, h } }, 'The box was not resized.');
+  };
   const setColour = (box: BoardBox, colour: Swatch | null) =>
     void run({ name: 'set_box_colour', payload: { ...envelope(), boxId: box.id, colour } }, 'The colour was not changed.');
   const deleteBox = (box: BoardBox) => {
@@ -1697,6 +1699,12 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         [data-whiteboard] [data-nested-item] > .board-dot { width: 8px; height: 8px; }
         [data-whiteboard] .board-dot:hover { background: var(--color-accent); }
         [data-whiteboard] .board-dot.board-dot-unseen { visibility: hidden; }
+        [data-whiteboard] .react-flow__node-box .board-dot { z-index: 2; }
+        [data-whiteboard] .react-flow__resize-control.box-resize-band { border-width: 0; }
+        [data-whiteboard] .box-resize-band.left, [data-whiteboard] .box-resize-band.right { width: calc(8px / var(--board-zoom, 1)); }
+        [data-whiteboard] .box-resize-band.top, [data-whiteboard] .box-resize-band.bottom { height: calc(8px / var(--board-zoom, 1)); }
+        [data-whiteboard] .react-flow__resize-control.box-resize-corner { width: calc(16px / var(--board-zoom, 1)); height: calc(16px / var(--board-zoom, 1)); border: 0; border-radius: 0; background: transparent; }
+        [data-whiteboard] .box-resize-corner::after { content: ''; position: absolute; inset: calc(3px / var(--board-zoom, 1)); border: calc(1px / var(--board-zoom, 1)) solid var(--color-accent); border-radius: 1px; background: var(--color-surface); }
       `}</style>
       <div
         ref={wrapper}
@@ -1711,6 +1719,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as globalThis.Node | null) && setDropTargetId(null)}
         onDrop={onDrop}
         className={`${full ? 'fixed inset-0 z-floating' : 'relative h-full w-full'} overflow-hidden rounded-md border border-shade/10 bg-surface`}
+        // The board's zoom, so a selected box's resize band and corners are the same size on screen at any zoom ("Whiteboard: resizing a box is hit-and-miss…", issue 2294).
+        style={{ '--board-zoom': zoom } as CSSProperties}
       >
         <ReactFlow<FlowNode, LinkEdge>
           nodes={nodes}
