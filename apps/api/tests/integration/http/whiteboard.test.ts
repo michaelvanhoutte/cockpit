@@ -1396,7 +1396,7 @@ describe('Whiteboard', () => {
       expect(await cardPanels(first)).toEqual([BOARD]);
     });
 
-    it('puts a Combine’s new parent on the whiteboard it is combined onto, and Undo takes it off', async () => {
+    it('puts a Combine’s new parent on the whiteboard it is combined onto, and dismissing it takes the card off', async () => {
       const [first, second] = [await aFiledItem('Storm scene'), await aFiledItem('Ferry scene')];
       const parentId = nextId();
 
