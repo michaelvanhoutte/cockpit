@@ -67,6 +67,8 @@ test.describe('Whiteboard', () => {
         const before = await frameOf(box(page, 'Places'));
         // The pointer is on the band, 3 px outside the edge, a quarter of the way down, clear of the corner and of the dot at the middle.
         const y = before.y + before.height * 0.25;
+        // The press starts on the side's band, not a corner grip, at whatever zoom the wheel reached.
+        expect(await cursorAt(page, { x: before.x - 3, y })).toBe('ew-resize');
         const answered = resizeAnswered(page);
         await page.mouse.move(before.x - 3, y);
         await page.mouse.down();
