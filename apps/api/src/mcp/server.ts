@@ -40,6 +40,19 @@ import {
   senderFrom,
   stepsAfterCapture,
 } from './create-item.js';
+import {
+  CREATE_WHITEBOARD,
+  READ_WHITEBOARD,
+  createWhiteboardTool,
+  describeWhiteboard,
+  describeWhiteboards,
+  findDashboard,
+  findWhiteboard,
+  placeOf,
+  readBoardName,
+  readCreateWhiteboard,
+  readWhiteboardTool,
+} from './whiteboards.js';
 import { MOST_BODY_BYTES, bytesOf, describeAdded, recordFile, resolveRemovals, type FileStored, type FileToAdd } from './files.js';
 import { noteCapture } from './connected-apps.js';
 import { grantHolder } from './grant.js';
@@ -57,10 +70,12 @@ import type { FoundPage } from '../domain/item-search.js';
  * the account as it is now: a workspace renamed a moment ago is listed by its
  * new name on the next `tools/list`, with nothing to invalidate.
  *
- * Six tools, `create_item`, `report_run` (issue 1160), `find_items`
- * (issue 1242, the only one that reads), `update_item` (issue 1811, which
- * changes an Item's texts, priority, due date and status), and `delete_item`
- * with `restore_item` (issue 1810, which dismiss and bring back), and no
+ * Eight tools, `create_item`, `report_run` (issue 1160), `find_items`
+ * (issue 1242, which reads Items), `update_item` (issue 1811, which
+ * changes an Item's texts, priority, due date and status), `delete_item`
+ * with `restore_item` (issue 1810, which dismiss and bring back), and
+ * `read_whiteboard` with `create_whiteboard` (issue 2298, which read the
+ * whiteboards and add one to a Dashboard), and no
  * resources or prompts: the server declares the tools capability alone, so a
  * client never asks for the others.
  */
@@ -124,6 +139,8 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
           updateItemTool(catalogue),
           deleteItemTool(),
           restoreItemTool(),
+          readWhiteboardTool(),
+          createWhiteboardTool(catalogue),
         ],
       };
     } catch (error) {
@@ -132,7 +149,7 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
     }
   });
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const known = [CREATE_ITEM, REPORT_RUN, FIND_ITEMS, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM];
+    const known = [CREATE_ITEM, REPORT_RUN, FIND_ITEMS, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM, READ_WHITEBOARD, CREATE_WHITEBOARD];
     if (!known.includes(params.name)) {
       return toolError(`There is no tool called ${params.name}.`);
     }
@@ -146,7 +163,11 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
               ? await update(env, ctx, account, holder.accountName, app, params.arguments)
               : params.name === DELETE_ITEM || params.name === RESTORE_ITEM
                 ? await dismiss(account, app, params.name === DELETE_ITEM, params.arguments)
-                : await capture(env, ctx, account, holder.accountName, app, params.arguments);
+                : params.name === READ_WHITEBOARD
+                  ? await readBoard(account, app, params.arguments)
+                  : params.name === CREATE_WHITEBOARD
+                    ? await createBoard(account, app, params.arguments)
+                    : await capture(env, ctx, account, holder.accountName, app, params.arguments);
       return 'refusal' in said ? toolError(said.refusal) : { content: [{ type: 'text', text: said.reply }] };
     } catch (error) {
       logged(error);
@@ -614,6 +635,79 @@ async function dismiss(
       ? `${already ? 'Already dismissed' : 'Dismissed'} "${title}" (id ${item.id}).${mergedNote} Bring it back with restore_item.`
       : `${already ? 'Already open' : 'Restored'} "${title}" (id ${item.id}).${mergedNote}`,
   };
+}
+
+/**
+ * One `read_whiteboard` call ("Whiteboard Panels over MCP", issue 2296): admitted
+ * at the rate capture is, then the Panels read to list the whiteboards or to find
+ * the one named, and only for a named one the board itself, which is one read
+ * bounded by that board (`accounts/whiteboard-read.ts`). **A whiteboard of
+ * another account is never named**: the Panels are this account's alone, so an id
+ * or name of another's is simply not there.
+ */
+async function readBoard(
+  account: Account,
+  app: { grantId: string },
+  args: unknown,
+): Promise<{ reply: string } | { refusal: string }> {
+  if ((await account.appCaptureArrived(app.grantId, new Date().toISOString())) === 'too-many') {
+    return { refusal: 'Too many calls in the last minute. Wait a minute and try again.' };
+  }
+  const read = readBoardName(args);
+  if (!read.ok) return { refusal: read.refusal };
+
+  const catalogue = await account.panelCatalogue();
+  if (read.whiteboard === null) return { reply: describeWhiteboards(catalogue) };
+  const found = findWhiteboard(catalogue, read.whiteboard);
+  if (!found.ok) return { refusal: found.refusal };
+  try {
+    const board = await account.whiteboard(found.panel.id);
+    return { reply: describeWhiteboard(board, placeOf(found.panel), UNTITLED) };
+  } catch (error) {
+    // Deleted between the list and the read.
+    if (error instanceof NotFoundInAccountError) return { refusal: 'That whiteboard was just removed. Read the list of whiteboards again.' };
+    throw error;
+  }
+}
+
+/**
+ * One `create_whiteboard` call (issue 2296): admitted at the rate capture is, the
+ * Dashboard found among the account's as it is now, and the one command *Add
+ * Panel* sends written by `applyChange`, so the Panel is placed in the Layout
+ * where Add Panel places it and open tabs hear of it as of any change. A name the
+ * Dashboard already has is that command's own refusal, told as it is.
+ */
+async function createBoard(
+  account: Account,
+  app: { grantId: string },
+  args: unknown,
+): Promise<{ reply: string } | { refusal: string }> {
+  if ((await account.appCaptureArrived(app.grantId, new Date().toISOString())) === 'too-many') {
+    return { refusal: 'Too many calls in the last minute. Wait a minute and try again.' };
+  }
+  const read = readCreateWhiteboard(args);
+  if (!read.ok) return { refusal: read.refusal };
+  const dashboard = findDashboard(await account.panelCatalogue(), read.dashboard);
+  if (!dashboard.ok) return { refusal: dashboard.refusal };
+
+  const panelId = uuidv7();
+  try {
+    await account.applyChange('add_panel', {
+      commandId: uuidv7(),
+      issuedAt: new Date().toISOString(),
+      workspaceId: dashboard.workspaceId,
+      dashboardId: dashboard.dashboardId,
+      panelId,
+      name: read.name,
+      kind: 'whiteboard',
+    });
+  } catch (error) {
+    // Deleted between the read and the write.
+    if (error instanceof NotFoundInAccountError) return { refusal: 'That Dashboard was just removed. List the tools again for the current names.' };
+    if (error instanceof RefusedByAccountError || error instanceof ConflictInAccountError) return { refusal: error.message };
+    throw error;
+  }
+  return { reply: `Added the whiteboard ${JSON.stringify(read.name)} to ${dashboard.place} (id ${panelId}). Read it with ${READ_WHITEBOARD}.` };
 }
 
 /**

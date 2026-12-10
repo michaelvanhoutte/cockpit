@@ -55,6 +55,7 @@ import type { ListingAsk, SentPick } from './sent.js';
 import type { CheckedNow, PulledRunBegun } from './pulled.js';
 import type { CheckDid, NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
+import type { WhiteboardRead } from '../domain/whiteboard-read.js';
 
 export type { AccountSnapshot } from './answer.js';
 export type { AccountBackup } from './backup.js';
@@ -136,6 +137,8 @@ export interface Account {
   mostUsedPanels(): Promise<MostUsedPanel[]>;
   /** Every live Workspace with its Dashboards, Panels and Layouts - the list of Panels an app allowed to read is shown (issue 1445). */
   panelCatalogue(): Promise<ReadableWorkspace[]>;
+  /** One whiteboard with what it holds; throws `NotFoundInAccountError` for a Panel that is deleted, was never this account's or is not a whiteboard (issue 2296). */
+  whiteboard(panelId: string): Promise<WhiteboardRead>;
   /** What one Panel is read from; throws `NotFoundInAccountError` for a Panel that is deleted or was never this account's (issue 1445). */
   panelReadInputs(panelId: string): Promise<ReadableSnapshot>;
   /**
@@ -523,6 +526,7 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       unwrap(await store.closedItems(accountName, workspaceId, panelId, endingId, after)),
     mostUsedPanels: async () => unwrap(await store.mostUsedPanels(accountName)),
     panelCatalogue: async () => unwrap(await store.panelCatalogue(accountName)),
+    whiteboard: async (panelId) => unwrap(await store.whiteboard(accountName, panelId)),
     panelReadInputs: async (panelId) => unwrap(await store.panelReadInputs(accountName, panelId)),
     item: async (itemId) => unwrap(await store.item(accountName, itemId)),
     mergedInto: async (itemId) => unwrap(await store.mergedInto(accountName, itemId)),
