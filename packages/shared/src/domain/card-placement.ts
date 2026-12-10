@@ -3,7 +3,8 @@ import type { BoardBox, BoardCard, BoardLine } from './board.js';
 /**
  * Where a card filed onto a whiteboard with no point lands ("Whiteboard Panels: File…, Capture and connected apps can't file
  * onto a whiteboard", issue 2283): **just right of everything on the board, top-aligned with its topmost content, and each next
- * one directly under the last**, so it sits clear of what is there and *Fit in window* shows it. A pure function of the board's rows, so the
+ * one directly under the last**, so it sits clear of what is there and
+ * *Fit in window* shows it. A pure function of the board's rows, so the
  * store places a card by it and the device draws the same card ahead of the answer; the store's point wins on the next read.
  *
  * Card heights are not stored, so a card is taken to be `CARD_WIDTH` wide and `CARD_HEIGHT` tall, which is what a title and a
@@ -83,7 +84,7 @@ export function nextCardPlace(board: BoardRows): { x: number; y: number } {
     });
   if (!column) return { x: right + PLACED_GAP_X, y: top };
 
-  // Under whatever reaches into the column, so the stack grows downwards and covers nothing.
+  // Under whatever reaches into the column, so the stack grows downwards, clear of what reaches into the column.
   const reaching = content.filter((rect) => rect.x < column.x + CARD_WIDTH && rect.x + rect.w >= column.x);
   return { x: column.x, y: Math.max(...reaching.map((rect) => rect.y + rect.h)) + PLACED_GAP_Y };
 }
