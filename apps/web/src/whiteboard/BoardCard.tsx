@@ -181,11 +181,12 @@ export function BoardCard({
               <span className="font-semibold text-accent-deep">Next:</span> {nextAction}
             </span>
           )}
-          <span className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-ink-faint">
-            {statusWord && <span className="shrink-0 rounded-full bg-accent-tint px-1.5 text-accent-deep">{statusWord}</span>}
-            {deadline && <span className={`shrink-0 rounded-full px-1.5 font-medium ${DEADLINE_PILLS[deadline.level]}`}>{deadline.label}</span>}
-            {holds && <span className="shrink-0">{doneOfHeld(item)}</span>}
-            <span className="truncate">
+          {/* One line on a card, whose height has room for one: a long stage and the source are cut with an ellipsis (issue 2301). */}
+          <span data-card-status="" className={`flex min-w-0 items-center gap-1 text-[11px] text-ink-faint ${nested ? 'flex-wrap' : 'flex-nowrap'}`}>
+            {statusWord && <span className="min-w-0 truncate rounded-full bg-accent-tint px-1.5 text-accent-deep">{statusWord}</span>}
+            {deadline && <span className={`shrink-0 rounded-full px-1.5 font-medium whitespace-nowrap ${DEADLINE_PILLS[deadline.level]}`}>{deadline.label}</span>}
+            {holds && <span className="shrink-0 whitespace-nowrap">{doneOfHeld(item)}</span>}
+            <span className="min-w-0 truncate">
               {sourceOnARow(item, sourceNames ?? {})}
               {item.sender && !capturingApp(item) ? ` · ${item.sender}` : ''}
             </span>
