@@ -19,7 +19,7 @@ import {
   type NodeChange,
   type NodeProps,
 } from '@xyflow/react';
-import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { childIdsOf, itemFromASource, itemLabel, itemStatusLabel, itemsLeftInTheInboxByTakingOff, panelTakesItems, stillOpen, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
@@ -218,6 +218,8 @@ function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
   const { box } = data;
   const colour = box.colour;
   const name = box.label || 'Box';
+  // The board's zoom, so the resize band below is the same size on screen at any zoom ("Whiteboard: a selected box resizes from its whole border", issue 2294).
+  const zoom = useStore((state) => state.transform[2]);
   return (
     <div
       data-box={name}
@@ -226,7 +228,8 @@ function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
       style={{
         background: colour ? `color-mix(in srgb, ${tint(colour)} 70%, transparent)` : 'color-mix(in srgb, var(--color-accent-tint) 30%, transparent)',
         ...(colour ? { borderColor: ink(colour) } : {}),
-      }}
+        '--board-zoom': zoom,
+      } as CSSProperties}
     >
       <Dots readOnly={ctx.readOnly} />
       {!ctx.readOnly && !box.collapsed && (
@@ -234,8 +237,8 @@ function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
           isVisible={selected}
           minWidth={MIN_BOX.w}
           minHeight={MIN_BOX.h}
-          lineClassName="!border-accent"
-          handleClassName="!size-2.5 !border-accent !bg-surface"
+          lineClassName="box-resize-band"
+          handleClassName="box-resize-corner"
           onResizeEnd={(_, frame) => ctx.resized(box, frame)}
         />
       )}
@@ -1697,6 +1700,12 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         [data-whiteboard] [data-nested-item] > .board-dot { width: 8px; height: 8px; }
         [data-whiteboard] .board-dot:hover { background: var(--color-accent); }
         [data-whiteboard] .board-dot.board-dot-unseen { visibility: hidden; }
+        [data-whiteboard] .react-flow__node-box .board-dot { z-index: 2; }
+        [data-whiteboard] .box-resize-band { border-width: 0; }
+        [data-whiteboard] .box-resize-band.left, [data-whiteboard] .box-resize-band.right { width: calc(8px / var(--board-zoom, 1)); }
+        [data-whiteboard] .box-resize-band.top, [data-whiteboard] .box-resize-band.bottom { height: calc(8px / var(--board-zoom, 1)); }
+        [data-whiteboard] .box-resize-corner { width: 16px; height: 16px; border: 0; border-radius: 0; background: transparent; }
+        [data-whiteboard] .box-resize-corner::after { content: ''; position: absolute; inset: 3px; border: 1px solid var(--color-accent); border-radius: 1px; background: var(--color-surface); }
       `}</style>
       <div
         ref={wrapper}
