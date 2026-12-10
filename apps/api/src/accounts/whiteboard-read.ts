@@ -4,6 +4,7 @@ import { fixedLineKindId, type BoardBox, type ItemLink, type Swatch } from '@coc
 import type { AccountDb } from './client.js';
 import { boardBoxes, boardCards, itemLinks, items } from './schema.js';
 import { PanelNotFoundError } from './command-service.js';
+import { getWorkspace } from './repo.js';
 import { boardLineOf, lineKindsOf, linesOfTheBoard } from './links.js';
 import { listStageLists } from './stages.js';
 import { isLiveWhiteboard, panelWithItsDashboard } from './whiteboard-panels.js';
@@ -12,7 +13,7 @@ import type { WhiteboardRead } from '../domain/whiteboard-read.js';
 
 /**
  * One whiteboard as a connected app reads it ("Whiteboard Panels over MCP", issue
- * 2296), bounded by the board and not by the Workspace: its boxes, cards, free
+ * 2298), bounded by the board and not by the Workspace: its boxes, cards, free
  * lines and Items through the per-board indexes (`board_boxes_tenant_panel`,
  * `board_cards_tenant_panel`, `board_lines_tenant_panel`), and the links among
  * those Items from each Item's own end (`item_links_tenant_from`,
@@ -22,7 +23,7 @@ import type { WhiteboardRead } from '../domain/whiteboard-read.js';
  */
 export function readWhiteboard(db: AccountDb, tenantId: string, panelId: string): WhiteboardRead {
   const panel = panelWithItsDashboard(db, tenantId, panelId);
-  if (!panel || !isLiveWhiteboard(panel)) throw new PanelNotFoundError(panelId);
+  if (!panel || !isLiveWhiteboard(panel) || !getWorkspace(db, tenantId, panel.workspaceId)) throw new PanelNotFoundError(panelId);
 
   const boxes: BoardBox[] = db
     .select({

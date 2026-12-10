@@ -638,7 +638,7 @@ async function dismiss(
 }
 
 /**
- * One `read_whiteboard` call ("Whiteboard Panels over MCP", issue 2296): admitted
+ * One `read_whiteboard` call ("Whiteboard Panels over MCP", issue 2298): admitted
  * at the rate capture is, then the Panels read to list the whiteboards or to find
  * the one named, and only for a named one the board itself, which is one read
  * bounded by that board (`accounts/whiteboard-read.ts`). **A whiteboard of
@@ -671,7 +671,7 @@ async function readBoard(
 }
 
 /**
- * One `create_whiteboard` call (issue 2296): admitted at the rate capture is, the
+ * One `create_whiteboard` call (issue 2298): admitted at the rate capture is, the
  * Dashboard found among the account's as it is now, and the one command *Add
  * Panel* sends written by `applyChange`, so the Panel is placed in the Layout
  * where Add Panel places it and open tabs hear of it as of any change. A name the

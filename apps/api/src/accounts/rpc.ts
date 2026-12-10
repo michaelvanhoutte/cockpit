@@ -83,7 +83,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   mostUsedPanels(accountName: string): Awaitable<Answer<MostUsedPanel[]>>;
   /** Every live Workspace with its Dashboards, Panels and Layouts, for the list of Panels an app allowed to read is shown (issue 1445). */
   panelCatalogue(accountName: string): Awaitable<Answer<ReadableWorkspace[]>>;
-  /** One whiteboard with what it holds, `missing` for a Panel deleted, never held or not a whiteboard (issue 2296). */
+  /** One whiteboard with what it holds, `missing` for a Panel deleted, never held or not a whiteboard (issue 2298). */
   whiteboard(accountName: string, panelId: string): Awaitable<Answer<WhiteboardRead>>;
   /** What one Panel is read from, `missing` for one deleted or never held (issue 1445). */
   panelReadInputs(accountName: string, panelId: string): Awaitable<Answer<ReadableSnapshot>>;

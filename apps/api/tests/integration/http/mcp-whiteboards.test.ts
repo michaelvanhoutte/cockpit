@@ -24,7 +24,7 @@ interface ToolAnswer {
 
 /**
  * Integration level, through the whole Worker: a connected app listing and
- * reading whiteboards and adding one ("Whiteboard Panels over MCP", issue 2296).
+ * reading whiteboards and adding one ("Whiteboard Panels over MCP", issue 2298).
  * Every case enters the way an app does, through `/mcp`, because what a board
  * holds is a set of per-board queries on the account's own store, a whiteboard is
  * added by the command Add Panel sends and placed in the Layout by the store, and

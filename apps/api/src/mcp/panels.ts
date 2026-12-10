@@ -70,7 +70,7 @@ function candidates(catalogue: readonly ReadableWorkspace[], workspaceId: string
 /**
  * Which Panels a name is looked for among: those an Item can be filed on, or the
  * whiteboards alone, which `read_whiteboard` names ("Whiteboard Panels over MCP",
- * issue 2296).
+ * issue 2298).
  */
 export type PanelsWanted = 'filing' | 'whiteboards';
 

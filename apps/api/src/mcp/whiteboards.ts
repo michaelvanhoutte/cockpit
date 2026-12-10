@@ -7,7 +7,7 @@ import { PANEL_GIVEN_MAX_LENGTH, findPanel, whiteboardsOf, type FoundPanel, type
 
 /**
  * The two tools an app connected to Cockpit reads and adds whiteboards with
- * ("Whiteboard Panels over MCP", issue 2296): what each is called, what it says
+ * ("Whiteboard Panels over MCP", issue 2298): what each is called, what it says
  * it does, how its arguments are read against the Workspaces, Dashboards and
  * Panels as they are now, and how a board is told back.
  *
@@ -205,8 +205,9 @@ export function findDashboard(catalogue: readonly ReadableWorkspace[], given: st
 const point = (x: number, y: number) => `(${Math.round(x * 100) / 100}, ${Math.round(y * 100) / 100})`;
 
 /** One end of a free line: the card or box it is held to and the side, or the point it is drawn at. */
-function endOf(held: HeldEnd | null | undefined, x: number, y: number): string {
-  if (!held) return `point ${point(x, y)}`;
+function endOf(held: HeldEnd | null | undefined, x: number, y: number, onBoard: ReadonlySet<string>): string {
+  // A hold on a card or box no longer on the board is drawn at the stored point, so it is told as that point.
+  if (!held || !onBoard.has(held.on)) return `point ${point(x, y)}`;
   return held.inside
     ? `held to item ${held.inside} inside ${held.on}, ${held.side} side`
     : `held to ${held.on}, ${held.side} side`;
@@ -223,8 +224,8 @@ function boxLine(box: BoardBox): string {
   ].join(', ');
 }
 
-function lineLine(line: BoardLine): string {
-  return `- line ${line.id}: from ${endOf(line.start, line.x1, line.y1)} to ${endOf(line.end, line.x2, line.y2)}, label ${line.label.trim() ? quoted(line.label) : 'none'}`;
+function lineLine(line: BoardLine, onBoard: ReadonlySet<string>): string {
+  return `- line ${line.id}: from ${endOf(line.start, line.x1, line.y1, onBoard)} to ${endOf(line.end, line.x2, line.y2, onBoard)}, label ${line.label.trim() ? quoted(line.label) : 'none'}`;
 }
 
 /**
@@ -234,7 +235,9 @@ function lineLine(line: BoardLine): string {
  * and an empty board says so.
  */
 export function describeWhiteboard(board: WhiteboardRead, where: string, untitled: string): string {
-  const title = (itemId: string) => board.cards.find((card) => card.itemId === itemId)?.title.trim() || untitled;
+  const titleOf = new Map(board.cards.map((card) => [card.itemId, card.title.trim()]));
+  const title = (itemId: string) => titleOf.get(itemId) || untitled;
+  const onBoard = new Set([...board.cards.map((card) => card.id), ...board.boxes.map((box) => box.id)]);
   const kindName = (kindId: string) => board.lineKinds.find((kind) => kind.id === kindId)?.name ?? 'Related';
   const empty = board.boxes.length + board.cards.length + board.lines.length === 0;
   return [
@@ -256,7 +259,7 @@ export function describeWhiteboard(board: WhiteboardRead, where: string, untitle
         )
       : ['none']),
     `Free lines (${board.lines.length}):`,
-    ...(board.lines.length ? board.lines.map(lineLine) : ['none']),
+    ...(board.lines.length ? board.lines.map((line) => lineLine(line, onBoard)) : ['none']),
     `Line kinds of the workspace: ${board.lineKinds.map((kind) => `${quoted(kind.name)} (id ${kind.id})`).join(', ')}.`,
   ].join('\n');
 }

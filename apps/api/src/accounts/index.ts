@@ -137,7 +137,7 @@ export interface Account {
   mostUsedPanels(): Promise<MostUsedPanel[]>;
   /** Every live Workspace with its Dashboards, Panels and Layouts - the list of Panels an app allowed to read is shown (issue 1445). */
   panelCatalogue(): Promise<ReadableWorkspace[]>;
-  /** One whiteboard with what it holds; throws `NotFoundInAccountError` for a Panel that is deleted, was never this account's or is not a whiteboard (issue 2296). */
+  /** One whiteboard with what it holds; throws `NotFoundInAccountError` for a Panel that is deleted, was never this account's or is not a whiteboard (issue 2298). */
   whiteboard(panelId: string): Promise<WhiteboardRead>;
   /** What one Panel is read from; throws `NotFoundInAccountError` for a Panel that is deleted or was never this account's (issue 1445). */
   panelReadInputs(panelId: string): Promise<ReadableSnapshot>;

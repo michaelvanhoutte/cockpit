@@ -16,7 +16,7 @@ import {
 /**
  * L1: how a connected app lists and names whiteboards, names the Dashboard to
  * add one to, and is told what a board holds ("Whiteboard Panels over MCP", issue
- * 2296). That the store reads exactly one board's rows and that a whiteboard is
+ * 2298). That the store reads exactly one board's rows and that a whiteboard is
  * added where Add Panel puts it is tests/integration/http/mcp-whiteboards.test.ts.
  */
 
@@ -232,6 +232,13 @@ describe('MCP connections', () => {
 
       expect(said).toContain('- link link-1: "Book the ferry" (item item-a) to "Pay the deposit" (item item-b), kind "Blocks", label "before Friday"');
       expect(said).toContain('- line line-1: from held to card-1, right side to point (50, 60), label "maybe"');
+    });
+
+    it('tells a hold on a card no longer on the board as the point the end is drawn at', () => {
+      const said = describeWhiteboard({ ...BOARD, cards: BOARD.cards.filter((card) => card.id !== 'card-1') }, 'Home ▸ Day to day ▸ Plan', 'Untitled');
+
+      expect(said).toContain('- line line-1: from point (');
+      expect(said).not.toContain('held to card-1');
     });
 
     it('tells the Workspace’s line kinds beside Leads to and Related', () => {
