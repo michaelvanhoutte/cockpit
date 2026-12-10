@@ -4,7 +4,7 @@ import { scheduleRefusal, REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotR
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
-import { isBoardCommand, placeCombinedParent, placeNextCard, prepareCard, putBack, restampCards, runBoardCommand, takeCardsOffDismissed, takeCardsOffPanel, takeEveryCardOff, writeCard } from './board.js';
+import { boardsHeldBy, isBoardCommand, placeCombinedParent, placeNextCard, prepareCard, putBack, restampCards, runBoardCommand, takeCardsOffDismissed, takeCardsOffPanel, takeEveryCardOff, writeCard } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
 import { isStageCommand, listStageLists, offeredEndingsOf, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
@@ -1263,6 +1263,23 @@ function panelNamedFor(db: AccountDb, tenantId: string, workspaceId: string, pan
   const panel = getPanel(db, tenantId, panelId);
   if (!panel || !getDashboard(db, tenantId, workspaceId, panel.dashboardId)) return null;
   return { id: panel.id, name: panel.name, kind: panel.kind, stageListId: panel.stageListId ?? null, held: listFilingsOnPanel(db, tenantId, panel.id) };
+}
+
+/**
+ * The whiteboards the originals have a live card on, as Panels a new Item can be filed on ("…splitting or merging an Item that
+ * lives only on a whiteboard sends its pieces to the Inbox", issue 2284): read the way `panelNamedFor` reads any Panel, so a
+ * board gone or of another Workspace is nothing to file on.
+ */
+function boardsNamedFor(db: AccountDb, tenantId: string, workspaceId: string, originalIds: readonly string[]): NamedPanel[] {
+  return boardsHeldBy(db, tenantId, originalIds).flatMap((id) => panelNamedFor(db, tenantId, workspaceId, id) ?? []);
+}
+
+/** Puts the Item on each of these whiteboards, placed by the shared rule under whatever the board holds when it is written. */
+function putOnBoards(tx: InATransaction, tenantId: string, itemId: string, boards: readonly { id: string }[], key: string, at: string): void {
+  for (const board of boards) {
+    const place = placeNextCard(tx, tenantId, board.id);
+    tx.insert(boardCards).values({ id: cardIdFor(key, board.id), tenantId, panelId: board.id, itemId, boxId: null, x: place.x, y: place.y, createdAt: at }).run();
+  }
 }
 
 /**
@@ -3106,8 +3123,11 @@ export function runCommand<N extends CommandName>(
       // One of them in every Inbox until now is this Workspace's from here, and gone from every Inbox.
       if (originals.some((original) => !original.workspaceDecided)) everyWorkspaceSees(commandRow);
       // Filed wherever any of them was, at the top as a capture's File on files it.
-      const targets = panelsHeldBy(db, tenantId, cmd.originalIds).flatMap((id) => panelNamedFor(db, tenantId, cmd.workspaceId, id) ?? []);
-      const { item, filings, skipped } = decideCaptureFiling(
+      const targets = [
+        ...panelsHeldBy(db, tenantId, cmd.originalIds).flatMap((id) => panelNamedFor(db, tenantId, cmd.workspaceId, id) ?? []),
+        ...boardsNamedFor(db, tenantId, cmd.workspaceId, cmd.originalIds),
+      ];
+      const { item, filings, boards, skipped } = decideCaptureFiling(
         captureItem(
           { commandId: cmd.commandId, issuedAt: cmd.issuedAt, workspaceId: cmd.workspaceId, itemId: cmd.itemId, message: cmd.description!, title: titleFromAnyTab(cmd.title!, originals, 'merge') },
           tenantId,
@@ -3155,6 +3175,8 @@ export function runCommand<N extends CommandName>(
         // Dismissed as merged, the originals leave every whiteboard; anything they held that the new Item does not is
         // in the Inbox now, and leaves too ("Brainstorming: give every Dashboard a whiteboard of its own", issue 1829).
         takeCardsOffDismissed(tx, tenantId, [...cmd.originalIds, ...itemChildrenHeldBy(db, tenantId, cmd.originalIds)], cmd.issuedAt);
+        // On every whiteboard they had a card on, placed once theirs are off, so the new Item takes the board's next place (issue 2284).
+        putOnBoards(tx, tenantId, item.id, boards, cmd.commandId, cmd.issuedAt);
         // Combine names no Item it went into, so nothing is learned from it.
         tx.insert(commands).values(commandRow).run();
       });
@@ -3305,6 +3327,8 @@ export function runCommand<N extends CommandName>(
       const beside = cmd.placement === 'beside';
       const holders = beside ? itemParentsHolding(db, tenantId, [original.id]) : [];
       const onPanels = beside ? panelsHeldBy(db, tenantId, [original.id]).flatMap((id) => panelNamedFor(db, tenantId, cmd.workspaceId, id) ?? []) : [];
+      // Beside, the pieces are on every whiteboard the original has a card on, each under the last (issue 2284).
+      const onBoards = beside ? boardsNamedFor(db, tenantId, cmd.workspaceId, [original.id]) : [];
       const panelOrders = new Map<string, FilingRow[]>();
       if (onPanels.length > 0) {
         // The last of the parts first, each at the top of every Panel, so the Items end in the order shown above what was there.
@@ -3329,6 +3353,8 @@ export function runCommand<N extends CommandName>(
         for (const parentId of holders) putInside(tx, tenantId, parentId, made.map((child) => child.id), cmd.issuedAt);
         // Filed by Cockpit for Items it made, so nothing is learned from it.
         writePanelOrders(tx, tenantId, [...panelOrders].map(([panelId, rows]) => ({ panelId, rows })));
+        // On each whiteboard the original is on, in the order shown, each under the last (issue 2284); named by the part, as one command makes many.
+        for (const child of made) putOnBoards(tx, tenantId, child.id, onBoards, `${cmd.commandId}:${child.id}`, cmd.issuedAt);
         for (const child of made) {
           // In batches, as no statement binds more than 100 values: a card may hold every Addition and file an Item has.
           for (const ids of inBatchesOf(child.additionIds, 3)) {
@@ -3520,11 +3546,13 @@ export function runCommand<N extends CommandName>(
       // never an Item.
       const nested = cmd.panelId === null ? null : panelNamedFor(db, tenantId, cmd.workspaceId, cmd.panelId);
       if (cmd.panelId !== null && !nested) throw new PanelNotFoundError(cmd.panelId);
-      const { item, filings, skipped } = decideCaptureFiling(
+      const { item, filings, boards: namedBoards, skipped } = decideCaptureFiling(
         captureItem({ commandId: cmd.commandId, issuedAt: cmd.issuedAt, workspaceId: cmd.workspaceId, itemId: cmd.parentId, message: story, title }, tenantId),
         cmd,
         nested ? [nested] : [],
       );
+      // Onto a whiteboard it was made on, a card placed by the shared rule (issue 2284); the board it was opened from places it by its own rule.
+      const boards = namedBoards.filter((board) => board.id !== cmd.onBoard?.panelId);
       panelsSkipped.push(...skipped.map((panel) => panel.name));
       // On a Panel it takes the first Item's place there, not the top: the Panel's whole order is written with it (issue 1876).
       for (const decided of filings) {
@@ -3587,6 +3615,7 @@ export function runCommand<N extends CommandName>(
             takeOut(tx, tenantId, leave.parentId!, leave.itemId, cmd.issuedAt);
           }
         }
+        putOnBoards(tx, tenantId, item.id, boards, cmd.commandId, cmd.issuedAt);
         // Made from an opened whiteboard: the new parent's card goes where the first Item's is (issue 1830). A tab of
         // the release before names a Dashboard instead of the Panel, and nothing is placed for it (issue 1917).
         if (cmd.onBoard?.panelId) {

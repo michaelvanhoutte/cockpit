@@ -425,6 +425,25 @@ export function placeNextCard(db: Db, tenantId: string, panelId: string): { x: n
   });
 }
 
+/**
+ * The boards these Items have a live card on, each once, oldest card first: what Merge, Split and Combine carry to the Items
+ * they make, as they carry the Panels the originals were filed on ("…splitting or merging an Item that lives only on a
+ * whiteboard sends its pieces to the Inbox", issue 2284).
+ */
+export function boardsHeldBy(db: AccountDb, tenantId: string, itemIds: readonly string[]): string[] {
+  const found: string[] = [];
+  for (const itemId of itemIds) {
+    const rows = db
+      .select({ panelId: boardCards.panelId })
+      .from(boardCards)
+      .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.itemId, itemId), isNull(boardCards.deletedAt)))
+      .orderBy(asc(boardCards.createdAt), asc(boardCards.panelId))
+      .all();
+    for (const row of rows) if (!found.includes(row.panelId)) found.push(row.panelId);
+  }
+  return found;
+}
+
 /** What putting one card on a board comes to, decided before anything is written. */
 export type PreparedCard =
   /** The card was made already, whatever has happened to it since: a resend. */

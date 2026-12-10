@@ -436,4 +436,52 @@ test.describe('Whiteboard', () => {
       await expect(itemRow(page, ferry)).toHaveCount(0);
     });
   });
+  // "Whiteboard Panels: splitting or merging an Item that lives only on a whiteboard sends its pieces to the Inbox" (issue 2284): what a
+  // Split writes onto each board is L2 (apps/api/tests/integration/http/whiteboard.test.ts). **Only a browser** shows the card's own menu
+  // reaching the Split window and the pieces drawn as cards on the live board, with nothing falling into the Inbox.
+  test.describe('Split on a card whose Item lives on the whiteboard alone puts the pieces on that whiteboard', () => {
+    test('Split… from the card’s menu draws each piece as a card on the live board, and none of them is in the Inbox', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone draws the board as a still picture, with no card to open a menu from');
+      const [first, ferry, quote] = [uniqueTitle('Pay the rent'), uniqueTitle('Book the ferry'), uniqueTitle('Ask Sam')];
+      await page.route('**/split-proposal', (route) =>
+        route.fulfill({ json: { cards: [{ title: first, blockIds: ['b0'] }, { title: ferry, blockIds: ['b1'] }, { title: quote, blockIds: ['b2'] }] } }),
+      );
+      await signIn(page, ADA, isMobile);
+      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);
+      const plan = await giveAPanel(page, board, 'Plan', 'whiteboard');
+      const itemId = randomUUID();
+      await arrange(page, 'capture_item', { itemId, message: `${first}\n\nBook the ferry to Texel.\n\nAsk Sam whether the quote is final.` });
+      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId, boxId: null, x: 0, y: 0 });
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      const inPanel = inPanelOf(page, plan);
+      await inPanel.scrollIntoViewIfNeeded();
+      // Until it is cleaned up its card is titled by the whole note.
+      const original = inPanel.locator('[data-card]').filter({ hasText: first });
+      await expect(original).toBeVisible();
+
+      await original.hover();
+      await original.getByRole('button', { name: /^Actions for / }).click();
+      await page.getByRole('menuitem', { name: 'Children' }).click();
+      await page.getByRole('menuitem', { name: 'Split…' }).click();
+      const split = page.getByRole('dialog');
+      await expect(split.getByRole('heading', { name: /^Split “/ })).toBeVisible();
+      await expect(split.locator('[data-cut]')).toHaveCount(2);
+
+      const made = answerTo(page, 'split_item');
+      await split.getByRole('button', { name: 'Split off 2 Items' }).click();
+      expect((await made).status()).toBe(200);
+
+      for (const title of [ferry, quote]) await expect(cardOn(inPanel, title)).toBeVisible();
+      await expect(inPanel.locator('[data-card]').filter({ hasText: first })).toBeVisible();
+      await expect(inbox(page).getByText(ferry)).toHaveCount(0);
+      await expect(inbox(page).getByText(quote)).toHaveCount(0);
+
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      await inPanelOf(page, plan).scrollIntoViewIfNeeded();
+      for (const title of [ferry, quote]) await expect(cardOn(inPanelOf(page, plan), title)).toBeVisible();
+      await expect(inPanelOf(page, plan).locator('[data-card]')).toHaveCount(3);
+    });
+  });
 });

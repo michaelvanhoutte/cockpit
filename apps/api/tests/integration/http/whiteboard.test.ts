@@ -1316,3 +1316,105 @@ describe('Whiteboard', () => {
     });
   });
 });
+
+describe('Whiteboard', () => {
+  describe('Split, Merge and Combine put their new Items on the whiteboards the originals had a card on (issue 2284)', () => {
+    const TWO_PARAGRAPHS = 'Pay the rent before Friday.\n\nBook the ferry to Texel.';
+    const PARTS = (rent: string, ferry: string) => [
+      { itemId: rent, title: 'Pay the rent', blockIds: ['b0'] },
+      { itemId: ferry, title: 'Book the ferry', blockIds: ['b1'] },
+    ];
+
+    /** A note that lives on *Plan* alone: a card files it, so it is in no Panel and not in the Inbox. */
+    async function aNoteOnTheBoardAlone(message: string, panelId = BOARD): Promise<string> {
+      const itemId = nextId();
+      await ok('capture_item', { itemId, message });
+      await aCard(itemId, panelId);
+      expect(await inTheInbox(itemId)).toBe(false);
+      return itemId;
+    }
+
+    const cardPanels = async (itemId: string) => (await cardsOf(itemId)).map((card) => card.panelId).sort();
+
+    it.each([
+      { situation: 'beside', placement: 'beside' as const, onThePlan: true },
+      { situation: 'inside', placement: 'inside' as const, onThePlan: false },
+    ])('files the pieces of a Split placed $situation on the original’s whiteboard only where they sit beside it', async ({ placement, onThePlan }) => {
+      const original = await aNoteOnTheBoardAlone(TWO_PARAGRAPHS);
+      const [rent, ferry] = [nextId(), nextId()];
+
+      await ok('split_item', { itemId: original, was: TWO_PARAGRAPHS, children: PARTS(rent, ferry), originalBlockIds: [], placement });
+
+      const [first, second] = [await cardsOf(rent), await cardsOf(ferry)];
+      if (!onThePlan) {
+        expect([first, second]).toEqual([[], []]);
+        expect(await cardsOf(original)).toHaveLength(1);
+        return;
+      }
+      // Each under the last, right of the original's card, and filed: neither is in the Inbox.
+      expect(first).toEqual([expect.objectContaining({ panelId: BOARD, boxId: null, x: 10 + CARD_WIDTH + PLACED_GAP_X, y: 20 })]);
+      expect(second).toEqual([expect.objectContaining({ panelId: BOARD, boxId: null, x: first[0]!.x, y: first[0]!.y + CARD_HEIGHT + PLACED_GAP_Y })]);
+      expect(await inTheInbox(rent)).toBe(false);
+      expect(await inTheInbox(ferry)).toBe(false);
+      expect(await inTheStoresInbox(rent)).toBe(false);
+      expect(await cardsOf(original)).toHaveLength(1);
+    });
+
+    it('takes the pieces’ cards off with the rest when the Split is undone', async () => {
+      const original = await aNoteOnTheBoardAlone(TWO_PARAGRAPHS);
+      const [rent, ferry] = [nextId(), nextId()];
+      await ok('split_item', { itemId: original, was: TWO_PARAGRAPHS, children: PARTS(rent, ferry), originalBlockIds: [], placement: 'beside' });
+
+      await ok('unsplit_item', {
+        itemId: original,
+        description: TWO_PARAGRAPHS,
+        kept: '',
+        children: [
+          { itemId: rent, additionIds: [], attachmentIds: [] },
+          { itemId: ferry, additionIds: [], attachmentIds: [] },
+        ],
+      });
+
+      expect((await snapshot()).whiteboards.cards.map((card) => card.itemId)).toEqual([original]);
+    });
+
+    it('puts a Merge’s new Item on each whiteboard an original is on, once where both are on the same one, and Undo takes them off', async () => {
+      const other = await aWhiteboard('Sketch');
+      const [first, second, third] = [await aNoteOnTheBoardAlone('Storm scene'), await aNoteOnTheBoardAlone('Ferry scene', other), await aNoteOnTheBoardAlone('Quay scene', other)];
+      const merged = nextId();
+
+      await ok('merge_items', { itemId: merged, originalIds: [first, second, third], title: 'The crossing', description: 'All three' });
+
+      expect(await cardPanels(merged)).toEqual([BOARD, other].sort());
+      expect(await inTheInbox(merged)).toBe(false);
+      // The originals are dismissed with their cards, so the new Item is the only card on each board.
+      expect((await snapshot()).whiteboards.cards.map((card) => card.itemId).sort()).toEqual([merged, merged]);
+
+      await ok('unmerge_items', { itemId: merged, originalIds: [first, second, third] });
+
+      expect((await snapshot()).whiteboards.cards.map((card) => card.itemId)).not.toContain(merged);
+      expect(await cardPanels(first)).toEqual([BOARD]);
+    });
+
+    it('puts a Combine’s new parent on the whiteboard it is combined onto, and Undo takes it off', async () => {
+      const [first, second] = [await aFiledItem('Storm scene'), await aFiledItem('Ferry scene')];
+      const parentId = nextId();
+
+      await ok('combine_under_new_parent', {
+        parentId,
+        title: 'Combined: crossing',
+        description: null,
+        childIds: [first.itemId, second.itemId],
+        panelId: BOARD,
+        dashboardId: null,
+      });
+
+      expect(await cardPanels(parentId)).toEqual([BOARD]);
+      expect(await inTheInbox(parentId)).toBe(false);
+
+      await ok('set_dismissed', { itemId: parentId, dismissed: true });
+
+      expect(await cardsOf(parentId)).toEqual([]);
+    });
+  });
+});
