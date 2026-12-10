@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CARD_WIDTHS,
+  cardWidthFor,
   itemSchema,
   panelSchema,
   rewriteHistoryResponseSchema,
@@ -107,6 +109,15 @@ describe('Offline', () => {
       },
     ])('$situation', ({ schema, saved, drawn }) => {
       expect(convertsReliably(schema as typeof itemSchema, saved)).toEqual(drawn);
+    });
+
+    it('draws a Workspace saved before whiteboards had a card size, every whiteboard Standard ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+      const saved = aWorkspace([anItem(1)], { panels: [aPanel({ id: 'board-plot', name: 'Plot', kind: 'whiteboard' }), aPanel()] });
+
+      const drawn = convertsReliably(workspaceSnapshotSchema, saved);
+
+      expect(drawn).toEqual(saved);
+      expect(drawn!.panels.map((panel) => cardWidthFor(panel.cardSize))).toEqual([CARD_WIDTHS.standard, CARD_WIDTHS.standard]);
     });
 
     it('never draws a read no schema is named for', () => {

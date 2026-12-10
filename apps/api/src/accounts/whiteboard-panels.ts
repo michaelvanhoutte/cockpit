@@ -35,6 +35,8 @@ export interface WhiteboardPanel {
   dashboardId: string;
   dashboardName: string;
   dashboardDeletedAt: string | null;
+  /** How wide its cards are drawn, as stored: `wide`, or null for Standard ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302). */
+  cardSize: string | null;
 }
 
 /** A Panel of this account with its Dashboard, deleted or not, of any kind; undefined where it holds none by that id. */
@@ -49,6 +51,7 @@ export function panelWithItsDashboard(db: Db, tenantId: string, panelId: string)
       dashboardName: dashboards.name,
       dashboardDeletedAt: dashboards.deletedAt,
       workspaceId: dashboards.workspaceId,
+      cardSize: panels.cardSize,
     })
     .from(panels)
     .innerJoin(dashboards, eq(dashboards.id, panels.dashboardId))

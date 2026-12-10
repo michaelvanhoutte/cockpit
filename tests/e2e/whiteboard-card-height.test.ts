@@ -47,5 +47,39 @@ test.describe('Whiteboard', () => {
       await expect.poll(() => heightOf(page, parent)).toBeGreaterThan(bareHeight);
       expect((await heightOf(page, parent)) % GRID).toBe(0);
     });
+
+    test('a Standard card with two title lines, a Next line, a long stage, a due pill, a held count and a source keeps its status line on one line inside the card', async ({ page, isMobile }) => {
+      await signIn(page, ADA, isMobile);
+      const full = `${uniqueTitle('Full')} with a title long enough to wrap onto a second line of the card for sure and then some more words`;
+      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);
+      const panel = board.panels[0]!;
+      const stage = randomUUID();
+      await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages: [{ id: stage, name: 'Researching the harbour archives' }] } });
+      await giveToAPanel(page, panel, [full, uniqueTitle('Held')]);
+      const [fullId, heldId] = panel.itemIds;
+      const plan = await giveAPanel(page, board, 'Plan', 'whiteboard');
+      const workspace = new URL(page.url()).pathname.split('/')[2];
+      await arrange(page, 'set_next_action', { itemId: fullId, nextAction: 'Ring the harbour' });
+      await arrange(page, 'set_started', { itemId: fullId, started: true, stageId: stage });
+      const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toLocaleDateString('en-CA'); // clock-ok: the due pill is read against the real clock
+      await arrange(page, 'set_due_date', { itemId: fullId, dueDate: twoDaysAgo });
+      await arrange(page, 'add_children', { parentId: fullId, childIds: [heldId] });
+      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: fullId, boxId: null, x: 0, y: 0 });
+      await page.goto(`/w/${workspace}/d/${board.id}/whiteboard/${plan.id}`);
+      await expect(card(page, full)).toBeVisible();
+
+      const drawn = await card(page, full).locator('[data-card]').evaluate((node) => {
+        const line = node.querySelector('[data-card-status]')!;
+        const parts = [...line.children].map((part) => part.getBoundingClientRect());
+        const inside = node.getBoundingClientRect();
+        return {
+          oneLine: parts.every((part) => Math.abs(part.top - parts[0]!.top) < 1),
+          bottomInside: line.getBoundingClientRect().bottom <= inside.bottom,
+          rightInside: parts.every((part) => part.right <= inside.right),
+          nothingClipped: node.scrollHeight <= node.clientHeight,
+        };
+      });
+      expect(drawn).toEqual({ oneLine: true, bottomInside: true, rightInside: true, nothingClipped: true });
+    });
   });
 });

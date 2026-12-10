@@ -261,6 +261,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     recurringItemsOntoTheirItems(accountId),
     DROP_ACCOUNT_EMAIL_ADDRESS,
     OLD_RECURRING_ITEMS_DROPPED,
+    PANEL_CARD_SIZE,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3197,6 +3198,25 @@ const PANEL_NEW_SECTIONS_AT: Change = {
 const PANEL_SHOW_CATEGORIES: Change = {
   name: '0131-panel-show-categories',
   statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `show_categories` integer' }],
+};
+
+/**
+ * How wide a whiteboard's cards are drawn ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302):
+ * `panels.card_size`; `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`,
+ *   nullable with no default, and no statement that reads or writes a row.
+ *   Every Panel reads as null, which is Standard, as every board is drawn today.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its
+ *   record in one transaction, and once recorded never runs again.
+ * - **Rolled back after it has run:** an older release never names the column,
+ *   so a Wide board draws Standard there and Wide again when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded
+ *   changes, so this one applies the next time the account is opened.
+ */
+const PANEL_CARD_SIZE: Change = {
+  name: '0151-panel-card-size',
+  statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `card_size` text' }],
 };
 
 /** A free line end's side: one of the four, or null for a loose end. */

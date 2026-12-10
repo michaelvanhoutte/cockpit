@@ -649,6 +649,13 @@ export type PanelView = z.infer<typeof panelViewSchema>;
 export const panelNewSectionsAtSchema = z.enum(['top', 'bottom']);
 export type PanelNewSectionsAt = z.infer<typeof panelNewSectionsAtSchema>;
 
+/**
+ * How wide every card on a whiteboard is drawn ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302):
+ * `standard` or `wide`, the widths being `CARD_WIDTHS`. Stored as `wide` or null, null being the Standard every board had.
+ */
+export const panelCardSizeSchema = z.enum(['standard', 'wide']);
+export type PanelCardSize = z.infer<typeof panelCardSizeSchema>;
+
 /** Whether a Panel is drawn as a board: a Panel of items or a Filter that was switched to one, never one of a kind this release cannot draw. */
 export function panelIsBoard(panel: { kind: StoredPanelKind; view?: PanelView | null | undefined }): boolean {
   return panel.view === 'board' && panelHoldsRows(panel);
@@ -749,6 +756,11 @@ export const panelSchema = z.object({
    * typed by hand", issue 1959). Permissive and optional like `view`.
    */
   newSectionsAt: panelNewSectionsAtSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
+  /**
+   * How wide every card on this whiteboard is drawn, `wide`, or null for *Standard* (issue 2302). Permissive and optional like
+   * `view`: a copy from before this existed, or a size this release has never heard of, draws Standard.
+   */
+  cardSize: panelCardSizeSchema.nullable().catch(null).meta(described(['string', 'null'])).optional(),
 });
 export type Panel = z.infer<typeof panelSchema>;
 

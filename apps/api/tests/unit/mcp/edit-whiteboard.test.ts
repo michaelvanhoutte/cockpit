@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOX_PADDING_BOTTOM, BOX_PADDING_TOP, BOX_PADDING_X, CARD_HEIGHT, CARD_WIDTH, PLACED_GAP_Y, nextCardPlace } from '@cockpit/shared';
+import { BOX_PADDING_BOTTOM, BOX_PADDING_TOP, BOX_PADDING_X, CARD_HEIGHT, CARD_WIDTH, CARD_WIDTHS, PLACED_GAP_X, PLACED_GAP_Y, nextCardPlace } from '@cockpit/shared';
 import { BOARD_EXTENT } from '@cockpit/shared/board';
 import type { WhiteboardRead } from '../../../src/domain/whiteboard-read.js';
 import { acceptedInAllOrNone, CHANGES_THE_ALARM, PERSON_OPENS_OR_CLOSES } from '../../../src/accounts/change-kinds.js';
@@ -32,6 +32,7 @@ const emptyBoard = (extra: Partial<WhiteboardRead> = {}): WhiteboardRead => ({
   panelId: PANEL,
   name: 'Plan',
   workspaceId: WORKSPACE,
+  cardWidth: CARD_WIDTH,
   boxes: [],
   cards: [],
   links: [],
@@ -319,6 +320,17 @@ describe('MCP connections', () => {
       expect(spot.x).toBe(100 + CARD_WIDTH + 40);
     });
 
+    it('on a Wide board grows a box to hold a wide card placed or moved into it, and lands one with no box right of the wide cards ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+      const wide = { cardWidth: CARD_WIDTHS.wide };
+      const inBox = commandsOf([{ kind: 'place_card', item: ITEM_A, in: 'b1' }], emptyBoard({ ...wide, boxes: [box('b1', 0, 0, 300, 900)] }));
+      expect(inBox.find((command) => command.name === 'resize_box')!.payload).toMatchObject({ w: BOX_PADDING_X + CARD_WIDTHS.wide + BOX_PADDING_X });
+      const moved = commandsOf([{ kind: 'move_card', card: 'c1', in: 'b1' }], emptyBoard({ ...wide, boxes: [box('b1', 0, 0, 300, 900)], cards: [card('c1', ITEM_A, 500, 500)] }));
+      expect(moved.find((command) => command.name === 'resize_box')!.payload).toMatchObject({ w: BOX_PADDING_X + CARD_WIDTHS.wide + BOX_PADDING_X });
+
+      const [right] = commandsOf([{ kind: 'place_card', item: ITEM_B }], emptyBoard({ ...wide, cards: [card('c1', ITEM_A, 100, 50)] }));
+      expect(right!.payload).toMatchObject({ x: 100 + CARD_WIDTHS.wide + PLACED_GAP_X, y: 50 });
+    });
+
     it('refuses a stack that would grow a box past the board, naming the change', () => {
       const held = card('c1', ITEM_B, 20, BOARD_EXTENT - 120);
       const board = emptyBoard({ boxes: [box('b1', 0, 0, 400, BOARD_EXTENT)], cards: [{ ...held, boxId: 'b1' }] });
@@ -473,6 +485,12 @@ describe('MCP connections', () => {
       expect(planned.names.find((one) => one.name === 'ln')).toMatchObject({ id: drawn.lineId, what: 'line' });
       expect(planned.steps.at(-1)!.command).toMatchObject({ name: 'set_line_label', payload: { lineId: drawn.lineId, label: 'holds' } });
       expect(refusalOf([{ kind: 'draw_line', start: { on: 'late', side: 'top' }, end: { x: 0, y: 0 } }, { kind: 'draw_box', label: 'L', as: 'late' }], board)).toContain('late is used before change 2');
+    });
+
+    it('on a Wide board holds an end to a card\'s right and top dots by the wide card\'s edge and middle ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+      const [held] = commandsOf([{ kind: 'draw_line', start: { on: 'c2', side: 'right' }, end: { on: 'c2', side: 'top' } }], emptyBoard({ ...board, cardWidth: CARD_WIDTHS.wide }));
+      const c2 = board.cards.find((one) => one.id === 'c2')!;
+      expect(held!.payload).toMatchObject({ x1: c2.x + CARD_WIDTHS.wide, y1: c2.y + CARD_HEIGHT / 2, x2: c2.x + CARD_WIDTHS.wide / 2, y2: c2.y });
     });
 
     it('refuses an end held to a card or box that is not on this board, or a link where a card is wanted', () => {

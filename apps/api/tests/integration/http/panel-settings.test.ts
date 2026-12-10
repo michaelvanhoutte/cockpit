@@ -385,6 +385,69 @@ describe('Panels', () => {
     });
   });
 
+  describe('a whiteboard keeps its card size, the same on every device, and only a whiteboard has one ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+    it('reads back Wide once set, then Standard once set back, and Standard on a whiteboard never set', async () => {
+      const boardId = await aPanel(await aDashboard(), 'Plot', 'whiteboard');
+      expect((await panelNow(boardId)).cardSize).toBeNull();
+
+      expect((await settings(boardId, { cardSize: 'wide' })).status).toBe(200);
+      expect((await panelNow(boardId)).cardSize).toBe('wide');
+
+      expect((await settings(boardId, { cardSize: 'standard' })).status).toBe(200);
+      expect((await panelNow(boardId)).cardSize).toBeNull();
+      expect(await inTheStore((sql) => sql.exec('SELECT card_size AS v FROM panels WHERE id = ?', boardId).one().v)).toBeNull();
+    });
+
+    it('is one stored value, and one answer, however many times the same command is sent', async () => {
+      const boardId = await aPanel(await aDashboard(), 'Plot', 'whiteboard');
+      const commandId = nextId();
+      const ask = () => settings(boardId, { cardSize: 'wide' }, { commandId });
+
+      expect(await (await ask()).json()).toEqual({ ok: true, applied: true, at: expect.any(String) });
+      expect(await (await ask()).json()).toEqual({ ok: true, applied: false });
+
+      expect(await inTheStore((sql) => sql.exec('SELECT COUNT(*) AS n FROM commands WHERE command_id = ?', commandId).one().n)).toBe(1);
+      expect((await panelNow(boardId)).cardSize).toBe('wide');
+    });
+
+    it('is refused on a Panel of items with a reason, and writes nothing of the save', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Quiz');
+      const before = await panelNow(panelId);
+
+      const refused = await settings(panelId, { name: 'Renamed', cardSize: 'wide' });
+
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(await refused.json())).toContain('Quiz has no cards to size');
+      expect(await panelNow(panelId)).toEqual(before);
+      expect(await inTheStore((sql) => sql.exec('SELECT card_size AS v FROM panels WHERE id = ?', panelId).one().v)).toBeNull();
+    });
+
+    it('refuses a size other than Standard or Wide, and writes nothing', async () => {
+      const boardId = await aPanel(await aDashboard(), 'Plot', 'whiteboard');
+
+      expect((await settings(boardId, { cardSize: 'huge' })).status).toBe(400);
+
+      expect((await panelNow(boardId)).cardSize).toBeNull();
+    });
+
+    it('reads a stored size this release has never heard of as Standard', async () => {
+      const boardId = await aPanel(await aDashboard(), 'Plot', 'whiteboard');
+      await inTheStore((sql) => sql.exec('UPDATE panels SET card_size = ? WHERE id = ?', 'giant', boardId));
+
+      expect((await panelNow(boardId)).cardSize).toBeNull();
+    });
+
+    it('is not found on another workspace\'s whiteboard, and changes nothing', async () => {
+      await alsoWorkspaces();
+      const boardId = await aPanel(await aDashboard(), 'Plot', 'whiteboard');
+
+      const refused = await send('set_panel_settings', { workspaceId: 'ws-atlas', panelId: boardId, cardSize: 'wide' });
+
+      expect(refused.status).toBe(404);
+      expect((await panelNow(boardId)).cardSize).toBeNull();
+    });
+  });
+
   describe('a save never reaches another workspace’s panel', () => {
     it('is not found, and changes nothing', async () => {
       await alsoWorkspaces();

@@ -1,4 +1,4 @@
-import { CARD_HEIGHT, CARD_WIDTH, type WorkspaceSnapshot } from '@cockpit/shared';
+import { CARD_HEIGHT, CARD_WIDTH, PLACED_GAP_Y, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox, BoardCard, BoardLine } from '@cockpit/shared/board';
 import type { LinkSides } from './heldEnds';
 
@@ -150,4 +150,20 @@ export function relativeTo(boxes: readonly BoardBox[], box: BoardBox | null, poi
   if (!box) return { x: Math.round(point.x), y: Math.round(point.y) };
   const at = originOf(boxes, box.id);
   return { x: Math.round(Math.max(8, point.x - at.x)), y: Math.round(Math.max(BOX_HEAD, point.y - at.y)) };
+}
+
+/**
+ * Where the `n`th of several rows dropped together at `point` lands, relative to `box`: the first centred on the pointer and
+ * kept below a box's header, each next a folded card's height and the placement gap under the one before, so folded cards
+ * dropped together never cover each other.
+ */
+export function droppedAt(
+  boxes: readonly BoardBox[],
+  box: BoardBox | null,
+  point: { x: number; y: number },
+  cardWidth: number,
+  n: number,
+): { x: number; y: number } {
+  const first = relativeTo(boxes, box, { x: point.x - cardWidth / 2, y: point.y - 20 });
+  return { x: first.x, y: first.y + n * (CARD_H + PLACED_GAP_Y) };
 }

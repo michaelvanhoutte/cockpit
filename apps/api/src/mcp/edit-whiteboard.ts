@@ -1,4 +1,4 @@
-import { panelNameSchema, nextCardPlace, stackInBox, CARD_WIDTH, CARD_HEIGHT, type BoxFrame } from '@cockpit/shared';
+import { panelNameSchema, nextCardPlace, stackInBox, CARD_HEIGHT, type BoxFrame } from '@cockpit/shared';
 import { BOARD_EXTENT, BOX_LABEL_MAX_LENGTH, LINE_END_SIDES, LINE_LABEL_MAX_LENGTH, SWATCHES, type LineEndSide } from '@cockpit/shared/board';
 import type { CommandToRun } from '../accounts/answer.js';
 import { foldName } from '../domain/names.js';
@@ -84,7 +84,7 @@ export function editWhiteboardTool(): ToolDefinition {
       'Every change has a kind and the fields it takes:',
       'rename_whiteboard (name); place_card (item: the id or the link find_items gives, of an item that already exists; in: the box; x, y); move_card (card, in, x, y); take_card_off (card);',
       `draw_box (label of at most ${BOX_LABEL_MAX_LENGTH} characters; colour: ${SWATCHES.join(', ')} or none; in; x, y; w, h); rename_box (box, label); set_box_colour (box, colour); resize_box (box, and any of x, y, w, h); collapse_box and expand_box (box); move_box (box, in, x, y); delete_box (box).`,
-      'x and y go together: a point on the board, or in the box named by in, from its top left corner. A card or box put in a box with no point goes under that box\'s last card, and the box and the boxes around it grow to fit. With no box and no point it lands right of everything on the board.',
+      'x and y go together: a point on the board, or in the box named by in, from its top left corner. A card or box put in a box with no point goes under that box\'s last card, and the box and the boxes around it grow to fit. With no box and no point it lands right of everything on the board. Every card is drawn at the whiteboard\'s card size, which read_whiteboard gives.',
       `as gives a new box, card, link or line a name of letters, digits, - and _ (at most ${NAME_LENGTH}) that later changes in this call use as box, card or in, before or instead of an id; the reply gives each one's id. A name is used only after the change that gives it, and once.`,
       'The app\'s rules apply as when the user makes the change: a card files its item, taking off an item\'s only card puts it in the Inbox, and deleting a box takes off every card in it. Placing a card for an item already on the board keeps its card.',
       `link_items (from, to: the two items, each by a card's id or name on this whiteboard, or the item's id or link; line_kind: a line kind of the workspace by name, as read_whiteboard lists them; label of at most ${LINE_LABEL_MAX_LENGTH} characters, optional; as); set_link_kind (link: the id or name, line_kind); set_link_label (link, label, empty for none); unlink_items (link); a link belongs to its two items and shows on every whiteboard holding both.`,
@@ -396,6 +396,8 @@ export function planEdit(
   const envelope = () => ({ commandId: context.newId(), issuedAt: context.at, workspaceId: board.workspaceId });
   const push = (change: number, command: CommandToRun) => steps.push({ change, command });
   const rows = () => ({ cards: [...cards.values()], boxes: [...boxes.values()], lines: board.lines });
+  /** Every card is drawn the board's width ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302), so a box grows to hold that. */
+  const cardFrame = { w: board.cardWidth, h: CARD_HEIGHT };
 
   const holds = (what: Thing, id: string) => (what === 'box' ? boxes.has(id) : what === 'card' ? cards.has(id) : what === 'link' ? links.has(id) : lines.has(id));
   const resolve = (value: string, what: Thing, n: number, change: Change): { id: string } | string => {
@@ -474,7 +476,7 @@ export function planEdit(
       if (NAME.test(given.on) && !UUID.test(given.on) && givenAt.has(given.on)) return refusal(n, change, `${given.on} is used before change ${givenAt.get(given.on)}, which gives it.`);
       return refusal(n, change, `no card or box ${given.on} is on this whiteboard (as it is after the changes before this one), and a line is held only to one of this board. Names come from as, ids from read_whiteboard.`);
     }
-    const frame = box ? { ...absolute(box), w: box.w, h: box.h } : { ...absolute(held!), w: CARD_WIDTH, h: CARD_HEIGHT };
+    const frame = box ? { ...absolute(box), w: box.w, h: box.h } : { ...absolute(held!), w: board.cardWidth, h: CARD_HEIGHT };
     const dot = { top: { x: frame.x + frame.w / 2, y: frame.y }, right: { x: frame.x + frame.w, y: frame.y + frame.h / 2 }, bottom: { x: frame.x + frame.w / 2, y: frame.y + frame.h }, left: { x: frame.x, y: frame.y + frame.h / 2 } }[given.side];
     return { ...dot, held: { on: id, inside: null, side: given.side } };
   };
@@ -489,8 +491,8 @@ export function planEdit(
   /** Where a card or box of this size goes: the point it was given, else under the last in its box, else right of everything. */
   const placeAt = (n: number, change: Change, parent: string | null, size: { w: number; h: number }): { x: number; y: number; grown: BoxFrame[] } => {
     if (change.x !== undefined && change.y !== undefined) return { x: change.x, y: change.y, grown: [] };
-    if (parent !== null) return stackInBox(rows(), parent, size) ?? { ...nextCardPlace(rows()), grown: [] };
-    return { ...nextCardPlace(rows()), grown: [] };
+    if (parent !== null) return stackInBox(rows(), parent, size) ?? { ...nextCardPlace(rows(), board.cardWidth), grown: [] };
+    return { ...nextCardPlace(rows(), board.cardWidth), grown: [] };
   };
 
   for (const [at, change] of changes.entries()) {
@@ -523,7 +525,7 @@ export function planEdit(
           outcomes.push({ change: n, said: `left ${JSON.stringify(titleOf.get(item.itemId) ?? item.itemId)} where it is: its card ${there.id} was already on the whiteboard` });
           break;
         }
-        const at2 = placeAt(n, change, parent.id, { w: CARD_WIDTH, h: CARD_HEIGHT });
+        const at2 = placeAt(n, change, parent.id, cardFrame);
         const cardId = context.newId();
         push(n, { name: 'place_card', payload: { ...envelope(), cardId, panelId: board.panelId, itemId: item.itemId, boxId: parent.id, x: at2.x, y: at2.y } });
         grow(n, at2.grown);
@@ -539,7 +541,7 @@ export function planEdit(
         if (typeof parent === 'string') return { ok: false, refusal: parent };
         const held = cards.get(card.id)!;
         cards.delete(card.id);
-        const at2 = placeAt(n, change, parent.id, { w: CARD_WIDTH, h: CARD_HEIGHT });
+        const at2 = placeAt(n, change, parent.id, cardFrame);
         push(n, { name: 'move_card', payload: { ...envelope(), cardId: card.id, boxId: parent.id, x: at2.x, y: at2.y } });
         grow(n, at2.grown);
         cards.set(card.id, { ...held, boxId: parent.id, x: at2.x, y: at2.y });

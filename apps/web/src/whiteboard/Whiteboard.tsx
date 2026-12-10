@@ -21,7 +21,7 @@ import {
 } from '@xyflow/react';
 import { type CSSProperties, Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { childIdsOf, itemFromASource, itemLabel, itemStatusLabel, itemsLeftInTheInboxByTakingOff, panelTakesItems, stillOpen, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
+import { cardWidthFor, childIdsOf, itemFromASource, itemLabel, itemStatusLabel, itemsLeftInTheInboxByTakingOff, panelTakesItems, stillOpen, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
 import { useLatestSnapshot, useSendCommand, whyNotDone, type CommandArgs } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
@@ -55,7 +55,7 @@ import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
 import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot, type Point } from './snapping';
 import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
-import { BOX_HEAD, CARD_H, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxUnder, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
+import { BOX_HEAD, CARD_H, GRID, MIN_BOX, boardOf, boxAt, boxUnder, boxesWithin, droppedAt, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
 import { ROW_CARD_H, slideGroup, smallestBox, withoutHoldStill, type Frame, type Size } from './boxFit';
 import { planTheDrop, undoTheDrop, type LetGo } from './dropPlan';
 import { fileCardOnAPanel, fileOnABoard, isFiledElsewhere, whatARowLeaves, type Dropped, type FilingAnswer } from './filingOnABoard';
@@ -116,6 +116,8 @@ const GRIP_CLICK_SLOP = 4;
 
 interface Ctx {
   readOnly: boolean;
+  /** How wide every card on this board is drawn, from its Panel's card size (issue 2302). */
+  cardWidth: number;
   items: ReadonlyMap<string, Item>;
   childrenOf: (itemId: string) => Item[];
   attachmentIdsOf: (itemId: string) => readonly string[];
@@ -165,6 +167,7 @@ function CardView({ id, data, selected }: NodeProps<CardNode>) {
       <Dots readOnly={ctx.readOnly} />
       <BoardCard
         item={item}
+        width={ctx.cardWidth}
         picked={Boolean(selected)}
         sourceNames={ctx.sourceNames}
         statusName={ctx.statusNameOf(item)}
@@ -523,6 +526,8 @@ interface BoardProps {
 
 function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = null, inPanel = false }: BoardProps) {
   const { data } = useSnapshot(workspaceId);
+  /** How wide every card on this board is drawn, from its Panel's card size (issue 2302). */
+  const cardWidth = cardWidthFor(data?.panels.find((one) => one.id === panelId)?.cardSize);
   const openItem = useOpenItem();
   const send = useSendCommand();
   const latest = useLatestSnapshot();
@@ -713,7 +718,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     const area = wrapper.current?.getBoundingClientRect();
     if (!last || !area) return;
     const { x, y } = last.internals.positionAbsolute;
-    const w = last.measured.width ?? CARD_W;
+    const w = last.measured.width ?? cardWidth;
     const h = last.measured.height ?? CARD_H;
     const topLeft = flow.flowToScreenPosition({ x, y });
     const bottomRight = flow.flowToScreenPosition({ x: x + w, y: y + h });
@@ -1059,7 +1064,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       const node = items.has(card.itemId) && !hiddenByCollapse(board.boxes, card.boxId) ? flow.getInternalNode(card.id) : undefined;
       if (!node) return [];
       const { x, y } = node.internals.positionAbsolute;
-      return [{ id: card.id, x, y, w: node.measured.width ?? CARD_W, h: node.measured.height ?? CARD_H }];
+      return [{ id: card.id, x, y, w: node.measured.width ?? cardWidth, h: node.measured.height ?? CARD_H }];
     });
     const id = cardUnder(frames, point, leaving);
     return id ? (cardOf(id) ?? null) : null;
@@ -1239,7 +1244,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           kind: node.type === 'box' ? 'box' : 'card',
           id: node.id,
           topLeft: absoluteNow(node),
-          size: { w: measured?.width ?? box?.w ?? CARD_W, h: box ? box.h : (measured?.height ?? ROW_CARD_H) },
+          size: { w: measured?.width ?? box?.w ?? cardWidth, h: box ? box.h : (measured?.height ?? ROW_CARD_H) },
         };
       }),
       envelope,
@@ -1629,15 +1634,13 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         return;
       }
       if (!item || !stillOpen(item)) return;
-      const n = landing.length;
-      const at = { x: point.x - CARD_W / 2, y: point.y - 20 + n * 80 };
       const into = boxAt(board.boxes, point);
-      landing.push({ item, id, into, place: relativeTo(board.boxes, into, at) });
+      landing.push({ item, id, into, place: droppedAt(board.boxes, into, point, cardWidth, landing.length) });
     });
     const fits = new Map(
       [...new Set(landing.flatMap((l) => l.into ?? []))].map((into) => [
         into.id,
-        slideGroup(into, landing.filter((l) => l.into?.id === into.id).map((l): Frame => ({ ...l.place, w: CARD_W, h: ROW_CARD_H }))),
+        slideGroup(into, landing.filter((l) => l.into?.id === into.id).map((l): Frame => ({ ...l.place, w: cardWidth, h: ROW_CARD_H }))),
       ]),
     );
     for (const { item, id, into, place: raw } of landing) {
@@ -1735,7 +1738,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         return {
           x: node.position.x,
           y: node.position.y,
-          w: node.measured?.width ?? inner?.w ?? CARD_W,
+          w: node.measured?.width ?? inner?.w ?? cardWidth,
           h: node.measured?.height ?? (inner ? (inner.collapsed ? BOX_HEAD : inner.h) : ROW_CARD_H),
         };
       });
@@ -1743,6 +1746,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   };
   const ctx: Ctx = {
     readOnly,
+    cardWidth,
     items,
     childrenOf,
     attachmentIdsOf,
@@ -2252,6 +2256,7 @@ function PictureInner({ workspaceId, panelId, dashboardId }: { workspaceId: stri
   const now = Date.now();
   const ctx: Ctx = {
     readOnly: true,
+    cardWidth: cardWidthFor(data?.panels.find((one) => one.id === panelId)?.cardSize),
     items,
     childrenOf,
     attachmentIdsOf: (itemId) => attachmentIdsByItem.get(itemId) ?? [],

@@ -188,6 +188,7 @@ describe('MCP connections', () => {
       panelId: 'panel-1',
       name: 'Plan',
       workspaceId: 'ws',
+      cardWidth: 220,
       boxes: [
         { id: 'box-outer', panelId: 'panel-1', parentBoxId: null, label: 'Prepare', colour: 'sky', x: 10, y: 20, w: 400, h: 300, collapsed: false },
         { id: 'box-inner', panelId: 'panel-1', parentBoxId: 'box-outer', label: 'Pack', colour: null, x: 5.555, y: 6, w: 100, h: 80, collapsed: true },
@@ -218,6 +219,11 @@ describe('MCP connections', () => {
 
       expect(said).toContain('- box box-outer: "Prepare", colour sky, at (10, 20), size 400 x 300, on open space, expanded');
       expect(said).toContain('- box box-inner: "Pack", colour none, at (5.56, 6), size 100 x 80, in box box-outer, collapsed');
+    });
+
+    it('tells the card size every card is drawn at, Standard or Wide ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+      expect(describeWhiteboard(BOARD, 'Home ▸ Day to day ▸ Plan', 'Untitled')).toContain('Card size Standard: every card is 220 wide and 100 tall.');
+      expect(describeWhiteboard({ ...BOARD, cardWidth: 340 }, 'Home ▸ Day to day ▸ Plan', 'Untitled')).toContain('Card size Wide: every card is 340 wide and 100 tall.');
     });
 
     it('tells each card with its Item, title, status and box, a finished Item by its ending', () => {

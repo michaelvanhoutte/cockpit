@@ -10,6 +10,7 @@ import {
   panelTakesItems,
   type PanelContents,
   type PanelView,
+  type PanelCardSize,
   type Dashboard,
   type Item,
   type Panel,
@@ -46,6 +47,8 @@ const DueBoard = lazy(() => import('./DueBoard'));
 /** The views a Panel of items or a Filter is drawn as, in the order the header's control lists them, and what the menu and each button say. */
 const VIEWS = ['list', 'board', 'due'] as const;
 const VIEW_NAMES: Record<PanelView, string> = { list: 'list', board: 'board', due: 'board by due date' };
+const CARD_SIZES = ['standard', 'wide'] as const;
+const CARD_SIZE_NAMES: Record<PanelCardSize, string> = { standard: 'Standard', wide: 'Wide' };
 
 /** What greys the category switch under Manual, said on hover, on a tap and in the menu (issue 2017). */
 const CATEGORIES_NEED_A_SORT = 'Categories need a sort: choose one in Settings › Sort.';
@@ -170,6 +173,8 @@ export interface PanelCardProps {
    * category.
    */
   onCategories?: (on: boolean) => void;
+  /** Asked to draw every card of this whiteboard at a card size, saved on the Panel ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302). */
+  onCardSize?: (size: PanelCardSize) => void;
   /** What a board's Done is worked out from, which the board itself reads (`finishedRows`); only a board uses it. */
   contents: PanelContents;
   /**
@@ -222,6 +227,7 @@ export function PanelCard({
   onFilter,
   onView,
   onCategories,
+  onCardSize,
   contents,
   lifted,
   collapsed = false,
@@ -436,6 +442,15 @@ export function PanelCard({
                     onSelect: () => onCategories(!categoriesOn),
                   },
                 ]
+              : []),
+            // How wide every card on a whiteboard is drawn, for everyone (issue 2302): the size it has is ticked.
+            ...(whiteboard && onCardSize
+              ? CARD_SIZES.map((size) => ({
+                  label: `Card size: ${CARD_SIZE_NAMES[size]}`,
+                  checked: (panel.cardSize === 'wide' ? 'wide' : 'standard') === size,
+                  keepsFocus: true,
+                  onSelect: () => onCardSize(size),
+                }))
               : []),
             {
               label: 'Move to another dashboard',

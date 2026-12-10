@@ -554,6 +554,10 @@ describe('Panels', () => {
       { situation: 'New sections going to the top, alone', changes: { newSectionsAt: 'top' }, accepted: true },
       { situation: 'New sections going to the bottom, said as null', changes: { newSectionsAt: null }, accepted: true },
       { situation: 'New sections going somewhere nothing offers', changes: { newSectionsAt: 'middle' }, accepted: false },
+      { situation: 'a whiteboard\'s cards Wide, alone', changes: { cardSize: 'wide' }, accepted: true },
+      { situation: 'a whiteboard\'s cards Standard', changes: { cardSize: 'standard' }, accepted: true },
+      { situation: 'a card size nothing offers', changes: { cardSize: 'huge' }, accepted: false },
+      { situation: 'a card size in pixels', changes: { cardSize: 340 }, accepted: false },
       { situation: 'nothing at all', changes: {}, accepted: false },
     ])('$situation', ({ changes, accepted }) => {
       expect(setPanelSettingsSchema.safeParse({ ...base, ...changes }).success).toBe(accepted);

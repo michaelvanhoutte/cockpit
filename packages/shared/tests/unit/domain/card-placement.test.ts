@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOX_PADDING_BOTTOM, BOX_PADDING_TOP, BOX_PADDING_X, CARD_HEIGHT, CARD_WIDTH, PLACED_GAP_X, PLACED_GAP_Y, cardIdFor, nextCardPlace, stackInBox, type BoardRows } from '../../../src/domain/card-placement.js';
+import { BOX_PADDING_BOTTOM, BOX_PADDING_TOP, BOX_PADDING_X, CARD_HEIGHT, CARD_WIDTH, CARD_WIDTHS, PLACED_GAP_X, PLACED_GAP_Y, cardIdFor, cardWidthFor, nextCardPlace, stackInBox, type BoardRows } from '../../../src/domain/card-placement.js';
 import { z } from 'zod';
 
 const STACK = CARD_HEIGHT + PLACED_GAP_Y;
@@ -52,6 +52,39 @@ describe('Whiteboard', () => {
       expect(CARD_HEIGHT % 20).toBe(0);
       expect((CARD_HEIGHT + PLACED_GAP_Y) % 20).toBe(0);
       expect(nextCardPlace(board({ cards: [card(0, 0)] })).y).toBe(CARD_HEIGHT + PLACED_GAP_Y);
+    });
+
+    describe('on a Wide board every card is taken to be as wide as the board draws it', () => {
+      const WIDE = cardWidthFor('wide');
+      it.each([
+        { situation: 'content ending at x 500 puts it a gap right of that', rows: board({ boxes: [box('b', 100, 60, 400, 200)] }), at: { x: 500 + PLACED_GAP_X, y: 60 } },
+        { situation: 'a card puts it a gap right of the card\'s wide edge', rows: board({ cards: [card(160, 40)] }), at: { x: 160 + WIDE + PLACED_GAP_X, y: 40 } },
+        {
+          situation: 'a Standard-wide column overlapping a wide card is not the column, so it goes right of everything',
+          rows: board({ cards: [card(0, 0), card(CARD_WIDTH + PLACED_GAP_X, 0)] }),
+          at: { x: CARD_WIDTH + PLACED_GAP_X + WIDE + PLACED_GAP_X, y: 0 },
+        },
+      ])('$situation', ({ rows, at }) => {
+        expect(nextCardPlace(rows, WIDE)).toEqual(at);
+      });
+
+      it('stacks the next one under the last, in the wide column', () => {
+        const first = nextCardPlace(board({ cards: [card(0, 0)] }), WIDE);
+        expect(first).toEqual({ x: 0, y: STACK });
+        const second = nextCardPlace(board({ cards: [card(0, 0), card(WIDE + PLACED_GAP_X, 0)] }), WIDE);
+        expect(second).toEqual({ x: WIDE + PLACED_GAP_X, y: STACK });
+      });
+
+      it.each([
+        { situation: 'Wide', size: 'wide' as const, width: 340 },
+        { situation: 'Standard', size: 'standard' as const, width: 220 },
+        { situation: 'never set', size: null, width: 220 },
+        { situation: 'from a copy kept before card sizes existed', size: undefined, width: 220 },
+      ])('a board $situation draws its cards $width wide, a whole number of grid steps', ({ size, width }) => {
+        expect(cardWidthFor(size)).toBe(width);
+        expect(width % 20).toBe(0);
+        expect(Object.values(CARD_WIDTHS)).toContain(width);
+      });
     });
 
     it('stacks the first card of an empty board and the second under it', () => {

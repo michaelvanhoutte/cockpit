@@ -63,6 +63,7 @@ describe('Panels', () => {
         view: null,
         newSectionsAt: null,
         showCategories: null,
+        cardSize: null,
         createdAt: AT,
         deletedAt: null,
       });

@@ -16,6 +16,8 @@ export interface WhiteboardRead {
   panelId: string;
   name: string;
   workspaceId: string;
+  /** How wide every card is drawn, from the Panel's card size (`cardWidthFor`, "Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302). */
+  cardWidth: number;
   boxes: BoardBox[];
   cards: (BoardCard & { title: string; status: string })[];
   links: ItemLink[];

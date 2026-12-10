@@ -569,6 +569,13 @@ export const panels = sqliteTable(
      * only. Read with the Panel row and never filtered on, so no index.
      */
     showCategories: integer('show_categories'),
+    /**
+     * How wide every card on a whiteboard is drawn ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302):
+     * `wide`, and NULL for *Standard*, which every board was. **No CHECK**, for the reason `view` has none: `set_panel_settings`'
+     * schema is the one writer, and a value this release cannot read is Standard. Read with the Panel row, and by its primary key
+     * where a card is placed with no point, and never filtered or sorted on, so no index.
+     */
+    cardSize: text('card_size'),
     createdAt: text('created_at').notNull(),
     deletedAt: text('deleted_at'),
   },

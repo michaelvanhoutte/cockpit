@@ -13,6 +13,7 @@ import {
   panelColumnsSchema,
   panelViewSchema,
   panelNewSectionsAtSchema,
+  panelCardSizeSchema,
   panelGathers,
   panelTakesItems,
   showsCategories,
@@ -381,6 +382,8 @@ const panelColumns = {
   newSectionsAt: panels.newSectionsAt,
   // Whether it draws a heading per category, or null for what its stored sort says.
   showCategories: panels.showCategories,
+  // How wide a whiteboard's cards are drawn, or null for Standard.
+  cardSize: panels.cardSize,
 };
 
 /**
@@ -394,7 +397,7 @@ const panelColumns = {
  * `text` never reaches here (`panelIsLive`).
  */
 function panelAsRead(row: PanelRowRead): Panel {
-  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, newSectionsAt: storedNewSectionsAt, showCategories: storedShowCategories, ...rest } = row;
+  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, newSectionsAt: storedNewSectionsAt, showCategories: storedShowCategories, cardSize: storedCardSize, ...rest } = row;
   // Only a Filter has conditions to read.
   const filter = panelGathers(rest) ? (panelFilterFrom(filterConditions) ?? NO_CONDITIONS) : null;
   // The sort without Category, and whether categories show: read from both columns together, nothing rewritten (issue 2017).
@@ -407,11 +410,13 @@ function panelAsRead(row: PanelRowRead): Panel {
   const view = panelViewSchema.safeParse(storedView).data ?? null;
   // And a place it cannot read is the bottom ("Description notebook: today's notes need a heading typed by hand", issue 1959).
   const newSectionsAt = panelNewSectionsAtSchema.safeParse(storedNewSectionsAt).data ?? null;
-  return { ...rest, filter, sort, showCategories, columns, colour, view, newSectionsAt };
+  // And a card size it cannot read is Standard ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302).
+  const cardSize = panelCardSizeSchema.safeParse(storedCardSize).data ?? null;
+  return { ...rest, filter, sort, showCategories, columns, colour, view, newSectionsAt, cardSize };
 }
 
 /** What `panelColumns` selects, before `panelAsRead` turns it into a `Panel`. */
-type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view' | 'newSectionsAt' | 'showCategories'> & {
+type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view' | 'newSectionsAt' | 'showCategories' | 'cardSize'> & {
   kind: StoredPanelKind;
   filterConditions: string | null;
   sortCriteria: string | null;
@@ -420,6 +425,7 @@ type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour
   view: string | null;
   newSectionsAt: string | null;
   showCategories: number | null;
+  cardSize: string | null;
 };
 
 /**
