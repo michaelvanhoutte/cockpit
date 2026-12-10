@@ -13,7 +13,11 @@ import {
   textsOfNewCapture,
   nextColor,
   offeredListIdsOf,
+  panelIsAWhiteboard,
+  panelTakesFilings,
   panelTakesItems,
+  cardIdFor,
+  nextCardPlace,
   reopenLanding,
   stillOpen,
   themeOf,
@@ -319,7 +323,7 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
             (filing) => !(filing.itemId === change.payload.itemId && filing.panelId === change.payload.panelId),
           ),
         },
-        (card) => card.itemId === change.payload.itemId && card.panelId === change.payload.panelId,
+        (card) => card.itemId === change.payload.itemId && card.panelId === change.payload.panelId && (change.payload.cardId === undefined || card.id === change.payload.cardId),
       );
     case 'add_children':
       return children ? children.put(snapshot, change.payload) : snapshot;
@@ -454,7 +458,10 @@ function capturedAhead(snapshot: WorkspaceSnapshot, note: CommandPayload<'captur
   const holder = note.parentId
     ? snapshot.items.find((one) => one.id === note.parentId && one.workspaceDecided && one.workspaceId === note.workspaceId)
     : undefined;
-  const filedOn = (note.panelIds ?? []).flatMap((id) => snapshot.panels.filter((panel) => panel.id === id && panelTakesItems(panel)));
+  const named = (note.panelIds ?? []).flatMap((id) => snapshot.panels.filter((panel) => panel.id === id && panelTakesFilings(panel)));
+  const filedOn = named.filter(panelTakesItems);
+  // A whiteboard it names files it by a card, each placed under the last as the store places it (issue 2283).
+  const boardsNamed = named.filter(panelIsAWhiteboard);
   const stageIsKept =
     note.stageId !== undefined &&
     !holder &&
@@ -499,12 +506,16 @@ function capturedAhead(snapshot: WorkspaceSnapshot, note: CommandPayload<'captur
       ],
     };
   }, made);
-  if (!holder) return filed;
+  const carded = boardsNamed.reduce<WorkspaceSnapshot>((drawn, panel) => {
+    const card: BoardCard = { id: cardIdFor(note.commandId, panel.id), panelId: panel.id, itemId: note.itemId, boxId: null, ...placeNextCardAhead(drawn.whiteboards, panel.id) };
+    return { ...drawn, whiteboards: { layouts: [], boxes: [], lineKinds: [], links: [], lines: [], linkEnds: [], ...drawn.whiteboards, cards: [...(drawn.whiteboards?.cards ?? []), card] } };
+  }, filed);
+  if (!holder) return carded;
   // The parent's last child, and its counts grown by it; unfolded by the form that kept the note.
-  const rows = filed.children ?? [];
+  const rows = carded.children ?? [];
   const last = Math.max(-1, ...rows.filter((row) => row.parentId === holder.id).map((row) => row.position));
   return withItem(
-    { ...filed, children: [...rows, { parentId: holder.id, childId: note.itemId, position: last + 1 }] },
+    { ...carded, children: [...rows, { parentId: holder.id, childId: note.itemId, position: last + 1 }] },
     holder.id,
     { childrenCount: (holder.childrenCount ?? 0) + 1 },
   );
@@ -761,7 +772,7 @@ function dashboardDeleted(
  */
 function filedAhead(
   snapshot: WorkspaceSnapshot,
-  filing: { workspaceId: string; itemId: string; panelId: string | null; order: string[]; fromPanelIds?: string[] | undefined; card?: FilingCard | undefined },
+  filing: { commandId: string; workspaceId: string; itemId: string; panelId: string | null; order: string[]; fromPanelIds?: string[] | undefined; card?: FilingCard | undefined },
   how: 'move' | 'add',
 ): WorkspaceSnapshot {
   if (filing.workspaceId !== snapshot.workspace.id) return snapshot;
@@ -798,6 +809,15 @@ function filedAhead(
     : filed;
 }
 
+/** Where the rule `nextCardPlace` puts the next card on one board of the copy, as the store works it out from that board's rows. */
+function placeNextCardAhead(boards: WorkspaceSnapshot['whiteboards'], board: string): { x: number; y: number } {
+  return nextCardPlace({
+    cards: (boards?.cards ?? []).filter((card) => card.panelId === board),
+    boxes: (boards?.boxes ?? []).filter((box) => box.panelId === board),
+    lines: (boards?.lines ?? []).filter((line) => line.panelId === board),
+  });
+}
+
 /**
  * A filing onto a whiteboard, drawn as the server makes it ("Whiteboard Panels: a drop on a whiteboard always adds a card where
  * other Panels ask Move or Add", issue 2282): the card at the point named, unless the Item has one on that board already, which
@@ -806,16 +826,21 @@ function filedAhead(
 function filedOnABoardAhead(
   snapshot: WorkspaceSnapshot,
   item: Item,
-  filing: { itemId: string; panelId: string | null; fromPanelIds?: string[] | undefined; card?: FilingCard | undefined },
+  filing: { commandId: string; itemId: string; panelId: string | null; fromPanelIds?: string[] | undefined; card?: FilingCard | undefined },
   how: 'move' | 'add',
 ): WorkspaceSnapshot {
   const boards = snapshot.whiteboards;
   const board = filing.panelId!;
-  if (!filing.card || boards?.cards.some((card) => card.panelId === board && card.itemId === filing.itemId)) return snapshot;
+  if (boards?.cards.some((card) => card.panelId === board && card.itemId === filing.itemId)) return snapshot;
   const from = how === 'move' ? (filing.fromPanelIds ?? []) : [];
   // A move naming none takes it off every Panel, which is the Panels it has rows on: its cards are named by their board, never taken that way.
   const takenOff = (panelId: string) => how === 'move' && (from.length === 0 || from.includes(panelId));
-  const { cardId, boxId, x, y } = filing.card;
+  // A filing with no card of its own is named and placed as the store does, by the rule it shares (issue 2283); its point wins on the next read.
+  const { cardId, boxId, x, y } = filing.card ?? {
+    cardId: cardIdFor(filing.commandId, board),
+    boxId: null,
+    ...placeNextCardAhead(boards, board),
+  };
   const filings = snapshot.filings.filter((held) => !(held.itemId === filing.itemId && takenOff(held.panelId)));
   const placed: BoardCard = { id: cardId, panelId: board, itemId: filing.itemId, boxId, x, y };
   const cards = [...(boards?.cards ?? []).filter((card) => !(card.itemId === filing.itemId && from.includes(card.panelId))), placed];

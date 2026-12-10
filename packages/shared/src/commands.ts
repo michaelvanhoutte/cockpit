@@ -663,6 +663,8 @@ export type AddItemToPanelCommand = z.infer<typeof addItemToPanelSchema>;
 export const removeItemFromPanelSchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   panelId: z.uuid(),
+  /** On a whiteboard, only this card comes off, and nothing if it does not exist ("Undo of a filing", issue 2283); absent, every card of the Item there. */
+  cardId: z.uuid().optional(),
 });
 export type RemoveItemFromPanelCommand = z.infer<typeof removeItemFromPanelSchema>;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Workspace, WorkspaceSnapshot } from '@cockpit/shared';
-import { newPanelOffer, type HeldWorkspace } from '../../src/fileOn';
+import { newPanelOffer, panelsToFileOn, type HeldWorkspace } from '../../src/fileOn';
 
 /**
  * F1: reading what was typed into Capture's *File on* as a Panel to make is a
@@ -113,6 +113,19 @@ describe('Capture', () => {
         kind: 'ask',
         reason: 'Work is not read yet, so a Panel cannot be made on it.',
       });
+    });
+  });
+});
+
+describe('Capture', () => {
+  describe('File on offers the Panels an Item can be filed on', () => {
+    const panel = (id: string, name: string, kind: string) => ({ id, dashboardId: 'd-today', name, kind });
+    const held: HeldWorkspace[] = [
+      { workspace: WORK, snapshot: { dashboards: [{ id: 'd-today', name: 'Today' }], panels: [panel('p-1', 'Falcon', 'items'), panel('p-2', 'Plan', 'whiteboard'), panel('p-3', 'Due', 'filter')] } as unknown as WorkspaceSnapshot },
+    ];
+
+    it('lists a Panel of items and a whiteboard, never a Filter', () => {
+      expect(panelsToFileOn(held, null).options.map((option) => option.name)).toEqual(['Falcon', 'Plan']);
     });
   });
 });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Locator, type Page } from '@playwright/test';
-import { arrange, giveADashboard, giveAPanel, giveToAPanel, type ArrangedDashboard, type ArrangedPanel } from './support/arrange';
-import { ADA, expect, openDashboard, signIn, test, uniqueTitle } from './support/app';
+import { arrange, giveADashboard, giveAPanel, giveToAPanel, giveToTheInbox, type ArrangedDashboard, type ArrangedPanel } from './support/arrange';
+import { ADA, expect, fileOnto, inbox, itemRow, openDashboard, signIn, test, uniqueTitle } from './support/app';
 
 /**
  * F3: a whiteboard Panel at a desk is the live board, worked in place like a
@@ -397,6 +397,43 @@ test.describe('Whiteboard', () => {
       await page.getByRole('button', { name: 'Undo' }).click();
       await expect(cardOn(inPanel, ferry)).toBeVisible();
       await expect(rowOf(page, ferry)).toHaveCount(0);
+    });
+  });
+  // "Whiteboard Panels: File…, Capture and connected apps can't file onto a whiteboard" (issue 2283): what each picker lists is F1
+  // (apps/web/tests/unit/components/FilingWindow.test.tsx), where the card goes is the shared rule's (packages/shared/tests/unit/domain/card-placement.test.ts)
+  // and the store's (apps/api/tests/integration/http/whiteboard.test.ts). **Only a browser** shows the whole gesture reaching the live board.
+  test.describe('File… offers a whiteboard, and the Item it files there is a card on the live board', () => {
+    test('File… on an Inbox row onto Plan draws its card on Plan’s board, takes the row out of the Inbox, and the card is still there after a reload', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone draws the board as a still picture, with no live board to see the card on');
+      await signIn(page, ADA, isMobile);
+      const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
+      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);
+      const plan = await giveAPanel(page, board, uniqueTitle('Plan'), 'whiteboard');
+      await giveToTheInbox(page, [ferry, storm]);
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      const inPanel = inPanelOf(page, plan);
+      await inPanel.scrollIntoViewIfNeeded();
+      await expect(inbox(page).getByText(ferry)).toBeVisible();
+
+      for (const title of [ferry, storm]) {
+        const filed = answerTo(page, 'move_item_to_panel');
+        await fileOnto(page, title, plan.name, isMobile);
+        expect((await filed).status()).toBe(200);
+        await expect(cardOn(inPanel, title)).toBeVisible();
+        await expect(inbox(page).getByText(title)).toHaveCount(0);
+      }
+
+      // The second is placed right of the first's column, under it: the cards share a left edge and the second is lower.
+      const [first, second] = [(await cardOn(inPanel, ferry).boundingBox())!, (await cardOn(inPanel, storm).boundingBox())!];
+      expect(Math.abs(first.x - second.x)).toBeLessThan(2);
+      expect(second.y).toBeGreaterThan(first.y + first.height);
+
+      await page.reload();
+      await openDashboard(page, board.name, isMobile);
+      await inPanelOf(page, plan).scrollIntoViewIfNeeded();
+      await expect(cardOn(inPanelOf(page, plan), ferry)).toBeVisible();
+      await expect(itemRow(page, ferry)).toHaveCount(0);
     });
   });
 });

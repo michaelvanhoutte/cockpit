@@ -99,6 +99,15 @@ export function panelIsAWhiteboard(panel: { kind: StoredPanelKind }): boolean {
 }
 
 /**
+ * Whether an Item can be filed onto a Panel: a Panel of items, or a whiteboard, where a card is the filing ("Whiteboard Panels:
+ * File…, Capture and connected apps can't file onto a whiteboard", issue 2283). Every place that offers Panels to file onto, and
+ * every command that files, asks this and not `panelTakesItems`, which is the Panels that hold rows.
+ */
+export function panelTakesFilings(panel: { kind: StoredPanelKind }): boolean {
+  return panelTakesItems(panel) || panelIsAWhiteboard(panel);
+}
+
+/**
  * Whether a Panel has rows: a Panel of items or a Filter. Not a whiteboard, nor
  * one of a kind this release cannot draw, which is drawn as an empty Panel with
  * its name, colour and menu.

@@ -343,7 +343,7 @@
     {
       "key": "Whiteboard",
       "label": "Whiteboard",
-      "browserWalks": 24,
+      "browserWalks": 25,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/web/src/whiteboard/**",
@@ -357,6 +357,7 @@
         "packages/shared/src/board.ts",
         "packages/shared/src/domain/board.ts",
         "packages/shared/src/domain/swatches.ts",
+        "packages/shared/src/domain/card-placement.ts",
         "packages/shared/src/commands-board.ts"
       ]
     },

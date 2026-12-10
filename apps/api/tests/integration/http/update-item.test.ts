@@ -83,9 +83,21 @@ async function aPanel(name: string): Promise<string> {
   return panelId;
 }
 
+/** A whiteboard Panel, which an Item is filed on by a card (issue 2283). */
+async function aWhiteboard(name: string): Promise<string> {
+  const panelId = nextId();
+  expect((await send('add_panel', { dashboardId: DASHBOARD_ID, panelId, name, kind: 'whiteboard' })).status).toBe(200);
+  return panelId;
+}
+
+/** Where the cards of one board are, by Item. */
+async function cardsOn(panelId: string) {
+  return Object.fromEntries(((await snapshot()).whiteboards?.cards ?? []).filter((card) => card.panelId === panelId).map((card) => [card.itemId, { x: card.x, y: card.y }]));
+}
+
 /** The Workspace as an open tab reads it. */
-async function snapshot(workspaceId: string = WORKSPACE_ID): Promise<{ items: Item[]; filings: Filing[] }> {
-  return (await (await asUser(`${ORIGIN}/v1/workspaces/${workspaceId}/snapshot`)).json()) as { items: Item[]; filings: Filing[] };
+async function snapshot(workspaceId: string = WORKSPACE_ID): Promise<{ items: Item[]; filings: Filing[]; whiteboards?: { cards: { id: string; panelId: string; itemId: string; x: number; y: number }[] } }> {
+  return (await (await asUser(`${ORIGIN}/v1/workspaces/${workspaceId}/snapshot`)).json()) as Awaited<ReturnType<typeof snapshot>>;
 }
 
 /** The Item as a tab reads it back. */
@@ -437,6 +449,39 @@ describe('MCP connections', () => {
       expect(await panelsOf(itemId)).toEqual([admin, calls].sort());
       expect(await onPanel(calls)).toEqual([itemId, waiting]);
       expect(await onPanel(admin)).toEqual([itemId]);
+    });
+
+    it('files a note in the Inbox on a whiteboard by a card right of what the board holds, and the next under it', async () => {
+      const { token } = await connected();
+      const plan = await aWhiteboard('Plan');
+      const [first, second] = [await anItem('Storm scene'), await anItem('Ferry')];
+
+      expect((await updateItem(token, { id: first, add_panels: ['Plan'] })).isError).toBeFalsy();
+      expect((await updateItem(token, { id: second, move_to_panel: 'plan' })).isError).toBeFalsy();
+
+      expect(await cardsOn(plan)).toEqual({ [first]: { x: 0, y: 0 }, [second]: { x: 0, y: 80 } });
+      expect((await snapshot()).filings.filter((filing) => filing.panelId === plan)).toEqual([]);
+    });
+
+    it('takes an item off a whiteboard it lives on alone, which leaves it in the Inbox', async () => {
+      const { token } = await connected();
+      const plan = await aWhiteboard('Plan');
+      const itemId = await anItem('Storm scene');
+      expect((await updateItem(token, { id: itemId, add_panels: ['Plan'] })).isError).toBeFalsy();
+
+      expect((await updateItem(token, { id: itemId, remove_panels: ['Plan'] })).isError).toBeFalsy();
+
+      expect(await cardsOn(plan)).toEqual({});
+    });
+
+    it('creates an item on a whiteboard, placed by a card and out of the Inbox', async () => {
+      const { token } = await connected();
+      const plan = await aWhiteboard('Plan');
+
+      const made = await createItem(token, { message: 'Storm scene', workspace: 'Workspace 1', panels: ['Plan'] });
+
+      expect(made.isError, textOf(made)).toBeFalsy();
+      expect(Object.values(await cardsOn(plan))).toEqual([{ x: 0, y: 0 }]);
     });
 
     it('records a note filed on a Panel from the Inbox as filed in a way nobody said', async () => {

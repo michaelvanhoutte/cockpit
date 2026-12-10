@@ -1,4 +1,4 @@
-import { childIdsOf, itemLabel, parentIdsOf, uuidv7, workspaceIsDecided, type Filing, type Item, type StageLoss } from '@cockpit/shared';
+import { cardIdFor, childIdsOf, itemLabel, panelIsAWhiteboard, parentIdsOf, uuidv7, workspaceIsDecided, type Filing, type Item, type StageLoss } from '@cockpit/shared';
 import { CommandRefused } from './api/client';
 import { refusalFrom, type CommandArgs } from './api/queries';
 import { putCardsBackAfter } from './cardsPutBack';
@@ -139,6 +139,8 @@ export async function fileOnto(
     thenBack: ReadonlyMap<string, Then>;
     /** The selection a dragged row is picked in where it lands. */
     landsIn: string | null;
+    /** The Items the filing writes a card for, onto a whiteboard where they had none: Undo takes each off again (issue 2283). */
+    carded: ReadonlyMap<string, string>;
   } | null = null;
   try {
     // The screen's own copy, with the changes made a moment ago over it, so
@@ -198,10 +200,11 @@ export async function fileOnto(
 
     const toDo = takesStatus({ send: d.send, workspaceId: d.workspaceId, offerToUndo: d.offerToUndo }, 'to_do', 'To do');
     const thenBack = new Map<string, Then>();
+    const commandIds = chosen.map(() => uuidv7());
     const sends = chosen.map((item, at) => {
       const sent = how.get(item.id)!;
       const envelope = {
-        commandId: uuidv7(),
+        commandId: commandIds[at]!,
         issuedAt: new Date().toISOString(),
         workspaceId: d.workspaceId,
         itemId: item.id,
@@ -250,7 +253,10 @@ export async function fileOnto(
             return parents.length === 0 ? [] : [[item.id, parents.map((parentId) => ({ parentId, was: childIdsOf(drawn.children ?? [], parentId) }))] as const];
           }),
     );
-    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, leftOut, sends, thenBack, landsIn: scopeWhereItLands(drawn.panels, target, d.workspaceId) };
+    const onABoard = target !== null && drawn.panels.some((one) => one.id === target && panelIsAWhiteboard(one));
+    // The card each move wrote, named by its command: one an Item already had on the board is another card and stays.
+    const carded = new Map<string, string>(onABoard ? chosen.map((item, at) => [item.id, cardIdFor(commandIds[at]!, target!)] as const) : []);
+    handedOver = { answered: allAnswered(sends, chosen), wasOn, reordering, leftParents, leftOut, sends, thenBack, landsIn: scopeWhereItLands(drawn.panels, target, d.workspaceId), carded };
   } catch (error) {
     d.setRefusal(refusalFrom({ error }));
   } finally {
@@ -266,7 +272,7 @@ export async function fileOnto(
     d.closeQuestion();
   }
   if (!handedOver) return false;
-  const { answered, wasOn, reordering, leftParents, leftOut, sends, thenBack, landsIn } = handedOver;
+  const { answered, wasOn, reordering, leftParents, leftOut, sends, thenBack, landsIn, carded } = handedOver;
   const selectionScope = landing?.scope ?? d.scope;
   const where = d.nameOf(target);
 
@@ -341,6 +347,12 @@ export async function fileOnto(
                 // And what the same drop changed on cards that were already on the board.
                 ...(also ? [also.back()] : []),
               ]);
+              // The card each was filed on a whiteboard by comes off once it is back where it was, so it is never in the Inbox between.
+              await Promise.all(
+                landed
+                  .filter((item) => carded.has(item.id))
+                  .map((item) => d.send({ name: 'remove_item_from_panel', payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId, itemId: item.id, panelId: target!, cardId: carded.get(item.id)! } })),
+              );
               // The stages the move cleared, set again once each is back on its Panels.
               await putStagesBack(d.send, d.workspaceId, lost.filter((one) => landed.some((item) => item.id === one.itemId)));
             }),

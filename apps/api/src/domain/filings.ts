@@ -1,4 +1,4 @@
-import { panelGathers, panelTakesItems, panelsAnAutomaticFilingKeeps } from '@cockpit/shared';
+import { panelGathers, panelIsAWhiteboard, panelTakesItems, panelsAnAutomaticFilingKeeps } from '@cockpit/shared';
 import type {
   AddItemToPanelCommand,
   Filing,
@@ -355,11 +355,14 @@ export function decideCaptureFiling(
   cmd: { commandId: string; issuedAt: string; workspaceId: string },
   targets: readonly CaptureTarget[],
   bySource = false,
-): { item: Item; filings: FilingDecided[]; skipped: CaptureTarget[] } {
-  const { kept: usable, skipped } = panelsAnAutomaticFilingKeeps(targets.filter((target) => whyNothingIsFiledOn(target) === null));
-  if (usable.length === 0) return { item, filings: [], skipped };
+): { item: Item; filings: FilingDecided[]; boards: CaptureTarget[]; skipped: CaptureTarget[] } {
+  const { kept: usable, skipped } = panelsAnAutomaticFilingKeeps(targets.filter((target) => whyNothingIsFiledOn(target) === null || panelIsAWhiteboard(target)));
+  if (usable.length === 0) return { item, filings: [], boards: [], skipped };
   const filed: Item = item.workspaceDecided ? item : { ...item, workspaceDecided: true };
-  const filings = usable.map((target, index) => {
+  // A whiteboard is filed on by a card the caller writes once the Item is made (issue 2283): it holds no order and records no
+  // routing, so it neither decides one here nor counts as the Panel that already did.
+  const boards = usable.filter(panelIsAWhiteboard);
+  const filings = usable.filter((target) => !panelIsAWhiteboard(target)).map((target, index) => {
     const decided = decideAddToPanel(
       {
         commandId: cmd.commandId,
@@ -385,7 +388,7 @@ export function decideCaptureFiling(
     if (decided.refusal) throw new Error(`a capture's own filing was refused: ${decided.refusal}`);
     return decided;
   });
-  return { item: filed, filings, skipped };
+  return { item: filed, filings, boards, skipped };
 }
 
 /** A Panel a note named, as loaded when the filing is written: null where it has gone or is not in the Item's Workspace. */

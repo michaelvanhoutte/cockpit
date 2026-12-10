@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   conversationOf,
   itemLabel,
+  panelIsAWhiteboard,
   panelTakesItems,
   rowRuleOf,
   uuidv7,
@@ -24,6 +25,7 @@ import {
   stageNamed,
   groupedByCategory,
   categoryKey,
+  cardIdFor,
 } from '@cockpit/shared';
 import type { FiledHow, Filing, FilingSuggestion, FilterGroup, StageGroup } from '@cockpit/shared';
 import {
@@ -648,10 +650,11 @@ export function ItemList({
         : outOf.filter((parentId) => data?.items.some((one) => one.id === parentId) && rows.some((row) => row.parentId === parentId && row.childId === item.id));
     const wasInside = leftInside.map((parentId) => ({ parentId, was: childIdsOf(rows, parentId) }));
     // Whenever it is dragged out, the Panels it comes off are named, even if its row has since gone from this copy.
+    const commandId = uuidv7();
     const answer = file({
       name: 'move_item_to_panel',
       payload: {
-        commandId: uuidv7(),
+        commandId,
         issuedAt: new Date().toISOString(),
         workspaceId: inWorkspace,
         itemId: item.id,
@@ -680,6 +683,14 @@ export function ItemList({
       panelId === null
         ? parentIdsOf(data?.children ?? [], item.id).map((parentId) => ({ parentId, was: childIdsOf(data?.children ?? [], parentId) }))
         : [];
+    // Onto a whiteboard it files by a card the move wrote, named by the move's command, which Undo takes off again: one the Item
+    // already had there is another card, so it stays (issue 2283).
+    const onABoard = panelId !== null && (data?.panels ?? []).some((one) => one.id === panelId && panelIsAWhiteboard(one));
+    const takeTheCardOff = () =>
+      send({
+        name: 'remove_item_from_panel',
+        payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: inWorkspace, itemId: item.id, panelId: panelId!, cardId: cardIdFor(commandId, panelId!) },
+      });
     if (landed) pickWhereItLands(item.id, landed.wasIn, scopeWhereItLands(data?.panels ?? [], panelId, workspaceId), answer);
     // An undecided item moved to a workspace's Inbox has nothing to
     // offer: nothing to put back, and nowhere to show.
@@ -713,14 +724,18 @@ export function ItemList({
                       before,
                     }),
                   )
-                : Promise.all([
-                // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
-                (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),
-                leftParents.length > 0 &&
-                  fetchedChunk(() => import('../puttingBack')).then((loaded) =>
-                    loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
-                  ),
-              ]),
+                : (async () => {
+                    // Back where it was first, so it is never in the Inbox between, then the card it was filed by off.
+                    await Promise.all([
+                      // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
+                      (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),
+                      leftParents.length > 0 &&
+                        fetchedChunk(() => import('../puttingBack')).then((loaded) =>
+                          loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
+                        ),
+                    ]);
+                    if (onABoard) await takeTheCardOff();
+                  })(),
             ), send, inWorkspace, lost), toDo),
           }),
       // Onto a panel only: a move to the Inbox has nowhere to show and

@@ -279,6 +279,17 @@ describe('Triage', () => {
       expect(onPanel).toHaveBeenCalledWith('p-reading', null, 'chosen');
     });
 
+    it('lists a whiteboard among the Panels, where a card files the Item, and sends a move for it', async () => {
+      held.panels = [...held.panels, { ...aPanel('p-plan', TODAY.id, 'Plan'), kind: 'whiteboard' as const }];
+      const onPanel = vi.fn();
+      const { user, dialog } = await show(aNote([]), onPanel);
+
+      expect(chosenFrom(dialog)).toEqual(['Today', 'Falcon', 'Plan', 'Research', 'To read']);
+      await user.click(within(dialog).getByRole('button', { name: 'Plan' }));
+
+      expect(onPanel).toHaveBeenCalledWith('p-plan', null, 'chosen');
+    });
+
     it('says a place browsed to under Child of an Item and Merge into an Item was chosen by hand', async () => {
       const inside = await show(aNote([]));
       await inside.user.click(within(inside.dialog).getByRole('tab', { name: 'Child of an Item' }));
@@ -511,6 +522,17 @@ describe('Panels', () => {
       expect(within(dialog).getAllByRole('tab').map((one) => one.textContent)).toEqual(['On a Panel', 'Child of an Item', 'Merge into an Item']);
       expect(placeRows(dialog)).toEqual(['Research', 'To read', 'Inbox', 'Inbox']);
       expect(within(dialog).getByText('It goes on the Panel you pick.')).toBeInTheDocument();
+    });
+
+    it('lists a whiteboard among the other Panels, and moves it there', async () => {
+      held.panels = [...held.panels, { ...aPanel('p-plan', TODAY.id, 'Plan'), kind: 'whiteboard' as const }];
+      const onPanel = vi.fn();
+      const { user, dialog } = await show(aNote([]), onPanel, { asMove: MOVE });
+
+      expect(placeRows(dialog)).toEqual(['Today', 'Plan', 'Research', 'To read', 'Inbox', 'Inbox']);
+      await user.click(within(dialog).getByRole('button', { name: 'Plan' }));
+
+      expect(onPanel).toHaveBeenCalledWith('p-plan', null, 'chosen');
     });
 
     it('moves it on the Panel picked, or to the Inbox', async () => {

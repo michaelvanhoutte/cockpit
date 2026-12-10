@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORKSPACE_THEMES, attachmentSchema, filingsThatFile, itemSchema, itemStatus, itemsInTheInbox, type AgentRun, type Attachment, type Item, type Workspace, type WorkspaceList, type WorkspaceSnapshot } from '@cockpit/shared';
+import { WORKSPACE_THEMES, attachmentSchema, cardIdFor, filingsThatFile, itemSchema, itemStatus, itemsInTheInbox, type AgentRun, type Attachment, type Item, type Workspace, type WorkspaceList, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
 import { createChangeQueue } from '../../src/changeQueue';
 import { DRAWN_AHEAD, drawnAhead, drawnOver, listDrawnOver, noSnapshotYet, type Drawn } from '../../src/drawnAhead';
@@ -1732,6 +1732,10 @@ describe('Inbox', () => {
     });
 
     it('draws removing an Item from a whiteboard with its card off', () => {
+      const kept = drawnAhead(snapshot(), { name: 'remove_item_from_panel', payload: { ...envelope(LISA), panelId: BOARD, cardId: '0190aaaa-0000-7000-8000-00000000ffff' } } as CommandArgs);
+      expect(kept.whiteboards?.cards.filter((card) => card.itemId === LISA && card.panelId === BOARD).length).toBe(
+        snapshot().whiteboards?.cards.filter((card) => card.itemId === LISA && card.panelId === BOARD).length,
+      );
       const drawn = drawnAhead(snapshot(), { name: 'remove_item_from_panel', payload: { ...envelope(LISA), panelId: BOARD } } as CommandArgs);
 
       expect(inbox(drawn)).toEqual([LISA]);
@@ -1818,6 +1822,49 @@ describe('Inbox', () => {
       const drawn = drawnAhead(held, { name: 'move_item_to_panel', payload: { ...envelope(BART), panelId: OTHER_BOARD, order: [BART], fromPanelIds: [SCENES], card } } as CommandArgs);
 
       expect(drawn).toEqual(held);
+    });
+  });
+
+  // "Whiteboard Panels: File…, Capture and connected apps can't file onto a whiteboard" (issue 2283): a filing that names no point is
+  // drawn where the rule the store places it by puts it, under the card id the store gives it, and the store's point wins on the next read.
+  describe('a filing onto a whiteboard with no point is drawn at once where the store will place it', () => {
+    const BOARD = '11111111-1111-7111-8111-0000000000e1';
+    const SCENES = '11111111-1111-7111-8111-0000000000d1';
+    const empty = (): WorkspaceSnapshot =>
+      ({
+        workspace: { id: 'ws-work' },
+        items: [anItem(BART), anItem(LISA)],
+        filings: [{ panelId: SCENES, itemId: BART, position: 0 }],
+        panels: [
+          { id: BOARD, dashboardId: 'd', name: 'Plan', kind: 'whiteboard' },
+          { id: SCENES, dashboardId: 'd', name: 'Scenes', kind: 'items' },
+        ],
+        children: [],
+        whiteboards: { boxes: [], links: [], lines: [], lineKinds: [], layouts: [], cards: [] },
+      }) as unknown as WorkspaceSnapshot;
+    const filed = (itemId: string, commandId: string, name: 'move_item_to_panel' | 'add_item_to_panel' = 'add_item_to_panel') =>
+      ({ name, payload: { ...envelope(itemId), commandId, panelId: BOARD, order: [itemId] } }) as CommandArgs;
+
+    it('puts the first card at the origin of an empty board, named from its command, out of the Inbox', () => {
+      const drawn = drawnAhead(empty(), filed(LISA, 'c-lisa'));
+
+      expect(drawn.whiteboards?.cards).toEqual([{ id: cardIdFor('c-lisa', BOARD), panelId: BOARD, itemId: LISA, boxId: null, x: 0, y: 0 }]);
+      expect(itemsInTheInbox(drawn.items, filingsThatFile(drawn.filings, drawn.panels, drawn.whiteboards?.cards), []).map((item) => item.id)).not.toContain(LISA);
+    });
+
+    it('stacks the next under the last, and a move leaves the Panel it names', () => {
+      const first = drawnAhead(empty(), filed(LISA, 'c-lisa'));
+      const second = drawnAhead(first, { ...filed(BART, 'c-bart', 'move_item_to_panel'), payload: { ...envelope(BART), commandId: 'c-bart', panelId: BOARD, order: [BART], fromPanelIds: [SCENES] } } as CommandArgs);
+
+      expect(second.whiteboards?.cards.map((card) => [card.itemId, card.x, card.y])).toEqual([[LISA, 0, 0], [BART, 0, 80]]);
+      expect(second.filings).toEqual([]);
+    });
+
+    it('draws a capture naming the whiteboard as a note with its card, out of the Inbox', () => {
+      const drawn = drawnAhead(empty(), { name: 'capture_item', payload: { ...envelope('11111111-1111-7111-8111-0000000000f1'), commandId: 'c-note', message: 'check the hinges', panelIds: [BOARD] } } as CommandArgs);
+
+      expect(drawn.whiteboards?.cards).toEqual([{ id: cardIdFor('c-note', BOARD), panelId: BOARD, itemId: '11111111-1111-7111-8111-0000000000f1', boxId: null, x: 0, y: 0 }]);
+      expect(drawn.filings.some((held) => held.panelId === BOARD)).toBe(false);
     });
   });
 });

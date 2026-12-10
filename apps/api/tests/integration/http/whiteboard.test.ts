@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
-import { filingsThatFile, itemsInTheInbox, type WorkspaceSnapshot } from '@cockpit/shared';
+import { CARD_HEIGHT, CARD_WIDTH, PLACED_GAP_X, PLACED_GAP_Y, filingsThatFile, itemsInTheInbox, type WorkspaceSnapshot } from '@cockpit/shared';
 import { SWATCHES, type Whiteboards } from '@cockpit/shared/board';
 import { createAccountDb } from '../../../src/accounts/client.js';
 import { sql as sqlOf } from 'drizzle-orm';
@@ -710,6 +710,17 @@ describe('Whiteboard', () => {
       expect(await inTheInbox(itemId)).toBe(false);
     });
 
+    it('takes off only the card it names, and nothing when no such card exists, so Undo never removes a card the move did not write', async () => {
+      const { itemId } = await aFiledItem('Storm scene');
+      const cardId = await aCard(itemId);
+
+      expect((await ok('remove_item_from_panel', { itemId, panelId: BOARD, cardId: crypto.randomUUID() })).applied).toBeDefined();
+      expect(await cardsOf(itemId)).toHaveLength(1);
+
+      await ok('remove_item_from_panel', { itemId, panelId: BOARD, cardId });
+      expect(await cardsOf(itemId)).toEqual([]);
+    });
+
     it.each([
       { situation: 'the Panel first', order: ['panel', 'card'] },
       { situation: 'the card first', order: ['card', 'panel'] },
@@ -1182,7 +1193,6 @@ describe('Whiteboard', () => {
   describe('a filing onto a whiteboard that cannot be written is refused with its reason and writes nothing', () => {
     it.each([
       { situation: 'a point outside the board', card: { x: 5_000_000 }, status: 400 },
-      { situation: 'no place for the card', card: null, status: 400 },
     ])('refuses $situation', async ({ card, status }) => {
       const itemId = await anItem('Storm scene');
       const res = await send('add_item_to_panel', onto(itemId, {}, card));
@@ -1199,6 +1209,110 @@ describe('Whiteboard', () => {
       expect(res.status).toBe(404);
       expect(await rowsIn('board_cards')).toBe(0);
       expect((await snapshot()).filings.some((filing) => filing.itemId === itemId && filing.panelId === panelId)).toBe(true);
+    });
+  });
+});
+
+/** Filing onto a whiteboard with no point: the store places the card ("Whiteboard Panels: File…, Capture and connected apps can't file onto a whiteboard", issue 2283). */
+describe('Whiteboard', () => {
+  /** A filing onto the board that names no card: File…, a selection's move, a connected app. */
+  const filedOn = (itemId: string, extra: Record<string, unknown> = {}) => ({ itemId, panelId: BOARD, order: [itemId], ...extra });
+  /** Where the cards of the board are, by Item. */
+  const placed = async () => Object.fromEntries((await cardsOn()).map((card) => [card.itemId, { x: card.x, y: card.y }]));
+  const onto = (itemId: string, extra: Record<string, unknown> = {}, at: Record<string, unknown> = {}) => ({ ...filedOn(itemId, extra), card: { cardId: nextId(), boxId: null, x: 120, y: 80, ...at } });
+  const panelRowsOn = (panelId: string) => inTheStore((sql) => sql.exec<{ n: number }>('SELECT count(*) AS n FROM panel_items WHERE panel_id = ?', panelId).one().n);
+  const COLUMN = { x: 0, y: 0 };
+  const STEP = CARD_HEIGHT + PLACED_GAP_Y;
+
+  describe('a card filed with no point is placed by the rule the device draws it with, from the board as stored', () => {
+    it('puts the first at the origin of an empty board and the next under it, whichever way each was filed', async () => {
+      const [one, two, three] = [await anItem('Storm scene'), await anItem('Ferry'), await anItem('Harbour')];
+      await ok('move_item_to_panel', filedOn(one));
+      await ok('add_item_to_panel', filedOn(two));
+      await ok('move_item_to_panel', filedOn(three));
+      expect(await placed()).toEqual({ [one]: COLUMN, [two]: { x: 0, y: STEP }, [three]: { x: 0, y: 2 * STEP } });
+    });
+
+    it('puts the card right of what the board holds, level with its topmost content', async () => {
+      const [on, filed] = [await anItem('On the board'), await anItem('Filed')];
+      await aCard(on, BOARD, null);
+      await aBox('People');
+      await ok('add_item_to_panel', filedOn(filed));
+      // The box is 400 wide at the origin, the card at (10, 20) is inside it.
+      expect((await placed())[filed]).toEqual({ x: 400 + PLACED_GAP_X, y: 0 });
+    });
+
+    it('files an Item from the Inbox, out of the Inbox, and an Item moved from a Panel leaves it', async () => {
+      const inbox = await anItem('Storm scene');
+      const { itemId, panelId } = await aFiledItem('Acme', await aPanel('Companies'));
+      await ok('move_item_to_panel', filedOn(inbox));
+      await ok('move_item_to_panel', filedOn(itemId, { fromPanelIds: [panelId] }));
+      expect(await inTheInbox(inbox)).toBe(false);
+      expect(await inTheStoresInbox(inbox)).toBe(false);
+      expect((await snapshot()).filings.filter((filing) => filing.itemId === itemId)).toEqual([]);
+      expect(Object.keys(await placed()).sort()).toEqual([inbox, itemId].sort());
+    });
+
+    it('names the card from its command, so the same filing sent again writes no second', async () => {
+      const itemId = await anItem('Storm scene');
+      const body = { commandId: nextId(), ...filedOn(itemId) };
+      expect((await ok('add_item_to_panel', body)).applied).toBe(true);
+      expect((await ok('add_item_to_panel', body)).applied).toBe(false);
+      expect(await rowsIn('board_cards')).toBe(1);
+    });
+
+    it('lands a card a tab drew a point for where that tab said, and the next one under the last placed by the rule', async () => {
+      const [dropped, filed, next] = [await anItem('Dropped'), await anItem('Filed'), await anItem('Next')];
+      await ok('add_item_to_panel', onto(dropped, {}, { x: 300, y: 100 }));
+      await ok('add_item_to_panel', filedOn(filed));
+      await ok('add_item_to_panel', filedOn(next));
+      const at = await placed();
+      expect(at[dropped]).toEqual({ x: 300, y: 100 });
+      expect(at[filed]).toEqual({ x: 300 + CARD_WIDTH + PLACED_GAP_X, y: 100 });
+      expect(at[next]).toEqual({ x: at[filed]!.x, y: 100 + STEP });
+    });
+
+    it('leaves a card where it was when it is already on the board, and writes none', async () => {
+      const itemId = await anItem('Storm scene');
+      await aCard(itemId);
+      expect((await ok('add_item_to_panel', filedOn(itemId))).applied).toBe(false);
+      expect(await rowsIn('board_cards')).toBe(1);
+    });
+  });
+
+  describe('capturing a note onto a whiteboard files it there by a card', () => {
+    it('places the card, and the note is not in the Inbox', async () => {
+      const itemId = nextId();
+      await ok('capture_item', { itemId, message: 'Storm scene', panelIds: [BOARD] });
+      expect(await placed()).toEqual({ [itemId]: COLUMN });
+      expect(await inTheInbox(itemId)).toBe(false);
+      expect(await inTheStoresInbox(itemId)).toBe(false);
+      expect(await panelRowsOn(BOARD)).toBe(0);
+    });
+
+    it('stacks a second capture under the first, and files on the Panels beside the board as it does without one', async () => {
+      const companies = await aPanel('Companies');
+      const [first, second] = [nextId(), nextId()];
+      await ok('capture_item', { itemId: first, message: 'Storm scene', panelIds: [BOARD, companies] });
+      await ok('capture_item', { itemId: second, message: 'Ferry', panelIds: [BOARD] });
+      expect(await placed()).toEqual({ [first]: COLUMN, [second]: { x: 0, y: STEP } });
+      expect((await snapshot()).filings.filter((filing) => filing.itemId === first).map((filing) => filing.panelId)).toEqual([companies]);
+      const choices = await inTheStore((sql) => sql.exec<{ chosen_panel_id: string }>('SELECT chosen_panel_id FROM filing_decisions WHERE item_id = ?', first).toArray());
+      expect(choices).toEqual([{ chosen_panel_id: companies }]);
+    });
+
+    it('writes one card for the capture sent twice', async () => {
+      const body = { commandId: nextId(), itemId: nextId(), message: 'Storm scene', panelIds: [BOARD] };
+      await ok('capture_item', body);
+      await ok('capture_item', body);
+      expect(await rowsIn('board_cards')).toBe(1);
+    });
+
+    it('ignores a whiteboard that is not there, as it does a Panel, and leaves the note in the Inbox', async () => {
+      const itemId = nextId();
+      await ok('capture_item', { itemId, message: 'Storm scene', panelIds: [nextId()] });
+      expect(await rowsIn('board_cards')).toBe(0);
+      expect(await inTheInbox(itemId)).toBe(true);
     });
   });
 });

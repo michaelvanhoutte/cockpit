@@ -5,7 +5,8 @@ import {
   descendantIdsOf,
   itemFromASource,
   itemLabel,
-  panelTakesItems,
+  panelTakesFilings,
+  filingsThatFile,
   parentIdsOf,
   stillOpen,
   workspaceIsDecided,
@@ -120,10 +121,11 @@ export default function FilingWindow({
   const inside = new Set([...moving].flatMap((id) => [...descendantIdsOf(rows, id)]));
   const items = new Map(open.map((one) => [one.id, one]));
   const dashboards = data?.dashboards ?? [];
-  const panels = (data?.panels ?? []).filter(panelTakesItems);
+  // A whiteboard is offered with the Panels of items: a card files an Item there (issue 2283).
+  const panels = (data?.panels ?? []).filter(panelTakesFilings);
   const panelById = new Map(panels.map((p) => [p.id, p]));
   const dashboardName = new Map(dashboards.map((d) => [d.id, d.name]));
-  const filings = (data?.filings ?? []).filter((f) => panelById.has(f.panelId));
+  const filings = filingsThatFile(data?.filings ?? [], data?.panels ?? [], data?.whiteboards?.cards).filter((f) => panelById.has(f.panelId));
 
   /**
    * An Item's place below its Workspace: Dashboard ▸ Panel for its first Panel, or the Inbox. One inside another has its

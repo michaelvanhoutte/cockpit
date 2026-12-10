@@ -1,0 +1,117 @@
+import type { BoardBox, BoardCard, BoardLine } from './board.js';
+
+/**
+ * Where a card filed onto a whiteboard with no point lands ("Whiteboard Panels: File…, Capture and connected apps can't file
+ * onto a whiteboard", issue 2283): **just right of everything on the board, top-aligned with its topmost content, and each next
+ * one directly under the last**, so it sits clear of what is there and
+ * *Fit in window* shows it. A pure function of the board's rows, so the
+ * store places a card by it and the device draws the same card ahead of the answer; the store's point wins on the next read.
+ *
+ * Card heights are not stored, so a card is taken to be `CARD_WIDTH` wide and `CARD_HEIGHT` tall, which is what a title and a
+ * line of detail make of it. A taller one (a long next action, an unfolded parent) can touch the one placed under it, never
+ * one placed to its right.
+ */
+
+/** A card's width on the board; the whiteboard draws every card this wide (a thumbnail adds its own). */
+export const CARD_WIDTH = 220;
+/** What a card placed by the rule is taken to be tall. */
+export const CARD_HEIGHT = 64;
+/** The space left between the content and the first card placed beside it. */
+export const PLACED_GAP_X = 40;
+/** The space left between one card placed by the rule and the next under it. */
+export const PLACED_GAP_Y = 16;
+
+/** What the rule reads of a whiteboard Panel: its live cards, boxes and free lines. */
+export interface BoardRows {
+  cards: readonly Pick<BoardCard, 'boxId' | 'x' | 'y'>[];
+  boxes: readonly Pick<BoardBox, 'id' | 'parentBoxId' | 'x' | 'y' | 'w' | 'h'>[];
+  lines: readonly Pick<BoardLine, 'x1' | 'y1' | 'x2' | 'y2'>[];
+}
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Closer than this is the same place, so a float's rounding never splits a column. */
+const SAME = 0.5;
+
+/** A box's top left corner on the board itself, adding up the boxes it sits in. */
+function originOf(boxes: ReadonlyMap<string, BoardRows['boxes'][number]>, boxId: string | null): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  for (let at = boxId === null ? undefined : boxes.get(boxId), steps = 0; at && steps <= boxes.size; steps += 1) {
+    x += at.x;
+    y += at.y;
+    at = at.parentBoxId === null ? undefined : boxes.get(at.parentBoxId);
+  }
+  return { x, y };
+}
+
+/** Where the next card goes, on the board's own coordinates and on open space. */
+export function nextCardPlace(board: BoardRows): { x: number; y: number } {
+  const boxes = new Map(board.boxes.map((box) => [box.id, box]));
+  const content: Rect[] = [];
+  for (const box of board.boxes) content.push({ ...originOf(boxes, box.id), w: box.w, h: box.h });
+  const onOpenSpace: Rect[] = [];
+  for (const card of board.cards) {
+    // A card in a box that is not on the board is drawn on open space, as the board draws it.
+    const origin = card.boxId !== null && boxes.has(card.boxId) ? originOf(boxes, card.boxId) : { x: 0, y: 0 };
+    const rect = { x: origin.x + card.x, y: origin.y + card.y, w: CARD_WIDTH, h: CARD_HEIGHT };
+    content.push(rect);
+    if (card.boxId === null || !boxes.has(card.boxId)) onOpenSpace.push(rect);
+  }
+  // A free line is its two ends: what it crosses on the way is not content a card would hide.
+  for (const line of board.lines) {
+    content.push({ x: line.x1, y: line.y1, w: 0, h: 0 }, { x: line.x2, y: line.y2, w: 0, h: 0 });
+  }
+  if (content.length === 0) return { x: 0, y: 0 };
+
+  const right = Math.max(...content.map((rect) => rect.x + rect.w));
+  const top = Math.min(...content.map((rect) => rect.y));
+
+  // The column the rule filled last: the rightmost card on open space that sits a gap right of everything to its left, which is
+  // where the rule puts the first card of a column. Cards moved by hand after it do not move it, since they sit nowhere in particular.
+  const column = [...onOpenSpace]
+    .sort((a, b) => b.x - a.x)
+    .find((card) => {
+      const left = content.filter((rect) => rect.x < card.x - SAME);
+      // On an empty board the first card is at the origin, so the column is the one at the origin with nothing right of it.
+      if (left.length === 0) return Math.abs(card.x) < SAME && content.every((rect) => rect.x + rect.w <= card.x + CARD_WIDTH + SAME);
+      return Math.abs(card.x - PLACED_GAP_X - Math.max(...left.map((rect) => rect.x + rect.w))) < SAME;
+    });
+  if (!column) return { x: right + PLACED_GAP_X, y: top };
+
+  // Under whatever reaches into the column, so the stack grows downwards, clear of what reaches into the column.
+  const reaching = content.filter((rect) => rect.x < column.x + CARD_WIDTH && rect.x + rect.w >= column.x);
+  return { x: column.x, y: Math.max(...reaching.map((rect) => rect.y + rect.h)) + PLACED_GAP_Y };
+}
+
+/**
+ * The id of the card a filing with no card of its own writes onto a board: made from the filing's command and the board, so the
+ * store and the device name the same row and a resend finds it made. Shaped as a UUID, as every card id is.
+ */
+export function cardIdFor(commandId: string, boardId: string): string {
+  const source = `${commandId}:${boardId}`;
+  // Four 32-bit mixes of the text, each seeded apart (cyrb128).
+  let h1 = 1779033703;
+  let h2 = 3144134277;
+  let h3 = 1013904242;
+  let h4 = 2773480762;
+  for (let i = 0; i < source.length; i += 1) {
+    const k = source.charCodeAt(i);
+    h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+    h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+    h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+    h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+  }
+  h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+  h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+  h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+  h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+  const hex = [h1, h2, h3, h4].map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('');
+  // Version 8 (custom) and the RFC variant, which is what a UUID check reads.
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
