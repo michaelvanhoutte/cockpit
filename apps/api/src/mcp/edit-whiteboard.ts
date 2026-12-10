@@ -1,4 +1,4 @@
-import { panelNameSchema, nextCardPlace, stackInBox, type BoxFrame } from '@cockpit/shared';
+import { panelNameSchema, nextCardPlace, stackInBox, CARD_WIDTH, CARD_HEIGHT, type BoxFrame } from '@cockpit/shared';
 import { BOARD_EXTENT, BOX_LABEL_MAX_LENGTH, SWATCHES } from '@cockpit/shared/board';
 import type { CommandToRun } from '../accounts/answer.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
@@ -260,8 +260,6 @@ export interface Plan {
   outcomes: Outcome[];
   /** The Items whose cards the list takes off, which the store says are in the Inbox after. */
   watch: string[];
-  /** The commands that apply nothing where the card is there already, by command index: a card placed for an Item the board holds. */
-  alreadyThere: { change: number; itemId: string; cardId: string }[];
 }
 
 export type Planned = { ok: true; plan: Plan } | { ok: false; refusal: string };
@@ -314,7 +312,6 @@ export function planEdit(
   const outcomes: Outcome[] = [];
   const names: Plan['names'] = [];
   const watch: string[] = [];
-  const alreadyThere: Plan['alreadyThere'] = [];
   const envelope = () => ({ commandId: context.newId(), issuedAt: context.at, workspaceId: board.workspaceId });
   const push = (change: number, command: CommandToRun) => steps.push({ change, command });
   const rows = () => ({ cards: [...cards.values()], boxes: [...boxes.values()], lines: board.lines });
@@ -373,11 +370,10 @@ export function planEdit(
         const there = [...cards.values()].find((card) => card.itemId === item.itemId);
         if (there) {
           give(there.id, 'card');
-          alreadyThere.push({ change: n, itemId: item.itemId, cardId: there.id });
           outcomes.push({ change: n, said: `left ${JSON.stringify(titleOf.get(item.itemId) ?? item.itemId)} where it is: its card ${there.id} was already on the whiteboard` });
           break;
         }
-        const at2 = placeAt(n, change, parent.id, { w: 220, h: 64 });
+        const at2 = placeAt(n, change, parent.id, { w: CARD_WIDTH, h: CARD_HEIGHT });
         const cardId = context.newId();
         push(n, { name: 'place_card', payload: { ...envelope(), cardId, panelId: board.panelId, itemId: item.itemId, boxId: parent.id, x: at2.x, y: at2.y } });
         grow(n, at2.grown);
@@ -393,7 +389,7 @@ export function planEdit(
         if (typeof parent === 'string') return { ok: false, refusal: parent };
         const held = cards.get(card.id)!;
         cards.delete(card.id);
-        const at2 = placeAt(n, change, parent.id, { w: 220, h: 64 });
+        const at2 = placeAt(n, change, parent.id, { w: CARD_WIDTH, h: CARD_HEIGHT });
         push(n, { name: 'move_card', payload: { ...envelope(), cardId: card.id, boxId: parent.id, x: at2.x, y: at2.y } });
         grow(n, at2.grown);
         cards.set(card.id, { ...held, boxId: parent.id, x: at2.x, y: at2.y });
@@ -491,7 +487,16 @@ export function planEdit(
       }
     }
   }
-  return { ok: true, plan: { steps, names, outcomes, watch, alreadyThere } };
+  // Points the planner worked out (stacking, growing) are not read by a schema on the way to the store, so the board's extent is held here.
+  for (const step of steps) {
+    const frame = step.command.payload as Record<string, unknown>;
+    const off = (['x', 'y', 'w', 'h'] as const).find((field) => typeof frame[field] === 'number' && Math.abs(frame[field] as number) > BOARD_EXTENT);
+    if (off) {
+      const change = changes[step.change - 1]!;
+      return { ok: false, refusal: refusal(step.change, change, `its ${step.command.name} command would put ${off} at ${frame[off]}${typeof frame.boxId === 'string' ? ` on box ${frame.boxId}` : ''}, outside the board's ${BOARD_EXTENT} extent, where a box grows to hold what is put in it.`) };
+    }
+  }
+  return { ok: true, plan: { steps, names, outcomes, watch } };
 }
 
 function refusal(n: number, change: Change, why: string): string {

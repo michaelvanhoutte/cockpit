@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOX_PADDING_BOTTOM, BOX_PADDING_TOP, BOX_PADDING_X, CARD_HEIGHT, CARD_WIDTH, PLACED_GAP_Y, nextCardPlace } from '@cockpit/shared';
+import { BOARD_EXTENT } from '@cockpit/shared/board';
 import type { WhiteboardRead } from '../../../src/domain/whiteboard-read.js';
 import { acceptedInAllOrNone, CHANGES_THE_ALARM, PERSON_OPENS_OR_CLOSES } from '../../../src/accounts/change-kinds.js';
 import {
@@ -233,7 +234,7 @@ describe('MCP connections', () => {
       );
       expect(planned.steps.map((step) => step.command.name)).toEqual(['move_card']);
       expect(planned.steps[0]!.command.payload).toMatchObject({ cardId: 'c1' });
-      expect(planned.alreadyThere).toEqual([{ change: 1, itemId: ITEM_A, cardId: 'c1' }]);
+      expect(planned.outcomes[0]!.said).toMatch(/card c1 was already on the whiteboard/);
     });
 
     it('places a card again for an item whose card an earlier change took off', () => {
@@ -316,6 +317,13 @@ describe('MCP connections', () => {
       expect(first!.payload).toMatchObject(spot);
       expect(second!.payload).toMatchObject({ x: spot.x, y: spot.y + CARD_HEIGHT + PLACED_GAP_Y });
       expect(spot.x).toBe(100 + CARD_WIDTH + 40);
+    });
+
+    it('refuses a stack that would grow a box past the board, naming the change', () => {
+      const held = card('c1', ITEM_B, 20, BOARD_EXTENT - 120);
+      const board = emptyBoard({ boxes: [box('b1', 0, 0, 400, BOARD_EXTENT)], cards: [{ ...held, boxId: 'b1' }] });
+      const refused = refusalOf([{ kind: 'place_card', item: ITEM_A, in: 'b1' }], board);
+      expect(refused).toMatch(/Change 1 \(place_card\) was refused.*outside the board/);
     });
 
     it('puts a card with a point exactly there, in the box if one is named', () => {

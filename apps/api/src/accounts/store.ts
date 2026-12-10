@@ -2384,7 +2384,8 @@ function refreshAskKey(accountName: string, refresh: string): string {
 function itemsInTheInboxNow(db: AccountDb, tenantId: string, itemIds: readonly string[]): string[] {
   const ids = [...new Set(itemIds)];
   if (ids.length === 0) return [];
-  const places = ids.length > 90 ? ids.flatMap((_, i) => (i % 90 === 0 ? [ids.slice(i, i + 90)] : [])).map((batch) => placesOfItems(db, tenantId, batch)) : [placesOfItems(db, tenantId, ids)];
+  // Batches well under the 100 bound values a statement takes, as the ids are bound beside the account's.
+  const places = inGroupsOf(ids, 30).map((batch) => placesOfItems(db, tenantId, batch));
   const held = new Set(places.flatMap((one) => [...one.filings.map((filing) => filing.itemId), ...one.parents.map((parent) => parent.childId)]));
   return ids.filter((id) => !held.has(id));
 }
