@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORKSPACE_THEMES, attachmentSchema, cardIdFor, filingsThatFile, itemSchema, itemStatus, itemsInTheInbox, type AgentRun, type Attachment, type Item, type Workspace, type WorkspaceList, type WorkspaceSnapshot } from '@cockpit/shared';
+import { CARD_HEIGHT, PLACED_GAP_Y, WORKSPACE_THEMES, attachmentSchema, cardIdFor, filingsThatFile, itemSchema, itemStatus, itemsInTheInbox, type AgentRun, type Attachment, type Item, type Workspace, type WorkspaceList, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
 import { createChangeQueue } from '../../src/changeQueue';
 import { DRAWN_AHEAD, drawnAhead, drawnOver, listDrawnOver, noSnapshotYet, type Drawn } from '../../src/drawnAhead';
@@ -1856,7 +1856,7 @@ describe('Inbox', () => {
       const first = drawnAhead(empty(), filed(LISA, 'c-lisa'));
       const second = drawnAhead(first, { ...filed(BART, 'c-bart', 'move_item_to_panel'), payload: { ...envelope(BART), commandId: 'c-bart', panelId: BOARD, order: [BART], fromPanelIds: [SCENES] } } as CommandArgs);
 
-      expect(second.whiteboards?.cards.map((card) => [card.itemId, card.x, card.y])).toEqual([[LISA, 0, 0], [BART, 0, 80]]);
+      expect(second.whiteboards?.cards.map((card) => [card.itemId, card.x, card.y])).toEqual([[LISA, 0, 0], [BART, 0, CARD_HEIGHT + PLACED_GAP_Y]]);
       expect(second.filings).toEqual([]);
     });
 
