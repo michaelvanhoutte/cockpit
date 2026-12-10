@@ -1174,7 +1174,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (pointer) sayWhatLettingGoDoes(goes?.label ?? null, { clientX: pointer.x, clientY: pointer.y });
     const over = pointer && node.type === 'card' && dragged.length === 1 ? cardAt(flow.screenToFlowPosition(pointer), new Set([node.id])) : null;
     setDropTargetId(over?.id ?? null);
-    // The box each dragged card or box would be let go in, outlined; none while a card is over another card, which asks instead (“Whiteboard: a card dropped over a box's edge…”, issue 2295).
+    // The box each dragged card or box would be let go in, outlined; none while a card is over another card, which asks instead, or while a lone card is over another Panel, which files it there (“Whiteboard: a card dropped over a box's edge…”, issue 2295).
     outlineBoxes(over || outside ? [] : dragged.flatMap((one) => landsIn(one, dragged) ?? []));
   };
   /** The box a dragged card or box would land in: what the drop files it in and what the drag outlines (`boxUnder`). */
@@ -1244,10 +1244,13 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       }),
       envelope,
     );
+    const refusalOf = (change: CommandArgs, failure: unknown) =>
+      `${change.name === 'resize_box' ? 'The box was not resized.' : change.name === 'move_box' ? 'The box was not moved.' : 'The card was not moved.'} ${whyNotDone(failure)}`;
     const answers = plan.send.map((change) => {
       const answer = send(change);
-      const notDone = change.name === 'resize_box' ? 'The box was not resized.' : change.name === 'move_box' ? 'The box was not moved.' : 'The card was not moved.';
-      answer.catch((failure: unknown) => offerToUndo({ what: `${notDone} ${whyNotDone(failure)}` }));
+      // Where the drop offers an Undo, the line it replaces is not overwritten by a refusal: `saidAfter` reports it.
+      if (plan.slidInto) answer.catch(() => {});
+      else answer.catch((failure: unknown) => offerToUndo({ what: refusalOf(change, failure) }));
       return answer;
     });
     // One Undo for a drop that slid something inside its box or grew the box: each thing back at its old point, then each box at its old frame.
@@ -1255,7 +1258,12 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       offerToUndo({
         what: `Moved inside “${plan.slidInto.label || 'Box'}”${plan.grew ? ', box grown to fit' : ''}`,
         // Offered unless every change was refused: what landed is put back, as a drop on a board does.
-        saidAfter: Promise.allSettled(answers).then((settled) => (settled.every((one) => one.status === 'rejected') ? { what: 'The drop was refused', nothingLanded: true as const } : undefined)),
+        saidAfter: Promise.allSettled(answers).then((settled) => {
+          const refused = settled.findIndex((one) => one.status === 'rejected');
+          if (refused < 0) return undefined;
+          const what = refusalOf(plan.send[refused]!, (settled[refused] as PromiseRejectedResult).reason);
+          return settled.every((one) => one.status === 'rejected') ? { what, nothingLanded: true as const } : { what };
+        }),
         undo: () => undoTheDrop(plan, answers, send),
       });
     }
@@ -1550,21 +1558,26 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     // A row over a card rings it: letting go there asks what to do with the two.
     const under = cardUnderPointer(event.target);
     if (under !== dropTargetId) setDropTargetId(under);
-    // The box the row would land in, outlined; none over a card unless several rows are carried, which asks instead for one (“Whiteboard: a card dropped over a box's edge…”, issue 2295).
-    // Several rows carried are filed into the box under the pointer even over a card, as `onDrop` does.
-    const carrying = rowsToPlace();
-    const landing = carrying.length === 0 || (under && carrying.length <= 1) ? null : boxAt(board.boxes, flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+    // The box the row would land in, outlined, as `onDrop` files it (“Whiteboard: a card dropped over a box's edge…”, issue 2295): a lone row over a card
+    // asks instead, several are placed in the box under the pointer even over a card, and none is outlined where nothing would be placed.
+    const asks = under !== null && rowsCarried().length === 1;
+    const landing = asks || rowsToPlace().length === 0 ? null : boxAt(board.boxes, flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
     outlineBoxes(landing ? [landing] : []);
     // What a held key makes letting go do, said at the pointer as on a Panel (`whatLettingGoDoes`, which the drop reads the same way).
     sayWhatLettingGoDoes(under ? null : whatLettingGoDoes(...rowLetGo(), keysOf(event)).label, event);
   };
-  /** The Items in the air that a drop here would place as new cards: those with none on this board yet, as `onDrop` reads them. */
-  const rowsToPlace = () => {
+  /** The Items in the air, as `onDrop` counts them. */
+  const rowsCarried = () => {
     const air = itemInTheAir();
     const selection = selectionCarried();
-    const ids = air === null ? [] : selection?.ids.includes(air) ? selection.ids : [air];
-    return ids.filter((id) => !board.cards.some((card) => card.itemId === id));
+    return air === null ? [] : selection?.ids.includes(air) ? selection.ids : [air];
   };
+  /** Those a drop here would place as new cards: not on this board yet, and open, as `onDrop` reads them. */
+  const rowsToPlace = () =>
+    rowsCarried().filter((id) => {
+      const item = items.get(id);
+      return !board.cards.some((card) => card.itemId === id) && item !== undefined && stillOpen(item);
+    });
   /** Where the row or selection in the air comes from and whether it leaves anything by landing here: the arguments of `whatLettingGoDoes`. */
   const rowLetGo = (): [Parameters<typeof whatLettingGoDoes>[0], Parameters<typeof whatLettingGoDoes>[1]] => {
     const carried = itemInTheAir();
