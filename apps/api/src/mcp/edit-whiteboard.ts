@@ -1,4 +1,4 @@
-import { panelNameSchema, nextCardPlace, stackInBox, CARD_WIDTH, CARD_HEIGHT, type BoxFrame } from '@cockpit/shared';
+import { panelNameSchema, nextCardPlace, stackInBox, CARD_HEIGHT, type BoxFrame } from '@cockpit/shared';
 import { BOARD_EXTENT, BOX_LABEL_MAX_LENGTH, SWATCHES } from '@cockpit/shared/board';
 import type { CommandToRun } from '../accounts/answer.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
@@ -315,6 +315,8 @@ export function planEdit(
   const envelope = () => ({ commandId: context.newId(), issuedAt: context.at, workspaceId: board.workspaceId });
   const push = (change: number, command: CommandToRun) => steps.push({ change, command });
   const rows = () => ({ cards: [...cards.values()], boxes: [...boxes.values()], lines: board.lines });
+  /** Every card is drawn the board's width ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302), so a box grows to hold that. */
+  const cardFrame = { w: board.cardWidth, h: CARD_HEIGHT };
 
   const resolve = (value: string, what: 'box' | 'card', n: number, change: Change): { id: string } | string => {
     const fail = (why: string) => refusal(n, change, why);
@@ -339,8 +341,8 @@ export function planEdit(
   /** Where a card or box of this size goes: the point it was given, else under the last in its box, else right of everything. */
   const placeAt = (n: number, change: Change, parent: string | null, size: { w: number; h: number }): { x: number; y: number; grown: BoxFrame[] } => {
     if (change.x !== undefined && change.y !== undefined) return { x: change.x, y: change.y, grown: [] };
-    if (parent !== null) return stackInBox(rows(), parent, size) ?? { ...nextCardPlace(rows()), grown: [] };
-    return { ...nextCardPlace(rows()), grown: [] };
+    if (parent !== null) return stackInBox(rows(), parent, size) ?? { ...nextCardPlace(rows(), board.cardWidth), grown: [] };
+    return { ...nextCardPlace(rows(), board.cardWidth), grown: [] };
   };
 
   for (const [at, change] of changes.entries()) {
@@ -373,7 +375,7 @@ export function planEdit(
           outcomes.push({ change: n, said: `left ${JSON.stringify(titleOf.get(item.itemId) ?? item.itemId)} where it is: its card ${there.id} was already on the whiteboard` });
           break;
         }
-        const at2 = placeAt(n, change, parent.id, { w: CARD_WIDTH, h: CARD_HEIGHT });
+        const at2 = placeAt(n, change, parent.id, cardFrame);
         const cardId = context.newId();
         push(n, { name: 'place_card', payload: { ...envelope(), cardId, panelId: board.panelId, itemId: item.itemId, boxId: parent.id, x: at2.x, y: at2.y } });
         grow(n, at2.grown);
@@ -389,7 +391,7 @@ export function planEdit(
         if (typeof parent === 'string') return { ok: false, refusal: parent };
         const held = cards.get(card.id)!;
         cards.delete(card.id);
-        const at2 = placeAt(n, change, parent.id, { w: CARD_WIDTH, h: CARD_HEIGHT });
+        const at2 = placeAt(n, change, parent.id, cardFrame);
         push(n, { name: 'move_card', payload: { ...envelope(), cardId: card.id, boxId: parent.id, x: at2.x, y: at2.y } });
         grow(n, at2.grown);
         cards.set(card.id, { ...held, boxId: parent.id, x: at2.x, y: at2.y });

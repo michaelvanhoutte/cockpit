@@ -188,6 +188,7 @@ describe('MCP connections', () => {
       panelId: 'panel-1',
       name: 'Plan',
       workspaceId: 'ws',
+      cardWidth: 220,
       boxes: [
         { id: 'box-outer', panelId: 'panel-1', parentBoxId: null, label: 'Prepare', colour: 'sky', x: 10, y: 20, w: 400, h: 300, collapsed: false },
         { id: 'box-inner', panelId: 'panel-1', parentBoxId: 'box-outer', label: 'Pack', colour: null, x: 5.555, y: 6, w: 100, h: 80, collapsed: true },

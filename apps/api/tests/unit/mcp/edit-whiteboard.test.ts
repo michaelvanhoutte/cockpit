@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOX_PADDING_BOTTOM, BOX_PADDING_TOP, BOX_PADDING_X, CARD_HEIGHT, CARD_WIDTH, PLACED_GAP_Y, nextCardPlace } from '@cockpit/shared';
+import { BOX_PADDING_BOTTOM, BOX_PADDING_TOP, BOX_PADDING_X, CARD_HEIGHT, CARD_WIDTH, CARD_WIDTHS, PLACED_GAP_X, PLACED_GAP_Y, nextCardPlace } from '@cockpit/shared';
 import { BOARD_EXTENT } from '@cockpit/shared/board';
 import type { WhiteboardRead } from '../../../src/domain/whiteboard-read.js';
 import { acceptedInAllOrNone, CHANGES_THE_ALARM, PERSON_OPENS_OR_CLOSES } from '../../../src/accounts/change-kinds.js';
@@ -32,6 +32,7 @@ const emptyBoard = (extra: Partial<WhiteboardRead> = {}): WhiteboardRead => ({
   panelId: PANEL,
   name: 'Plan',
   workspaceId: WORKSPACE,
+  cardWidth: CARD_WIDTH,
   boxes: [],
   cards: [],
   links: [],
@@ -317,6 +318,15 @@ describe('MCP connections', () => {
       expect(first!.payload).toMatchObject(spot);
       expect(second!.payload).toMatchObject({ x: spot.x, y: spot.y + CARD_HEIGHT + PLACED_GAP_Y });
       expect(spot.x).toBe(100 + CARD_WIDTH + 40);
+    });
+
+    it('on a Wide board grows a box to hold a wide card and lands one with no box right of the wide cards ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+      const wide = { cardWidth: CARD_WIDTHS.wide };
+      const inBox = commandsOf([{ kind: 'place_card', item: ITEM_A, in: 'b1' }], emptyBoard({ ...wide, boxes: [box('b1', 0, 0, 300, 900)] }));
+      expect(inBox.find((command) => command.name === 'resize_box')!.payload).toMatchObject({ w: BOX_PADDING_X + CARD_WIDTHS.wide + BOX_PADDING_X });
+
+      const [right] = commandsOf([{ kind: 'place_card', item: ITEM_B }], emptyBoard({ ...wide, cards: [card('c1', ITEM_A, 100, 50)] }));
+      expect(right!.payload).toMatchObject({ x: 100 + CARD_WIDTHS.wide + PLACED_GAP_X, y: 50 });
     });
 
     it('refuses a stack that would grow a box past the board, naming the change', () => {

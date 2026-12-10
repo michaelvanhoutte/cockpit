@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import { itemStatusLabel, type Item } from '@cockpit/shared';
+import { cardWidthFor, itemStatusLabel, panelCardSizeSchema, type Item } from '@cockpit/shared';
 import { fixedLineKindId, type BoardBox, type ItemLink, type Swatch } from '@cockpit/shared/board';
 import type { AccountDb } from './client.js';
 import { boardBoxes, boardCards, itemLinks, items } from './schema.js';
@@ -100,5 +100,6 @@ export function readWhiteboard(db: AccountDb, tenantId: string, panelId: string)
   const links = [...found.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const lines = linesOfTheBoard(db, tenantId, panelId).all().map(boardLineOf);
-  return { panelId, name: panel.name, workspaceId: panel.workspaceId, boxes, cards, links, lines, lineKinds: kinds };
+  const cardWidth = cardWidthFor(panelCardSizeSchema.safeParse(panel.cardSize).data);
+  return { panelId, name: panel.name, workspaceId: panel.workspaceId, cardWidth, boxes, cards, links, lines, lineKinds: kinds };
 }
