@@ -184,6 +184,39 @@ describe('Whiteboard', () => {
     });
   });
 
+  describe('a drop of several Items undoes only the ones that landed', () => {
+    it('skips the refused one, and words an all-keeping move as an add', async () => {
+      const sent: CommandArgs[] = [];
+      let offered: Undoable | undefined;
+      const data = held();
+      fileOnABoard(
+        {
+          workspaceId: WORKSPACE,
+          send: (change) => {
+            sent.push(change);
+            return (change.payload as { itemId: string }).itemId === LOOSE ? Promise.reject(new CommandRefused(409, 'No.')) : Promise.resolve({ ok: true });
+          },
+          latest: () => Promise.resolve(data),
+          offerToUndo: (change) => (offered = change),
+          data,
+        },
+        BOARD,
+        'Plan',
+        'move',
+        [
+          { item: item(ACME), card: CARD, leaving: { panelIds: [], parentIds: [], keeps: true } },
+          { item: item(LOOSE), card: { ...CARD, cardId: 'k2' }, leaving: { panelIds: [], parentIds: [], keeps: true } },
+        ],
+      );
+      expect(offered!.what).toBe('2 items added to Plan');
+      sent.length = 0;
+
+      await offered!.undo!();
+
+      expect(sent.map((change) => [change.name, (change.payload as { itemId: string }).itemId])).toEqual([['remove_item_from_panel', ACME]]);
+    });
+  });
+
   describe('a move of a selection that holds nothing on this Dashboard keeps what it is on', () => {
     it('sends an add', () => {
       const sent = filingOntoABoard(BASE, 'move', CARD, { panelIds: [], parentIds: [], keeps: true });

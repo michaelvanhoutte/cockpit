@@ -88,8 +88,10 @@ export interface Dropped {
  * one Undo for the lot: back inside the parents it left, back on the Panels it was on in their old orders, then the card off;
  * an add is the card off alone. **An Item belonging to no Workspace yet is filed for good**, so no way back is offered, as for any filing.
  */
-export function fileOnABoard(d: BoardFilingDeps, boardId: string, boardName: string, answer: FilingAnswer, dropped: readonly Dropped[]): void {
+export function fileOnABoard(d: BoardFilingDeps, boardId: string, boardName: string, asked: FilingAnswer, dropped: readonly Dropped[]): void {
   if (dropped.length === 0) return;
+  // Where every Item only keeps what it is on, a move is an add, and is worded and undone as one.
+  const answer: FilingAnswer = asked === 'move' && dropped.every(({ leaving }) => leaving.keeps) ? 'add' : asked;
   const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId });
   const before = new Map(
     dropped.map(({ item }) => [
@@ -119,9 +121,12 @@ export function fileOnABoard(d: BoardFilingDeps, boardId: string, boardName: str
           undo: async () => {
             const putting = { workspaceId: d.workspaceId, send: d.send, latest: d.latest };
             const back = await fetchedChunk(() => import('../puttingBack'));
-            for (const { item, leaving } of dropped) {
+            // Only what landed is put back: a refused Item was never moved, and a refused undo would end the rest.
+            const settled = await Promise.allSettled(answers);
+            for (const [at, { item, leaving }] of dropped.entries()) {
+              if (settled[at]!.status === 'rejected') continue;
               const was = before.get(item.id)!;
-              if (answer !== 'add') {
+              if (answer !== 'add' && !leaving.keeps) {
                 // Inside its parents again first, then on its Panels, and the cards a move off a board took, before the new card goes.
                 const left = was.parents.filter((one) => leaving.parentIds.includes(one.parentId));
                 if (left.length > 0) await back.putBackInParentsAt(putting, item.id, left);
@@ -147,6 +152,8 @@ export function whatARowLeaves(
   boardId: string,
   from: { selectionDashboardId: string | null; panelId: string | null; parentId: string | null },
 ): Leaving {
+  // A selection with nothing held to read it by is added, which loses nothing.
+  if (from.selectionDashboardId !== null && !data) return { panelIds: [], parentIds: [], keeps: true };
   if (from.selectionDashboardId !== null && data) {
     const sent = howToFileSelected(data.filings, data.panels, from.selectionDashboardId, boardId, itemId);
     return sent.how === 'move' ? { panelIds: sent.fromPanelIds ?? [], parentIds: [] } : { panelIds: [], parentIds: [], keeps: true };
@@ -171,7 +178,7 @@ export function fileCardOnAPanel(
   const filing = { ...envelope(), itemId: item.id, panelId: target.panelId, order: [...target.order], how: 'chosen' as const };
   // A move leaves every Panel that follows another stage list than the target's too, or the server refuses it for ending on two.
   const leaves = leavingWithOtherLists(d.data, item.id, target.panelId, [dropped.boardId]) ?? [dropped.boardId];
-  const otherListsWere = otherListPanelIds(d.data, item.id, target.panelId).map((panelId) => ({ panelId, order: filedOrderOnPanel(d.data?.filings ?? [], panelId) }));
+  const otherListsWere = answer === 'add' ? [] : otherListPanelIds(d.data, item.id, target.panelId).map((panelId) => ({ panelId, order: filedOrderOnPanel(d.data?.filings ?? [], panelId) }));
   const sent = answer === 'add' ? d.send({ name: 'add_item_to_panel', payload: filing }) : d.send({ name: 'move_item_to_panel', payload: { ...filing, fromPanelIds: leaves } });
   sent.catch(() => {});
   const words = answer === 'add' ? 'added to' : 'moved to';
