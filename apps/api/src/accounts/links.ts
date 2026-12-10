@@ -214,13 +214,36 @@ export function linesOfTheBoards(db: Db, tenantId: string, workspaceId: string) 
     .orderBy(asc(boardLines.createdAt), asc(boardLines.id));
 }
 
+/** The live free lines of one whiteboard Panel, through `board_lines_tenant_panel`, with the dot each end is held to. */
+export function linesOfTheBoard(db: Db, tenantId: string, panelId: string) {
+  return db
+    .select({
+      id: boardLines.id,
+      panelId: boardLines.panelId,
+      x1: boardLines.x1,
+      y1: boardLines.y1,
+      x2: boardLines.x2,
+      y2: boardLines.y2,
+      label: boardLines.label,
+      startOn: boardLines.startOn,
+      startInside: boardLines.startInside,
+      startSide: boardLines.startSide,
+      endOn: boardLines.endOn,
+      endInside: boardLines.endInside,
+      endSide: boardLines.endSide,
+    })
+    .from(boardLines)
+    .where(and(eq(boardLines.tenantId, tenantId), eq(boardLines.panelId, panelId), isNull(boardLines.deletedAt)))
+    .orderBy(asc(boardLines.createdAt), asc(boardLines.id));
+}
+
 /** One end's three columns as the read carries them: null where the end is loose. */
 function heldEndOf(on: string | null, inside: string | null, side: string | null): HeldEnd | null {
   return on !== null && side !== null ? { on, inside, side: side as LineEndSide } : null;
 }
 
 /** A free line as the read carries it. */
-function boardLineOf(row: ReturnType<ReturnType<typeof linesOfTheBoards>['all']>[number]): BoardLine {
+export function boardLineOf(row: ReturnType<ReturnType<typeof linesOfTheBoards>['all']>[number]): BoardLine {
   const { startOn, startInside, startSide, endOn, endInside, endSide, ...line } = row;
   return { ...line, start: heldEndOf(startOn, startInside, startSide), end: heldEndOf(endOn, endInside, endSide) };
 }

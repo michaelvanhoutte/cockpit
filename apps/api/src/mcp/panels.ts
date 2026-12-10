@@ -1,6 +1,7 @@
 import {
   NAME_MAX_LENGTH,
   panelGathers,
+  panelIsAWhiteboard,
   panelPlace,
   panelTakesFilings,
   panelsInBoardOrder,
@@ -66,9 +67,21 @@ function candidates(catalogue: readonly ReadableWorkspace[], workspaceId: string
     });
 }
 
-/** The Panels an Item can be filed on among those in scope: Panels of items and whiteboards, where a card is the filing (issue 2283). */
-function taking(all: readonly Candidate[]): Candidate[] {
-  return all.filter((panel) => panelTakesFilings(panel));
+/**
+ * Which Panels a name is looked for among: those an Item can be filed on, or the
+ * whiteboards alone, which `read_whiteboard` names ("Whiteboard Panels over MCP",
+ * issue 2298).
+ */
+export type PanelsWanted = 'filing' | 'whiteboards';
+
+/** The Panels an Item can be filed on among those in scope: Panels of items and whiteboards, where a card is the filing (issue 2283); or the whiteboards alone. */
+function taking(all: readonly Candidate[], wanted: PanelsWanted = 'filing'): Candidate[] {
+  return all.filter((panel) => (wanted === 'whiteboards' ? panelIsAWhiteboard(panel) : panelTakesFilings(panel)));
+}
+
+/** Every whiteboard of the account, in the order the Dashboards draw them, with where it is. */
+export function whiteboardsOf(catalogue: readonly ReadableWorkspace[]): PanelChoice[] {
+  return taking(candidates(catalogue, null), 'whiteboards').map(({ kind: _kind, ...panel }) => panel);
 }
 
 /**
@@ -151,9 +164,12 @@ export type FoundPanel = { ok: true; panel: PanelChoice } | { ok: false; refusal
 const refused = (refusal: string): FoundPanel => ({ ok: false, refusal });
 
 /** The Panels that take Items, said for a refusal, in the Workspace in scope or in every one. */
-function whatThereIs(all: readonly Candidate[], scope: { name: string } | null): string {
-  const panels = taking(all);
+function whatThereIs(all: readonly Candidate[], scope: { name: string } | null, wanted: PanelsWanted): string {
+  const panels = taking(all, wanted);
   const where = scope === null ? '' : ` in the workspace ${quoted(scope.name)}`;
+  if (wanted === 'whiteboards') {
+    return panels.length ? `The whiteboards${where} are ${listed(panels, scope === null)}.` : `There are no whiteboards${where} yet.`;
+  }
   return panels.length
     ? `The Panels${where} that take items are ${listed(panels, scope === null)}.`
     : `There are no Panels${where} that take items yet.`;
@@ -168,11 +184,12 @@ export function findPanel(
   catalogue: readonly ReadableWorkspace[],
   workspaceId: string | null,
   given: string,
+  wanted: PanelsWanted = 'filing',
 ): FoundPanel {
   const name = given.trim();
   const all = candidates(catalogue, workspaceId);
   const scope = workspaceId === null ? null : { name: catalogue.find((one) => one.workspace.id === workspaceId)?.workspace.name ?? '' };
-  const there = whatThereIs(all, scope);
+  const there = whatThereIs(all, scope, wanted);
   if (name === '' || name.length > PANEL_GIVEN_MAX_LENGTH) {
     return refused(`A Panel is named by its name, at most ${PANEL_GIVEN_MAX_LENGTH} characters with its Dashboard and Workspace. ${there}`);
   }
@@ -197,8 +214,12 @@ export function findPanel(
   if (matches.length === 0) {
     return refused(`No Panel is called ${quoted(name)}. ${there}`);
   }
-  const takers = taking(matches);
+  const takers = taking(matches, wanted);
   if (takers.length === 0) {
+    if (wanted === 'whiteboards') {
+      const kind = panelGathers(matches[0]!) ? 'a Filter panel' : panelTakesFilings(matches[0]!) ? 'a Panel of items' : 'a kind of Panel that is not a whiteboard';
+      return refused(`${quoted(matches[0]!.name)} is ${kind}, not a whiteboard. ${there}`);
+    }
     const kind = panelGathers(matches[0]!) ? 'a Filter panel, which gathers items' : 'a kind of Panel that holds none';
     return refused(`${quoted(matches[0]!.name)} is ${kind}, so it takes no items. ${there}`);
   }

@@ -124,6 +124,14 @@ describe('MCP connections', () => {
 
       expect(said).toHaveTextContent('to capture items into it, read your items in every workspace, change them and dismiss them');
     });
+
+    it('says it can read your whiteboards and add one', async () => {
+      showWindow();
+
+      const said = await screen.findByText(/Apps you allowed into your Cockpit/);
+
+      expect(said).toHaveTextContent('read your whiteboards and add one');
+    });
   });
 
   describe('the Connect an app panel offers the address, the name and the description, each copied by its own Copy', () => {
