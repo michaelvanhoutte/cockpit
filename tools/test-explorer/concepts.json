@@ -343,7 +343,7 @@
     {
       "key": "Whiteboard",
       "label": "Whiteboard",
-      "browserWalks": 36,
+      "browserWalks": 39,
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/web/src/whiteboard/**",

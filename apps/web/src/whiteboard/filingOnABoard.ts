@@ -76,9 +76,26 @@ export interface BoardFilingDeps {
   data: WorkspaceSnapshot | undefined;
 }
 
+/** A box's frame, relative to the box it sits in. */
+export interface BoxFrame {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A box a drop had to grow to hold its card, from what it was to what it became ("Whiteboard: a card dropped over a box's edge…", issue 2295). */
+export interface Grew {
+  boxId: string;
+  was: BoxFrame;
+  now: BoxFrame;
+}
+
 /** One Item of a drop on a board: where its card goes and what a move leaves. */
 export interface Dropped {
   item: Item;
+  /** The box its card lands in, grown to hold it: sent as `resize_box` ahead of the filing, put back by Undo. */
+  grew?: Grew;
   card: FilingCard;
   leaving: Leaving;
 }
@@ -106,6 +123,10 @@ export function fileOnABoard(d: BoardFilingDeps, boardId: string, boardName: str
       },
     ]),
   );
+  // A box grown by the drop is resized first: the first frame it had to the last it was given.
+  const grown = growthOf(dropped);
+  const growing = grown.map((one) => d.send({ name: 'resize_box', payload: { ...envelope(), boxId: one.boxId, ...one.now } }));
+  for (const sent of growing) sent.catch(() => {});
   const answers = dropped.map(({ item, card, leaving }) => d.send(filingOntoABoard({ workspaceId: d.workspaceId, itemId: item.id, boardId }, answer, card, leaving)));
   for (const sent of answers) sent.catch(() => {});
   const decides = dropped.some(({ item }) => !workspaceIsDecided(item));
@@ -136,9 +157,21 @@ export function fileOnABoard(d: BoardFilingDeps, boardId: string, boardName: str
               }
               await d.send({ name: 'remove_item_from_panel', payload: { ...envelope(), itemId: item.id, panelId: boardId } });
             }
+            // Then each box the drop grew, to the frame it had.
+            const resized = await Promise.allSettled(growing);
+            for (const [at, one] of grown.entries()) {
+              if (resized[at]!.status === 'fulfilled') await d.send({ name: 'resize_box', payload: { ...envelope(), boxId: one.boxId, ...one.was } });
+            }
           },
         }),
   });
+}
+
+/** The boxes a drop grew, once each: the frame the first Item found it with and the last one left it. */
+export function growthOf(dropped: readonly Dropped[]): Grew[] {
+  const grown = new Map<string, Grew>();
+  for (const { grew } of dropped) if (grew) grown.set(grew.boxId, { boxId: grew.boxId, was: grown.get(grew.boxId)?.was ?? grew.was, now: grew.now });
+  return [...grown.values()];
 }
 
 /**
