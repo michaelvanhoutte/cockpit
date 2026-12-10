@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { env, applyD1Migrations } from 'cloudflare:test';
 import { CARD_HEIGHT, CARD_WIDTHS, PLACED_GAP_X, PLACED_GAP_Y, itemsInTheInbox, filingsThatFile, type Filing, type Item, type Panel, type ServerEvent } from '@cockpit/shared';
-import type { BoardBox, BoardCard } from '@cockpit/shared/board';
+import type { BoardBox, BoardCard, BoardLine, ItemLink } from '@cockpit/shared/board';
 import {
   DASHBOARD_ID,
   OTHER_ACCOUNT_NAME,
@@ -96,7 +96,7 @@ interface Held {
   items: Item[];
   filings: Filing[];
   panels: Panel[];
-  whiteboards?: { boxes: BoardBox[]; cards: BoardCard[] };
+  whiteboards?: { boxes: BoardBox[]; cards: BoardCard[]; links: ItemLink[]; lines: BoardLine[] };
 }
 
 /** The Workspace as an open tab reads it. */
@@ -105,6 +105,8 @@ async function snapshot(workspaceId: string = WORKSPACE_ID): Promise<Held> {
 }
 
 const boxesOn = async (panelId: string) => ((await snapshot()).whiteboards?.boxes ?? []).filter((box) => box.panelId === panelId);
+const linksRead = async () => (await snapshot()).whiteboards?.links ?? [];
+const linesOn = async (panelId: string) => ((await snapshot()).whiteboards?.lines ?? []).filter((line) => line.panelId === panelId);
 const cardsOn = async (panelId: string) => ((await snapshot()).whiteboards?.cards ?? []).filter((card) => card.panelId === panelId);
 
 /** The Items in the Workspace's Inbox, as the Inbox draws them. */
@@ -430,6 +432,196 @@ describe('MCP connections', () => {
       expect(sixtieth.isError, textOf(sixtieth)).toBeFalsy();
       expect(sixtyFirst.isError).toBe(true);
       expect(textOf(sixtyFirst)).toContain('Too many');
+    });
+  });
+  describe('links and free lines (issue 2300)', () => {
+    const LEADS_TO = `${WORKSPACE_ID}:leads-to`;
+
+    it('links two cards with Leads to and a label, drawn on every board holding both, and reads back', async () => {
+      const { token } = await connected();
+      const board = await aWhiteboard('Plan');
+      const other = await aWhiteboard('Elsewhere');
+      const first = await anItem('First');
+      const second = await anItem('Second');
+      const cardOfFirst = await aCard(board, first);
+      await aCard(board, second, { x: 300, y: 0 });
+      await aCard(other, first);
+      await aCard(other, second);
+
+      const said = await edit(token, 'Plan', [{ kind: 'link_items', from: cardOfFirst, to: second, line_kind: 'leads TO', label: 'then', as: 'step' }]);
+
+      expect(said.isError, textOf(said)).toBeFalsy();
+      const links = await linksRead();
+      expect(links).toHaveLength(1);
+      expect(links[0]).toMatchObject({ fromItemId: first, toItemId: second, kindId: LEADS_TO, label: 'then' });
+      expect(textOf(said)).toContain(`step = link ${links[0]!.id}`);
+      const there = await call(token, 'read_whiteboard', { whiteboard: 'Elsewhere' });
+      expect(textOf(there)).toContain('then');
+    });
+
+    it('refuses an Item with no card on the board, and an unknown kind listing the kinds, writing nothing', async () => {
+      const { token } = await connected();
+      const board = await aWhiteboard('Plan');
+      const first = await anItem('First');
+      const second = await anItem('Second');
+      const loose = await anItem('Not on the board');
+      await aCard(board, first);
+      await aCard(board, second);
+      const logBefore = await logged();
+
+      const off = await edit(token, 'Plan', [{ kind: 'link_items', from: first, to: loose, line_kind: 'Related' }]);
+      const unknown = await edit(token, 'Plan', [{ kind: 'link_items', from: first, to: second, line_kind: 'Precedes' }]);
+
+      expect(off.isError).toBe(true);
+      expect(textOf(off)).toContain('has no card on this whiteboard');
+      expect(unknown.isError).toBe(true);
+      expect(textOf(unknown)).toContain('The kinds are "Leads to", "Related"');
+      expect(await linksRead()).toEqual([]);
+      expect(await logged()).toBe(logBefore);
+    });
+
+    it('links a card placed earlier in the same call by its name, and refuses the same two linked that way again', async () => {
+      const { token } = await connected();
+      const board = await aWhiteboard('Plan');
+      const first = await anItem('First');
+      const second = await anItem('Second');
+      await aCard(board, first);
+
+      const said = await edit(token, 'Plan', [
+        { kind: 'place_card', item: second, as: 'two' },
+        { kind: 'link_items', from: first, to: 'two', line_kind: 'Related' },
+      ]);
+      const again = await edit(token, 'Plan', [{ kind: 'link_items', from: second, to: first, line_kind: 'Related' }]);
+
+      expect(said.isError, textOf(said)).toBeFalsy();
+      expect(await linksRead()).toHaveLength(1);
+      expect(again.isError).toBe(true);
+      expect(textOf(again)).toContain('already linked that way');
+    });
+
+    it('changes a link\'s kind to one the Workspace added and its label, then removes it from every board', async () => {
+      const { token } = await connected();
+      const board = await aWhiteboard('Plan');
+      const first = await anItem('First');
+      const second = await anItem('Second');
+      await aCard(board, first);
+      await aCard(board, second);
+      const kindId = nextId();
+      await send('add_line_kind', { kindId, name: 'Blocks', style: 'dashed', colour: 'rose', arrow: true });
+      expect((await edit(token, 'Plan', [{ kind: 'link_items', from: first, to: second, line_kind: 'Related', as: 'lk' }])).isError).toBeFalsy();
+      const [made] = await linksRead();
+
+      const changed = await edit(token, 'Plan', [
+        { kind: 'set_link_kind', link: made!.id, line_kind: 'blocks' },
+        { kind: 'set_link_label', link: made!.id, label: 'waits on' },
+      ]);
+
+      expect(changed.isError, textOf(changed)).toBeFalsy();
+      expect((await linksRead())[0]).toMatchObject({ id: made!.id, kindId, label: 'waits on' });
+
+      const removed = await edit(token, 'Plan', [{ kind: 'unlink_items', link: made!.id }]);
+
+      expect(removed.isError, textOf(removed)).toBeFalsy();
+      expect(await linksRead()).toEqual([]);
+    });
+
+    it('draws a free line between two points, and one held to a box side then the box moved in the same call, then relabels and removes lines', async () => {
+      const { token } = await connected();
+      const board = await aWhiteboard('Plan');
+
+      const said = await edit(token, 'Plan', [
+        { kind: 'draw_line', start: { x: 5, y: 6 }, end: { x: 70, y: 80 }, label: 'loose', as: 'loose' },
+        { kind: 'draw_box', label: 'Left', as: 'left', x: 0, y: 0, w: 200, h: 100 },
+        { kind: 'draw_box', label: 'Right', as: 'right', x: 500, y: 0, w: 200, h: 100 },
+        { kind: 'draw_line', start: { on: 'left', side: 'right' }, end: { on: 'right', side: 'left' }, as: 'held' },
+        { kind: 'move_box', box: 'left', x: 0, y: 300 },
+      ]);
+
+      expect(said.isError, textOf(said)).toBeFalsy();
+      const boxes = await boxesOn(board);
+      const left = boxes.find((one) => one.label === 'Left')!;
+      const right = boxes.find((one) => one.label === 'Right')!;
+      expect(left.y).toBe(300);
+      const lines = await linesOn(board);
+      expect(lines).toHaveLength(2);
+      expect(lines.find((one) => one.label === 'loose')).toMatchObject({ x1: 5, y1: 6, x2: 70, y2: 80, start: null, end: null });
+      const held = lines.find((one) => one.label === '')!;
+      expect(held.start).toEqual({ on: left.id, inside: null, side: 'right' });
+      expect(held.end).toEqual({ on: right.id, inside: null, side: 'left' });
+
+      const done = await edit(token, 'Plan', [
+        { kind: 'set_line_label', line: held.id, label: 'depends' },
+        { kind: 'delete_line', line: lines.find((one) => one.label === 'loose')!.id },
+      ]);
+
+      expect(done.isError, textOf(done)).toBeFalsy();
+      expect((await linesOn(board)).map((one) => one.label)).toEqual(['depends']);
+    });
+
+    it('refuses an end held to a card of another board, writing nothing', async () => {
+      const { token } = await connected();
+      const board = await aWhiteboard('Plan');
+      const other = await aWhiteboard('Elsewhere');
+      const theirs = await aCard(other, await anItem('Over there'));
+      const logBefore = await logged();
+
+      const said = await edit(token, 'Plan', [
+        { kind: 'draw_box', label: 'Stays out' },
+        { kind: 'draw_line', start: { x: 0, y: 0 }, end: { on: theirs, side: 'top' } },
+      ]);
+
+      expect(said.isError).toBe(true);
+      expect(textOf(said)).toContain(`no card or box ${theirs} is on this whiteboard`);
+      expect(await boxesOn(board)).toEqual([]);
+      expect(await linesOn(board)).toEqual([]);
+      expect(await logged()).toBe(logBefore);
+    });
+
+    it('writes nothing of a box drawn and cards placed when the last change links with an unknown kind', async () => {
+      const { token } = await connected();
+      const board = await aWhiteboard('Plan');
+      const first = await anItem('First');
+      const second = await anItem('Second');
+      const logBefore = await logged();
+
+      const said = await edit(token, 'Plan', [
+        { kind: 'draw_box', label: 'Gone', as: 'g' },
+        { kind: 'place_card', item: first, in: 'g' },
+        { kind: 'place_card', item: second, in: 'g' },
+        { kind: 'link_items', from: first, to: second, line_kind: 'Nonsense' },
+      ]);
+
+      expect(said.isError).toBe(true);
+      expect(textOf(said)).toContain('Change 4 (link_items) was refused');
+      expect(await boxesOn(board)).toEqual([]);
+      expect(await cardsOn(board)).toEqual([]);
+      expect(await logged()).toBe(logBefore);
+    });
+
+    it('rolls back a box drawn when the store refuses a link the planner could not know to be wrong', async () => {
+      await connected();
+      const board = await aWhiteboard('Plan');
+      const first = await anItem('First');
+      const second = await anItem('Second');
+      await aCard(board, first);
+      await aCard(board, second);
+      await send('set_dismissed', { itemId: second, dismissed: true });
+      const logBefore = await logged();
+      const account = accountOf(USER_ID);
+      const envelope = () => ({ commandId: nextId(), issuedAt: AT, workspaceId: WORKSPACE_ID });
+
+      const answer = await storeNamed(account).applyAllOrNone(
+        account,
+        [
+          { name: 'draw_box', payload: { ...envelope(), boxId: nextId(), panelId: board, parentBoxId: null, label: 'Gone', colour: null, x: 0, y: 0, w: 100, h: 100 } },
+          { name: 'link_items', payload: { ...envelope(), linkId: nextId(), fromItemId: first, toItemId: second, kindId: LEADS_TO, panelId: board } },
+        ],
+        [],
+      );
+
+      expect(answer).toMatchObject({ status: 'ok', value: { applied: false, stopped: { at: 1 } } });
+      expect(await boxesOn(board)).toEqual([]);
+      expect(await logged()).toBe(logBefore);
     });
   });
 });

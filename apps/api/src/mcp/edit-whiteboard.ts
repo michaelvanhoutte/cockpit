@@ -1,6 +1,7 @@
-import { panelNameSchema, nextCardPlace, stackInBox, CARD_HEIGHT, type BoxFrame } from '@cockpit/shared';
-import { BOARD_EXTENT, BOX_LABEL_MAX_LENGTH, SWATCHES } from '@cockpit/shared/board';
+import { panelNameSchema, nextCardPlace, stackInBox, CARD_WIDTH, CARD_HEIGHT, type BoxFrame } from '@cockpit/shared';
+import { BOARD_EXTENT, BOX_LABEL_MAX_LENGTH, LINE_END_SIDES, LINE_LABEL_MAX_LENGTH, SWATCHES, type LineEndSide } from '@cockpit/shared/board';
 import type { CommandToRun } from '../accounts/answer.js';
+import { foldName } from '../domain/names.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
 import type { ToolDefinition } from './create-item.js';
 import { readItemId } from './delete-item.js';
@@ -19,8 +20,9 @@ import { PANEL_GIVEN_MAX_LENGTH } from './panels.js';
  * (tests/unit/mcp/edit-whiteboard.test.ts); what the store does with the commands is
  * proved at L2 (tests/integration/http/mcp-edit-whiteboard.test.ts).
  *
- * Links and free lines are not changes of this list yet (issue 2300): a change
- * kind is one entry of `KINDS` and one case of `planChange`.
+ * Links and free lines are changes of this list too ("Whiteboard Panels over MCP:
+ * edit_whiteboard can't draw links or free lines", issue 2300): a change kind is
+ * one entry of `KINDS` and one case of `planEdit`.
  */
 
 export const EDIT_WHITEBOARD = 'edit_whiteboard';
@@ -50,9 +52,28 @@ const KINDS = {
   expand_box: ['box'],
   move_box: ['box', 'in', 'x', 'y'],
   delete_box: ['box'],
+  link_items: ['from', 'to', 'line_kind', 'label', 'as'],
+  set_link_kind: ['link', 'line_kind'],
+  set_link_label: ['link', 'label'],
+  unlink_items: ['link'],
+  draw_line: ['start', 'end', 'label', 'as'],
+  set_line_label: ['line', 'label'],
+  delete_line: ['line'],
 } as const;
 type Kind = keyof typeof KINDS;
 const KIND_NAMES = Object.keys(KINDS) as Kind[];
+
+const lineEndProperty = (description: string) => ({
+  type: 'object',
+  description: `${description} A point {x, y}, or held to a card or box {on, side}.`,
+  properties: {
+    x: { type: 'number', minimum: -BOARD_EXTENT, maximum: BOARD_EXTENT },
+    y: { type: 'number', minimum: -BOARD_EXTENT, maximum: BOARD_EXTENT },
+    on: { type: 'string', description: 'The card or box, by id or name.' },
+    side: { type: 'string', enum: [...LINE_END_SIDES] },
+  },
+  additionalProperties: false,
+});
 
 export function editWhiteboardTool(): ToolDefinition {
   return {
@@ -64,9 +85,11 @@ export function editWhiteboardTool(): ToolDefinition {
       'rename_whiteboard (name); place_card (item: the id or the link find_items gives, of an item that already exists; in: the box; x, y); move_card (card, in, x, y); take_card_off (card);',
       `draw_box (label of at most ${BOX_LABEL_MAX_LENGTH} characters; colour: ${SWATCHES.join(', ')} or none; in; x, y; w, h); rename_box (box, label); set_box_colour (box, colour); resize_box (box, and any of x, y, w, h); collapse_box and expand_box (box); move_box (box, in, x, y); delete_box (box).`,
       'x and y go together: a point on the board, or in the box named by in, from its top left corner. A card or box put in a box with no point goes under that box\'s last card, and the box and the boxes around it grow to fit. With no box and no point it lands right of everything on the board. Every card is drawn at the whiteboard\'s card size, which read_whiteboard gives.',
-      `as gives a new box or card a name of letters, digits, - and _ (at most ${NAME_LENGTH}) that later changes in this call use as box, card or in, before or instead of an id; the reply gives each one's id. A name is used only after the change that gives it, and once.`,
+      `as gives a new box, card, link or line a name of letters, digits, - and _ (at most ${NAME_LENGTH}) that later changes in this call use as box, card or in, before or instead of an id; the reply gives each one's id. A name is used only after the change that gives it, and once.`,
       'The app\'s rules apply as when the user makes the change: a card files its item, taking off an item\'s only card puts it in the Inbox, and deleting a box takes off every card in it. Placing a card for an item already on the board keeps its card.',
-      'It creates no item (create_item does) and draws no links or lines. A call that applied is not retried: drawing boxes again draws them twice.',
+      `link_items (from, to: the two items, each by a card's id or name on this whiteboard, or the item's id or link; line_kind: a line kind of the workspace by name, as read_whiteboard lists them; label of at most ${LINE_LABEL_MAX_LENGTH} characters, optional; as); set_link_kind (link: the id or name, line_kind); set_link_label (link, label, empty for none); unlink_items (link); a link belongs to its two items and shows on every whiteboard holding both.`,
+      `draw_line (start, end: each either a point {x, y} or held to a card or box, {on: its id or name, side: ${LINE_END_SIDES.join(', ')}}, so the end follows it when it moves; label, optional; as); set_line_label (line: the id or name, label, empty for none); delete_line (line).`,
+      'It creates no item (create_item does), and adds, changes or deletes no line kind. A call that applied is not retried: drawing boxes or lines again draws them twice.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -92,7 +115,14 @@ export function editWhiteboardTool(): ToolDefinition {
               in: { type: ['string', 'null'], description: 'The box it goes in, by id or name; leave out or null for open space.' },
               label: { type: 'string', maxLength: BOX_LABEL_MAX_LENGTH, description: 'A box\'s name.' },
               colour: { type: ['string', 'null'], enum: [...SWATCHES, 'none', null], description: 'A box\'s colour.' },
-              as: { type: 'string', maxLength: NAME_LENGTH, description: 'A name for the new box or card, used by later changes.' },
+              as: { type: 'string', maxLength: NAME_LENGTH, description: 'A name for the new box, card, link or line, used by later changes.' },
+              from: { type: 'string', description: 'link_items: one item, by the id or name of its card on this whiteboard, or the item\'s id or link.' },
+              to: { type: 'string', description: 'link_items: the other item, as from.' },
+              line_kind: { type: 'string', description: 'A line kind of the workspace, by name.' },
+              link: { type: 'string', description: 'The link, by id or name.' },
+              line: { type: 'string', description: 'The free line, by id or name.' },
+              start: lineEndProperty('Where the line starts.'),
+              end: lineEndProperty('Where the line ends.'),
               x: { type: 'number', minimum: -BOARD_EXTENT, maximum: BOARD_EXTENT },
               y: { type: 'number', minimum: -BOARD_EXTENT, maximum: BOARD_EXTENT },
               w: { type: 'number', exclusiveMinimum: 0, maximum: BOARD_EXTENT },
@@ -111,9 +141,19 @@ export function editWhiteboardTool(): ToolDefinition {
 
 // --- reading the arguments --------------------------------------------------
 
+/** One end of a free line as given: a point, or held to a card or box at a side. */
+export type LineEndGiven = { x: number; y: number } | { on: string; side: LineEndSide };
+
 /** One change as read: its kind and the fields it was given, each checked for its type and limit. */
 export interface Change {
   kind: Kind;
+  from?: string;
+  to?: string;
+  line_kind?: string;
+  link?: string;
+  line?: string;
+  start?: LineEndGiven;
+  end?: LineEndGiven;
   name?: string;
   item?: string;
   card?: string;
@@ -154,6 +194,25 @@ export function readEdit(args: unknown): ReadEdit {
   return { ok: true, whiteboard: given.whiteboard, changes };
 }
 
+/** A free line's end as given, or what is wrong with it. */
+function readLineEnd(value: unknown): LineEndGiven | string {
+  const how = 'must be a point {x, y} or {on: a card or box, side: top, right, bottom or left}.';
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return how;
+  const given = value as Record<string, unknown>;
+  const odd = Object.keys(given).filter((name) => !['x', 'y', 'on', 'side'].includes(name));
+  if (odd.length) return `does not take ${odd.join(', ')}; it ${how.replace('must be', 'is')}`;
+  if (given.on !== undefined || given.side !== undefined) {
+    if (given.x !== undefined || given.y !== undefined) return `is a point or held to a card or box, not both: ${how}`;
+    if (typeof given.on !== 'string' || given.on.trim() === '' || given.on.length > 2048) return `needs on, the id or name of a card or box: ${how}`;
+    if (typeof given.side !== 'string' || !(LINE_END_SIDES as readonly string[]).includes(given.side)) return `side must be one of ${LINE_END_SIDES.join(', ')}.`;
+    return { on: given.on.trim(), side: given.side as LineEndSide };
+  }
+  const { x, y } = given;
+  const inside = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= BOARD_EXTENT;
+  if (!inside(x) || !inside(y)) return `${how} A point's x and y are numbers within ${BOARD_EXTENT} of the origin.`;
+  return { x, y };
+}
+
 function readChange(one: unknown, n: number): Change | string {
   const of = (what: string) => `Change ${n}: ${what}`;
   if (!one || typeof one !== 'object' || Array.isArray(one)) return of('a change is an object with a kind.');
@@ -167,13 +226,13 @@ function readChange(one: unknown, n: number): Change | string {
   if (odd.length) return of(`${kind} does not take ${odd.join(', ')}; it takes ${takes.join(', ')}.`);
 
   const change: Change = { kind: kind as Kind };
-  const text = (field: 'item' | 'card' | 'box'): string | null => {
+  const text = (field: 'item' | 'card' | 'box' | 'from' | 'to' | 'link' | 'line' | 'line_kind'): string | null => {
     const value = given[field];
     if (typeof value !== 'string' || value.trim() === '' || value.length > 2048) return `${field} must be given, as an id or a name.`;
     change[field] = value.trim();
     return null;
   };
-  for (const field of ['item', 'card', 'box'] as const) {
+  for (const field of ['item', 'card', 'box', 'from', 'to', 'link', 'line', 'line_kind'] as const) {
     if (takes.includes(field)) {
       const wrong = text(field);
       if (wrong) return of(`${kind}: ${wrong}`);
@@ -185,10 +244,19 @@ function readChange(one: unknown, n: number): Change | string {
     change.name = name.data;
   }
   if (takes.includes('label')) {
-    if (typeof given.label !== 'string' || given.label.length > BOX_LABEL_MAX_LENGTH) {
-      return of(`label must be text of at most ${BOX_LABEL_MAX_LENGTH} characters.`);
+    const onALine = kind === 'link_items' || kind === 'set_link_label' || kind === 'draw_line' || kind === 'set_line_label';
+    const most = onALine ? LINE_LABEL_MAX_LENGTH : BOX_LABEL_MAX_LENGTH;
+    const optional = (kind === 'link_items' || kind === 'draw_line') && (given.label === undefined || given.label === null);
+    if (!optional && (typeof given.label !== 'string' || given.label.trim().length > most)) {
+      return of(`label must be text of at most ${most} characters.`);
     }
-    change.label = given.label.trim();
+    change.label = optional ? '' : (given.label as string).trim();
+  }
+  for (const field of ['start', 'end'] as const) {
+    if (!takes.includes(field)) continue;
+    const end = readLineEnd(given[field]);
+    if (typeof end === 'string') return of(`${kind}: ${field} ${end}`);
+    change[field] = end;
   }
   if (takes.includes('in') && present(given.in)) {
     if (typeof given.in !== 'string') return of('in must be the id or name of a box.');
@@ -255,7 +323,7 @@ export interface Outcome {
 export interface Plan {
   steps: Step[];
   /** Each name an app gave a new box or card, with the id it was made with. */
-  names: { name: string; id: string; what: 'box' | 'card' }[];
+  names: { name: string; id: string; what: Thing }[];
   /** What each change comes to, in order, said as it would be once applied. */
   outcomes: Outcome[];
   /** The Items whose cards the list takes off, which the store says are in the Inbox after. */
@@ -263,6 +331,16 @@ export interface Plan {
 }
 
 export type Planned = { ok: true; plan: Plan } | { ok: false; refusal: string };
+
+/** What a name or an id can stand for on the board. */
+type Thing = 'box' | 'card' | 'link' | 'line';
+
+interface ModelLink {
+  id: string;
+  fromItemId: string;
+  toItemId: string;
+  kindId: string;
+}
 
 interface ModelBox {
   id: string;
@@ -306,7 +384,10 @@ export function planEdit(
     if (givenAt.has(change.as)) return { ok: false, refusal: refusal(at + 1, change, `the name ${change.as} is already given by change ${givenAt.get(change.as)}.`) };
     givenAt.set(change.as, at + 1);
   }
-  const named = new Map<string, { id: string; what: 'box' | 'card' }>();
+  const links = new Map<string, ModelLink>(board.links.map((link) => [link.id, { id: link.id, fromItemId: link.fromItemId, toItemId: link.toItemId, kindId: link.kindId }]));
+  const lines = new Set<string>(board.lines.map((line) => line.id));
+  const named = new Map<string, { id: string; what: Thing }>();
+  const kindsOf = (id: string) => board.lineKinds.find((kind) => kind.id === id);
 
   const steps: Step[] = [];
   const outcomes: Outcome[] = [];
@@ -318,17 +399,86 @@ export function planEdit(
   /** Every card is drawn the board's width ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302), so a box grows to hold that. */
   const cardFrame = { w: board.cardWidth, h: CARD_HEIGHT };
 
-  const resolve = (value: string, what: 'box' | 'card', n: number, change: Change): { id: string } | string => {
+  const holds = (what: Thing, id: string) => (what === 'box' ? boxes.has(id) : what === 'card' ? cards.has(id) : what === 'link' ? links.has(id) : lines.has(id));
+  const resolve = (value: string, what: Thing, n: number, change: Change): { id: string } | string => {
     const fail = (why: string) => refusal(n, change, why);
     if (NAME.test(value) && !UUID.test(value)) {
       const made = named.get(value);
-      if (made) return made.what === what ? { id: made.id } : fail(`${value} names a ${made.what}, and a ${what} is wanted.`);
+      if (made) {
+        if (made.what !== what) return fail(`${value} names a ${made.what}, and a ${what} is wanted.`);
+        return holds(what, made.id) ? { id: made.id } : fail(`${value} names a ${what} that an earlier change removed.`);
+      }
       const later = givenAt.get(value);
       if (later !== undefined) return fail(`${value} is used before change ${later}, which gives it.`);
     }
-    if (what === 'box' ? boxes.has(value) : cards.has(value)) return { id: value };
-    const other = what === 'box' ? cards.has(value) : boxes.has(value);
-    return fail(other ? `${value} is a ${what === 'box' ? 'card' : 'box'}, and a ${what} is wanted.` : `no ${what} ${value} is on this whiteboard (as it is after the changes before this one). Names come from as, ids from read_whiteboard.`);
+    if (holds(what, value)) return { id: value };
+    const other = (['box', 'card', 'link', 'line'] as const).find((one) => one !== what && holds(one, value));
+    return fail(other ? `${value} is a ${other}, and a ${what} is wanted.` : `no ${what} ${value} is on this whiteboard (as it is after the changes before this one). Names come from as, ids from read_whiteboard.${what === 'link' ? ' A link shows on a whiteboard holding both its items.' : ''}`);
+  };
+
+  /** The Item a link end names: a card of this board by id or name, or the Item by id or link, which must have a card here. */
+  const itemOf = (value: string, n: number, change: Change, field: string): { itemId: string } | string => {
+    const fail = (why: string) => refusal(n, change, `${field}: ${why}`);
+    const made = NAME.test(value) && !UUID.test(value) ? named.get(value) : undefined;
+    if (made) {
+      if (made.what !== 'card') return fail(`${value} names a ${made.what}, and a card or item is wanted.`);
+      const card = cards.get(made.id);
+      return card ? { itemId: card.itemId } : fail(`${value} names a card that an earlier change removed.`);
+    }
+    if (NAME.test(value) && !UUID.test(value) && givenAt.has(value)) return fail(`${value} is used before change ${givenAt.get(value)}, which gives it.`);
+    const byCard = cards.get(value);
+    if (byCard) return { itemId: byCard.itemId };
+    const read = readItemId({ id: value });
+    if (!read.ok) return fail(`${value} is not a card of this whiteboard, nor an item's id or link.`);
+    if (![...cards.values()].some((one) => one.itemId === read.itemId)) return fail(`item ${read.itemId} has no card on this whiteboard. Place its card first; a link is drawn between items on the board.`);
+    return { itemId: read.itemId };
+  };
+
+  /** A line kind of the Workspace by name, folded as the Workspace folds its kinds' names. */
+  const kindNamed = (value: string, n: number, change: Change): { id: string; arrow: boolean } | string => {
+    const folded = foldName(value);
+    const found = board.lineKinds.find((kind) => foldName(kind.name) === folded);
+    return found ? { id: found.id, arrow: found.arrow } : refusal(n, change, `no line kind is called ${JSON.stringify(value)}. The kinds are ${board.lineKinds.map((kind) => JSON.stringify(kind.name)).join(', ')}.`);
+  };
+
+  /** The link already joining these two Items that way, other than `except`: either way round for a kind with no arrowhead. */
+  const linkedThatWay = (from: string, to: string, kindId: string, except: string | null) => {
+    const undirected = kindsOf(kindId)?.arrow === false;
+    return [...links.values()].find(
+      (link) => link.id !== except && link.kindId === kindId && ((link.fromItemId === from && link.toItemId === to) || (undirected && link.fromItemId === to && link.toItemId === from)),
+    );
+  };
+
+  /** Where a box or card is on the board, from its corner and those of the boxes around it. */
+  const absolute = (thing: { x: number; y: number; boxId?: string | null; parentBoxId?: string | null }) => {
+    let x = thing.x;
+    let y = thing.y;
+    for (let up = thing.boxId ?? thing.parentBoxId ?? null, guard = 0; up !== null && guard < 100; guard += 1) {
+      const around = boxes.get(up);
+      if (!around) break;
+      x += around.x;
+      y += around.y;
+      up = around.parentBoxId;
+    }
+    return { x, y };
+  };
+
+  /** The line's end as the command sends it: its point, and the dot it is held to. */
+  const lineEnd = (given: LineEndGiven, n: number, change: Change): { x: number; y: number; held: { on: string; inside: null; side: LineEndSide } | null } | string => {
+    if ('x' in given) return { x: given.x, y: given.y, held: null };
+    const made = NAME.test(given.on) && !UUID.test(given.on) ? named.get(given.on) : undefined;
+    const target = made ? (made.what === 'box' || made.what === 'card' ? made : null) : null;
+    const id = target?.id ?? given.on;
+    const box = boxes.get(id);
+    const held = box ? null : cards.get(id);
+    if (!box && !held) {
+      if (made) return refusal(n, change, made.what === 'box' || made.what === 'card' ? `${given.on} names a ${made.what} that an earlier change removed.` : `${given.on} names a ${made.what}, and a card or box is wanted.`);
+      if (NAME.test(given.on) && !UUID.test(given.on) && givenAt.has(given.on)) return refusal(n, change, `${given.on} is used before change ${givenAt.get(given.on)}, which gives it.`);
+      return refusal(n, change, `no card or box ${given.on} is on this whiteboard (as it is after the changes before this one), and a line is held only to one of this board. Names come from as, ids from read_whiteboard.`);
+    }
+    const frame = box ? { ...absolute(box), w: box.w, h: box.h } : { ...absolute(held!), w: CARD_WIDTH, h: CARD_HEIGHT };
+    const dot = { top: { x: frame.x + frame.w / 2, y: frame.y }, right: { x: frame.x + frame.w, y: frame.y + frame.h / 2 }, bottom: { x: frame.x + frame.w / 2, y: frame.y + frame.h }, left: { x: frame.x, y: frame.y + frame.h / 2 } }[given.side];
+    return { ...dot, held: { on: id, inside: null, side: given.side } };
   };
 
   const grow = (n: number, frames: readonly BoxFrame[]) => {
@@ -353,7 +503,7 @@ export function planEdit(
       const found = resolve(change.in, 'box', n, change);
       return typeof found === 'string' ? found : { id: found.id };
     };
-    const give = (id: string, what: 'box' | 'card') => {
+    const give = (id: string, what: Thing) => {
       if (change.as === undefined) return;
       named.set(change.as, { id, what });
       names.push({ name: change.as, id, what });
@@ -462,6 +612,79 @@ export function planEdit(
         outcomes.push({ change: n, said: `moved box ${box.id}` });
         break;
       }
+      case 'link_items': {
+        const from = itemOf(change.from!, n, change, 'from');
+        if (typeof from === 'string') return { ok: false, refusal: from };
+        const to = itemOf(change.to!, n, change, 'to');
+        if (typeof to === 'string') return { ok: false, refusal: to };
+        if (from.itemId === to.itemId) return stopped('an item can\'t be linked to itself.');
+        const kind = kindNamed(change.line_kind!, n, change);
+        if (typeof kind === 'string') return { ok: false, refusal: kind };
+        const there = linkedThatWay(from.itemId, to.itemId, kind.id, null);
+        if (there) return stopped(`these two items are already linked that way, by link ${there.id}.`);
+        const linkId = context.newId();
+        push(n, { name: 'link_items', payload: { ...envelope(), linkId, fromItemId: from.itemId, toItemId: to.itemId, kindId: kind.id, panelId: board.panelId } });
+        if (change.label) push(n, { name: 'set_link_label', payload: { ...envelope(), linkId, label: change.label } });
+        links.set(linkId, { id: linkId, fromItemId: from.itemId, toItemId: to.itemId, kindId: kind.id });
+        give(linkId, 'link');
+        outcomes.push({ change: n, said: `linked item ${from.itemId} to item ${to.itemId} with ${JSON.stringify(kindsOf(kind.id)?.name)}${change.label ? ` and the label ${JSON.stringify(change.label)}` : ''} (link ${linkId})` });
+        break;
+      }
+      case 'set_link_kind': {
+        const link = resolve(change.link!, 'link', n, change);
+        if (typeof link === 'string') return { ok: false, refusal: link };
+        const kind = kindNamed(change.line_kind!, n, change);
+        if (typeof kind === 'string') return { ok: false, refusal: kind };
+        const held = links.get(link.id)!;
+        const there = linkedThatWay(held.fromItemId, held.toItemId, kind.id, held.id);
+        if (there) return stopped(`its two items are already linked that way, by link ${there.id}.`);
+        push(n, { name: 'set_link_kind', payload: { ...envelope(), linkId: link.id, kindId: kind.id } });
+        links.set(link.id, { ...held, kindId: kind.id });
+        outcomes.push({ change: n, said: `changed link ${link.id} to ${JSON.stringify(kindsOf(kind.id)?.name)}` });
+        break;
+      }
+      case 'set_link_label': {
+        const link = resolve(change.link!, 'link', n, change);
+        if (typeof link === 'string') return { ok: false, refusal: link };
+        push(n, { name: 'set_link_label', payload: { ...envelope(), linkId: link.id, label: change.label! } });
+        outcomes.push({ change: n, said: change.label ? `labelled link ${link.id} ${JSON.stringify(change.label)}` : `cleared the label of link ${link.id}` });
+        break;
+      }
+      case 'unlink_items': {
+        const link = resolve(change.link!, 'link', n, change);
+        if (typeof link === 'string') return { ok: false, refusal: link };
+        links.delete(link.id);
+        push(n, { name: 'unlink_items', payload: { ...envelope(), linkId: link.id } });
+        outcomes.push({ change: n, said: `removed link ${link.id}` });
+        break;
+      }
+      case 'draw_line': {
+        const start = lineEnd(change.start!, n, change);
+        if (typeof start === 'string') return { ok: false, refusal: start };
+        const end = lineEnd(change.end!, n, change);
+        if (typeof end === 'string') return { ok: false, refusal: end };
+        const lineId = context.newId();
+        push(n, { name: 'draw_line', payload: { ...envelope(), lineId, panelId: board.panelId, x1: start.x, y1: start.y, x2: end.x, y2: end.y, label: change.label ?? '', start: start.held, end: end.held } });
+        lines.add(lineId);
+        give(lineId, 'line');
+        outcomes.push({ change: n, said: `drew a line${change.label ? ` labelled ${JSON.stringify(change.label)}` : ''} (line ${lineId})` });
+        break;
+      }
+      case 'set_line_label': {
+        const line = resolve(change.line!, 'line', n, change);
+        if (typeof line === 'string') return { ok: false, refusal: line };
+        push(n, { name: 'set_line_label', payload: { ...envelope(), lineId: line.id, label: change.label! } });
+        outcomes.push({ change: n, said: change.label ? `labelled line ${line.id} ${JSON.stringify(change.label)}` : `cleared the label of line ${line.id}` });
+        break;
+      }
+      case 'delete_line': {
+        const line = resolve(change.line!, 'line', n, change);
+        if (typeof line === 'string') return { ok: false, refusal: line };
+        lines.delete(line.id);
+        push(n, { name: 'delete_line', payload: { ...envelope(), lineId: line.id } });
+        outcomes.push({ change: n, said: `removed line ${line.id}` });
+        break;
+      }
       case 'delete_box': {
         const box = resolve(change.box!, 'box', n, change);
         if (typeof box === 'string') return { ok: false, refusal: box };
@@ -492,7 +715,7 @@ export function planEdit(
   // Points the planner worked out (stacking, growing) are not read by a schema on the way to the store, so the board's extent is held here.
   for (const step of steps) {
     const frame = step.command.payload as Record<string, unknown>;
-    const off = (['x', 'y', 'w', 'h'] as const).find((field) => typeof frame[field] === 'number' && Math.abs(frame[field] as number) > BOARD_EXTENT);
+    const off = (['x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2'] as const).find((field) => typeof frame[field] === 'number' && Math.abs(frame[field] as number) > BOARD_EXTENT);
     if (off) {
       const change = changes[step.change - 1]!;
       return { ok: false, refusal: refusal(step.change, change, `its ${step.command.name} command would put ${off} at ${frame[off]}${typeof frame.boxId === 'string' ? ` on box ${frame.boxId}` : ''}, outside the board's ${BOARD_EXTENT} extent, where a box grows to hold what is put in it.`) };
