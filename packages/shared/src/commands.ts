@@ -51,6 +51,7 @@ import {
   panelColumnsSchema,
   panelViewSchema,
   panelNewSectionsAtSchema,
+  panelCardSizeSchema,
   panelKindSchema,
   panelNameSchema,
   rowInputSchema,
@@ -226,6 +227,8 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
     showCategories: z.boolean().optional(),
     /** A Panel of items only. Where *New section* goes in an Item's description; null is the bottom ("Description notebook: today's notes need a heading typed by hand", issue 1959). */
     newSectionsAt: panelNewSectionsAtSchema.nullable().optional(),
+    /** A whiteboard only. How wide its cards are drawn; null is Standard ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302). */
+    cardSize: panelCardSizeSchema.nullable().optional(),
   })
   .refine(
     (cmd) =>
@@ -234,7 +237,8 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
       cmd.columns !== undefined ||
       cmd.view !== undefined ||
       cmd.showCategories !== undefined ||
-      cmd.newSectionsAt !== undefined,
+      cmd.newSectionsAt !== undefined ||
+      cmd.cardSize !== undefined,
     { message: 'a save with nothing changed is not a command', path: ['name'] },
   );
 export type SetPanelSettingsCommand = z.infer<typeof setPanelSettingsSchema>;

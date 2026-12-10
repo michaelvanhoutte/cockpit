@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_HEIGHT, PLACED_GAP_Y, WORKSPACE_THEMES, attachmentSchema, cardIdFor, filingsThatFile, itemSchema, itemStatus, itemsInTheInbox, type AgentRun, type Attachment, type Item, type Workspace, type WorkspaceList, type WorkspaceSnapshot } from '@cockpit/shared';
+import { CARD_HEIGHT, CARD_WIDTHS, PLACED_GAP_X, PLACED_GAP_Y, cardWidthFor, WORKSPACE_THEMES, attachmentSchema, cardIdFor, filingsThatFile, itemSchema, itemStatus, itemsInTheInbox, type AgentRun, type Attachment, type Item, type Workspace, type WorkspaceList, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../src/api/queries';
 import { createChangeQueue } from '../../src/changeQueue';
 import { DRAWN_AHEAD, drawnAhead, drawnOver, listDrawnOver, noSnapshotYet, type Drawn } from '../../src/drawnAhead';
@@ -924,6 +924,20 @@ describe('Panels', () => {
       expect(panelOf(board, PANEL_A)).toMatchObject({ view: 'board' });
       expect(panelOf(list, PANEL_A)).toMatchObject({ view: 'list' });
       expect(panelOf(board, PANEL_B)?.view).toBeUndefined();
+    });
+
+    it('draws every card of a whiteboard at its new card size the moment it is set, and moves none ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+      const held = withPanels();
+      const cards = [{ id: 'card-1', panelId: PANEL_A, itemId: 'item-1', boxId: null, x: 40, y: 60 }];
+      const board = { ...held, whiteboards: { layouts: [], boxes: [], lineKinds: [], links: [], lines: [], linkEnds: [], cards } };
+
+      const wide = drawnAhead(board, { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, cardSize: 'wide' } });
+      const back = drawnAhead(wide, { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, cardSize: 'standard' } });
+
+      expect(cardWidthFor(panelOf(wide, PANEL_A)?.cardSize)).toBe(CARD_WIDTHS.wide);
+      expect(cardWidthFor(panelOf(back, PANEL_A)?.cardSize)).toBe(CARD_WIDTHS.standard);
+      expect(cardWidthFor(panelOf(wide, PANEL_B)?.cardSize)).toBe(CARD_WIDTHS.standard);
+      expect(wide.whiteboards?.cards).toEqual(cards);
     });
 
     it('draws where New section goes the moment it is set ("Description notebook: today\u2019s notes need a heading typed by hand", issue 1959)', () => {
@@ -1858,6 +1872,19 @@ describe('Inbox', () => {
 
       expect(second.whiteboards?.cards.map((card) => [card.itemId, card.x, card.y])).toEqual([[LISA, 0, 0], [BART, 0, CARD_HEIGHT + PLACED_GAP_Y]]);
       expect(second.filings).toEqual([]);
+    });
+
+    it('places the card for a Wide board right of a card by its wide edge, as the store does ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+      const held = empty();
+      const wide = {
+        ...held,
+        panels: held.panels.map((panel) => (panel.id === BOARD ? { ...panel, cardSize: 'wide' as const } : panel)),
+        whiteboards: { ...held.whiteboards!, cards: [{ id: 'card-bart', panelId: BOARD, itemId: BART, boxId: null, x: 300, y: 100 }] },
+      };
+
+      const drawn = drawnAhead(wide, filed(LISA, 'c-lisa'));
+
+      expect(drawn.whiteboards?.cards.find((card) => card.itemId === LISA)).toMatchObject({ x: 300 + CARD_WIDTHS.wide + PLACED_GAP_X, y: 100 });
     });
 
     it('draws a capture naming the whiteboard as a note with its card, out of the Inbox', () => {

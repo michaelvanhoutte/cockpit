@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { ACCOUNT_WIDE, nextCardPlace, type CommandPayload, type Item } from '@cockpit/shared';
+import { ACCOUNT_WIDE, cardWidthFor, nextCardPlace, panelCardSizeSchema, type CommandPayload, type Item } from '@cockpit/shared';
 import type { BoardBox, BoardCard, Swatch, Whiteboards } from '@cockpit/shared/board';
 import type { AccountDb } from './client.js';
 import { boardBoxes, boardCards, boardLines, commands, dashboards, items, panels } from './schema.js';
@@ -410,10 +410,12 @@ type CommandRow = typeof commands.$inferInsert;
 /**
  * Where a card filed onto a board with no point goes ("Whiteboard Panels: File…, Capture and connected apps can't file onto a
  * whiteboard", issue 2283): the shared rule (`nextCardPlace`, which the device draws the same card with) over that one board's live
- * cards, boxes and lines, read by `board_cards_tenant_panel`, `board_boxes_tenant_panel` and `board_lines_tenant_panel`.
- * Read inside the account store's one turn, so two filings onto a board come one under the other.
+ * cards, boxes and lines, read by `board_cards_tenant_panel`, `board_boxes_tenant_panel` and `board_lines_tenant_panel`, every
+ * card as wide as the board's card size, read from its Panel's one row by primary key ("Whiteboard cards: long titles are cut off
+ * at a fixed 220 px…", issue 2302). Read inside the account store's one turn, so two filings onto a board come one under the other.
  */
 export function placeNextCard(db: Db, tenantId: string, panelId: string): { x: number; y: number } {
+  const size = db.select({ cardSize: panels.cardSize }).from(panels).where(and(eq(panels.tenantId, tenantId), eq(panels.id, panelId))).get()?.cardSize;
   return nextCardPlace({
     cards: db.select({ boxId: boardCards.boxId, x: boardCards.x, y: boardCards.y }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, panelId), isNull(boardCards.deletedAt))).all(),
     boxes: db
@@ -422,7 +424,7 @@ export function placeNextCard(db: Db, tenantId: string, panelId: string): { x: n
       .where(and(eq(boardBoxes.tenantId, tenantId), eq(boardBoxes.panelId, panelId), isNull(boardBoxes.deletedAt)))
       .all(),
     lines: db.select({ x1: boardLines.x1, y1: boardLines.y1, x2: boardLines.x2, y2: boardLines.y2 }).from(boardLines).where(and(eq(boardLines.tenantId, tenantId), eq(boardLines.panelId, panelId), isNull(boardLines.deletedAt))).all(),
-  });
+  }, cardWidthFor(panelCardSizeSchema.safeParse(size).data));
 }
 
 /**

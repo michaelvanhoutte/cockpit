@@ -801,7 +801,8 @@ export async function choosePanelAction(
   } else {
     await header.click({ button: 'right' });
   }
-  await press(page.getByRole('menuitem', { name: entry }), isMobile);
+  // An entry that is a setting (*Card size: Wide*) is a checkbox entry, named the same way.
+  await press(page.getByRole('menuitem', { name: entry }).or(page.getByRole('menuitemcheckbox', { name: entry })), isMobile);
 }
 
 /**

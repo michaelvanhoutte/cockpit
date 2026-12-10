@@ -1623,6 +1623,19 @@ export function PanelBoard({
                               `“${panel.name}” was not switched to ${showCategories ? 'show' : 'hide'} categories.`,
                             )
                           }
+                          onCardSize={(cardSize) => {
+                            // Every card is drawn at the new width at once and none moves; one Undo sets the old size back (issue 2302).
+                            const was = panel.cardSize === 'wide' ? 'wide' : 'standard';
+                            if (cardSize === was) return;
+                            const named = cardSize === 'wide' ? 'Wide' : 'Standard';
+                            const answer = send({ name: 'set_panel_settings', payload: { ...envelope(), panelId: panel.id, cardSize } });
+                            answer.catch((failure: unknown) => offerToUndo({ what: `Cards on “${panel.name}” were not made ${named}. ${whyNotDone(failure)}` }));
+                            offerToUndo({
+                              what: `Cards on “${panel.name}” made ${named}`,
+                              unlessRefused: answer,
+                              undo: () => send({ name: 'set_panel_settings', payload: { ...envelope(), panelId: panel.id, cardSize: was } }),
+                            });
+                          }}
                           lifted={
                             dragging?.row
                               ? row.cells.some((one) => one.panelId === dragging.id)

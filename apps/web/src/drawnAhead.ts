@@ -17,6 +17,7 @@ import {
   panelTakesFilings,
   panelTakesItems,
   cardIdFor,
+  cardWidthFor,
   nextCardPlace,
   reopenLanding,
   stillOpen,
@@ -354,8 +355,9 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
     case 'add_panel':
       return panelAdded(snapshot, change.payload);
     case 'set_panel_settings': {
-      const { name, neverPropose, columns, view, newSectionsAt, showCategories } = change.payload;
-      const set = { name, neverPropose, columns, view, newSectionsAt, showCategories };
+      const { name, neverPropose, columns, view, newSectionsAt, showCategories, cardSize } = change.payload;
+      // A whiteboard's card size moves no card: only the Panel changes, and every card is drawn at its width (issue 2302).
+      const set = { name, neverPropose, columns, view, newSectionsAt, showCategories, cardSize };
       return onPanel(snapshot, change.payload, Object.fromEntries(Object.entries(set).filter(([, value]) => value !== undefined)));
     }
     case 'set_panel_filter':
@@ -507,7 +509,7 @@ function capturedAhead(snapshot: WorkspaceSnapshot, note: CommandPayload<'captur
     };
   }, made);
   const carded = boardsNamed.reduce<WorkspaceSnapshot>((drawn, panel) => {
-    const card: BoardCard = { id: cardIdFor(note.commandId, panel.id), panelId: panel.id, itemId: note.itemId, boxId: null, ...placeNextCardAhead(drawn.whiteboards, panel.id) };
+    const card: BoardCard = { id: cardIdFor(note.commandId, panel.id), panelId: panel.id, itemId: note.itemId, boxId: null, ...placeNextCardAhead(drawn, panel.id) };
     return { ...drawn, whiteboards: { layouts: [], boxes: [], lineKinds: [], links: [], lines: [], linkEnds: [], ...drawn.whiteboards, cards: [...(drawn.whiteboards?.cards ?? []), card] } };
   }, filed);
   if (!holder) return carded;
@@ -809,13 +811,17 @@ function filedAhead(
     : filed;
 }
 
-/** Where the rule `nextCardPlace` puts the next card on one board of the copy, as the store works it out from that board's rows. */
-function placeNextCardAhead(boards: WorkspaceSnapshot['whiteboards'], board: string): { x: number; y: number } {
-  return nextCardPlace({
-    cards: (boards?.cards ?? []).filter((card) => card.panelId === board),
-    boxes: (boards?.boxes ?? []).filter((box) => box.panelId === board),
-    lines: (boards?.lines ?? []).filter((line) => line.panelId === board),
-  });
+/** Where the rule `nextCardPlace` puts the next card on one board of the copy, as the store works it out from that board's rows and card size (issue 2302). */
+function placeNextCardAhead(snapshot: WorkspaceSnapshot, board: string): { x: number; y: number } {
+  const boards = snapshot.whiteboards;
+  return nextCardPlace(
+    {
+      cards: (boards?.cards ?? []).filter((card) => card.panelId === board),
+      boxes: (boards?.boxes ?? []).filter((box) => box.panelId === board),
+      lines: (boards?.lines ?? []).filter((line) => line.panelId === board),
+    },
+    cardWidthFor(snapshot.panels.find((panel) => panel.id === board)?.cardSize),
+  );
 }
 
 /**
@@ -839,7 +845,7 @@ function filedOnABoardAhead(
   const { cardId, boxId, x, y } = filing.card ?? {
     cardId: cardIdFor(filing.commandId, board),
     boxId: null,
-    ...placeNextCardAhead(boards, board),
+    ...placeNextCardAhead(snapshot, board),
   };
   const filings = snapshot.filings.filter((held) => !(held.itemId === filing.itemId && takenOff(held.panelId)));
   const placed: BoardCard = { id: cardId, panelId: board, itemId: filing.itemId, boxId, x, y };

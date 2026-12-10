@@ -4212,7 +4212,7 @@ describe('Triage', () => {
       // The Panels it already had: its whiteboard's content gets a Panel of its own on the same open (`0123-whiteboards-belong-to-panels`).
       const after = (await panelsIn(name)).filter((row) => before.some((one) => one.id === row.id));
       expect(after.map((row) => row.view)).toEqual(before.map(() => null));
-      expect(after.map(({ view: _view, new_sections_at: _at, show_categories: _on, ...row }) => kindAsBefore(row))).toEqual(before);
+      expect(after.map(({ view: _view, new_sections_at: _at, show_categories: _on, card_size: _size, ...row }) => kindAsBefore(row))).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBeGreaterThan(0);
@@ -4251,11 +4251,53 @@ describe('Triage', () => {
 
       const after = await panelsIn(name);
       expect(after.map((row) => row.show_categories)).toEqual(before.map(() => null));
-      expect(after.map(({ show_categories: _on, ...row }) => row)).toEqual(before);
+      expect(after.map(({ show_categories: _on, card_size: _size, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBeGreaterThan(0);
       expect(read.map((panel) => panel.showCategories)).toEqual(read.map(() => false));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await panelsIn(name)).toEqual(after);
+    });
+  });
+
+  /**
+   * "Whiteboard cards: long titles are cut off at a fixed 220 px…" (issue 2302): an account from before it gains a nullable
+   * column on its Panels, no row is touched, and every Panel, whiteboards and Panels of items alike, reads as Standard.
+   */
+  describe('every Panel an account already had draws its cards Standard once a whiteboard can be set Wide', () => {
+    const PANEL_CARD_SIZE = '0151-panel-card-size';
+    const panelsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM panels ORDER BY id').toArray());
+
+    it('adds the column, leaves every row of every table as it was, and reads each Panel as Standard', async () => {
+      const name = 'aged-store-before-panel-card-size';
+      await agedTo(name, justBefore(PANEL_CARD_SIZE));
+      await fillWithWhatIsAlreadyThere(name);
+      // A whiteboard among the Panels, which the fixture rows predate.
+      await inStoreAsItIs(name, (sql) =>
+        sql.exec(`INSERT INTO panels (id, tenant_id, dashboard_id, name, folded_name, kind, created_at) VALUES ('pn-board', ?, 'db-before', 'Plot', 'plot', 'whiteboard', ?)`, name, AT),
+      );
+      const before = await panelsIn(name);
+      const countsBefore = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
+      expect(before.some((row) => row.kind === 'whiteboard')).toBe(true);
+      expect(before.some((row) => row.kind === 'items')).toBe(true);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await panelsIn(name);
+      expect(after.map((row) => row.card_size)).toEqual(before.map(() => null));
+      expect(after.map(({ card_size: _size, ...row }) => row)).toEqual(before);
+      // Every table holds as many rows as it did, but the records of the changes run on this opening.
+      const { account_changes: _ranBefore, ...othersBefore } = countsBefore;
+      const { account_changes: _ranAfter, ...othersAfter } = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
+      expect(othersAfter).toEqual(othersBefore);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
+      expect(read.length).toBe(before.filter((row) => row.deleted_at === null).length);
+      expect(read.map((panel) => panel.cardSize)).toEqual(read.map(() => null));
 
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();
@@ -4279,7 +4321,7 @@ describe('Triage', () => {
 
       const after = await panelsIn(name);
       expect(after.map((row) => row.new_sections_at)).toEqual(before.map(() => null));
-      expect(after.map(({ new_sections_at: _at, show_categories: _on, ...row }) => row)).toEqual(before);
+      expect(after.map(({ new_sections_at: _at, show_categories: _on, card_size: _size, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBeGreaterThan(0);
@@ -4345,7 +4387,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     items: rows('items')
       .filter((row) => !panelIds.has(row.id))
       .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, ...row }) => row),
-    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, new_sections_at: _newSectionsAt, show_categories: _showCategories, ...row }) => kindAsBefore(row)),
+    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, new_sections_at: _newSectionsAt, show_categories: _showCategories, card_size: _cardSize, ...row }) => kindAsBefore(row)),
     // `0111-merge-trail`'s columns, null on every row an account already had.
     ...(kept.item_additions ? { item_additions: rows('item_additions').map(({ from_item_id: _from, ...row }) => row) } : {}),
     ...(kept.attachments ? { attachments: rows('attachments').map(({ moved_from_item_id: _from, ...row }) => row) } : {}),
@@ -5654,7 +5696,7 @@ describe('Panels', () => {
 
       const after = await shapeOfPanels(name);
       // With the columns `0119-stage-lists`, `0121-panel-view` and `0126-panel-new-sections-at`, applied on the same open, add.
-      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view', 'new_sections_at', 'show_categories']);
+      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view', 'new_sections_at', 'show_categories', 'card_size']);
       expect(after.indexes).toEqual(before.indexes.filter((index) => index !== 'panels_item'));
     });
 
@@ -6360,8 +6402,11 @@ describe('Accounts', () => {
       // open marks retired whatever change it applies (`retire-agents.ts`).
       const { account_email_address: _dropped, account_changes: changesBefore, agents: _a, ...keptBefore } = before;
       const { account_changes: changesAfter, agents: _b, ...keptAfter } = after;
-      // The same open runs `0150-old-recurring-items-dropped` after it, which takes the old recurring items.
-      expect(keptAfter).toEqual(withoutTheOldRecurringItems(keptBefore));
+      // The same open runs `0150-old-recurring-items-dropped` after it, which takes the old recurring items, and
+      // `0151-panel-card-size`, which adds a column null on every Panel.
+      const { panels: panelsAfter, ...othersAfter } = keptAfter;
+      expect(panelsAfter!.map((row) => (row as Record<string, unknown>).card_size)).toEqual(panelsAfter!.map(() => null));
+      expect({ ...othersAfter, panels: panelsAfter!.map((row) => { const { card_size: _size, ...rest } = row as Record<string, unknown>; return rest; }) }).toEqual(withoutTheOldRecurringItems(keptBefore));
       expect(changesAfter!.slice(0, changesBefore!.length)).toEqual(changesBefore);
       expect(changesAfter!.filter((change) => change.name === DROP)).toHaveLength(1);
     });

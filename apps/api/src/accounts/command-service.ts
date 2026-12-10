@@ -2436,6 +2436,10 @@ export function runCommand<N extends CommandName>(
       if (cmd.view !== undefined && !panelHoldsRows(panel)) {
         throw new PanelHoldsSomethingElseError(`${panel.name} has no rows to draw as a board`);
       }
+      // Only a whiteboard draws cards ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302).
+      if (cmd.cardSize !== undefined && panel.kind !== 'whiteboard') {
+        throw new PanelHoldsSomethingElseError(`${panel.name} has no cards to size`);
+      }
       if (cmd.name !== undefined) {
         const alreadyCalledThat = panelNamed(
           panelNamesTaken(db, tenantId, panel.dashboardId),
@@ -2457,6 +2461,8 @@ export function runCommand<N extends CommandName>(
             // On or off, 1 or 0: never null, which only a Panel nobody has switched is.
             ...(cmd.showCategories !== undefined ? { showCategories: cmd.showCategories ? 1 : 0 } : {}),
             ...(cmd.newSectionsAt !== undefined ? { newSectionsAt: cmd.newSectionsAt === 'top' ? 'top' : null } : {}),
+            // Null is Standard, like `view`; the board's cards and boxes are not touched, since switching size moves nothing.
+            ...(cmd.cardSize !== undefined ? { cardSize: cmd.cardSize === 'wide' ? 'wide' : null } : {}),
           })
           .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
           .run();

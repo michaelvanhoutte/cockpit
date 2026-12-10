@@ -1,4 +1,5 @@
 import type { BoardBox, BoardCard, BoardLine } from './board.js';
+import type { PanelCardSize } from './panel.js';
 
 /**
  * Where a card filed onto a whiteboard with no point lands ("Whiteboard Panels: File…, Capture and connected apps can't file
@@ -7,13 +8,21 @@ import type { BoardBox, BoardCard, BoardLine } from './board.js';
  * *Fit in window* shows it. A pure function of the board's rows, so the
  * store places a card by it and the device draws the same card ahead of the answer; the store's point wins on the next read.
  *
- * Card heights are not stored: every folded card is drawn `CARD_WIDTH` wide and exactly `CARD_HEIGHT` tall ("Whiteboard cards:
- * every card is one height", issue 2301), so the card placed and the card drawn agree. An unfolded parent is taller, by whole
+ * Card heights are not stored: every folded card is drawn its board's width (`cardWidthFor`, "Whiteboard cards: long titles are
+ * cut off at a fixed 220 px…", issue 2302) and exactly `CARD_HEIGHT` tall ("Whiteboard cards: every card is one height", issue
+ * 2301), so the card placed and the card drawn agree. An unfolded parent is taller, by whole
  * grid steps, and can overlap the one placed under it, never one placed to its right.
  */
 
-/** A card's width on the board; the whiteboard draws every card this wide (a thumbnail adds its own). */
-export const CARD_WIDTH = 220;
+/** A card's width on a board of each card size; the whiteboard draws every card its board's width (a thumbnail adds its own). */
+export const CARD_WIDTHS: Readonly<Record<PanelCardSize, number>> = { standard: 220, wide: 340 };
+/** A card's width on a *Standard* board, which every board is until it is set Wide. */
+export const CARD_WIDTH = CARD_WIDTHS.standard;
+
+/** How wide a board's cards are drawn, from its Panel's card size: null, absent or a size this release cannot read is Standard. */
+export function cardWidthFor(size: PanelCardSize | null | undefined): number {
+  return size === 'wide' ? CARD_WIDTHS.wide : CARD_WIDTHS.standard;
+}
 /**
  * How tall every folded card is drawn: room for two title lines, a *Next* line and the status line whether it has them or not,
  * a whole number of the whiteboard's 20 point grid steps so cards snapped to the grid line up.
@@ -53,8 +62,8 @@ function originOf(boxes: ReadonlyMap<string, BoardRows['boxes'][number]>, boxId:
   return { x, y };
 }
 
-/** Where the next card goes, on the board's own coordinates and on open space. */
-export function nextCardPlace(board: BoardRows): { x: number; y: number } {
+/** Where the next card goes, on the board's own coordinates and on open space, every card being `cardWidth` wide. */
+export function nextCardPlace(board: BoardRows, cardWidth: number = CARD_WIDTH): { x: number; y: number } {
   const boxes = new Map(board.boxes.map((box) => [box.id, box]));
   const content: Rect[] = [];
   for (const box of board.boxes) content.push({ ...originOf(boxes, box.id), w: box.w, h: box.h });
@@ -62,7 +71,7 @@ export function nextCardPlace(board: BoardRows): { x: number; y: number } {
   for (const card of board.cards) {
     // A card in a box that is not on the board is drawn on open space, as the board draws it.
     const origin = card.boxId !== null && boxes.has(card.boxId) ? originOf(boxes, card.boxId) : { x: 0, y: 0 };
-    const rect = { x: origin.x + card.x, y: origin.y + card.y, w: CARD_WIDTH, h: CARD_HEIGHT };
+    const rect = { x: origin.x + card.x, y: origin.y + card.y, w: cardWidth, h: CARD_HEIGHT };
     content.push(rect);
     if (card.boxId === null || !boxes.has(card.boxId)) onOpenSpace.push(rect);
   }
@@ -82,13 +91,13 @@ export function nextCardPlace(board: BoardRows): { x: number; y: number } {
     .find((card) => {
       const left = content.filter((rect) => rect.x < card.x - SAME);
       // On an empty board the first card is at the origin, so the column is the one at the origin with nothing right of it.
-      if (left.length === 0) return Math.abs(card.x) < SAME && content.every((rect) => rect.x + rect.w <= card.x + CARD_WIDTH + SAME);
+      if (left.length === 0) return Math.abs(card.x) < SAME && content.every((rect) => rect.x + rect.w <= card.x + cardWidth + SAME);
       return Math.abs(card.x - PLACED_GAP_X - Math.max(...left.map((rect) => rect.x + rect.w))) < SAME;
     });
   if (!column) return { x: right + PLACED_GAP_X, y: top };
 
   // Under whatever reaches into the column, so the stack grows downwards, clear of what reaches into the column.
-  const reaching = content.filter((rect) => rect.x < column.x + CARD_WIDTH && rect.x + rect.w >= column.x);
+  const reaching = content.filter((rect) => rect.x < column.x + cardWidth && rect.x + rect.w >= column.x);
   return { x: column.x, y: Math.max(...reaching.map((rect) => rect.y + rect.h)) + PLACED_GAP_Y };
 }
 

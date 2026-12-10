@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
-import { CARD_HEIGHT, CARD_WIDTH, PLACED_GAP_X, PLACED_GAP_Y, filingsThatFile, itemsInTheInbox, type WorkspaceSnapshot } from '@cockpit/shared';
+import { CARD_HEIGHT, CARD_WIDTH, CARD_WIDTHS, PLACED_GAP_X, PLACED_GAP_Y, filingsThatFile, itemsInTheInbox, type WorkspaceSnapshot } from '@cockpit/shared';
 import { SWATCHES, type Whiteboards } from '@cockpit/shared/board';
 import { createAccountDb } from '../../../src/accounts/client.js';
 import { sql as sqlOf } from 'drizzle-orm';
@@ -1299,6 +1299,15 @@ describe('Whiteboard', () => {
       expect((await snapshot()).filings.filter((filing) => filing.itemId === first).map((filing) => filing.panelId)).toEqual([companies]);
       const choices = await inTheStore((sql) => sql.exec<{ chosen_panel_id: string }>('SELECT chosen_panel_id FROM filing_decisions WHERE item_id = ?', first).toArray());
       expect(choices).toEqual([{ chosen_panel_id: companies }]);
+    });
+
+    it('places the card for the board\'s card size, right of a Wide card by its wide edge ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', async () => {
+      const dropped = await anItem('Dropped');
+      await ok('add_item_to_panel', onto(dropped, {}, { x: 300, y: 100 }));
+      await ok('set_panel_settings', { panelId: BOARD, cardSize: 'wide' });
+      const itemId = nextId();
+      await ok('capture_item', { itemId, message: 'Storm scene', panelIds: [BOARD] });
+      expect((await placed())[itemId]).toEqual({ x: 300 + CARD_WIDTHS.wide + PLACED_GAP_X, y: 100 });
     });
 
     it('writes one card for the capture sent twice', async () => {

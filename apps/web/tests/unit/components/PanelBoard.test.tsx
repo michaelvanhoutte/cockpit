@@ -5459,6 +5459,53 @@ describe('Panels', () => {
     });
   });
 
+  describe('a whiteboard\'s card size is chosen in its Panel\'s menu, and one Undo puts it back ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+    const sizeEntry = (size: 'Standard' | 'Wide') => screen.findByRole('menuitemcheckbox', { name: `Card size: ${size}` });
+
+    it('ticks the size the board has, Standard where it was never set', async () => {
+      const { user } = showBoard({ panels: [aWhiteboard('plan', 'Plan')] });
+
+      openMenu('Plan');
+
+      expect(await sizeEntry('Standard')).toHaveAttribute('aria-checked', 'true');
+      expect(await sizeEntry('Wide')).toHaveAttribute('aria-checked', 'false');
+      await user.keyboard('{Escape}');
+    });
+
+    it('sends the size chosen, and Undo sends the size it had', async () => {
+      const { user, mutate } = showBoard({ panels: [aWhiteboard('plan', 'Plan')], withUndoBar: true });
+
+      openMenu('Plan');
+      await user.click(await sizeEntry('Wide'));
+
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'plan', cardSize: 'wide' } });
+      expect(await screen.findByText('Cards on “Plan” made Wide')).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: 'Undo' }));
+
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'plan', cardSize: 'standard' } });
+    });
+
+    it('sends nothing for the size the board already has', async () => {
+      const { user, mutate } = showBoard({ panels: [{ ...aWhiteboard('plan', 'Plan'), cardSize: 'wide' }] });
+
+      openMenu('Plan');
+      await user.click(await sizeEntry('Wide'));
+
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('is offered on no Panel but a whiteboard', async () => {
+      const { user } = showBoard({ panels: [aPanel('jobs', 'Job search')] });
+
+      openMenu('Job search');
+      await screen.findByRole('menuitem', { name: 'Settings…' });
+
+      expect(screen.queryByRole('menuitemcheckbox', { name: /Card size/ })).toBeNull();
+      await user.keyboard('{Escape}');
+    });
+  });
+
   describe('categories are switched on a Panel of items from its header, and only where an Item has one ("Item categories: showing them is a Sort criterion you have to edit the sort for…", issue 2017)', () => {
     const REASON = 'Categories need a sort: choose one in Settings › Sort.';
     const natuur = { ...anItem('11111111-1111-7111-8111-0000000000c1', 'Hagel'), category: 'Natuur' };

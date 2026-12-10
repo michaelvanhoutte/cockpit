@@ -30,7 +30,8 @@ const STATUS_WORDS = { to_do: null, in_progress: 'In progress', waiting: 'Waitin
  * event of its own; a copy that does not load is left out.
  *
  * **Every folded card is `CARD_H` tall** ("Whiteboard cards: every card is one height", issue 2301), whatever it holds, so cards
- * snapped to the grid line up. An unfolded parent adds its children's list rounded up to whole grid steps.
+ * snapped to the grid line up. An unfolded parent adds its children's list rounded up to whole grid steps. **Every card is its
+ * board's width**, Standard or Wide ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302).
  */
 export function BoardCard({
   item,
@@ -48,7 +49,10 @@ export function BoardCard({
   statusName = null,
   picked = false,
   childDots,
+  width = CARD_W,
 }: {
+  /** How wide the card is drawn, its board's card size (`cardWidthFor`, issue 2302); a thumbnail adds its own. */
+  width?: number;
   /** The dots drawn on each Item inside the unfolded card ("Whiteboard lines: ends don't snap to dots…", issue 2065). */
   childDots?: (childId: string) => ReactNode;
   /** The Item is picked on its Dashboard: the card is filled as a picked row is. */
@@ -109,7 +113,7 @@ export function BoardCard({
       data-item-colour={item.colour ?? undefined}
       className={`group/card flex flex-col overflow-hidden rounded-md border border-shade/10 ${picked ? 'card-picked' : 'bg-field'} px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
       style={{
-        width: nested ? undefined : CARD_W + (picture ? THUMB + THUMB_GAP : 0),
+        width: nested ? undefined : width + (picture ? THUMB + THUMB_GAP : 0),
         ...(nested ? {} : { height: CARD_H + grown }),
         // The Item's colour, a stripe down the card's left edge ("Item colour", issue 2152): painted in the card's own
         // background, where a row's is an element of its own, because a card that is positioned is drawn over the dots
