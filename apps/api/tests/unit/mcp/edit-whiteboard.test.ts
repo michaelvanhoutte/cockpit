@@ -366,4 +366,158 @@ describe('MCP connections', () => {
       for (const name of names) expect(acceptedInAllOrNone(name), name).toBe(true);
     });
   });
+  describe('links and free lines are planned into the commands the whiteboard sends for them (issue 2300)', () => {
+    const kinds = [
+      { id: 'ws-1:leads-to', name: 'Leads to', style: 'solid', colour: 'slate', arrow: true, role: 'leads_to' },
+      { id: 'ws-1:related', name: 'Related', style: 'solid', colour: 'grey', arrow: false, role: 'related' },
+      { id: 'k-blocks', name: 'Blocks', style: 'dashed', colour: 'rose', arrow: true, role: null },
+    ] as WhiteboardRead['lineKinds'];
+    const board = emptyBoard({
+      boxes: [box('b1', 100, 100, 400, 300)],
+      cards: [card('c1', ITEM_A, 0, 0), card('c2', ITEM_B, 300, 0)],
+      lineKinds: kinds,
+    });
+
+    it('links two cards by id with a kind named in any case, taking the kind\'s id, and the label as a second command', () => {
+      const [link, label] = commandsOf([{ kind: 'link_items', from: 'c1', to: 'c2', line_kind: 'LEADS TO', label: 'then' }], board);
+      expect(link).toMatchObject({ name: 'link_items', payload: { panelId: PANEL, fromItemId: ITEM_A, toItemId: ITEM_B, kindId: 'ws-1:leads-to' } });
+      expect(label).toMatchObject({ name: 'set_link_label', payload: { linkId: (link!.payload as { linkId: string }).linkId, label: 'then' } });
+    });
+
+    it('takes the Item by its id or link, or a card placed earlier in the call by its name, and maps a link\'s name to its id', () => {
+      const planned = plan(
+        [
+          { kind: 'place_card', item: ITEM_C, as: 'third' },
+          { kind: 'link_items', from: ITEM_A, to: `https://cockpit.example/w/${WORKSPACE}?item=${ITEM_B}`, line_kind: 'Related', as: 'ab' },
+          { kind: 'link_items', from: 'c1', to: 'third', line_kind: 'Blocks' },
+          { kind: 'set_link_label', link: 'ab', label: 'same' },
+        ],
+        board,
+      );
+      const links = planned.steps.filter((step) => step.command.name === 'link_items').map((step) => step.command.payload as { linkId: string; fromItemId: string; toItemId: string; kindId: string });
+      expect(links[0]).toMatchObject({ fromItemId: ITEM_A, toItemId: ITEM_B, kindId: 'ws-1:related' });
+      expect(links[1]).toMatchObject({ fromItemId: ITEM_A, toItemId: ITEM_C, kindId: 'k-blocks' });
+      expect(planned.names.find((one) => one.name === 'ab')).toEqual({ name: 'ab', id: links[0]!.linkId, what: 'link' });
+      expect(planned.steps.at(-1)!.command.payload).toMatchObject({ linkId: links[0]!.linkId, label: 'same' });
+    });
+
+    it('refuses an unknown kind, listing the kinds, before anything runs', () => {
+      const said = refusalOf([{ kind: 'link_items', from: 'c1', to: 'c2', line_kind: 'Precedes' }], board);
+      expect(said).toContain('Change 1 (link_items) was refused: no line kind is called "Precedes". The kinds are "Leads to", "Related", "Blocks".');
+    });
+
+    it('refuses an Item with no card on this board, a name not yet given, and an Item linked to itself', () => {
+      expect(refusalOf([{ kind: 'link_items', from: 'c1', to: ITEM_C, line_kind: 'Related' }], board)).toContain(`item ${ITEM_C} has no card on this whiteboard`);
+      expect(
+        refusalOf(
+          [
+            { kind: 'link_items', from: 'c1', to: 'later', line_kind: 'Related' },
+            { kind: 'place_card', item: ITEM_C, as: 'later' },
+          ],
+          board,
+        ),
+      ).toContain('later is used before change 2');
+      expect(refusalOf([{ kind: 'link_items', from: 'c1', to: ITEM_A, line_kind: 'Related' }], board)).toContain('an item can\'t be linked to itself');
+    });
+
+    it('refuses two items already linked that way, either way round for a kind with no arrow, and only that way for one with', () => {
+      const linked = emptyBoard({ ...board, links: [{ id: 'l1', fromItemId: ITEM_A, toItemId: ITEM_B, kindId: 'ws-1:related', label: null }, { id: 'l2', fromItemId: ITEM_A, toItemId: ITEM_B, kindId: 'ws-1:leads-to', label: null }] });
+      expect(refusalOf([{ kind: 'link_items', from: 'c2', to: 'c1', line_kind: 'Related' }], linked)).toContain('already linked that way, by link l1');
+      expect(refusalOf([{ kind: 'link_items', from: 'c2', to: 'c1', line_kind: 'Leads to' }], linked)).toBeNull();
+      expect(refusalOf([{ kind: 'set_link_kind', link: 'l2', line_kind: 'Related' }], linked)).toContain('already linked that way, by link l1');
+    });
+
+    it('changes a link\'s kind and label, and removes it, by id, and refuses a link a board does not show', () => {
+      const linked = emptyBoard({ ...board, links: [{ id: 'l1', fromItemId: ITEM_A, toItemId: ITEM_B, kindId: 'ws-1:related', label: null }] });
+      expect(commandsOf([{ kind: 'set_link_kind', link: 'l1', line_kind: 'blocks' }, { kind: 'set_link_label', link: 'l1', label: '' }, { kind: 'unlink_items', link: 'l1' }], linked).map((command) => [command.name, command.payload])).toEqual([
+        ['set_link_kind', expect.objectContaining({ linkId: 'l1', kindId: 'k-blocks' })],
+        ['set_link_label', expect.objectContaining({ linkId: 'l1', label: '' })],
+        ['unlink_items', expect.objectContaining({ linkId: 'l1' })],
+      ]);
+      expect(refusalOf([{ kind: 'unlink_items', link: uuid(55) }], linked)).toContain(`no link ${uuid(55)} is on this whiteboard`);
+      expect(refusalOf([{ kind: 'unlink_items', link: 'l1' }, { kind: 'set_link_label', link: 'l1', label: 'x' }], linked)).toContain('Change 2 (set_link_label) was refused: no link l1');
+    });
+
+    it('draws a line between two points, with a label, and one held to a box and a card side, at the dots', () => {
+      const [loose, held] = commandsOf(
+        [
+          { kind: 'draw_line', start: { x: 1, y: 2 }, end: { x: 30, y: 40 }, label: 'plain' },
+          { kind: 'draw_line', start: { on: 'b1', side: 'right' }, end: { on: 'c2', side: 'left' } },
+        ],
+        board,
+      );
+      expect(loose!.payload).toMatchObject({ panelId: PANEL, x1: 1, y1: 2, x2: 30, y2: 40, label: 'plain', start: null, end: null });
+      expect(held!.payload).toMatchObject({
+        x1: 500,
+        y1: 250,
+        x2: 300,
+        y2: CARD_HEIGHT / 2,
+        label: '',
+        start: { on: 'b1', inside: null, side: 'right' },
+        end: { on: 'c2', inside: null, side: 'left' },
+      });
+    });
+
+    it('holds an end to a box or card made earlier in the call by its name, to a card inside a box at the card\'s own dot, and not to a name given later', () => {
+      const planned = plan(
+        [
+          { kind: 'draw_box', label: 'Prepare', as: 'prep', x: 100, y: 200, w: 300, h: 200 },
+          { kind: 'place_card', item: ITEM_C, in: 'prep', x: 10, y: 20, as: 'inside' },
+          { kind: 'draw_line', start: { on: 'prep', side: 'top' }, end: { on: 'inside', side: 'right' }, as: 'ln' },
+          { kind: 'set_line_label', line: 'ln', label: 'holds' },
+        ],
+        board,
+      );
+      const drawn = planned.steps.find((step) => step.command.name === 'draw_line')!.command.payload as Record<string, unknown> & { lineId: string };
+      expect(drawn).toMatchObject({ x1: 250, y1: 200, x2: 100 + 10 + CARD_WIDTH, y2: 200 + 20 + CARD_HEIGHT / 2 });
+      expect(planned.names.find((one) => one.name === 'ln')).toMatchObject({ id: drawn.lineId, what: 'line' });
+      expect(planned.steps.at(-1)!.command).toMatchObject({ name: 'set_line_label', payload: { lineId: drawn.lineId, label: 'holds' } });
+      expect(refusalOf([{ kind: 'draw_line', start: { on: 'late', side: 'top' }, end: { x: 0, y: 0 } }, { kind: 'draw_box', label: 'L', as: 'late' }], board)).toContain('late is used before change 2');
+    });
+
+    it('refuses an end held to a card or box that is not on this board, or a link where a card is wanted', () => {
+      expect(refusalOf([{ kind: 'draw_line', start: { on: uuid(66), side: 'top' }, end: { x: 0, y: 0 } }], board)).toContain(`no card or box ${uuid(66)} is on this whiteboard`);
+      const named = refusalOf([{ kind: 'link_items', from: 'c1', to: 'c2', line_kind: 'Related', as: 'lk' }, { kind: 'draw_line', start: { on: 'lk', side: 'top' }, end: { x: 0, y: 0 } }], board);
+      expect(named).toContain('lk names a link, and a card or box is wanted');
+    });
+
+    it('relabels and removes a free line from the board, and refuses one removed earlier in the call', () => {
+      const lined = emptyBoard({ ...board, lines: [{ id: 'ln1', panelId: PANEL, x1: 0, y1: 0, x2: 1, y2: 1, label: '' }] });
+      expect(commandsOf([{ kind: 'set_line_label', line: 'ln1', label: 'x' }, { kind: 'delete_line', line: 'ln1' }], lined).map((command) => command.name)).toEqual(['set_line_label', 'delete_line']);
+      expect(refusalOf([{ kind: 'delete_line', line: 'ln1' }, { kind: 'set_line_label', line: 'ln1', label: 'x' }], lined)).toContain('Change 2 (set_line_label) was refused: no line ln1');
+    });
+
+    it.each([
+      { situation: 'an over-long link label', change: { kind: 'link_items', from: 'c1', to: 'c2', line_kind: 'Related', label: 'x'.repeat(201) }, says: 'Change 2: label must be text of at most 200 characters' },
+      { situation: 'an over-long line label', change: { kind: 'draw_line', start: { x: 0, y: 0 }, end: { x: 1, y: 1 }, label: 'x'.repeat(201) }, says: 'Change 2: label must be text of at most 200 characters' },
+      { situation: 'a side that is not top, right, bottom or left', change: { kind: 'draw_line', start: { on: 'b1', side: 'middle' }, end: { x: 1, y: 1 } }, says: 'Change 2: draw_line: start side must be one of top, right, bottom, left' },
+      { situation: 'an end that is both a point and held', change: { kind: 'draw_line', start: { on: 'b1', side: 'top', x: 1, y: 1 }, end: { x: 1, y: 1 } }, says: 'Change 2: draw_line: start is a point or held' },
+      { situation: 'an end with no x', change: { kind: 'draw_line', start: { y: 1 }, end: { x: 1, y: 1 } }, says: 'Change 2: draw_line: start must be a point' },
+      { situation: 'a line with no end', change: { kind: 'draw_line', start: { x: 1, y: 1 } }, says: 'Change 2: draw_line: end must be a point' },
+      { situation: 'a link with no kind', change: { kind: 'link_items', from: 'c1', to: 'c2' }, says: 'Change 2: link_items: line_kind must be given' },
+      { situation: 'a field the kind does not take', change: { kind: 'delete_line', line: 'l', label: 'x' }, says: 'Change 2: delete_line does not take label' },
+    ])('refuses $situation, naming the change', ({ change, says }) => {
+      expect(readEdit({ whiteboard: 'Plan', changes: [{ kind: 'rename_whiteboard', name: 'R' }, change] })).toEqual({ ok: false, refusal: expect.stringContaining(says) });
+    });
+
+    it('is a command the list that applies all or none accepts, for every link and line change', () => {
+      const linked = emptyBoard({ ...board, links: [{ id: 'l1', fromItemId: ITEM_A, toItemId: ITEM_B, kindId: 'ws-1:related', label: null }], lines: [{ id: 'ln1', panelId: PANEL, x1: 0, y1: 0, x2: 1, y2: 1, label: '' }] });
+      const names = new Set(
+        commandsOf(
+          [
+            { kind: 'link_items', from: 'c1', to: 'c2', line_kind: 'Leads to', label: 'x' },
+            { kind: 'set_link_kind', link: 'l1', line_kind: 'Blocks' },
+            { kind: 'set_link_label', link: 'l1', label: 'y' },
+            { kind: 'unlink_items', link: 'l1' },
+            { kind: 'draw_line', start: { x: 0, y: 0 }, end: { on: 'c1', side: 'top' } },
+            { kind: 'set_line_label', line: 'ln1', label: 'z' },
+            { kind: 'delete_line', line: 'ln1' },
+          ],
+          linked,
+        ).map((command) => command.name),
+      );
+      expect([...names].sort()).toEqual(['delete_line', 'draw_line', 'link_items', 'set_line_label', 'set_link_kind', 'set_link_label', 'unlink_items']);
+      for (const name of names) expect(acceptedInAllOrNone(name), name).toBe(true);
+    });
+  });
 });
