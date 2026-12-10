@@ -3,7 +3,7 @@ import type { BoardBox, BoardCard, BoardLine } from './board.js';
 /**
  * Where a card filed onto a whiteboard with no point lands ("Whiteboard Panels: File…, Capture and connected apps can't file
  * onto a whiteboard", issue 2283): **just right of everything on the board, top-aligned with its topmost content, and each next
- * one directly under the last**, so it covers nothing and *Fit in window* shows it. A pure function of the board's rows, so the
+ * one directly under the last**, so it sits clear of what is there and *Fit in window* shows it. A pure function of the board's rows, so the
  * store places a card by it and the device draws the same card ahead of the answer; the store's point wins on the next read.
  *
  * Card heights are not stored, so a card is taken to be `CARD_WIDTH` wide and `CARD_HEIGHT` tall, which is what a title and a
