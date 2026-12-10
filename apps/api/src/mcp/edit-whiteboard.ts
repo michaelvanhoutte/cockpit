@@ -1,4 +1,4 @@
-import { panelNameSchema, nextCardPlace, stackInBox, CARD_WIDTH, CARD_HEIGHT, type BoxFrame } from '@cockpit/shared';
+import { panelNameSchema, nextCardPlace, stackInBox, CARD_HEIGHT, type BoxFrame } from '@cockpit/shared';
 import { BOARD_EXTENT, BOX_LABEL_MAX_LENGTH, LINE_END_SIDES, LINE_LABEL_MAX_LENGTH, SWATCHES, type LineEndSide } from '@cockpit/shared/board';
 import type { CommandToRun } from '../accounts/answer.js';
 import { foldName } from '../domain/names.js';
@@ -476,7 +476,7 @@ export function planEdit(
       if (NAME.test(given.on) && !UUID.test(given.on) && givenAt.has(given.on)) return refusal(n, change, `${given.on} is used before change ${givenAt.get(given.on)}, which gives it.`);
       return refusal(n, change, `no card or box ${given.on} is on this whiteboard (as it is after the changes before this one), and a line is held only to one of this board. Names come from as, ids from read_whiteboard.`);
     }
-    const frame = box ? { ...absolute(box), w: box.w, h: box.h } : { ...absolute(held!), w: CARD_WIDTH, h: CARD_HEIGHT };
+    const frame = box ? { ...absolute(box), w: box.w, h: box.h } : { ...absolute(held!), w: board.cardWidth, h: CARD_HEIGHT };
     const dot = { top: { x: frame.x + frame.w / 2, y: frame.y }, right: { x: frame.x + frame.w, y: frame.y + frame.h / 2 }, bottom: { x: frame.x + frame.w / 2, y: frame.y + frame.h }, left: { x: frame.x, y: frame.y + frame.h / 2 } }[given.side];
     return { ...dot, held: { on: id, inside: null, side: given.side } };
   };

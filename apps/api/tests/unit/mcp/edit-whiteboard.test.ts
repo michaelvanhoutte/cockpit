@@ -487,6 +487,12 @@ describe('MCP connections', () => {
       expect(refusalOf([{ kind: 'draw_line', start: { on: 'late', side: 'top' }, end: { x: 0, y: 0 } }, { kind: 'draw_box', label: 'L', as: 'late' }], board)).toContain('late is used before change 2');
     });
 
+    it('on a Wide board holds an end to a card\'s right and top dots by the wide card\'s edge and middle ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+      const [held] = commandsOf([{ kind: 'draw_line', start: { on: 'c2', side: 'right' }, end: { on: 'c2', side: 'top' } }], emptyBoard({ ...board, cardWidth: CARD_WIDTHS.wide }));
+      const c2 = board.cards.find((one) => one.id === 'c2')!;
+      expect(held!.payload).toMatchObject({ x1: c2.x + CARD_WIDTHS.wide, y1: c2.y + CARD_HEIGHT / 2, x2: c2.x + CARD_WIDTHS.wide / 2, y2: c2.y });
+    });
+
     it('refuses an end held to a card or box that is not on this board, or a link where a card is wanted', () => {
       expect(refusalOf([{ kind: 'draw_line', start: { on: uuid(66), side: 'top' }, end: { x: 0, y: 0 } }], board)).toContain(`no card or box ${uuid(66)} is on this whiteboard`);
       const named = refusalOf([{ kind: 'link_items', from: 'c1', to: 'c2', line_kind: 'Related', as: 'lk' }, { kind: 'draw_line', start: { on: 'lk', side: 'top' }, end: { x: 0, y: 0 } }], board);
