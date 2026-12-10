@@ -4,8 +4,8 @@ import { arrange, giveADashboard, giveAPanel, giveToAPanel } from './support/arr
 import { ADA, expect, signIn, test, uniqueTitle } from './support/app';
 
 /**
- * F3: a selected box resizes from its whole border ("Whiteboard: a selected box
- * resizes from a band along its border, not a 1 px strip", issue 2294). The band
+ * F3: a selected box resizes from its whole border ("Whiteboard: resizing a box
+ * is hit-and-miss…", issue 2294). The band
  * is drawn by the library and sized on the page, and hit-testing, pointer
  * capture and the computed cursor exist only in a browser. The minimum size,
  * the snapping and the `resize_box` sent are already proven by the walks that
@@ -43,13 +43,15 @@ const selectIt = async (page: Page) => {
   await expect(box(page, 'Places')).toHaveClass(/selected/);
 };
 
-/** Zooms the board out with Ctrl+wheel over its blank corner, until the box is drawn at most `to` of its first size. */
+/** Zooms the board out with Ctrl+wheel over its blank corner, and waits until the box is drawn smaller. */
 const zoomOut = async (page: Page) => {
+  const first = (await frameOf(box(page, 'Places'))).width;
   const board = (await opened(page).boundingBox())!;
   await page.mouse.move(board.x + 8, board.y + board.height - 8);
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, 300);
   await page.keyboard.up('Control');
+  await expect.poll(async () => (await frameOf(box(page, 'Places'))).width).toBeLessThan(first * 0.9);
 };
 
 const resizeAnswered = (page: Page) =>
@@ -63,7 +65,7 @@ test.describe('Whiteboard', () => {
         await openABoard(page, isMobile, true);
         if (zoomed) await zoomOut(page);
         const before = await frameOf(box(page, 'Places'));
-        // The pointer is on the band, 3 px outside the edge, level with the box's middle, clear of the dot there.
+        // The pointer is on the band, 3 px outside the edge, a quarter of the way down, clear of the corner and of the dot at the middle.
         const y = before.y + before.height * 0.25;
         const answered = resizeAnswered(page);
         await page.mouse.move(before.x - 3, y);
@@ -77,11 +79,11 @@ test.describe('Whiteboard', () => {
       });
     }
 
-    test('a drag from 3 px inside the bottom border makes the box taller, and one from a corner grows both sides', async ({ page, isMobile }) => {
+    test('a drag from 3 px inside the bottom border makes the box taller', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at');
       await openABoard(page, isMobile, true);
       const first = await frameOf(box(page, 'Places'));
-      const bottom = page.waitForResponse((a) => a.url().endsWith('/v1/commands/resize_box') && a.request().method() === 'POST');
+      const bottom = resizeAnswered(page);
       await page.mouse.move(first.x + first.width * 0.25, first.y + first.height - 3);
       await page.mouse.down();
       await page.mouse.move(first.x + first.width * 0.25, first.y + first.height + 77, { steps: 8 });
@@ -90,17 +92,22 @@ test.describe('Whiteboard', () => {
       const taller = await frameOf(box(page, 'Places'));
       expect(taller.height).toBeGreaterThan(first.height + 40);
       expect(Math.abs(taller.width - first.width)).toBeLessThan(1.5);
+    });
 
+    test('a drag from a corner grows both sides', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone’s board is only to look at');
+      await openABoard(page, isMobile, true);
+      const first = await frameOf(box(page, 'Places'));
       const corner = resizeAnswered(page);
-      const [cx, cy] = [taller.x + taller.width + 2, taller.y + taller.height + 2];
+      const [cx, cy] = [first.x + first.width + 2, first.y + first.height + 2];
       await page.mouse.move(cx, cy);
       await page.mouse.down();
       await page.mouse.move(cx + 80, cy + 80, { steps: 8 });
       await page.mouse.up();
       expect((await corner).status()).toBe(200);
       const grown = await frameOf(box(page, 'Places'));
-      expect(grown.width).toBeGreaterThan(taller.width + 40);
-      expect(grown.height).toBeGreaterThan(taller.height + 40);
+      expect(grown.width).toBeGreaterThan(first.width + 40);
+      expect(grown.height).toBeGreaterThan(first.height + 40);
     });
   });
 
