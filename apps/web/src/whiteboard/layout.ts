@@ -1,4 +1,4 @@
-import type { WorkspaceSnapshot } from '@cockpit/shared';
+import { CARD_WIDTH, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox, BoardCard, BoardLine } from '@cockpit/shared/board';
 import type { LinkSides } from './heldEnds';
 
@@ -9,7 +9,7 @@ import type { LinkSides } from './heldEnds';
  * that box's top left corner, as the board library nests them too.
  */
 
-export const CARD_W = 220;
+export const CARD_W = CARD_WIDTH;
 /** A card's thumbnail, a square, and the gap between it and the card's text (issue 1864). */
 export const THUMB = 48;
 export const THUMB_GAP = 8;

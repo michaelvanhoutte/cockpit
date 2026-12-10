@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { CARD_HEIGHT, CARD_WIDTH, PLACED_GAP_X, PLACED_GAP_Y, cardIdFor, nextCardPlace, type BoardRows } from '../../../src/domain/card-placement.js';
+import { z } from 'zod';
+
+const STACK = CARD_HEIGHT + PLACED_GAP_Y;
+const card = (x: number, y: number, boxId: string | null = null) => ({ boxId, x, y });
+const box = (id: string, x: number, y: number, w: number, h: number, parentBoxId: string | null = null) => ({ id, parentBoxId, x, y, w, h });
+const board = (rows: Partial<BoardRows>): BoardRows => ({ cards: [], boxes: [], lines: [], ...rows });
+
+describe('Whiteboard', () => {
+  describe('a card filed with no point lands right of everything on the board, stacked under the last one placed this way, and never covers anything', () => {
+    it.each([
+      { situation: 'an empty board puts it at the origin', rows: board({}), at: { x: 0, y: 0 } },
+      {
+        situation: 'cards only put it right of the rightmost card, level with the topmost',
+        rows: board({ cards: [card(100, 300), card(700, 50), card(-200, 500)] }),
+        at: { x: 700 + CARD_WIDTH + PLACED_GAP_X, y: 50 },
+      },
+      {
+        situation: 'a box further right than any card puts it right of the box',
+        rows: board({ cards: [card(0, 0)], boxes: [box('b', 500, 100, 400, 300)] }),
+        at: { x: 900 + PLACED_GAP_X, y: 0 },
+      },
+      {
+        situation: 'a free line further right than any card puts it right of the line',
+        rows: board({ cards: [card(0, 100)], lines: [{ x1: 50, y1: 20, x2: 1200, y2: 80 }] }),
+        at: { x: 1200 + PLACED_GAP_X, y: 20 },
+      },
+      {
+        situation: 'a card inside a box counts where the box puts it on the board, even where it sticks out',
+        rows: board({ boxes: [box('b', 300, 40, 200, 200)], cards: [card(100, 10, 'b')] }),
+        at: { x: 300 + 100 + CARD_WIDTH + PLACED_GAP_X, y: 40 },
+      },
+      {
+        situation: 'a card whose box is not on the board counts as on open space',
+        rows: board({ cards: [card(10, 10, 'gone')] }),
+        at: { x: 10 + CARD_WIDTH + PLACED_GAP_X, y: 10 },
+      },
+    ])('$situation', ({ rows, at }) => {
+      expect(nextCardPlace(rows)).toEqual(at);
+    });
+
+    it('puts a second card directly under the first, and a third under that', () => {
+      const first = nextCardPlace(board({ cards: [card(0, 0), card(300, 40)] }));
+      const second = nextCardPlace(board({ cards: [card(0, 0), card(300, 40), card(first.x, first.y)] }));
+      expect(second).toEqual({ x: first.x, y: first.y + STACK });
+      const third = nextCardPlace(board({ cards: [card(0, 0), card(300, 40), card(first.x, first.y), card(second.x, second.y)] }));
+      expect(third).toEqual({ x: first.x, y: first.y + 2 * STACK });
+    });
+
+    it('stacks the first card of an empty board and the second under it', () => {
+      expect(nextCardPlace(board({ cards: [card(0, 0)] }))).toEqual({ x: 0, y: STACK });
+    });
+
+    it('lands under the last one placed this way after a card was moved by hand, and clear of everything', () => {
+      const first = nextCardPlace(board({ cards: [card(0, 0), card(300, 40)] }));
+      const placed = card(first.x, first.y);
+      const moved = [
+        { situation: 'far away on the left', by: card(-900, -300), at: { x: first.x, y: first.y + STACK } },
+        { situation: 'far to the right', by: card(first.x + 2000, 10), at: { x: first.x, y: first.y + STACK } },
+        { situation: 'onto the place it would have taken', by: card(first.x + 10, first.y + STACK + 5), at: { x: first.x, y: first.y + STACK + 5 + STACK } },
+      ];
+      for (const { by, at } of moved) {
+        expect(nextCardPlace(board({ cards: [card(0, 0), card(300, 40), placed, by] }))).toEqual(at);
+      }
+    });
+
+    it('lands under a box that reaches into the column', () => {
+      const first = nextCardPlace(board({ cards: [card(0, 0)] }));
+      const at = nextCardPlace(board({ cards: [card(0, 0), card(first.x, first.y)], boxes: [box('b', first.x + 20, first.y + 200, 100, 150)] }));
+      expect(at).toEqual({ x: first.x, y: first.y + 350 + PLACED_GAP_Y });
+    });
+
+    it('lands clear of 500 cards, whichever way they are strewn', () => {
+      const cards = Array.from({ length: 500 }, (_, i) => card(((i * 7919) % 4000) - 2000, ((i * 104729) % 3000) - 1500));
+      const at = nextCardPlace(board({ cards }));
+      const clear = cards.every((one) => at.x >= one.x + CARD_WIDTH || at.x + CARD_WIDTH <= one.x || at.y >= one.y + CARD_HEIGHT || at.y + CARD_HEIGHT <= one.y);
+      expect(clear).toBe(true);
+      // And the next lands clear of those and the one just placed.
+      const next = nextCardPlace(board({ cards: [...cards, card(at.x, at.y)] }));
+      expect(next).toEqual({ x: at.x, y: at.y + STACK });
+    });
+  });
+
+  describe('a card filed with no card of its own is named from its command, the same on the device and in the store', () => {
+    const uuid = z.uuid();
+    it.each([
+      { situation: 'is a well-formed id', check: () => expect(uuid.safeParse(cardIdFor('018f0000-0000-7000-8000-000000000001', '018f0000-0000-7000-8000-000000000002')).success).toBe(true) },
+      {
+        situation: 'is the same for the same command and board',
+        check: () => expect(cardIdFor('018f0000-0000-7000-8000-000000000001', 'b')).toBe(cardIdFor('018f0000-0000-7000-8000-000000000001', 'b')),
+      },
+      {
+        situation: 'differs for another board or another command',
+        check: () => {
+          const ids = [cardIdFor('a', 'b'), cardIdFor('a', 'c'), cardIdFor('d', 'b')];
+          expect(new Set(ids).size).toBe(3);
+        },
+      },
+    ])('$situation', ({ check }) => check());
+  });
+});

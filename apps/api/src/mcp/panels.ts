@@ -2,7 +2,7 @@ import {
   NAME_MAX_LENGTH,
   panelGathers,
   panelPlace,
-  panelTakesItems,
+  panelTakesFilings,
   panelsInBoardOrder,
   type ReadableWorkspace,
   type StoredPanelKind,
@@ -66,9 +66,9 @@ function candidates(catalogue: readonly ReadableWorkspace[], workspaceId: string
     });
 }
 
-/** The Panels that take Items among those in scope. */
+/** The Panels an Item can be filed on among those in scope: Panels of items and whiteboards, where a card is the filing (issue 2283). */
 function taking(all: readonly Candidate[]): Candidate[] {
-  return all.filter((panel) => panelTakesItems(panel));
+  return all.filter((panel) => panelTakesFilings(panel));
 }
 
 /**

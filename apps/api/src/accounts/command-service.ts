@@ -4,7 +4,7 @@ import { scheduleRefusal, REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotR
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
-import { isBoardCommand, placeCombinedParent, prepareCard, putBack, restampCards, runBoardCommand, takeCardsOffDismissed, takeCardsOffPanel, takeEveryCardOff, writeCard } from './board.js';
+import { isBoardCommand, placeCombinedParent, placeNextCard, prepareCard, putBack, restampCards, runBoardCommand, takeCardsOffDismissed, takeCardsOffPanel, takeEveryCardOff, writeCard } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
 import { isStageCommand, listStageLists, offeredEndingsOf, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
@@ -135,6 +135,7 @@ import {
   panelGathers,
   panelHoldsRows,
   panelTakesItems,
+  cardIdFor,
   panelsAnAutomaticFilingKeeps,
 } from '@cockpit/shared';
 import { foldName } from '../domain/names.js';
@@ -1138,8 +1139,6 @@ function fileOnABoard(
   const facts = filingFactsFor(db, tenantId, { ...cmd, panelId: board.id }, named);
   if (!facts.item || (facts.item.workspaceDecided && facts.item.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
   if (!facts.workspaceExists) throw new WorkspaceNotFoundError(cmd.workspaceId);
-  // Nowhere to put the card: a whiteboard has no order to fall back on, so a filing that names none is refused whole.
-  if (!cmd.card) throw new PanelHoldsSomethingElseError(`${board.name} is a whiteboard: say where on it the card goes`);
   // Panels it comes off: one that has gone is nothing to take it off, and one that is another Workspace's refuses the change.
   const leavesPanels: string[] = [];
   for (const from of facts.sources) {
@@ -1154,12 +1153,24 @@ function fileOnABoard(
     const from = getItem(db, tenantId, parentId);
     if (!from || from.deletedAt || from.workspaceId !== cmd.workspaceId) throw new ItemNotFoundError(parentId);
   }
-  const placing = { workspaceId: cmd.workspaceId, panelId: board.id, cardId: cmd.card.cardId, itemId: cmd.itemId, boxId: cmd.card.boxId, x: cmd.card.x, y: cmd.card.y, issuedAt: cmd.issuedAt };
+  // A filing with no card of its own (File…, Capture, a connected app) names the card from its command, as the device does, and
+  // puts it where the placement rule says once it is known to be written (issue 2283).
+  const placing = {
+    workspaceId: cmd.workspaceId,
+    panelId: board.id,
+    cardId: cmd.card?.cardId ?? cardIdFor(cmd.commandId, board.id),
+    itemId: cmd.itemId,
+    boxId: cmd.card?.boxId ?? null,
+    x: cmd.card?.x ?? 0,
+    y: cmd.card?.y ?? 0,
+    issuedAt: cmd.issuedAt,
+  };
   const prepared = prepareCard(db, tenantId, placing, commandRow);
   if (prepared.kind !== 'place') {
     db.insert(commands).values(commandRow).run();
     return false;
   }
+  if (!cmd.card) Object.assign(placing, placeNextCard(db, tenantId, board.id));
   const leftParents = leaving.filter((parentId) => isInside(db, tenantId, parentId, cmd.itemId));
   const boardsLeft = leavesPanels.filter((fromId) => fromId !== board.id && getPanel(db, tenantId, fromId)?.kind === 'whiteboard');
   db.transaction((tx) => {
@@ -2727,6 +2738,11 @@ export function runCommand<N extends CommandName>(
         // NOT NULL with a CHECK and nothing reads it (schema.ts).
         tx.insert(items).values({ ...asStored(item), status: DEAD_STATUS_VALUE }).onConflictDoNothing().run();
         for (const decided of filings) writeFiling(tx, tenantId, item.id, decided);
+        // A whiteboard it names is filed on by a card, each placed under the last one placed there (issue 2283).
+        for (const board of decidedFiling.boards) {
+          const at = placeNextCard(tx, tenantId, board.id);
+          tx.insert(boardCards).values({ id: cardIdFor(cmd.commandId, board.id), tenantId, panelId: board.id, itemId: item.id, boxId: null, x: at.x, y: at.y, createdAt: cmd.issuedAt }).run();
+        }
         // The parent's last child. A resend finds the Item made already, so holder is null and the one link stays.
         if (holder) putInside(tx, tenantId, holder.id, [item.id], cmd.issuedAt);
         // Last, over the Item as it is stored by then.
