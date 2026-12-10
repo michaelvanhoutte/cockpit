@@ -241,6 +241,13 @@ describe('MCP connections', () => {
       expect(said).not.toContain('held to card-1');
     });
 
+    it('tells a hold on a box as held, and as its point once the box is gone', () => {
+      const held = { ...BOARD, lines: [{ ...BOARD.lines[0]!, start: { on: 'box-inner', inside: null, side: 'left' as const } }] };
+
+      expect(describeWhiteboard(held, 'Home ▸ Day to day ▸ Plan', 'Untitled')).toContain('from held to box-inner, left side');
+      expect(describeWhiteboard({ ...held, boxes: [] }, 'Home ▸ Day to day ▸ Plan', 'Untitled')).toContain('from point (');
+    });
+
     it('tells the Workspace’s line kinds beside Leads to and Related', () => {
       const said = describeWhiteboard(BOARD, 'Home ▸ Day to day ▸ Plan', 'Untitled');
 

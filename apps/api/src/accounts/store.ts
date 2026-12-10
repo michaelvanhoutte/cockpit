@@ -455,8 +455,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
   /**
    * One whiteboard with what it holds, bounded by that board ("Whiteboard Panels
-   * over MCP", issue 2298). `missing` for a Panel that is deleted, never held or
-   * not a whiteboard, the same answer for each.
+   * over MCP", issue 2298). `missing` for a Panel that is deleted, never held, in a
+   * deleted Workspace or not a whiteboard, the same answer for each.
    */
   whiteboard(accountName: string, panelId: string): Answer<WhiteboardRead> {
     return this.#answer(accountName, (db) => readWhiteboard(db, accountName, panelId));
