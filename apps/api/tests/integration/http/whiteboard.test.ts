@@ -710,6 +710,17 @@ describe('Whiteboard', () => {
       expect(await inTheInbox(itemId)).toBe(false);
     });
 
+    it('takes off only the card it names, and nothing when no such card exists, so Undo never removes a card the move did not write', async () => {
+      const { itemId } = await aFiledItem('Storm scene');
+      const cardId = await aCard(itemId);
+
+      expect((await ok('remove_item_from_panel', { itemId, panelId: BOARD, cardId: crypto.randomUUID() })).applied).toBeDefined();
+      expect(await cardsOf(itemId)).toHaveLength(1);
+
+      await ok('remove_item_from_panel', { itemId, panelId: BOARD, cardId });
+      expect(await cardsOf(itemId)).toEqual([]);
+    });
+
     it.each([
       { situation: 'the Panel first', order: ['panel', 'card'] },
       { situation: 'the card first', order: ['card', 'panel'] },

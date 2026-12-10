@@ -25,6 +25,7 @@ import {
   stageNamed,
   groupedByCategory,
   categoryKey,
+  cardIdFor,
 } from '@cockpit/shared';
 import type { FiledHow, Filing, FilingSuggestion, FilterGroup, StageGroup } from '@cockpit/shared';
 import {
@@ -649,10 +650,11 @@ export function ItemList({
         : outOf.filter((parentId) => data?.items.some((one) => one.id === parentId) && rows.some((row) => row.parentId === parentId && row.childId === item.id));
     const wasInside = leftInside.map((parentId) => ({ parentId, was: childIdsOf(rows, parentId) }));
     // Whenever it is dragged out, the Panels it comes off are named, even if its row has since gone from this copy.
+    const commandId = uuidv7();
     const answer = file({
       name: 'move_item_to_panel',
       payload: {
-        commandId: uuidv7(),
+        commandId,
         issuedAt: new Date().toISOString(),
         workspaceId: inWorkspace,
         itemId: item.id,
@@ -681,13 +683,14 @@ export function ItemList({
       panelId === null
         ? parentIdsOf(data?.children ?? [], item.id).map((parentId) => ({ parentId, was: childIdsOf(data?.children ?? [], parentId) }))
         : [];
-    // Onto a whiteboard it files by a card the move wrote, which Undo takes off again, unless the Item already had one there (issue 2283).
-    const cardWritten =
-      panelId !== null &&
-      (data?.panels ?? []).some((one) => one.id === panelId && panelIsAWhiteboard(one)) &&
-      !(data?.whiteboards?.cards ?? []).some((card) => card.panelId === panelId && card.itemId === item.id);
+    // Onto a whiteboard it files by a card the move wrote, named by the move's command, which Undo takes off again: one the Item
+    // already had there is another card, so it stays (issue 2283).
+    const onABoard = panelId !== null && (data?.panels ?? []).some((one) => one.id === panelId && panelIsAWhiteboard(one));
     const takeTheCardOff = () =>
-      send({ name: 'remove_item_from_panel', payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: inWorkspace, itemId: item.id, panelId: panelId! } });
+      send({
+        name: 'remove_item_from_panel',
+        payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: inWorkspace, itemId: item.id, panelId: panelId!, cardId: cardIdFor(commandId, panelId!) },
+      });
     if (landed) pickWhereItLands(item.id, landed.wasIn, scopeWhereItLands(data?.panels ?? [], panelId, workspaceId), answer);
     // An undecided item moved to a workspace's Inbox has nothing to
     // offer: nothing to put back, and nowhere to show.
@@ -731,7 +734,7 @@ export function ItemList({
                           loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
                         ),
                     ]);
-                    if (cardWritten) await takeTheCardOff();
+                    if (onABoard) await takeTheCardOff();
                   })(),
             ), send, inWorkspace, lost), toDo),
           }),

@@ -2879,7 +2879,7 @@ export function runCommand<N extends CommandName>(
           )
           .run();
         // On a whiteboard the filing is the card, so taking it off is taking that Panel's card off (issue 2281).
-        if (panel.kind === 'whiteboard') takeCardsOffPanel(tx, tenantId, panel.id, cmd.itemId, cmd.issuedAt);
+        if (panel.kind === 'whiteboard') takeCardsOffPanel(tx, tenantId, panel.id, cmd.itemId, cmd.issuedAt, cmd.cardId);
         settleOneFlow(tx, tenantId, [cmd.itemId]);
         tx.insert(commands).values(commandRow).run();
       });

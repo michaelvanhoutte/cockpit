@@ -323,7 +323,7 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
             (filing) => !(filing.itemId === change.payload.itemId && filing.panelId === change.payload.panelId),
           ),
         },
-        (card) => card.itemId === change.payload.itemId && card.panelId === change.payload.panelId,
+        (card) => card.itemId === change.payload.itemId && card.panelId === change.payload.panelId && (change.payload.cardId === undefined || card.id === change.payload.cardId),
       );
     case 'add_children':
       return children ? children.put(snapshot, change.payload) : snapshot;

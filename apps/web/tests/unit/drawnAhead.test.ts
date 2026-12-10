@@ -1732,6 +1732,10 @@ describe('Inbox', () => {
     });
 
     it('draws removing an Item from a whiteboard with its card off', () => {
+      const kept = drawnAhead(snapshot(), { name: 'remove_item_from_panel', payload: { ...envelope(LISA), panelId: BOARD, cardId: '0190aaaa-0000-7000-8000-00000000ffff' } } as CommandArgs);
+      expect(kept.whiteboards?.cards.filter((card) => card.itemId === LISA && card.panelId === BOARD).length).toBe(
+        snapshot().whiteboards?.cards.filter((card) => card.itemId === LISA && card.panelId === BOARD).length,
+      );
       const drawn = drawnAhead(snapshot(), { name: 'remove_item_from_panel', payload: { ...envelope(LISA), panelId: BOARD } } as CommandArgs);
 
       expect(inbox(drawn)).toEqual([LISA]);

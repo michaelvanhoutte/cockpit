@@ -146,10 +146,18 @@ export function takeEveryCardOff(tx: InATransaction, tenantId: string, itemIds: 
 }
 
 /** Takes an Item's live cards off one whiteboard Panel, which is taking it off that Panel (`remove_item_from_panel`). */
-export function takeCardsOffPanel(tx: InATransaction, tenantId: string, panelId: string, itemId: string, at: string): void {
+export function takeCardsOffPanel(tx: InATransaction, tenantId: string, panelId: string, itemId: string, at: string, onlyCard?: string): void {
   tx.update(boardCards)
     .set({ deletedAt: at })
-    .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, panelId), eq(boardCards.itemId, itemId), isNull(boardCards.deletedAt)))
+    .where(
+      and(
+        eq(boardCards.tenantId, tenantId),
+        eq(boardCards.panelId, panelId),
+        eq(boardCards.itemId, itemId),
+        isNull(boardCards.deletedAt),
+        ...(onlyCard === undefined ? [] : [eq(boardCards.id, onlyCard)]),
+      ),
+    )
     .run();
 }
 
