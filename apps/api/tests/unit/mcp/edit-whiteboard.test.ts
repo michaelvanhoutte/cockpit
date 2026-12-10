@@ -320,10 +320,12 @@ describe('MCP connections', () => {
       expect(spot.x).toBe(100 + CARD_WIDTH + 40);
     });
 
-    it('on a Wide board grows a box to hold a wide card and lands one with no box right of the wide cards ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+    it('on a Wide board grows a box to hold a wide card placed or moved into it, and lands one with no box right of the wide cards ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
       const wide = { cardWidth: CARD_WIDTHS.wide };
       const inBox = commandsOf([{ kind: 'place_card', item: ITEM_A, in: 'b1' }], emptyBoard({ ...wide, boxes: [box('b1', 0, 0, 300, 900)] }));
       expect(inBox.find((command) => command.name === 'resize_box')!.payload).toMatchObject({ w: BOX_PADDING_X + CARD_WIDTHS.wide + BOX_PADDING_X });
+      const moved = commandsOf([{ kind: 'move_card', card: 'c1', in: 'b1' }], emptyBoard({ ...wide, boxes: [box('b1', 0, 0, 300, 900)], cards: [card('c1', ITEM_A, 500, 500)] }));
+      expect(moved.find((command) => command.name === 'resize_box')!.payload).toMatchObject({ w: BOX_PADDING_X + CARD_WIDTHS.wide + BOX_PADDING_X });
 
       const [right] = commandsOf([{ kind: 'place_card', item: ITEM_B }], emptyBoard({ ...wide, cards: [card('c1', ITEM_A, 100, 50)] }));
       expect(right!.payload).toMatchObject({ x: 100 + CARD_WIDTHS.wide + PLACED_GAP_X, y: 50 });

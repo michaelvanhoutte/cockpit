@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { env, applyD1Migrations } from 'cloudflare:test';
-import { CARD_HEIGHT, PLACED_GAP_Y, itemsInTheInbox, filingsThatFile, type Filing, type Item, type Panel, type ServerEvent } from '@cockpit/shared';
+import { CARD_HEIGHT, CARD_WIDTHS, PLACED_GAP_X, PLACED_GAP_Y, itemsInTheInbox, filingsThatFile, type Filing, type Item, type Panel, type ServerEvent } from '@cockpit/shared';
 import type { BoardBox, BoardCard } from '@cockpit/shared/board';
 import {
   DASHBOARD_ID,
@@ -337,6 +337,22 @@ describe('MCP connections', () => {
       expect(boxes.find((one) => one.id === box)).toMatchObject({ label: 'New', colour: 'rose', w: 640, h: 480, x: 100, y: 200, collapsed: true });
       expect(boxes.find((one) => one.label === 'Second')).toMatchObject({ w: 50, h: 60, collapsed: false });
       expect((await snapshot()).panels.find((panel) => panel.id === board)?.name).toBe('Storyline');
+    });
+  });
+
+  describe('a card goes at the whiteboard\'s card size ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+    it('on a whiteboard set Wide, lands a card with no point right of a wide card, and tells the app the size', async () => {
+      const { token } = await connected();
+      const board = await aWhiteboard('Plan');
+      await send('set_panel_settings', { panelId: board, cardSize: 'wide' });
+      await aCard(board, await anItem('Ferry scene'), { x: 100, y: 50 });
+      const storm = await anItem('Storm scene');
+
+      const said = await edit(token, 'Plan', [{ kind: 'place_card', item: storm }]);
+
+      expect(said.isError, textOf(said)).toBeFalsy();
+      expect((await cardsOn(board)).find((card) => card.itemId === storm)).toMatchObject({ x: 100 + CARD_WIDTHS.wide + PLACED_GAP_X, y: 50 });
+      expect(textOf(await call(token, 'read_whiteboard', { whiteboard: 'Plan' }))).toContain('Card size Wide: every card is 340 wide');
     });
   });
 

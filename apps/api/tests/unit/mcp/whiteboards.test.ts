@@ -221,6 +221,11 @@ describe('MCP connections', () => {
       expect(said).toContain('- box box-inner: "Pack", colour none, at (5.56, 6), size 100 x 80, in box box-outer, collapsed');
     });
 
+    it('tells the card size every card is drawn at, Standard or Wide ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
+      expect(describeWhiteboard(BOARD, 'Home ▸ Day to day ▸ Plan', 'Untitled')).toContain('Card size Standard: every card is 220 wide and 100 tall.');
+      expect(describeWhiteboard({ ...BOARD, cardWidth: 340 }, 'Home ▸ Day to day ▸ Plan', 'Untitled')).toContain('Card size Wide: every card is 340 wide and 100 tall.');
+    });
+
     it('tells each card with its Item, title, status and box, a finished Item by its ending', () => {
       const said = describeWhiteboard(BOARD, 'Home ▸ Day to day ▸ Plan', 'Untitled');
 

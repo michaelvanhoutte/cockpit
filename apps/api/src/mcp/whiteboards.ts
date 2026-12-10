@@ -1,4 +1,4 @@
-import { NAME_MAX_LENGTH, panelNameSchema, panelPlace, type ReadableWorkspace } from '@cockpit/shared';
+import { CARD_HEIGHT, CARD_WIDTHS, NAME_MAX_LENGTH, panelNameSchema, panelPlace, type ReadableWorkspace } from '@cockpit/shared';
 import type { BoardBox, BoardLine, HeldEnd } from '@cockpit/shared/board';
 import { foldName } from '../domain/names.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
@@ -242,6 +242,8 @@ export function describeWhiteboard(board: WhiteboardRead, where: string, untitle
   const empty = board.boxes.length + board.cards.length + board.lines.length === 0;
   return [
     `Whiteboard ${quoted(board.name)} (${where}), id ${board.panelId}.${empty ? ' It is empty: no boxes, cards or lines.' : ''}`,
+    // So an app placing cards at points of its own spaces them for the width they are drawn ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302).
+    `Card size ${board.cardWidth === CARD_WIDTHS.wide ? 'Wide' : 'Standard'}: every card is ${board.cardWidth} wide and ${CARD_HEIGHT} tall.`,
     `Boxes (${board.boxes.length}):`,
     ...(board.boxes.length ? board.boxes.map(boxLine) : ['none']),
     `Cards (${board.cards.length}):`,
