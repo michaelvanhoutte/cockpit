@@ -1799,6 +1799,13 @@ describe('Inbox', () => {
       expect(drawn.filings.some((held) => held.panelId === BOARD)).toBe(false);
     });
 
+    it('draws a move onto a Panel of items as taking the card off the board it names', () => {
+      const change = { name: 'move_item_to_panel', payload: { ...envelope(BART), panelId: SCENES, order: [BART], fromPanelIds: [OTHER_BOARD] } } as CommandArgs;
+
+      expect(drawnAhead(snapshot(), change).whiteboards?.cards).toEqual([]);
+      expect(drawnAhead(snapshot(), { name: 'add_item_to_panel', payload: change.payload } as CommandArgs).whiteboards?.cards).toHaveLength(1);
+    });
+
     it('takes an Item out of the Inbox by drawing its card there', () => {
       const drawn = drawnAhead(snapshot(), { name: 'move_item_to_panel', payload: { ...envelope(LISA), panelId: BOARD, order: [LISA], card } } as CommandArgs);
 

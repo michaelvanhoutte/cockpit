@@ -785,7 +785,13 @@ function filedAhead(
     filing.panelId === null
       ? []
       : filing.order.map((itemId, position) => ({ panelId: filing.panelId!, itemId, position }));
-  const filed = { ...snapshot, filings: [...kept, ...landed] };
+  // A move off a whiteboard takes the card off, as the server does: the card is the filing there (issue 2282).
+  const cardsKept = how === 'move' && snapshot.whiteboards?.cards ? snapshot.whiteboards.cards.filter((card) => !(card.itemId === filing.itemId && named.includes(card.panelId))) : null;
+  const filed = {
+    ...snapshot,
+    filings: [...kept, ...landed],
+    ...(cardsKept && snapshot.whiteboards ? { whiteboards: { ...snapshot.whiteboards, cards: cardsKept } } : {}),
+  };
   // Filing is what settles which Workspace an Item belongs to.
   return item.workspaceDecided === false
     ? withItem(filed, item.id, { workspaceDecided: true, workspaceId: filing.workspaceId })

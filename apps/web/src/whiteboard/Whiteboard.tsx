@@ -34,7 +34,7 @@ import { DeleteQuestion } from '../components/DeleteQuestion';
 import { ItemList } from '../components/ItemList';
 import { ITEM_BEING_DRAGGED, placeAmongHeld, whereItWouldLand } from '../dropAt';
 import { keysOf, whatLettingGoDoes } from '../dragKeys';
-import { sayWhatLettingGoDoes } from '../dragKeyLabel';
+import { forgetWhatLettingGoDoes, sayWhatLettingGoDoes } from '../dragKeyLabel';
 import { filedOrderOnPanel, orderWithItemAt } from '../filing';
 import { browserStore } from '../lastVisited';
 import { forgetBoardView, readBoardView, writeBoardView } from '../boardView';
@@ -1167,7 +1167,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     const held = filedOrderOnPanel(data?.filings ?? [], over.panel.id);
     const order = orderWithItemAt(held, item.id, placeAmongHeld(held, rows.map((row) => row.dataset.itemId ?? ''), item.id, gap));
     const target = { panelId: over.panel.id, name: over.panel.name, order };
-    if (goes === 'move' || goes === 'add') fileCardOnAPanel({ workspaceId, send, latest, offerToUndo }, target, goes, { item, cardId: card.id, boardId: panelId });
+    if (goes === 'move' || goes === 'add') fileCardOnAPanel({ workspaceId, send, latest, offerToUndo, data }, target, goes, { item, cardId: card.id, boardId: panelId });
     else if (goes === 'refused') offerToUndo({ what: `“${itemLabel(item)}” was not added to ${over.panel.name}. ${addBlocked ?? ''}`.trim() });
     else setCardAsk({ cardId: card.id, itemId: item.id, target, addBlocked });
   };
@@ -1175,6 +1175,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   /** Let go: each dragged card or box lands in the box under it, or on open space, where it was left. A lone card let go over another asks what to do instead. */
   const onNodeDragStop = (event: MouseEvent | TouchEvent | React.MouseEvent | React.TouchEvent, first: FlowNode, dragged: FlowNode[]) => {
     setDropTargetId(null);
+    // A node drag is pointer-based, so the label's own HTML5 drag events never end it.
+    forgetWhatLettingGoDoes();
     const pointer = pointerOf(event);
     ringPanel(null);
     // Let go over another Panel of items: the card goes back where it was, and the Item is filed there as a row is.
@@ -1184,6 +1186,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       setRedrawn((was) => was + 1);
       const goes = cardLetGoOver(lifted, outside.panel, event);
       if (goes) fileCardLetGo(lifted, outside, pointer, goes.does, addGreyedFor(data, [items.get(lifted.itemId)!], outside.panel.id));
+      else {
+        // Nothing to file, and the card has gone back: say why, as a drop a Panel refuses does.
+        const held = items.get(lifted.itemId);
+        if (held && data?.filings.some((one) => one.itemId === held.id && one.panelId === outside.panel.id)) offerToUndo({ what: `“${itemLabel(held)}” is already on ${outside.panel.name}` });
+      }
       return;
     }
     const over = pointer && first.type === 'card' && dragged.length === 1 ? cardAt(flow.screenToFlowPosition(pointer), new Set([first.id])) : null;
@@ -2017,11 +2024,11 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
             leaves={boardName}
             addBlocked={cardAsk.addBlocked}
             onMove={() => {
-              fileCardOnAPanel({ workspaceId, send, latest, offerToUndo }, cardAsk.target, 'move', { item: items.get(cardAsk.itemId)!, cardId: cardAsk.cardId, boardId: panelId });
+              fileCardOnAPanel({ workspaceId, send, latest, offerToUndo, data }, cardAsk.target, 'move', { item: items.get(cardAsk.itemId)!, cardId: cardAsk.cardId, boardId: panelId });
               setCardAsk(null);
             }}
             onAdd={() => {
-              fileCardOnAPanel({ workspaceId, send, latest, offerToUndo }, cardAsk.target, 'add', { item: items.get(cardAsk.itemId)!, cardId: cardAsk.cardId, boardId: panelId });
+              fileCardOnAPanel({ workspaceId, send, latest, offerToUndo, data }, cardAsk.target, 'add', { item: items.get(cardAsk.itemId)!, cardId: cardAsk.cardId, boardId: panelId });
               setCardAsk(null);
             }}
             onCancel={() => setCardAsk(null)}

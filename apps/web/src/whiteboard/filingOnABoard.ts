@@ -1,7 +1,8 @@
 import { filingsThatFile, itemLabel, parentIdsOf, childIdsOf, uuidv7, workspaceIsDecided, type FilingCard, type Item, type WorkspaceSnapshot } from '@cockpit/shared';
-import type { CommandArgs } from '../api/queries';
+import { refusalFrom, type CommandArgs } from '../api/queries';
 import { putCardsBack } from '../cardsPutBack';
 import { fetchedChunk, filedOrderOnPanel, howToFileSelected } from '../filing';
+import { leavingWithOtherLists, otherListPanelIds } from '../stageLoss';
 import type { Undoable } from '../undo';
 
 /**
@@ -15,6 +16,8 @@ import type { Undoable } from '../undo';
 export interface Leaving {
   panelIds: readonly string[];
   parentIds: readonly string[];
+  /** Set where the Item is filed only on Panels this drop does not leave (a selection picked on another Dashboard): a move then keeps them, as an add. */
+  keeps?: true;
 }
 
 export type FilingAnswer = 'file' | 'move' | 'add';
@@ -28,7 +31,7 @@ export function filingOntoABoard(
   at: { commandId: string; issuedAt: string } = { commandId: uuidv7(), issuedAt: new Date().toISOString() },
 ): CommandArgs {
   const envelope = { ...at, workspaceId: base.workspaceId, itemId: base.itemId, panelId: base.boardId, order: [base.itemId], card, how: 'chosen' as const };
-  if (answer === 'add') return { name: 'add_item_to_panel', payload: envelope };
+  if (answer === 'add' || leaving.keeps) return { name: 'add_item_to_panel', payload: envelope };
   return {
     name: 'move_item_to_panel',
     payload: {
@@ -48,6 +51,22 @@ export function isFiledElsewhere(data: WorkspaceSnapshot | undefined, itemId: st
 
 /** The cards an Item has on any board, which an Undo puts back where a move took them off. */
 const cardsOf = (data: WorkspaceSnapshot | undefined, itemId: string) => (data?.whiteboards?.cards ?? []).filter((card) => card.itemId === itemId);
+
+/**
+ * What the undo bar says once the filings of a drop are answered, where any was refused: the Item, and why in the server's words,
+ * as other refused changes say it. Nothing when every one landed; `nothingLanded` where none did, so no way back is offered.
+ */
+function saidWhenRefused(answers: readonly Promise<unknown>[], items: readonly Item[], verb: 'moved' | 'added', where: string) {
+  return Promise.allSettled(answers).then((settled) => {
+    const refused = settled.flatMap((one, at) => (one.status === 'rejected' ? [{ item: items[at]!, error: one.reason as unknown }] : []));
+    if (refused.length === 0) return undefined;
+    const why = refusalFrom({ error: refused[0]!.error });
+    const tail = why ? `: ${why}` : '';
+    const first = `“${itemLabel(refused[0]!.item)}” was not ${verb} to ${where}`;
+    const what = refused.length === 1 ? `${first}${tail}` : `${refused.length} items were not ${verb} to ${where}${tail}`;
+    return { what, ...(refused.length === settled.length ? { nothingLanded: true as const } : {}) };
+  });
+}
 
 export interface BoardFilingDeps {
   workspaceId: string;
@@ -93,7 +112,7 @@ export function fileOnABoard(d: BoardFilingDeps, boardId: string, boardName: str
   d.offerToUndo({
     what: only ? `“${itemLabel(only)}” ${words} ${boardName}` : `${dropped.length} items ${words} ${boardName}`,
     ...(only ? { split: { title: `“${itemLabel(only)}”`, rest: ` ${words} ${boardName}` } } : {}),
-    unlessRefused: Promise.all(answers),
+    saidAfter: saidWhenRefused(answers, dropped.map(({ item }) => item), answer === 'add' ? 'added' : 'moved', boardName),
     ...(decides
       ? {}
       : {
@@ -130,7 +149,7 @@ export function whatARowLeaves(
 ): Leaving {
   if (from.selectionDashboardId !== null && data) {
     const sent = howToFileSelected(data.filings, data.panels, from.selectionDashboardId, boardId, itemId);
-    return { panelIds: sent.how === 'move' ? (sent.fromPanelIds ?? []) : [], parentIds: [] };
+    return sent.how === 'move' ? { panelIds: sent.fromPanelIds ?? [], parentIds: [] } : { panelIds: [], parentIds: [], keeps: true };
   }
   return { panelIds: from.panelId ? [from.panelId] : [], parentIds: from.parentId ? [from.parentId] : [] };
 }
@@ -142,7 +161,7 @@ export function whatARowLeaves(
  * takes the Item off the Panel again.
  */
 export function fileCardOnAPanel(
-  d: Omit<BoardFilingDeps, 'data'>,
+  d: Omit<BoardFilingDeps, 'data'> & { data?: WorkspaceSnapshot | undefined },
   target: { panelId: string; name: string; order: readonly string[] },
   answer: 'move' | 'add',
   dropped: { item: Item; cardId: string; boardId: string },
@@ -150,18 +169,25 @@ export function fileCardOnAPanel(
   const { item } = dropped;
   const envelope = () => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: d.workspaceId });
   const filing = { ...envelope(), itemId: item.id, panelId: target.panelId, order: [...target.order], how: 'chosen' as const };
-  const sent = answer === 'add' ? d.send({ name: 'add_item_to_panel', payload: filing }) : d.send({ name: 'move_item_to_panel', payload: { ...filing, fromPanelIds: [dropped.boardId] } });
+  // A move leaves every Panel that follows another stage list than the target's too, or the server refuses it for ending on two.
+  const leaves = leavingWithOtherLists(d.data, item.id, target.panelId, [dropped.boardId]) ?? [dropped.boardId];
+  const otherListsWere = otherListPanelIds(d.data, item.id, target.panelId).map((panelId) => ({ panelId, order: filedOrderOnPanel(d.data?.filings ?? [], panelId) }));
+  const sent = answer === 'add' ? d.send({ name: 'add_item_to_panel', payload: filing }) : d.send({ name: 'move_item_to_panel', payload: { ...filing, fromPanelIds: leaves } });
   sent.catch(() => {});
   const words = answer === 'add' ? 'added to' : 'moved to';
   d.offerToUndo({
     what: `“${itemLabel(item)}” ${words} ${target.name}`,
     split: { title: `“${itemLabel(item)}”`, rest: ` ${words} ${target.name}` },
-    unlessRefused: sent,
+    saidAfter: saidWhenRefused([sent], [item], answer === 'add' ? 'added' : 'moved', target.name),
     ...(workspaceIsDecided(item)
       ? {
           undo: async () => {
             if (answer === 'move') await putCardsBack(d.send, d.workspaceId, [dropped.cardId]);
             await d.send({ name: 'remove_item_from_panel', payload: { ...envelope(), itemId: item.id, panelId: target.panelId } });
+            if (answer === 'move' && otherListsWere.length > 0) {
+              const back = await fetchedChunk(() => import('../puttingBack'));
+              await back.putItBackOn({ workspaceId: d.workspaceId, send: d.send, latest: d.latest }, item, otherListsWere);
+            }
           },
         }
       : {}),

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Item, WorkspaceSnapshot } from '@cockpit/shared';
 import type { CommandArgs } from '../../../src/api/queries';
+import { CommandRefused } from '../../../src/api/client';
 import type { Undoable } from '../../../src/undo';
 import { fileCardOnAPanel, fileOnABoard, filingOntoABoard, isFiledElsewhere, whatARowLeaves } from '../../../src/whiteboard/filingOnABoard';
 
@@ -75,7 +76,7 @@ describe('Whiteboard', () => {
       { situation: 'a lone row lifted from Companies', from: { selectionDashboardId: null, panelId: COMPANIES, parentId: null }, leaves: { panelIds: [COMPANIES], parentIds: [] } },
       { situation: 'a lone child lifted from its parent', from: { selectionDashboardId: null, panelId: null, parentId: 'p' }, leaves: { panelIds: [], parentIds: ['p'] } },
       { situation: 'a selection picked on this Dashboard, which holds it on Companies only', from: { selectionDashboardId: 'd', panelId: null, parentId: null }, leaves: { panelIds: [COMPANIES], parentIds: [] } },
-      { situation: 'a selection picked on a Dashboard that holds it on no Panel', from: { selectionDashboardId: 'z', panelId: null, parentId: null }, leaves: { panelIds: [], parentIds: [] } },
+      { situation: 'a selection picked on a Dashboard that holds it on no Panel', from: { selectionDashboardId: 'z', panelId: null, parentId: null }, leaves: { panelIds: [], parentIds: [], keeps: true } },
     ])('reads $situation', ({ from, leaves }) => {
       expect(whatARowLeaves(held(), ACME, BOARD, from)).toEqual(leaves);
     });
@@ -132,6 +133,62 @@ describe('Whiteboard', () => {
 
     it('offers no way back for an Item that belonged to no Workspace, since filing it settles that for good', () => {
       expect(dropping('move', { decided: false }).offered().undo).toBeUndefined();
+    });
+  });
+
+  describe('a refused drop says why in the undo bar, with no way back offered', () => {
+    it('says the server\'s reason for a card let go on a Panel', async () => {
+      let offered: Undoable | undefined;
+      const refusal = new CommandRefused(409, 'That Item is already on a Panel with other stages.');
+      fileCardOnAPanel(
+        { workspaceId: WORKSPACE, send: () => Promise.reject(refusal), latest: () => Promise.resolve(held()), offerToUndo: (change) => (offered = change) },
+        { panelId: COMPANIES, name: 'Companies', order: [ACME] },
+        'move',
+        { item: item(ACME), cardId: CARD.cardId, boardId: BOARD },
+      );
+
+      expect(await offered!.saidAfter).toEqual({ what: '“Acme” was not moved to Companies: That Item is already on a Panel with other stages.', nothingLanded: true });
+      expect(offered!.unlessRefused).toBeUndefined();
+    });
+
+    it('says it for a row dropped on the board', async () => {
+      let offered: Undoable | undefined;
+      fileOnABoard(
+        { workspaceId: WORKSPACE, send: () => Promise.reject(new CommandRefused(409, 'Only one stage list.')), latest: () => Promise.resolve(held()), offerToUndo: (change) => (offered = change), data: held() },
+        BOARD,
+        'Plan',
+        'add',
+        [{ item: item(ACME), card: CARD, leaving: { panelIds: [], parentIds: [] } }],
+      );
+
+      expect(await offered!.saidAfter).toEqual({ what: '“Acme” was not added to Plan: Only one stage list.', nothingLanded: true });
+    });
+  });
+
+  describe('a move of a card leaves the Panels of another stage list too, and Undo puts them back', () => {
+    it('names them in fromPanelIds', async () => {
+      const sent: CommandArgs[] = [];
+      let offered: Undoable | undefined;
+      const stagesA = { ...held().panels[1]!, stageListId: 'a' };
+      const stagesB = { id: 'q', dashboardId: 'd', name: 'Q', kind: 'items', stageListId: 'b' };
+      const data = held({ panels: [...held().panels.filter((one) => one.id !== COMPANIES), stagesA, stagesB] as never, filings: [{ panelId: COMPANIES, itemId: ACME, position: 0 }] as never });
+      fileCardOnAPanel(
+        { workspaceId: WORKSPACE, send: (change) => (sent.push(change), Promise.resolve({ ok: true })), latest: () => Promise.resolve(data), offerToUndo: (change) => (offered = change), data },
+        { panelId: 'q', name: 'Q', order: [ACME] },
+        'move',
+        { item: item(ACME), cardId: CARD.cardId, boardId: BOARD },
+      );
+
+      expect((sent[0]!.payload as { fromPanelIds: string[] }).fromPanelIds).toEqual([BOARD, COMPANIES]);
+      expect(offered!.undo).toBeDefined();
+    });
+  });
+
+  describe('a move of a selection that holds nothing on this Dashboard keeps what it is on', () => {
+    it('sends an add', () => {
+      const sent = filingOntoABoard(BASE, 'move', CARD, { panelIds: [], parentIds: [], keeps: true });
+
+      expect(sent.name).toBe('add_item_to_panel');
     });
   });
 
