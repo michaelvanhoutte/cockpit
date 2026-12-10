@@ -109,3 +109,14 @@ export interface ChangesApplied {
   /** The command that stopped the call, by its place in the list, and why; absent where every command ran. */
   stopped?: { at: number; because: 'missing' | 'conflict' | 'refused' | 'unavailable'; what: string };
 }
+
+/**
+ * What `applyAllOrNone` ran ("Whiteboard Panels over MCP", issue 2299): either
+ * every command applied, with the result of each in order and which of the
+ * `watch`ed Items are in the Inbox after them, or none did and `stopped` says
+ * which command was refused and why. **A refusal writes nothing**: no change, no
+ * line in the command log, so no open tab is told anything.
+ */
+export type AllOrNoneApplied =
+  | { applied: true; results: CommandResult[]; inInbox: string[] }
+  | { applied: false; stopped: { at: number; because: 'missing' | 'conflict' | 'refused'; what: string } };

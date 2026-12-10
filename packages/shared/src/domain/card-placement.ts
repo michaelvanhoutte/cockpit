@@ -89,6 +89,65 @@ export function nextCardPlace(board: BoardRows): { x: number; y: number } {
   return { x: column.x, y: Math.max(...reaching.map((rect) => rect.y + rect.h)) + PLACED_GAP_Y };
 }
 
+/** Where a card or box put in a box with no point starts: the box's left padding, and under its header. */
+export const BOX_PADDING_X = 16;
+export const BOX_PADDING_TOP = 40;
+/** The space a box keeps under its lowest content. */
+export const BOX_PADDING_BOTTOM = 16;
+
+/** A box's frame, as a resize writes it. */
+export interface BoxFrame {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Where a card or box of size `size` goes when it is put in box `boxId` with no point ("Whiteboard Panels over MCP", issue
+ * 2299): **under the box's last card or box, at the gap the rule uses between placed cards, or at its top left inside the padding
+ * where it holds none**, in the box's own coordinates. `grown` lists the boxes that must be resized to hold it, the box first and
+ * then each box it sits in that no longer fits it, so a stack never pokes out of its frame. A pure function of the board's rows, so the
+ * caller keeps what it has already placed in the rows it passes next. Null where the board has no such box.
+ */
+export function stackInBox(
+  board: Pick<BoardRows, 'cards' | 'boxes'>,
+  boxId: string,
+  size: { w: number; h: number },
+): { x: number; y: number; grown: BoxFrame[] } | null {
+  const boxes = new Map(board.boxes.map((box) => [box.id, box]));
+  const target = boxes.get(boxId);
+  if (!target) return null;
+  const inside: { x: number; y: number; bottom: number }[] = [
+    ...board.cards.filter((card) => card.boxId === boxId).map((card) => ({ x: card.x, y: card.y, bottom: card.y + CARD_HEIGHT })),
+    ...board.boxes.filter((box) => box.parentBoxId === boxId).map((box) => ({ x: box.x, y: box.y, bottom: box.y + box.h })),
+  ];
+  let x = BOX_PADDING_X;
+  let y = BOX_PADDING_TOP;
+  if (inside.length > 0) {
+    const lowest = inside.reduce((last, one) => (one.bottom > last.bottom + SAME ? one : last));
+    x = lowest.x;
+    y = lowest.bottom + PLACED_GAP_Y;
+  }
+
+  const grown: BoxFrame[] = [];
+  // What must fit in the box being looked at, in that box's own coordinates.
+  let needW = x + size.w + BOX_PADDING_X;
+  let needH = y + size.h + BOX_PADDING_BOTTOM;
+  for (let at: (typeof target) | undefined = target, steps = 0; at && steps <= boxes.size; steps += 1) {
+    const w = Math.max(at.w, needW);
+    const h = Math.max(at.h, needH);
+    if (w <= at.w && h <= at.h) break;
+    grown.push({ id: at.id, x: at.x, y: at.y, w, h });
+    // The box that grew must in turn fit where it sits.
+    needW = at.x + w + BOX_PADDING_X;
+    needH = at.y + h + BOX_PADDING_BOTTOM;
+    at = at.parentBoxId === null ? undefined : boxes.get(at.parentBoxId);
+  }
+  return { x, y, grown };
+}
+
 /**
  * The id of the card a filing with no card of its own writes onto a board: made from the filing's command and the board, so the
  * store and the device name the same row and a resend finds it made. Shaped as a UUID, as every card id is.

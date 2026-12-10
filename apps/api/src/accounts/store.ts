@@ -30,7 +30,7 @@ import {
 } from '@cockpit/shared';
 import { liveEndings } from '@cockpit/shared/stages';
 import type { Env } from '../env.js';
-import type { AccountSnapshot, Answer, ChangeToRun, ChangesApplied } from './answer.js';
+import type { AccountSnapshot, AllOrNoneApplied, Answer, ChangeToRun, ChangesApplied, CommandToRun } from './answer.js';
 import { inGroupsOf, thumbnailR2Key } from '../domain/attachments.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { AccountStoreRpc, RestoreReport } from './rpc.js';
@@ -243,6 +243,7 @@ import {
 } from '../domain/text-corrections.js';
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { readWhiteboard } from './whiteboard-read.js';
+import { CHANGES_THE_ALARM, PERSON_OPENS_OR_CLOSES, acceptedInAllOrNone } from './change-kinds.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, cardsOfTheBoards, listWhiteboards } from './board.js';
 import { WhiteboardMovedError } from './whiteboard-panels.js';
@@ -1324,6 +1325,46 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /**
+   * A list of whiteboard commands that applies all or none ("Whiteboard Panels
+   * over MCP", issue 2299): **every command is `runCommand` inside one
+   * `transactionSync`**, so the first that is refused (it throws) rolls back the
+   * ones before it, with their lines in the command log, and nothing is
+   * announced to the tabs, which learn of a change from that log. The nested
+   * transaction each command opens is a savepoint of this one.
+   *
+   * Only a whiteboard's own commands and renaming a Panel are accepted
+   * (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
+   * a rollback could not take back. A command that applies nothing (a card for an
+   * Item already on the board) is no refusal. `watch` names the Items whose place
+   * the caller asks about: those with no Panel, card or holding Item once the list
+   * has applied, which is the Inbox.
+   */
+  applyAllOrNone(accountName: string, commands: readonly CommandToRun[], watch: readonly string[]): Answer<AllOrNoneApplied> {
+    const bad = commands.find((command) => !acceptedInAllOrNone(command.name));
+    if (bad) return { status: 'refused', what: `${bad.name} is not a whiteboard change, so a list that applies all or none cannot hold it` };
+    let at = 0;
+    const answer = this.#answer(accountName, (db) =>
+      this.ctx.storage.transactionSync(() => {
+        const results: CommandResult[] = [];
+        for (at = 0; at < commands.length; at += 1) {
+          const command = commands[at]!;
+          results.push(runCommand(db, accountName, command.name, command.payload as never, { mirroring: this.mirroringConnectorIds() }));
+        }
+        return {
+          applied: true as const,
+          results,
+          inInbox: itemsInTheInboxNow(db, accountName, watch),
+        };
+      }),
+    );
+    if (answer.status === 'ok') return answer;
+    if (answer.status === 'missing' || answer.status === 'conflict' || answer.status === 'refused') {
+      return { status: 'ok', value: { applied: false, stopped: { at, because: answer.status, what: answer.what } } };
+    }
+    return answer;
+  }
+
+  /**
    * One change of `applyChanges`. **A filing on top has its order built here, in
    * the same turn it is applied**: nothing is awaited between reading the Panel
    * and the command reading it again to check the order, so no other change can
@@ -2315,28 +2356,6 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 }
 
 /**
- * The changes after which the alarm is armed, moved or cleared: connecting,
- * disconnecting and a Workspace going with its connections ("Check a pulled
- * connector on its cadence through the generic host", issue 891).
- */
-const CHANGES_THE_ALARM: ReadonlySet<CommandName> = new Set<CommandName>([
-  'connect_source_account',
-  'disconnect_source_account',
-  'delete_workspace',
-]);
-
-/**
- * The changes a person makes that open or close an Item - the ones a pulled
- * source mirrors (issue 893). `finish_agent_run` among them, since "Agent
- * finished: Done" closes a Gmail Task as marking it done does (issue 944).
- */
-const PERSON_OPENS_OR_CLOSES: ReadonlySet<CommandName> = new Set<CommandName>([
-  'set_done',
-  'set_dismissed',
-  'finish_agent_run',
-]);
-
-/**
  * Where the account the alarm's checks are for is kept, in the
  * object's key-value storage beside its alarm. Named for the first check,
  * Gmail's own, and kept so: every store armed before the pulled checks holds
@@ -2359,4 +2378,13 @@ function refreshRanKey(accountName: string, refresh: string): string {
 /** Where one refresh's latest ask is kept - carrying the account's name for the reason every query filters on it (`rpc.ts`). */
 function refreshAskKey(accountName: string, refresh: string): string {
   return `refresh-ask:${accountName}:${refresh}`;
+}
+
+/** Which of these Items are in the Inbox now: on no Panel, no whiteboard and inside no open Item. */
+function itemsInTheInboxNow(db: AccountDb, tenantId: string, itemIds: readonly string[]): string[] {
+  const ids = [...new Set(itemIds)];
+  if (ids.length === 0) return [];
+  const places = ids.length > 90 ? ids.flatMap((_, i) => (i % 90 === 0 ? [ids.slice(i, i + 90)] : [])).map((batch) => placesOfItems(db, tenantId, batch)) : [placesOfItems(db, tenantId, ids)];
+  const held = new Set(places.flatMap((one) => [...one.filings.map((filing) => filing.itemId), ...one.parents.map((parent) => parent.childId)]));
+  return ids.filter((id) => !held.has(id));
 }

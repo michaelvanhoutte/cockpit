@@ -53,7 +53,7 @@ export const SERVER_INSTRUCTIONS = [
   'Use find_items when the user asks what is in Cockpit, and before capturing something that may already be there.',
   'Use update_item when the user asks to change an item in Cockpit: its title, next action, description, priority, due date, status, stage, wait for a reply, Panels or files.',
   'Use delete_item when the user asks to delete or remove something in Cockpit, and restore_item to undo it.',
-  'Use read_whiteboard when the user asks what a whiteboard in Cockpit holds, and create_whiteboard to add a whiteboard to a Dashboard.',
+  'Use read_whiteboard when the user asks what a whiteboard in Cockpit holds, create_whiteboard to add a whiteboard to a Dashboard, and edit_whiteboard to arrange one: its boxes and cards, in one list that applies whole or not at all.',
   'When a prompt from Cockpit names a run id, call report_run as your first step with that run id and your conversation id, and again as the task stands: needs_you, ready, done or dropped; later calls need only the conversation id.',
 ].join(' ');
 

@@ -35,7 +35,7 @@ function whatItDid(app: ConnectedApp): string {
  * The apps allowed into your Cockpit, and what to paste into an app to connect it: the
  * address, a name, a description and a downloadable icon, each line with its own Copy
  * ("Connect an app", issue 2272; "See the apps connected to your Cockpit, and disconnect one", issue 600) -
- * each saying what it may do: capture, read, change and dismiss items, read and add whiteboards, or only read your Panels
+ * each saying what it may do: capture, read, change and dismiss items, read, add and change whiteboards, or only read your Panels
  * (issues 1445, 1810 and 1811).
  *
  * **Yours, not the account's**: an app somebody else allowed is not listed,
@@ -112,7 +112,7 @@ export default function ManageConnectedApps({
     <ManageWindow title="MCP connections" open={open} onClose={close} returnFocusTo={returnFocusTo} ref={list}>
       <p className="mt-1 text-sm text-ink-soft">
         Apps you allowed into your Cockpit: to capture items into it, read your items in every workspace, change them and dismiss them, read
-        your whiteboards and add one, or only to read your Panels.
+        your whiteboards, add one and change what one holds, or only to read your Panels.
       </p>
       <SettingsPanel name="Connect an app" hint="Paste these into the app you want to connect.">
         <div className="space-y-3">
