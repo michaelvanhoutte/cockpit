@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   conversationOf,
   itemLabel,
+  panelIsAWhiteboard,
   panelTakesItems,
   rowRuleOf,
   uuidv7,
@@ -680,6 +681,13 @@ export function ItemList({
       panelId === null
         ? parentIdsOf(data?.children ?? [], item.id).map((parentId) => ({ parentId, was: childIdsOf(data?.children ?? [], parentId) }))
         : [];
+    // Onto a whiteboard it files by a card the move wrote, which Undo takes off again, unless the Item already had one there (issue 2283).
+    const cardWritten =
+      panelId !== null &&
+      (data?.panels ?? []).some((one) => one.id === panelId && panelIsAWhiteboard(one)) &&
+      !(data?.whiteboards?.cards ?? []).some((card) => card.panelId === panelId && card.itemId === item.id);
+    const takeTheCardOff = () =>
+      send({ name: 'remove_item_from_panel', payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: inWorkspace, itemId: item.id, panelId: panelId! } });
     if (landed) pickWhereItLands(item.id, landed.wasIn, scopeWhereItLands(data?.panels ?? [], panelId, workspaceId), answer);
     // An undecided item moved to a workspace's Inbox has nothing to
     // offer: nothing to put back, and nowhere to show.
@@ -713,14 +721,18 @@ export function ItemList({
                       before,
                     }),
                   )
-                : Promise.all([
-                // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
-                (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),
-                leftParents.length > 0 &&
-                  fetchedChunk(() => import('../puttingBack')).then((loaded) =>
-                    loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
-                  ),
-              ]),
+                : (async () => {
+                    // Back where it was first, so it is never in the Inbox between, then the card it was filed by off.
+                    await Promise.all([
+                      // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
+                      (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),
+                      leftParents.length > 0 &&
+                        fetchedChunk(() => import('../puttingBack')).then((loaded) =>
+                          loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
+                        ),
+                    ]);
+                    if (cardWritten) await takeTheCardOff();
+                  })(),
             ), send, inWorkspace, lost), toDo),
           }),
       // Onto a panel only: a move to the Inbox has nowhere to show and

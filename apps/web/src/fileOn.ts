@@ -1,4 +1,4 @@
-import { panelTakesItems } from '@cockpit/shared';
+import { panelTakesFilings } from '@cockpit/shared';
 import type { Workspace, WorkspaceSnapshot } from '@cockpit/shared';
 
 /**
@@ -33,7 +33,7 @@ export interface HeldWorkspace {
 /**
  * The Panels on offer, in tab order, then Dashboard order, then the order the
  * snapshot holds Panels in. **Filters are never offered**: nothing is filed
- * into one. `where` is the Workspace chosen, or null for
+ * into one. A whiteboard is, where a card is the filing (issue 2283). `where` is the Workspace chosen, or null for
  * *Any workspace*; `leftOut` names the Workspaces in scope whose snapshot is not
  * held, which is what offline looks like for one never read.
  */
@@ -49,7 +49,7 @@ export function panelsToFileOn(
       leftOut.push(workspace.name);
       continue;
     }
-    const panels = snapshot.panels.filter(panelTakesItems);
+    const panels = snapshot.panels.filter(panelTakesFilings);
     for (const dashboard of snapshot.dashboards) {
       for (const panel of panels) {
         if (panel.dashboardId !== dashboard.id) continue;
