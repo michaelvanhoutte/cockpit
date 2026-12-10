@@ -57,7 +57,7 @@ import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
 import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxUnder, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
 import { ROW_CARD_H, slideGroup, smallestBox, withoutHoldStill, type Frame, type Size } from './boxFit';
-import { planTheDrop, type LetGo } from './dropPlan';
+import { planTheDrop, undoTheDrop, type LetGo } from './dropPlan';
 import { fileCardOnAPanel, fileOnABoard, isFiledElsewhere, whatARowLeaves, type Dropped, type FilingAnswer } from './filingOnABoard';
 import './boardDrawn';
 
@@ -1175,7 +1175,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     const over = pointer && node.type === 'card' && dragged.length === 1 ? cardAt(flow.screenToFlowPosition(pointer), new Set([node.id])) : null;
     setDropTargetId(over?.id ?? null);
     // The box each dragged card or box would be let go in, outlined; none while a card is over another card, which asks instead (“Whiteboard: a card dropped over a box's edge…”, issue 2295).
-    outlineBoxes(over ? [] : dragged.flatMap((one) => landsIn(one, dragged) ?? []));
+    outlineBoxes(over || outside ? [] : dragged.flatMap((one) => landsIn(one, dragged) ?? []));
   };
   /** The box a dragged card or box would land in: what the drop files it in and what the drag outlines (`boxUnder`). */
   const landsIn = (node: FlowNode, dragged: readonly FlowNode[]) =>
@@ -1239,7 +1239,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           kind: node.type === 'box' ? 'box' : 'card',
           id: node.id,
           topLeft: absoluteNow(node),
-          size: { w: measured?.width ?? box?.w ?? CARD_W, h: measured?.height ?? (box ? (box.collapsed ? BOX_HEAD : box.h) : ROW_CARD_H) },
+          size: { w: measured?.width ?? box?.w ?? CARD_W, h: box ? box.h : (measured?.height ?? ROW_CARD_H) },
         };
       }),
       envelope,
@@ -1254,10 +1254,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (plan.slidInto) {
       offerToUndo({
         what: `Moved inside “${plan.slidInto.label || 'Box'}”${plan.grew ? ', box grown to fit' : ''}`,
-        unlessRefused: Promise.all(answers),
-        undo: async () => {
-          for (const change of plan.back) await send(change);
-        },
+        // Offered unless every change was refused: what landed is put back, as a drop on a board does.
+        saidAfter: Promise.allSettled(answers).then((settled) => (settled.every((one) => one.status === 'rejected') ? { what: 'The drop was refused', nothingLanded: true as const } : undefined)),
+        undo: () => undoTheDrop(plan, answers, send),
       });
     }
     const moved = plan.moved;
@@ -1553,16 +1552,18 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (under !== dropTargetId) setDropTargetId(under);
     // The box the row would land in, outlined; none over a card unless several rows are carried, which asks instead for one (“Whiteboard: a card dropped over a box's edge…”, issue 2295).
     // Several rows carried are filed into the box under the pointer even over a card, as `onDrop` does.
-    const carrying = rowsCarried();
-    const landing = under && carrying <= 1 ? null : boxAt(board.boxes, flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+    const carrying = rowsToPlace();
+    const landing = carrying.length === 0 || (under && carrying.length <= 1) ? null : boxAt(board.boxes, flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
     outlineBoxes(landing ? [landing] : []);
     // What a held key makes letting go do, said at the pointer as on a Panel (`whatLettingGoDoes`, which the drop reads the same way).
     sayWhatLettingGoDoes(under ? null : whatLettingGoDoes(...rowLetGo(), keysOf(event)).label, event);
   };
-  /** How many rows are in the air: a selection's, or the one row's. */
-  const rowsCarried = () => {
-    const carried = itemInTheAir();
-    return selectionCarried()?.ids.length ?? (carried === null ? 0 : 1);
+  /** The Items in the air that a drop here would place as new cards: those with none on this board yet, as `onDrop` reads them. */
+  const rowsToPlace = () => {
+    const air = itemInTheAir();
+    const selection = selectionCarried();
+    const ids = air === null ? [] : selection?.ids.includes(air) ? selection.ids : [air];
+    return ids.filter((id) => !board.cards.some((card) => card.itemId === id));
   };
   /** Where the row or selection in the air comes from and whether it leaves anything by landing here: the arguments of `whatLettingGoDoes`. */
   const rowLetGo = (): [Parameters<typeof whatLettingGoDoes>[0], Parameters<typeof whatLettingGoDoes>[1]] => {

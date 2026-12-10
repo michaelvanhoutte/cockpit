@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardBox, BoardCard } from '@cockpit/shared/board';
 import { BOX_PAD, ROW_CARD_H, slideGroup, slideInside, smallestBox, withoutHoldStill } from '../../../src/whiteboard/boxFit';
-import { planTheDrop, type LetGo } from '../../../src/whiteboard/dropPlan';
+import { planTheDrop, undoTheDrop, type LetGo } from '../../../src/whiteboard/dropPlan';
 import { BOX_HEAD, MIN_BOX, boxUnder } from '../../../src/whiteboard/layout';
 
 /**
@@ -108,6 +108,45 @@ describe('Whiteboard', () => {
       const plan = planTheDrop([small], [aCard({ boxId: 'outer', x: 8, y: 60 })], [{ kind: 'card', id: 'card', topLeft: { x: 108, y: 160 }, size: { w: 220, h: 60 } }], envelope);
       // It would slide to x 8, where it already is, after growing the box: that is no move.
       expect(plan.send.map((c) => c.name)).toEqual([]);
+    });
+
+    describe('a refusal leaves the rest of the drop to be put back', () => {
+      const dropped = () =>
+        planTheDrop(
+          [aBox({ id: 'outer', x: 100, y: 100, w: 160, h: 300 })],
+          [aCard({ id: 'a', x: 5, y: 5 }), aCard({ id: 'b', x: 6, y: 6 })],
+          [
+            { kind: 'card', id: 'a', topLeft: { x: 120, y: 200 }, size: { w: 220, h: 60 } },
+            { kind: 'card', id: 'b', topLeft: { x: 120, y: 280 }, size: { w: 220, h: 60 } },
+          ],
+          envelope,
+        );
+      const sending = (plan: ReturnType<typeof dropped>, refused: number[]) => {
+        const sent: string[] = [];
+        const answers = plan.send.map((_, at) => (refused.includes(at) ? Promise.reject(new Error('refused')) : Promise.resolve()));
+        answers.forEach((one) => one.catch(() => {}));
+        return { sent, answers, send: (change: { name: string; payload: unknown }) => (sent.push(`${change.name}:${(change.payload as { cardId?: string }).cardId ?? ''}`), Promise.resolve()) };
+      };
+
+      it('puts back only the moves that landed, then the box', async () => {
+        const plan = dropped();
+        expect(plan.send.map((c) => c.name)).toEqual(['resize_box', 'move_card', 'move_card']);
+        const run = sending(plan, [1]);
+        await undoTheDrop(plan, run.answers, run.send as never);
+        expect(run.sent).toEqual(['move_card:b', 'resize_box:']);
+      });
+
+      it('still sends the box back after a move that cannot be put back, and says it failed', async () => {
+        const plan = dropped();
+        const run = sending(plan, []);
+        const sent: string[] = [];
+        const send = (change: { name: string; payload: unknown }) => {
+          sent.push(change.name);
+          return change.name === 'move_card' ? Promise.reject(new Error('no')) : Promise.resolve();
+        };
+        await expect(undoTheDrop(plan, run.answers, send as never)).rejects.toThrow('no');
+        expect(sent).toEqual(['move_card', 'move_card', 'resize_box']);
+      });
     });
 
     it('does not make a box let go in the same drop a target of it', () => {
