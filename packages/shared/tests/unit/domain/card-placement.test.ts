@@ -49,6 +49,7 @@ describe('Whiteboard', () => {
     });
 
     it('takes every card to be a whole number of 20 point grid steps tall, so a placed one lines up with a snapped one', () => {
+      expect(CARD_HEIGHT % 20).toBe(0);
       expect((CARD_HEIGHT + PLACED_GAP_Y) % 20).toBe(0);
       expect(nextCardPlace(board({ cards: [card(0, 0)] })).y).toBe(CARD_HEIGHT + PLACED_GAP_Y);
     });

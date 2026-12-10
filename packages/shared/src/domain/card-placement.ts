@@ -9,7 +9,7 @@ import type { BoardBox, BoardCard, BoardLine } from './board.js';
  *
  * Card heights are not stored: every folded card is drawn `CARD_WIDTH` wide and exactly `CARD_HEIGHT` tall ("Whiteboard cards:
  * every card is one height", issue 2301), so the card placed and the card drawn agree. An unfolded parent is taller, by whole
- * grid steps, and can touch the one placed under it, never one placed to its right.
+ * grid steps, and can overlap the one placed under it, never one placed to its right.
  */
 
 /** A card's width on the board; the whiteboard draws every card this wide (a thumbnail adds its own). */
