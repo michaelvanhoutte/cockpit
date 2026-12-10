@@ -20,7 +20,7 @@ const workspace = (id: string, name: string): Workspace => ({
   header: '#2d2e35',
 });
 const dashboard = (workspaceId: string, id: string, name: string): Dashboard => ({ id, tenantId: 't', workspaceId, name });
-const panel = (dashboardId: string, id: string, name: string, kind: 'items' | 'filter' = 'items'): Panel =>
+const panel = (dashboardId: string, id: string, name: string, kind: 'items' | 'filter' | 'whiteboard' = 'items'): Panel =>
   panelSchema.parse({ id, tenantId: 't', dashboardId, name, kind });
 
 const HOME = workspace('ws-home', 'Home');
@@ -141,6 +141,15 @@ describe('MCP connections', () => {
     it('says there are none where the Workspace has no Panel that takes items', () => {
       const said = saidOf(findPanel([{ ...CATALOGUE[0]!, panels: [] }], 'ws-home', 'Admin'));
       expect(said).toContain('There are no Panels in the workspace "Home" that take items yet');
+    });
+
+    it('finds a whiteboard by its name, as a Panel an Item is filed on, and lists it with the Panels that take items', () => {
+      const withBoard: ReadableWorkspace[] = [
+        { ...CATALOGUE[0]!, panels: [...CATALOGUE[0]!.panels, panel('d-day', 'p-plan', 'Plan', 'whiteboard')] },
+      ];
+      expect(idOf(findPanel(withBoard, 'ws-home', 'plan'))).toBe('p-plan');
+      expect(describePanels(withBoard)).toBe('Home: "Admin", "Calls", "Plan"');
+      expect(saidOf(findPanel(withBoard, 'ws-home', 'Today'))).toContain('"Admin", "Calls", "Plan"');
     });
 
     it('prefers the Panel that takes items where a Filter has the same name', () => {
