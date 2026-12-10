@@ -107,7 +107,7 @@ describe('Whiteboard', () => {
   });
 });
 
-describe('Whiteboard Panels over MCP', () => {
+describe('Whiteboard', () => {
   describe('a card or box put in a box with no point goes under that box\'s last card, and the box grows to fit', () => {
     const SIZE = { w: CARD_WIDTH, h: CARD_HEIGHT };
 
