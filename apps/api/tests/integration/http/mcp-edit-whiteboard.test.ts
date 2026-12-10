@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { env, applyD1Migrations } from 'cloudflare:test';
-import { itemsInTheInbox, filingsThatFile, type Filing, type Item, type Panel, type ServerEvent } from '@cockpit/shared';
+import { CARD_HEIGHT, PLACED_GAP_Y, itemsInTheInbox, filingsThatFile, type Filing, type Item, type Panel, type ServerEvent } from '@cockpit/shared';
 import type { BoardBox, BoardCard } from '@cockpit/shared/board';
 import {
   DASHBOARD_ID,
@@ -359,8 +359,8 @@ describe('MCP connections', () => {
       expect(cards.map((card) => card.boxId)).toEqual(Array(5).fill(box!.id));
       expect(cards.map((card) => card.itemId)).toEqual(items);
       // Each under the last, and the box tall enough to hold the last.
-      expect(cards.map((card, i) => (i === 0 ? 0 : card.y - cards[i - 1]!.y))).toEqual([0, 80, 80, 80, 80]);
-      expect(box!.h).toBeGreaterThanOrEqual(cards[4]!.y + 64);
+      expect(cards.map((card, i) => (i === 0 ? 0 : card.y - cards[i - 1]!.y))).toEqual([0, ...Array(4).fill(CARD_HEIGHT + PLACED_GAP_Y)]);
+      expect(box!.h).toBeGreaterThanOrEqual(cards[4]!.y + CARD_HEIGHT);
     });
   });
 
