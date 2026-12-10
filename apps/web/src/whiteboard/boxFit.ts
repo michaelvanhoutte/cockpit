@@ -1,4 +1,4 @@
-import { BOX_HEAD, MIN_BOX } from './layout';
+import { BOX_HEAD, CARD_H, MIN_BOX } from './layout';
 
 /**
  * What a box holds and how that limits it ("Whiteboard: a card dropped over a box's edge…", issue 2295), decided here and pure,
@@ -9,8 +9,8 @@ import { BOX_HEAD, MIN_BOX } from './layout';
 /** The space kept between a box's border and what it holds, on the left, right and bottom (the header is `BOX_HEAD` on top). */
 export const BOX_PAD = 8;
 
-/** What a card is taken to measure before it has been drawn: a card let go from a row in the column. */
-export const ROW_CARD_H = 60;
+/** What a card let go from a row in the column measures before it is drawn: every folded card is one height ("Whiteboard cards: draw every card one height…", issue 2301). */
+export const ROW_CARD_H = CARD_H;
 
 export interface Size {
   w: number;

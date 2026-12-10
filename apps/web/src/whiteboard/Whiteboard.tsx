@@ -55,7 +55,7 @@ import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
 import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot, type Point } from './snapping';
 import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
-import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxUnder, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
+import { BOX_HEAD, CARD_H, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxUnder, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
 import { ROW_CARD_H, slideGroup, smallestBox, withoutHoldStill, type Frame, type Size } from './boxFit';
 import { planTheDrop, undoTheDrop, type LetGo } from './dropPlan';
 import { fileCardOnAPanel, fileOnABoard, isFiledElsewhere, whatARowLeaves, type Dropped, type FilingAnswer } from './filingOnABoard';
@@ -714,7 +714,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (!last || !area) return;
     const { x, y } = last.internals.positionAbsolute;
     const w = last.measured.width ?? CARD_W;
-    const h = last.measured.height ?? 60;
+    const h = last.measured.height ?? CARD_H;
     const topLeft = flow.flowToScreenPosition({ x, y });
     const bottomRight = flow.flowToScreenPosition({ x: x + w, y: y + h });
     if (topLeft.x >= area.left && topLeft.y >= area.top && bottomRight.x <= area.right && bottomRight.y <= area.bottom) return;
@@ -1059,7 +1059,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       const node = items.has(card.itemId) && !hiddenByCollapse(board.boxes, card.boxId) ? flow.getInternalNode(card.id) : undefined;
       if (!node) return [];
       const { x, y } = node.internals.positionAbsolute;
-      return [{ id: card.id, x, y, w: node.measured.width ?? CARD_W, h: node.measured.height ?? 60 }];
+      return [{ id: card.id, x, y, w: node.measured.width ?? CARD_W, h: node.measured.height ?? CARD_H }];
     });
     const id = cardUnder(frames, point, leaving);
     return id ? (cardOf(id) ?? null) : null;

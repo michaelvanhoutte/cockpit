@@ -1,4 +1,4 @@
-import { CARD_WIDTH, type WorkspaceSnapshot } from '@cockpit/shared';
+import { CARD_HEIGHT, CARD_WIDTH, type WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardBox, BoardCard, BoardLine } from '@cockpit/shared/board';
 import type { LinkSides } from './heldEnds';
 
@@ -10,6 +10,8 @@ import type { LinkSides } from './heldEnds';
  */
 
 export const CARD_W = CARD_WIDTH;
+/** Every folded card's height, which an unfolded parent adds whole grid steps to (issue 2301). */
+export const CARD_H = CARD_HEIGHT;
 /** A card's thumbnail, a square, and the gap between it and the card's text (issue 1864). */
 export const THUMB = 48;
 export const THUMB_GAP = 8;
