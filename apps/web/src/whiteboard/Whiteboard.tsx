@@ -56,7 +56,7 @@ import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot
 import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
 import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxUnder, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
-import { ROW_CARD_H, slideInside, smallestBox, withoutHoldStill, type Frame, type Size } from './boxFit';
+import { ROW_CARD_H, slideGroup, smallestBox, withoutHoldStill, type Frame, type Size } from './boxFit';
 import { planTheDrop, type LetGo } from './dropPlan';
 import { fileCardOnAPanel, fileOnABoard, isFiledElsewhere, whatARowLeaves, type Dropped, type FilingAnswer } from './filingOnABoard';
 import './boardDrawn';
@@ -127,9 +127,9 @@ interface Ctx {
   flashId: string | null;
   /** The card a dragged card or row would be dropped on, ringed. */
   dropTargetId: string | null;
-  /** The boxes a card, box or row being dragged would be let go in, outlined (issue 2295). */
+  /** The boxes a card, box or row being dragged would be let go in, outlined (“Whiteboard: a card dropped over a box's edge…”, issue 2295). */
   dropBoxIds: ReadonlySet<string>;
-  /** The smallest a box may be drawn, from what it holds (issue 2295). */
+  /** The smallest a box may be drawn, from what it holds (“Whiteboard: a card dropped over a box's edge…”, issue 2295). */
   smallestOf: (box: BoardBox) => Size;
   renamingId: string | null;
   /** A press on a title: whether its card or box was selected before the press, which is what a second click renames. */
@@ -562,7 +562,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   /** The card a card or row being dragged is over, and what was let go over a card, waiting for *Child of* or *Merge into*. */
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropAsk, setDropAsk] = useState<DropAsk | null>(null);
-  /** The boxes what is being dragged would land in, outlined (issue 2295), by id, joined so a drag over the same ones draws nothing again. */
+  /** The boxes what is being dragged would land in, outlined (“Whiteboard: a card dropped over a box's edge…”, issue 2295), by id, joined so a drag over the same ones draws nothing again. */
   const [dropBoxKey, setDropBoxKey] = useState('');
   const dropBoxIds = useMemo<ReadonlySet<string>>(() => (dropBoxKey ? new Set(dropBoxKey.split(',')) : NO_BOXES), [dropBoxKey]);
   /** What was let go on the board that leaves somewhere else, waiting for *Move* or *Add* (issue 2282), and a card let go on another Panel. */
@@ -1131,7 +1131,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (!addingToSelection.current && changes.some((change) => change.type === 'select' && change.selected)) setLinesSelected(NO_LINES);
     setNodes((was) => {
       // A box resized from its left or top edge moves what it holds with it, as the store keeps it: the library's changes
-      // that hold them still on screen are left out, so the cards do not stay put during the drag and jump when it ends (issue 2295).
+      // that hold them still on screen are left out, so the cards do not stay put during the drag and jump when it ends (“Whiteboard: a card dropped over a box's edge…”, issue 2295).
       const kept = withoutHoldStill(
         changes.filter((change) => change.type !== 'remove'),
         (id) => was.find((node) => node.id === id)?.parentId,
@@ -1174,11 +1174,12 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     if (pointer) sayWhatLettingGoDoes(goes?.label ?? null, { clientX: pointer.x, clientY: pointer.y });
     const over = pointer && node.type === 'card' && dragged.length === 1 ? cardAt(flow.screenToFlowPosition(pointer), new Set([node.id])) : null;
     setDropTargetId(over?.id ?? null);
-    // The box each dragged card or box would be let go in, outlined; none while a card is over another card, which asks instead (issue 2295).
-    outlineBoxes(over ? [] : dragged.flatMap((one) => landsIn(one) ?? []));
+    // The box each dragged card or box would be let go in, outlined; none while a card is over another card, which asks instead (“Whiteboard: a card dropped over a box's edge…”, issue 2295).
+    outlineBoxes(over ? [] : dragged.flatMap((one) => landsIn(one, dragged) ?? []));
   };
   /** The box a dragged card or box would land in: what the drop files it in and what the drag outlines (`boxUnder`). */
-  const landsIn = (node: FlowNode) => boxUnder(board.boxes, absoluteNow(node), node.type === 'box' ? boxesWithin(board.boxes, node.id) : undefined);
+  const landsIn = (node: FlowNode, dragged: readonly FlowNode[]) =>
+    boxUnder(board.boxes, absoluteNow(node), new Set(dragged.flatMap((one) => (one.type === 'box' ? [...boxesWithin(board.boxes, one.id)] : []))));
   const outlineBoxes = (boxes: readonly BoardBox[]) => setDropBoxKey([...new Set(boxes.map((box) => box.id))].sort().join(','));
 
   /** The card let go over a Panel of items, answered by the keys held or asked: filed at the gap it was let go in. */
@@ -1550,11 +1551,18 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     // A row over a card rings it: letting go there asks what to do with the two.
     const under = cardUnderPointer(event.target);
     if (under !== dropTargetId) setDropTargetId(under);
-    // The box the row would land in, outlined; none over a card, which asks instead (issue 2295).
-    const landing = under ? null : boxAt(board.boxes, flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+    // The box the row would land in, outlined; none over a card unless several rows are carried, which asks instead for one (“Whiteboard: a card dropped over a box's edge…”, issue 2295).
+    // Several rows carried are filed into the box under the pointer even over a card, as `onDrop` does.
+    const carrying = rowsCarried();
+    const landing = under && carrying <= 1 ? null : boxAt(board.boxes, flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
     outlineBoxes(landing ? [landing] : []);
     // What a held key makes letting go do, said at the pointer as on a Panel (`whatLettingGoDoes`, which the drop reads the same way).
     sayWhatLettingGoDoes(under ? null : whatLettingGoDoes(...rowLetGo(), keysOf(event)).label, event);
+  };
+  /** How many rows are in the air: a selection's, or the one row's. */
+  const rowsCarried = () => {
+    const carried = itemInTheAir();
+    return selectionCarried()?.ids.length ?? (carried === null ? 0 : 1);
   };
   /** Where the row or selection in the air comes from and whether it leaves anything by landing here: the arguments of `whatLettingGoDoes`. */
   const rowLetGo = (): [Parameters<typeof whatLettingGoDoes>[0], Parameters<typeof whatLettingGoDoes>[1]] => {
@@ -1597,8 +1605,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     const pickedOn = carried && inSelection ? (dashboardOfScope(carried.scope) ?? dashboardId) : null;
     const [from, on] = rowLetGo();
     const dropped: Dropped[] = [];
-    // The frame of each box a row let go has to grow (issue 2295), sent before the filing: the first it was, the last it became.
-    const grownBy = new Map<string, { was: Frame; now: Frame }>();
+    // Rows let go together in one box slide and grow it as a group, so none lands on another (`slideGroup`); the box's frame is sent ahead of the filing.
+    const landing: { item: Item; id: string; into: BoardBox | null; place: { x: number; y: number } }[] = [];
     ids.forEach((id) => {
       const already = board.cards.find((card) => card.itemId === id);
       const item = items.get(id);
@@ -1607,28 +1615,28 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         return;
       }
       if (!item || !stillOpen(item)) return;
-      const n = dropped.length;
+      const n = landing.length;
       const at = { x: point.x - CARD_W / 2, y: point.y - 20 + n * 80 };
       const into = boxAt(board.boxes, point);
-      let place = relativeTo(board.boxes, into, at);
-      let grew: Dropped['grew'];
-      if (into) {
-        const fit = slideInside(grownBy.get(into.id)?.now ?? into, { w: CARD_W, h: ROW_CARD_H }, place);
-        place = fit.at;
-        if (fit.grow) {
-          const now = { x: into.x, y: into.y, ...fit.grow };
-          grownBy.set(into.id, { was: grownBy.get(into.id)?.was ?? { x: into.x, y: into.y, w: into.w, h: into.h }, now });
-        }
-        const done = grownBy.get(into.id);
-        if (done) grew = { boxId: into.id, ...done };
-      }
+      landing.push({ item, id, into, place: relativeTo(board.boxes, into, at) });
+    });
+    const fits = new Map(
+      [...new Set(landing.flatMap((l) => l.into ?? []))].map((into) => [
+        into.id,
+        slideGroup(into, landing.filter((l) => l.into?.id === into.id).map((l): Frame => ({ ...l.place, w: CARD_W, h: ROW_CARD_H }))),
+      ]),
+    );
+    for (const { item, id, into, place: raw } of landing) {
+      const fit = into ? fits.get(into.id) : undefined;
+      const place = fit ? { x: Math.round(raw.x + fit.shift.x), y: Math.round(raw.y + fit.shift.y) } : raw;
+      const grew: Dropped['grew'] = into && fit?.grow ? { boxId: into.id, was: { x: into.x, y: into.y, w: into.w, h: into.h }, now: { x: into.x, y: into.y, ...fit.grow } } : undefined;
       dropped.push({
         item,
         ...(grew ? { grew } : {}),
         card: { cardId: uuidv7(), boxId: into?.id ?? null, ...place },
         leaving: whatARowLeaves(data, id, panelId, { selectionDashboardId: pickedOn, panelId: lifted?.panelId ?? null, parentId: lifted?.parentId ?? null }),
       });
-    });
+    }
     setLine(null);
     if (dropped.length === 0) return;
     const arrives = dropped.some(({ item }) => isFiledElsewhere(data, item.id, panelId));
@@ -1704,7 +1712,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     node?.focus({ preventScroll: true });
   }, [renamingId]);
 
-  /** The smallest a box may be drawn: what it holds and the padding, from where the board has drawn it (issue 2295). */
+  /** The smallest a box may be drawn: what it holds and the padding, from where the board has drawn it (“Whiteboard: a card dropped over a box's edge…”, issue 2295). */
   const smallestOf = (box: BoardBox): Size => {
     const holds = nodes
       .filter((node) => node.parentId === box.id)

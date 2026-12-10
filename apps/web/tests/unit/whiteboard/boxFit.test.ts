@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardBox, BoardCard } from '@cockpit/shared/board';
-import { BOX_PAD, slideInside, smallestBox, withoutHoldStill } from '../../../src/whiteboard/boxFit';
+import { BOX_PAD, ROW_CARD_H, slideGroup, slideInside, smallestBox, withoutHoldStill } from '../../../src/whiteboard/boxFit';
 import { planTheDrop, type LetGo } from '../../../src/whiteboard/dropPlan';
 import { BOX_HEAD, MIN_BOX, boxUnder } from '../../../src/whiteboard/layout';
 
@@ -59,6 +59,69 @@ describe('Whiteboard', () => {
 
     it('makes a box too short for a card tall enough for it under the header', () => {
       expect(slideInside({ w: 400, h: 100 }, { w: 200, h: 90 }, { x: 20, y: 50 }).grow).toEqual({ w: 400, h: 90 + BOX_HEAD + BOX_PAD });
+    });
+  });
+
+  describe('things let go together in one box slide and grow it as a group, so none lands on another', () => {
+    it('keeps the offsets of three rows dropped 80 apart into a box 160 by 100, growing it to hold all three', () => {
+      const rows = [0, 80, 160].map((y) => ({ x: 40, y: 40 + y, w: 220, h: ROW_CARD_H }));
+      const { shift, grow } = slideGroup({ w: 160, h: 100 }, rows);
+      const landed = rows.map((row) => ({ x: row.x + shift.x, y: row.y + shift.y }));
+      expect(grow).toEqual({ w: 220 + 2 * BOX_PAD, h: 40 + 2 * 80 + ROW_CARD_H + BOX_PAD });
+      expect(landed.map((one) => one.y)).toEqual([40, 120, 200]);
+      expect(new Set(landed.map((one) => one.x)).size).toBe(1);
+    });
+
+    it('lands two cards 200 apart in a box too small for both side by side, not both at the same x', () => {
+      const plan = planTheDrop(
+        [aBox({ id: 'outer', x: 0, y: 0, w: 400, h: 200 })],
+        [aCard({ id: 'a' }), aCard({ id: 'b' })],
+        [
+          { kind: 'card', id: 'a', topLeft: { x: 180, y: 60 }, size: { w: 220, h: 60 } },
+          { kind: 'card', id: 'b', topLeft: { x: 380, y: 60 }, size: { w: 220, h: 60 } },
+        ],
+        envelope,
+      );
+      const xs = plan.send.filter((c) => c.name === 'move_card').map((c) => (c.payload as { x: number }).x);
+      expect(plan.send.map((c) => c.name)).toEqual(['resize_box', 'move_card', 'move_card']);
+      expect(xs[1]! - xs[0]!).toBe(200);
+      expect(plan.send[0]!.payload).toMatchObject({ w: 200 + 220 + 2 * BOX_PAD });
+    });
+  });
+
+  describe('the one Undo of a drop puts back everything it moved, and only a move that is sent grows a box', () => {
+    it('moves back every card of a drop that slid one of them', () => {
+      const plan = planTheDrop(
+        [outer],
+        [aCard({ id: 'a', x: 5, y: 5 }), aCard({ id: 'b', x: 6, y: 6 })],
+        [
+          { kind: 'card', id: 'a', topLeft: { x: 150, y: 200 }, size: { w: 200, h: 60 } },
+          { kind: 'card', id: 'b', topLeft: { x: 420, y: 200 }, size: { w: 200, h: 60 } },
+        ],
+        envelope,
+      );
+      expect(plan.back.filter((c) => c.name === 'move_card').map((c) => (c.payload as { cardId?: string }).cardId)).toEqual(['a', 'b']);
+    });
+
+    it('sends no resize for a card left where it was, which would have grown the box with no Undo', () => {
+      const small = aBox({ id: 'outer', x: 100, y: 100, w: 160, h: 300 });
+      const plan = planTheDrop([small], [aCard({ boxId: 'outer', x: 8, y: 60 })], [{ kind: 'card', id: 'card', topLeft: { x: 108, y: 160 }, size: { w: 220, h: 60 } }], envelope);
+      // It would slide to x 8, where it already is, after growing the box: that is no move.
+      expect(plan.send.map((c) => c.name)).toEqual([]);
+    });
+
+    it('does not make a box let go in the same drop a target of it', () => {
+      const moving = aBox({ id: 'free', x: 0, y: 0, w: 200, h: 150 });
+      const plan = planTheDrop(
+        [moving],
+        [aCard({})],
+        [
+          { kind: 'box', id: 'free', topLeft: { x: 600, y: 600 }, size: { w: 200, h: 150 } },
+          { kind: 'card', id: 'card', topLeft: { x: 20, y: 20 }, size: { w: 100, h: 60 } },
+        ],
+        envelope,
+      );
+      expect(plan.send[1]!.payload).toMatchObject({ cardId: 'card', boxId: null });
     });
   });
 

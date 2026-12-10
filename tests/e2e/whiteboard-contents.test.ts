@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Locator, type Page } from '@playwright/test';
 import { arrange, giveADashboard, giveAPanel, giveToAPanel } from './support/arrange';
+import { BOX_PAD } from '../../apps/web/src/whiteboard/boxFit';
 import { ADA, expect, signIn, test, uniqueTitle } from './support/app';
 
 /**
@@ -10,6 +11,8 @@ import { ADA, expect, signIn, test, uniqueTitle } from './support/app';
  * preview of a left or top resize, and an edge that stops under the pointer.
  */
 
+/** The width 'Places' is drawn with, which the zoom is read against. */
+const PLACES_W = 480;
 const opened = (page: Page) => page.locator('[data-whiteboard]');
 const box = (page: Page, label: string) => opened(page).locator('.react-flow__node-box').filter({ has: page.locator(`[data-box="${label}"]`) });
 const card = (page: Page, title: string) => opened(page).locator('.react-flow__node-card').filter({ has: page.locator(`[data-card="${title}"]`) });
@@ -26,7 +29,7 @@ async function openABoard(page: Page, isMobile: boolean, inner: boolean) {
   const workspace = new URL(page.url()).pathname.split('/')[2];
   const places = randomUUID();
   const [shelfItem, pitchItem] = board.panels[0]!.itemIds;
-  await arrange(page, 'draw_box', { boxId: places, panelId: plan.id, parentBoxId: null, label: 'Places', colour: null, x: 100, y: 100, w: 480, h: 320 });
+  await arrange(page, 'draw_box', { boxId: places, panelId: plan.id, parentBoxId: null, label: 'Places', colour: null, x: 100, y: 100, w: PLACES_W, h: 320 });
   if (inner) await arrange(page, 'draw_box', { boxId: randomUUID(), panelId: plan.id, parentBoxId: places, label: 'Inner', colour: null, x: 260, y: 60, w: 180, h: 120 });
   await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: shelfItem, boxId: places, x: 20, y: 60 });
   await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: pitchItem, boxId: null, x: 700, y: 100 });
@@ -141,9 +144,10 @@ test.describe('Whiteboard', () => {
       await page.mouse.move(before.box.x + 40, y, { steps: 12 });
       await drawn(page);
       const during = { box: await frameOf(box(page, 'Places')), card: await frameOf(card(page, shelf)) };
-      const zoom = before.card.width / 220;
+      // The board's zoom, from the box's drawn width against the 480 it was drawn with.
+      const zoom = before.box.width / PLACES_W;
       // The card's right side plus the 8 px of padding, as the box is drawn.
-      const stops = before.card.x + before.card.width + 8 * zoom;
+      const stops = before.card.x + before.card.width + BOX_PAD * zoom;
       expect(Math.abs(during.box.x + during.box.width - stops)).toBeLessThan(1.5);
       expect(Math.abs(during.card.x - before.card.x)).toBeLessThan(1.5);
       const answered = resizeAnswered(page);

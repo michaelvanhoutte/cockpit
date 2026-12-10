@@ -36,6 +36,20 @@ export function slideInside(box: Size, thing: Size, at: Point): { at: Point; gro
 }
 
 /**
+ * `slideInside` for things let go together in one box: the group's bounding frame slides and the box grows to hold all of it, so
+ * the offsets between them are kept and none lands on another. Returns the shift each takes, and the size the box grows to (null where it is big enough).
+ */
+export function slideGroup(box: Size, things: readonly Frame[]): { shift: Point; grow: Size | null } {
+  if (things.length === 0) return { shift: { x: 0, y: 0 }, grow: null };
+  const left = Math.min(...things.map((one) => one.x));
+  const top = Math.min(...things.map((one) => one.y));
+  const right = Math.max(...things.map((one) => one.x + one.w));
+  const bottom = Math.max(...things.map((one) => one.y + one.h));
+  const fit = slideInside(box, { w: right - left, h: bottom - top }, { x: left, y: top });
+  return { shift: { x: fit.at.x - left, y: fit.at.y - top }, grow: fit.grow };
+}
+
+/**
  * The smallest a box may be drawn while it is resized: what it holds plus the padding, measured from its top left corner, which
  * the contents keep their distance from whichever edge moves. Where something already hangs out it is never more than the box is
  * now on that side, so nothing jumps; an empty box keeps `MIN_BOX`.
