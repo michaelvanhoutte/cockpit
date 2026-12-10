@@ -19,9 +19,9 @@ import {
   type NodeChange,
   type NodeProps,
 } from '@xyflow/react';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { childIdsOf, itemFromASource, itemLabel, itemStatusLabel, itemsLeftInTheInboxByTakingOff, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
+import { childIdsOf, itemFromASource, itemLabel, itemStatusLabel, itemsLeftInTheInboxByTakingOff, panelTakesItems, stillOpen, uuidv7, type ChildRow, type Item } from '@cockpit/shared';
 import { SWATCHES, type BoardBox, type BoardCard as PlacedCard, type BoardLine, type LineKind, type Swatch } from '@cockpit/shared/board';
 import { useLatestSnapshot, useSendCommand, whyNotDone, type CommandArgs } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
@@ -29,16 +29,19 @@ import { cardWanted, useCardWanted } from '../boardFocus';
 import { firstDrawnOf, focusWhenDrawn, lastPickedItem } from '../focusLastPicked';
 import { addAsChildren } from '../components/addAsChildren';
 import { DropMenu, Floating, entryClass } from '../components/DropMenu';
-import { lossesOf, stageLossLine } from '../stageLoss';
+import { addGreyedFor, lossesOf, stageLossLine } from '../stageLoss';
 import { DeleteQuestion } from '../components/DeleteQuestion';
 import { ItemList } from '../components/ItemList';
-import { ITEM_BEING_DRAGGED } from '../dropAt';
+import { ITEM_BEING_DRAGGED, placeAmongHeld, whereItWouldLand } from '../dropAt';
+import { keysOf, whatLettingGoDoes } from '../dragKeys';
+import { forgetWhatLettingGoDoes, sayWhatLettingGoDoes } from '../dragKeyLabel';
+import { filedOrderOnPanel, orderWithItemAt } from '../filing';
 import { browserStore } from '../lastVisited';
 import { forgetBoardView, readBoardView, writeBoardView } from '../boardView';
 import { FIT_BOARD_IN_PANEL } from './pictureOpens';
 import { useOpenItem } from '../itemForm';
-import { panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTheAir';
-import { dashboardScope, pickedNow, selectionNow, updateSelection, useSelection } from '../selection';
+import { itemInTheAir, panelLiftedFrom, parentLiftedFrom, selectionCarried } from '../itemInTheAir';
+import { dashboardOfScope, dashboardScope, pickedNow, selectionNow, updateSelection, useSelection } from '../selection';
 import { useUndo } from '../undo';
 import { BoardCard } from './BoardCard';
 import { DELETE_AT_MOST, deleteKeyActs, howManyNamed, removalOfSelection, sendRemoval, tooManySaid, whatRemovalTakes } from './boardDelete';
@@ -53,7 +56,11 @@ import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot
 import { BoardToolbar, type Tool } from './BoardToolbar';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
 import { BOX_HEAD, CARD_W, GRID, MIN_BOX, boardOf, boxAt, boxesWithin, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
+import { fileCardOnAPanel, fileOnABoard, isFiledElsewhere, whatARowLeaves, type Dropped, type FilingAnswer } from './filingOnABoard';
 import './boardDrawn';
+
+/** The question a drop asks where it leaves something (`whatLettingGoDoes`), as a Panel's does. */
+const MoveOrAddQuestion = lazy(() => import('../components/MoveOrAddQuestion'));
 
 /**
  * A whiteboard ("Brainstorming: give every Dashboard a whiteboard of its own",
@@ -546,6 +553,9 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
   /** The card a card or row being dragged is over, and what was let go over a card, waiting for *Child of* or *Merge into*. */
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropAsk, setDropAsk] = useState<DropAsk | null>(null);
+  /** What was let go on the board that leaves somewhere else, waiting for *Move* or *Add* (issue 2282), and a card let go on another Panel. */
+  const [filingAsk, setFilingAsk] = useState<{ dropped: Dropped[]; leaves: string | undefined } | null>(null);
+  const [cardAsk, setCardAsk] = useState<{ cardId: string; itemId: string; target: { panelId: string; name: string; order: string[] }; addBlocked: string | null } | null>(null);
   /** Counted up to draw every node again from the read, where a card was dragged and nothing is sent. */
   const [redrawn, setRedrawn] = useState(0);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -1109,17 +1119,80 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     setNodes((was) => applyNodeChanges(changes.filter((change) => change.type !== 'remove'), was));
   }, []);
 
+  // ---- A card dragged off the board onto another Panel asks *Move* or *Add* as a row does (issue 2282) ----
+  /** The Panel under a point outside this board that takes Items, with the element that draws it; null over anything else, and over this board's own Panel. */
+  const panelOfItemsUnder = (point: { x: number; y: number }) => {
+    const area = wrapper.current?.getBoundingClientRect();
+    if (!area || (point.x >= area.left && point.x <= area.right && point.y >= area.top && point.y <= area.bottom)) return null;
+    const cell = document.elementFromPoint(point.x, point.y)?.closest<HTMLElement>('[data-panel-cell]') ?? null;
+    const target = data?.panels.find((one) => one.id === cell?.getAttribute('data-panel-cell'));
+    return cell && target && target.id !== panelId && panelTakesItems(target) ? { cell, panel: target } : null;
+  };
+  /** The Panel a dragged card is ringed over, so letting go there is seen to file it. */
+  const cardOver = useRef<HTMLElement | null>(null);
+  const ringPanel = (cell: HTMLElement | null) => {
+    if (cardOver.current === cell) return;
+    cardOver.current?.removeAttribute('data-card-over');
+    cell?.setAttribute('data-card-over', '');
+    cardOver.current = cell;
+  };
+  /** What letting go of this card over that Panel does, which the label and the drop read alike; null where the Panel holds the Item already. */
+  const cardLetGoOver = (card: PlacedCard, target: { id: string }, event: Parameters<typeof keysOf>[0]) => {
+    const item = items.get(card.itemId);
+    if (!item || !stillOpen(item) || data?.filings.some((one) => one.itemId === item.id && one.panelId === target.id)) return null;
+    return whatLettingGoDoes({ panelId, arriving: true }, { kind: 'panel', panelId: target.id, addRefused: addGreyedFor(data, [item], target.id) !== null }, keysOf(event));
+  };
+
   /** The card a lone card being dragged is over, which would take it, ringed while it is. */
   const onNodeDrag = (event: MouseEvent | TouchEvent | React.MouseEvent | React.TouchEvent, node: FlowNode, dragged: FlowNode[]) => {
     const pointer = pointerOf(event);
+    const outside = pointer && node.type === 'card' && dragged.length === 1 ? panelOfItemsUnder(pointer) : null;
+    const dragging = outside ? cardOf(node.id) : undefined;
+    const goes = outside && dragging ? cardLetGoOver(dragging, outside.panel, event) : null;
+    ringPanel(goes ? outside!.cell : null);
+    if (pointer) sayWhatLettingGoDoes(goes?.label ?? null, { clientX: pointer.x, clientY: pointer.y });
     const over = pointer && node.type === 'card' && dragged.length === 1 ? cardAt(flow.screenToFlowPosition(pointer), new Set([node.id])) : null;
     setDropTargetId(over?.id ?? null);
+  };
+
+  /** The card let go over a Panel of items, answered by the keys held or asked: filed at the gap it was let go in. */
+  const fileCardLetGo = (card: PlacedCard, over: { cell: HTMLElement; panel: { id: string; name: string } }, pointer: { x: number; y: number }, goes: string, addBlocked: string | null) => {
+    const item = items.get(card.itemId)!;
+    // Counted among the rows the Panel draws, as a row dropped there is (`placeAmongHeld`).
+    const rows = [...over.cell.querySelectorAll<HTMLElement>('[data-item-row]')].filter((row) => {
+      const inside = row.closest('[data-child-rows]');
+      return inside === null || !over.cell.contains(inside);
+    });
+    const gap = whereItWouldLand(rows.map((row) => row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2), pointer.y);
+    const held = filedOrderOnPanel(data?.filings ?? [], over.panel.id);
+    const order = orderWithItemAt(held, item.id, placeAmongHeld(held, rows.map((row) => row.dataset.itemId ?? ''), item.id, gap));
+    const target = { panelId: over.panel.id, name: over.panel.name, order };
+    if (goes === 'move' || goes === 'add') fileCardOnAPanel({ workspaceId, send, latest, offerToUndo, data }, target, goes, { item, cardId: card.id, boardId: panelId });
+    else if (goes === 'refused') offerToUndo({ what: `“${itemLabel(item)}” was not added to ${over.panel.name}. ${addBlocked ?? ''}`.trim() });
+    else setCardAsk({ cardId: card.id, itemId: item.id, target, addBlocked });
   };
 
   /** Let go: each dragged card or box lands in the box under it, or on open space, where it was left. A lone card let go over another asks what to do instead. */
   const onNodeDragStop = (event: MouseEvent | TouchEvent | React.MouseEvent | React.TouchEvent, first: FlowNode, dragged: FlowNode[]) => {
     setDropTargetId(null);
+    // A node drag is pointer-based, so the label's own HTML5 drag events never end it.
+    forgetWhatLettingGoDoes();
     const pointer = pointerOf(event);
+    ringPanel(null);
+    // Let go over another Panel of items: the card goes back where it was, and the Item is filed there as a row is.
+    const outside = pointer && first.type === 'card' && dragged.length === 1 ? panelOfItemsUnder(pointer) : null;
+    const lifted = outside ? cardOf(first.id) : undefined;
+    if (outside && pointer && lifted) {
+      setRedrawn((was) => was + 1);
+      const goes = cardLetGoOver(lifted, outside.panel, event);
+      if (goes) fileCardLetGo(lifted, outside, pointer, goes.does, addGreyedFor(data, [items.get(lifted.itemId)!], outside.panel.id));
+      else {
+        // Nothing to file, and the card has gone back: say why, as a drop a Panel refuses does.
+        const held = items.get(lifted.itemId);
+        if (held && data?.filings.some((one) => one.itemId === held.id && one.panelId === outside.panel.id)) offerToUndo({ what: `“${itemLabel(held)}” is already on ${outside.panel.name}` });
+      }
+      return;
+    }
     const over = pointer && first.type === 'card' && dragged.length === 1 ? cardAt(flow.screenToFlowPosition(pointer), new Set([first.id])) : null;
     const held = over && first.type === 'card' ? cardOf(first.id) : undefined;
     if (over && held && pointer) {
@@ -1439,6 +1512,15 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
     // A row over a card rings it: letting go there asks what to do with the two.
     const under = cardUnderPointer(event.target);
     if (under !== dropTargetId) setDropTargetId(under);
+    // What a held key makes letting go do, said at the pointer as on a Panel (`whatLettingGoDoes`, which the drop reads the same way).
+    sayWhatLettingGoDoes(under ? null : whatLettingGoDoes(...rowLetGo(), keysOf(event)).label, event);
+  };
+  /** Where the row or selection in the air comes from and whether it leaves anything by landing here: the arguments of `whatLettingGoDoes`. */
+  const rowLetGo = (): [Parameters<typeof whatLettingGoDoes>[0], Parameters<typeof whatLettingGoDoes>[1]] => {
+    const carried = itemInTheAir();
+    const ids = selectionCarried()?.ids ?? (carried === null ? [] : [carried]);
+    const arriving = ids.some((id) => !board.cards.some((card) => card.itemId === id) && isFiledElsewhere(data, id, panelId));
+    return [{ panelId: carried === null ? null : panelLiftedFrom(carried), arriving }, { kind: 'whiteboard', panelId }];
   };
   const cardUnderPointer = (target: EventTarget | null): string | null =>
     (target as Element | null)?.closest?.('.react-flow__node-card')?.getAttribute('data-id') ?? null;
@@ -1465,22 +1547,46 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
       }
       return;
     }
-    // Placing a card files its Item (issue 2281), so an Item from the Inbox is placed like any other.
-    ids.forEach((id, n) => {
+    // A card files its Item (issue 2281), so a row is filed here as on any Panel (issue 2282): from the Inbox it just lands, from
+    // somewhere else it asks *Move* or *Add* unless Shift or Ctrl (Option) answers. One already on the board keeps its card.
+    const inSelection = carried?.ids.includes(itemId) ?? false;
+    const lifted = inSelection ? null : { panelId: panelLiftedFrom(itemId), parentId: parentLiftedFrom(itemId) };
+    // A selection leaves the Panels of the Dashboard it was picked on, which is not the one on screen where the drag switched on the way.
+    const pickedOn = carried && inSelection ? (dashboardOfScope(carried.scope) ?? dashboardId) : null;
+    const [from, on] = rowLetGo();
+    const dropped: Dropped[] = [];
+    ids.forEach((id) => {
       const already = board.cards.find((card) => card.itemId === id);
+      const item = items.get(id);
       if (already) {
         flash(already.id);
         return;
       }
+      if (!item || !stillOpen(item)) return;
+      const n = dropped.length;
       const at = { x: point.x - CARD_W / 2, y: point.y - 20 + n * 80 };
       const into = boxAt(board.boxes, point);
-      void send({
-        name: 'place_card',
-        payload: { ...envelope(), cardId: uuidv7(), panelId, itemId: id, boxId: into?.id ?? null, ...relativeTo(board.boxes, into, at) },
-      }).catch((failure: unknown) => setLine(whyNotDone(failure)));
+      dropped.push({
+        item,
+        card: { cardId: uuidv7(), boxId: into?.id ?? null, ...relativeTo(board.boxes, into, at) },
+        leaving: whatARowLeaves(data, id, panelId, { selectionDashboardId: pickedOn, panelId: lifted?.panelId ?? null, parentId: lifted?.parentId ?? null }),
+      });
     });
     setLine(null);
+    if (dropped.length === 0) return;
+    const arrives = dropped.some(({ item }) => isFiledElsewhere(data, item.id, panelId));
+    const goes = whatLettingGoDoes({ ...from, arriving: arrives }, on, keysOf(event)).does;
+    if (goes === 'ask') {
+      const names = [...new Set(dropped.flatMap(({ leaving }) => leaving.panelIds.map((id) => data?.panels.find((one) => one.id === id)?.name ?? 'a panel')))];
+      const parent = dropped.length === 1 && dropped[0]!.leaving.parentIds[0] ? items.get(dropped[0]!.leaving.parentIds[0]!) : undefined;
+      setFilingAsk({ dropped, leaves: parent ? itemLabel(parent) : names.length > 0 ? names.join(', ') : undefined });
+      return;
+    }
+    answerFiling(goes === 'move' || goes === 'add' ? goes : 'file', dropped);
   };
+  const boardName = data?.panels.find((one) => one.id === panelId)?.name ?? 'this panel';
+  const answerFiling = (answer: FilingAnswer, dropped: Dropped[]) =>
+    fileOnABoard({ workspaceId, send, latest, offerToUndo, data }, panelId, boardName, answer, dropped);
 
   // ---- Keys ----
   useEffect(() => {
@@ -1888,6 +1994,46 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           onRemove={removeLine}
           onClose={() => setLineMenu(null)}
         />
+      )}
+      {filingAsk && (
+        <Suspense fallback={null}>
+          <MoveOrAddQuestion
+            open
+            itemTitle={filingAsk.dropped.length === 1 ? itemLabel(filingAsk.dropped[0]!.item) : ''}
+            {...(filingAsk.dropped.length > 1 ? { several: filingAsk.dropped.length } : {})}
+            panelName={boardName}
+            leaves={filingAsk.leaves}
+            onMove={() => {
+              answerFiling('move', filingAsk.dropped);
+              setFilingAsk(null);
+            }}
+            onAdd={() => {
+              answerFiling('add', filingAsk.dropped);
+              setFilingAsk(null);
+            }}
+            onCancel={() => setFilingAsk(null)}
+          />
+        </Suspense>
+      )}
+      {cardAsk && items.get(cardAsk.itemId) && (
+        <Suspense fallback={null}>
+          <MoveOrAddQuestion
+            open
+            itemTitle={itemLabel(items.get(cardAsk.itemId)!)}
+            panelName={cardAsk.target.name}
+            leaves={boardName}
+            addBlocked={cardAsk.addBlocked}
+            onMove={() => {
+              fileCardOnAPanel({ workspaceId, send, latest, offerToUndo, data }, cardAsk.target, 'move', { item: items.get(cardAsk.itemId)!, cardId: cardAsk.cardId, boardId: panelId });
+              setCardAsk(null);
+            }}
+            onAdd={() => {
+              fileCardOnAPanel({ workspaceId, send, latest, offerToUndo, data }, cardAsk.target, 'add', { item: items.get(cardAsk.itemId)!, cardId: cardAsk.cardId, boardId: panelId });
+              setCardAsk(null);
+            }}
+            onCancel={() => setCardAsk(null)}
+          />
+        </Suspense>
       )}
       {dropAsk && <DropQuestion ask={dropAsk} board={board} items={items} children={data?.children ?? []} held={data} onAnswer={answerDrop} />}
 

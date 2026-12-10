@@ -140,7 +140,8 @@ test.describe('Whiteboard', () => {
       const inPanel = page.locator(`[data-whiteboard-in-panel="${plan.id}"]`);
       await inPanel.scrollIntoViewIfNeeded();
 
-      const placed = answerTo(page, 'place_card');
+      // From the Inbox there is nothing to leave, so it is filed without a question.
+      const placed = answerTo(page, 'move_item_to_panel');
       const area = (await inPanel.boundingBox())!;
       await inboxRow.dragTo(inPanel, { targetPosition: { x: area.width / 2, y: area.height / 3 } });
       expect((await placed).status()).toBe(200);

@@ -4,7 +4,7 @@ import { scheduleRefusal, REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotR
 import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
-import { isBoardCommand, placeCombinedParent, putBack, restampCards, runBoardCommand, takeCardsOffDismissed, takeCardsOffPanel, takeEveryCardOff } from './board.js';
+import { isBoardCommand, placeCombinedParent, prepareCard, putBack, restampCards, runBoardCommand, takeCardsOffDismissed, takeCardsOffPanel, takeEveryCardOff, writeCard } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
 import { isStageCommand, listStageLists, offeredEndingsOf, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
@@ -1105,6 +1105,79 @@ export function orderWithItemOnTop(db: AccountDb, tenantId: string, panelId: str
     .map((filing) => filing.itemId)
     .filter((id) => id !== itemId && !leftOut.has(id));
   return [itemId, ...below];
+}
+
+/**
+ * The whiteboard Panel a filing names, or null where it names the Inbox or a Panel of another kind. A Panel gone or of another
+ * Workspace is not one here: the board's own check refuses it (`prepareCard`), as `place_card` does.
+ */
+function whiteboardNamedByAFiling(db: AccountDb, tenantId: string, panelId: string | null): { id: string; name: string } | null {
+  if (panelId === null) return null;
+  const found = getPanel(db, tenantId, panelId);
+  return found && found.kind === 'whiteboard' ? { id: found.id, name: found.name } : null;
+}
+
+/**
+ * `move_item_to_panel` and `add_item_to_panel` onto a whiteboard ("Whiteboard Panels: a drop on a whiteboard always adds a card
+ * where other Panels ask Move or Add", issue 2282): **the card is the filing**, so one is written in place of a Panel row, in the
+ * same transaction as what a move leaves (the Panels and parents it comes off, and the cards it has on those whiteboards).
+ * The card's own rules are `place_card`'s (`prepareCard`): an Item already on the board keeps its card and nothing is written,
+ * and a resend writes one. A whiteboard holds no order and records no routing decision, since suggestions never name one.
+ * Answers whether anything was written.
+ */
+function fileOnABoard(
+  db: AccountDb,
+  tenantId: string,
+  cmd: CommandPayload<'move_item_to_panel'> | CommandPayload<'add_item_to_panel'>,
+  board: { id: string; name: string },
+  moves: boolean,
+  commandRow: typeof commands.$inferInsert,
+): boolean {
+  const move = moves ? (cmd as CommandPayload<'move_item_to_panel'>) : null;
+  const named = move?.fromPanelIds ?? [];
+  const facts = filingFactsFor(db, tenantId, { ...cmd, panelId: board.id }, named);
+  if (!facts.item || (facts.item.workspaceDecided && facts.item.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
+  if (!facts.workspaceExists) throw new WorkspaceNotFoundError(cmd.workspaceId);
+  // Nowhere to put the card: a whiteboard has no order to fall back on, so a filing that names none is refused whole.
+  if (!cmd.card) throw new PanelHoldsSomethingElseError(`${board.name} is a whiteboard: say where on it the card goes`);
+  // Panels it comes off: one that has gone is nothing to take it off, and one that is another Workspace's refuses the change.
+  const leavesPanels: string[] = [];
+  for (const from of facts.sources) {
+    if (!from.exists) continue;
+    if (!from.ofTheWorkspace) throw new PanelNotFoundError(from.id);
+    leavesPanels.push(from.id);
+  }
+  const everyPanel = named.length === 0;
+  // The parents it leaves, which must be this Workspace's Items as `put_inside`'s are.
+  const leaving = [...new Set(move?.fromParentIds ?? [])];
+  for (const parentId of leaving) {
+    const from = getItem(db, tenantId, parentId);
+    if (!from || from.deletedAt || from.workspaceId !== cmd.workspaceId) throw new ItemNotFoundError(parentId);
+  }
+  const placing = { workspaceId: cmd.workspaceId, panelId: board.id, cardId: cmd.card.cardId, itemId: cmd.itemId, boxId: cmd.card.boxId, x: cmd.card.x, y: cmd.card.y, issuedAt: cmd.issuedAt };
+  const prepared = prepareCard(db, tenantId, placing, commandRow);
+  if (prepared.kind !== 'place') {
+    db.insert(commands).values(commandRow).run();
+    return false;
+  }
+  const leftParents = leaving.filter((parentId) => isInside(db, tenantId, parentId, cmd.itemId));
+  const boardsLeft = leavesPanels.filter((fromId) => fromId !== board.id && getPanel(db, tenantId, fromId)?.kind === 'whiteboard');
+  db.transaction((tx) => {
+    writeCard(tx, tenantId, prepared, placing);
+    if (moves) {
+      if (everyPanel || leavesPanels.length > 0) {
+        tx.delete(panelItems)
+          .where(and(eq(panelItems.tenantId, tenantId), eq(panelItems.itemId, cmd.itemId), everyPanel ? undefined : inArray(panelItems.panelId, leavesPanels)))
+          .run();
+      }
+      // A whiteboard named as a place it leaves is its card taken off, since the card is the filing there.
+      for (const fromId of boardsLeft) takeCardsOffPanel(tx, tenantId, fromId, cmd.itemId, cmd.issuedAt);
+      for (const parentId of leftParents) takeOut(tx, tenantId, parentId, cmd.itemId, cmd.issuedAt);
+    }
+    settleOneFlow(tx, tenantId, [cmd.itemId]);
+    tx.insert(commands).values(commandRow).run();
+  });
+  return true;
 }
 
 /** A filing the domain accepted as it is, or the error its refusal is. */
@@ -2688,6 +2761,12 @@ export function runCommand<N extends CommandName>(
     }
     case 'move_item_to_panel': {
       const cmd = payload as CommandPayload<'move_item_to_panel'>;
+      // Onto a whiteboard the card is the filing: one is written, with what the move leaves, in one transaction (issue 2282).
+      const toBoard = whiteboardNamedByAFiling(db, tenantId, cmd.panelId);
+      if (toBoard) {
+        applied = fileOnABoard(db, tenantId, cmd, toBoard, true, commandRow);
+        break;
+      }
       // Loaded here, decided in the domain (`decideMoveToPanel`): every refusal,
       // what settles the Item's Workspace and whether a routing is recorded.
       const named = cmd.panelId === null ? [] : (cmd.fromPanelIds ?? []);
@@ -2706,6 +2785,8 @@ export function runCommand<N extends CommandName>(
         const from = getItem(db, tenantId, parentId);
         if (!from || from.deletedAt || from.workspaceId !== cmd.workspaceId) throw new ItemNotFoundError(parentId);
       }
+      // The whiteboards among the Panels it leaves, whose cards go with it: the card is the filing there (issue 2282).
+      const boardsLeft = cmd.panelId === null || !decided.takesItOffPanels ? [] : (decided.fromPanelIds ?? []).filter((fromId) => getPanel(db, tenantId, fromId)?.kind === 'whiteboard');
       // It has just left every other workspace's Inbox, so their snapshots are
       // stale too - the same reason a capture with no workspace carries this.
       if (decided.workspaceSettled) everyWorkspaceSees(commandRow);
@@ -2720,6 +2801,7 @@ export function runCommand<N extends CommandName>(
         for (const parentId of leftParents) takeOut(tx, tenantId, parentId, cmd.itemId, cmd.issuedAt);
         // To the Inbox takes every card off, unasked: a card files its Item (issue 2281).
         if (cmd.panelId === null) takeEveryCardOff(tx, tenantId, [cmd.itemId], cmd.issuedAt);
+        else for (const fromId of boardsLeft) takeCardsOffPanel(tx, tenantId, fromId, cmd.itemId, cmd.issuedAt);
         // A stage no Panel it is on offers any more goes with the Panel it left ("One flow per Item", issue 1991).
         settleOneFlow(tx, tenantId, [cmd.itemId]);
         tx.insert(commands).values(commandRow).run();
@@ -2729,6 +2811,12 @@ export function runCommand<N extends CommandName>(
     }
     case 'add_item_to_panel': {
       const cmd = payload as CommandPayload<'add_item_to_panel'>;
+      // Onto a whiteboard the card is the filing, as for a move (issue 2282); the Panels it is on keep it.
+      const toBoard = whiteboardNamedByAFiling(db, tenantId, cmd.panelId);
+      if (toBoard) {
+        applied = fileOnABoard(db, tenantId, cmd, toBoard, false, commandRow);
+        break;
+      }
       // Reachable from every workspace while it belongs to none, and settled by
       // landing on a panel - exactly as a move, because putting an item on a
       // panel is putting it on a panel whichever of the two commands says so.

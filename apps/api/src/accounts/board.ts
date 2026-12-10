@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { ACCOUNT_WIDE, type CommandPayload } from '@cockpit/shared';
+import { ACCOUNT_WIDE, type CommandPayload, type Item } from '@cockpit/shared';
 import type { BoardBox, BoardCard, Swatch, Whiteboards } from '@cockpit/shared/board';
 import type { AccountDb } from './client.js';
 import { boardBoxes, boardCards, commands, dashboards, items, panels } from './schema.js';
@@ -9,6 +9,7 @@ import { LineNotFoundError, LinkNotFoundError, lineFacts, linkFacts, listLinksKi
 import { ItemNotFoundError } from './command-service.js';
 import {
   WhiteboardMovedError,
+  type WhiteboardPanel,
   isALiveWhiteboardOf,
   isLiveWhiteboard,
   isTheWorkspaces,
@@ -397,6 +398,73 @@ function bringBoxBack(tx: InATransaction, tenantId: string, boxId: string, onlyS
 }
 
 type CommandRow = typeof commands.$inferInsert;
+
+/** What putting one card on a board comes to, decided before anything is written. */
+export type PreparedCard =
+  /** The card was made already, whatever has happened to it since: a resend. */
+  | { kind: 'resent' }
+  /** The Item has a live card on that board, which keeps its place. */
+  | { kind: 'already' }
+  | { kind: 'place'; board: WhiteboardPanel; item: Item; settled: Item | null };
+
+/** The card a change puts on a board: `place_card`'s own fields, and what `move_item_to_panel` and `add_item_to_panel` carry as `card` (issue 2282). */
+export interface CardPlacing {
+  workspaceId: string;
+  panelId?: string | undefined;
+  cardId: string;
+  itemId: string;
+  boxId: string | null;
+  x: number;
+  y: number;
+  issuedAt: string;
+}
+
+/**
+ * Reads what a card placed on a board comes to and refuses what it cannot: a tab of the release before (no Panel), a board
+ * or box that is not this Workspace's, a dismissed Item. **One rule for every way of placing a card** (`place_card`, and the
+ * filing commands onto a whiteboard), so the two cannot disagree. A card files its Item (issue 2281): an Item in the Inbox is placed,
+ * and one belonging to no Workspace yet settles on this one, as filing it on a Panel does, which every other Workspace's Inbox then
+ * reads again (`commandRow` is made account-wide).
+ */
+export function prepareCard(db: AccountDb, tenantId: string, cmd: CardPlacing, commandRow: CommandRow): PreparedCard {
+  // A tab of the release before named a Dashboard: refused before anything is read or written.
+  if (cmd.panelId === undefined) throw new WhiteboardMovedError();
+  // A resend whose command id was lost finds the card made already, whatever has happened to it, its box or its Panel
+  // since; one made on another Workspace's board is not this Workspace's to name, whatever Panel this send names.
+  const made = db.select({ panelId: boardCards.panelId }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cmd.cardId))).get();
+  if (made) {
+    if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, made.panelId)) throw new CardNotFoundError(cmd.cardId);
+    return { kind: 'resent' };
+  }
+  const board = whiteboardTheChangeNames(db, tenantId, cmd.workspaceId, cmd.panelId);
+  const item = getItem(db, tenantId, cmd.itemId);
+  // A dismissed Item is gone, and another Workspace's is not one this Workspace can name, as on a Panel.
+  if (!item || item.deletedAt !== null || (item.workspaceDecided && item.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
+  const settled = decideWorkspace(item, cmd.workspaceId, cmd.issuedAt);
+  parentBoxOn(db, tenantId, board.id, cmd.boxId);
+  const already = db
+    .select({ id: boardCards.id })
+    .from(boardCards)
+    .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, board.id), eq(boardCards.itemId, item.id), isNull(boardCards.deletedAt)))
+    .get();
+  if (already) return { kind: 'already' };
+  if (settled) commandRow.workspaceId = ACCOUNT_WIDE;
+  return { kind: 'place', board, item, settled };
+}
+
+/** Writes the card `prepareCard` decided on, with the Workspace it settles, inside the change's own transaction. */
+export function writeCard(tx: InATransaction, tenantId: string, placed: Extract<PreparedCard, { kind: 'place' }>, cmd: CardPlacing): void {
+  if (placed.settled) {
+    tx.update(items)
+      .set({ workspaceId: placed.settled.workspaceId, workspaceDecided: true, updatedAt: placed.settled.updatedAt })
+      .where(and(eq(items.tenantId, tenantId), eq(items.id, placed.item.id)))
+      .run();
+  }
+  tx.insert(boardCards)
+    .values({ id: cmd.cardId, tenantId, panelId: placed.board.id, itemId: placed.item.id, boxId: cmd.boxId, x: cmd.x, y: cmd.y, createdAt: cmd.issuedAt })
+    .run();
+}
+
 type BoardCommandName =
   | 'place_card'
   | 'move_card'
@@ -452,40 +520,10 @@ export function runBoardCommand<N extends BoardCommandName>(db: AccountDb, tenan
   switch (name) {
     case 'place_card': {
       const cmd = payload as CommandPayload<'place_card'>;
-      // A tab of the release before named a Dashboard: refused before anything is read or written.
-      if (cmd.panelId === undefined) throw new WhiteboardMovedError();
-      // A resend whose command id was lost finds the card made already, whatever has happened to it, its box or its Panel
-      // since; one made on another Workspace's board is not this Workspace's to name, whatever Panel this send names.
-      const made = db.select({ panelId: boardCards.panelId }).from(boardCards).where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.id, cmd.cardId))).get();
-      if (made) {
-        if (!isTheWorkspaces(db, tenantId, cmd.workspaceId, made.panelId)) throw new CardNotFoundError(cmd.cardId);
-        return recordOnly();
-      }
-      const board = whiteboardTheChangeNames(db, tenantId, cmd.workspaceId, cmd.panelId);
-      const item = getItem(db, tenantId, cmd.itemId);
-      // A dismissed Item is gone, and another Workspace's is not one this Workspace can name, as on a Panel.
-      if (!item || item.deletedAt !== null || (item.workspaceDecided && item.workspaceId !== cmd.workspaceId)) throw new ItemNotFoundError(cmd.itemId);
-      // A card files its Item (issue 2281), so one in the Inbox is placed, and one belonging to no Workspace yet settles
-      // on this one, as filing it on a Panel does: it has just left every other Workspace's Inbox, so they read again.
-      const settled = decideWorkspace(item, cmd.workspaceId, cmd.issuedAt);
-      if (settled) commandRow.workspaceId = ACCOUNT_WIDE;
-      parentBoxOn(db, tenantId, board.id, cmd.boxId);
-      const already = db
-        .select({ id: boardCards.id })
-        .from(boardCards)
-        .where(and(eq(boardCards.tenantId, tenantId), eq(boardCards.panelId, board.id), eq(boardCards.itemId, item.id), isNull(boardCards.deletedAt)))
-        .get();
-      if (already) return recordOnly();
+      const prepared = prepareCard(db, tenantId, cmd, commandRow);
+      if (prepared.kind !== 'place') return recordOnly();
       db.transaction((tx) => {
-        if (settled) {
-          tx.update(items)
-            .set({ workspaceId: settled.workspaceId, workspaceDecided: true, updatedAt: settled.updatedAt })
-            .where(and(eq(items.tenantId, tenantId), eq(items.id, item.id)))
-            .run();
-        }
-        tx.insert(boardCards)
-          .values({ id: cmd.cardId, tenantId, panelId: board.id, itemId: item.id, boxId: cmd.boxId, x: cmd.x, y: cmd.y, createdAt: cmd.issuedAt })
-          .run();
+        writeCard(tx, tenantId, prepared, cmd);
         record(tx);
       });
       return true;

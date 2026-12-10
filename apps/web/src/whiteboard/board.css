@@ -8,3 +8,9 @@
 .react-flow .react-flow__pane.dragging {
   cursor: grabbing;
 }
+
+/* The Panel a card dragged off the board is over, which letting go there files its Item on (issue 2282). */
+[data-panel-cell][data-card-over] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}

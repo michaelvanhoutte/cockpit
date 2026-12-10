@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SELF, env, runInDurableObject } from 'cloudflare:test';
 import { ACCOUNT_WIDE } from '@cockpit/shared';
-import { ACCOUNT_NAME, WORKSPACE_ID, inTheStore, keepingPanelOne, storeNamed } from '../seed.js';
+import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, inTheStore, keepingPanelOne, storeNamed } from '../seed.js';
 import { EMBEDDING_MODEL } from '../../../src/embeddings/index.js';
 import { createAccountDb } from '../../../src/accounts/client.js';
 import { placementAsOf } from '../../../src/accounts/placement-then.js';
@@ -501,6 +501,28 @@ describe('Triage', () => {
         (await postChange('put_inside', { commandId: nextId(), issuedAt: at('09:55:00'), workspaceId: WORKSPACE_ID, parentId: holder, childIds: [inside], order: [inside], leaves: [{ itemId: inside, panelId: beta }] })).status,
       ).toBe(200);
 
+      // Moved onto a whiteboard, where a card files it and no row is written: the rebuild leaves it on no Panel, as the rows do (issue 2282).
+      const board = nextId();
+      expect(
+        (await postChange('add_panel', { commandId: nextId(), issuedAt: at('09:56:00'), workspaceId: WORKSPACE_ID, dashboardId: DASHBOARD_ID, panelId: board, name: 'Plan', kind: 'whiteboard' })).status,
+      ).toBe(200);
+      const carded = await made('carded', 'r');
+      await moveTo(carded, alpha, '09:57:00');
+      expect(
+        (
+          await postChange('move_item_to_panel', {
+            commandId: nextId(),
+            issuedAt: at('09:57:30'),
+            workspaceId: WORKSPACE_ID,
+            itemId: carded,
+            panelId: board,
+            order: [carded],
+            fromPanelIds: [alpha],
+            card: { cardId: nextId(), boxId: null, x: 10, y: 10 },
+          })
+        ).status,
+      ).toBe(200);
+
       // Filed by the clean-up, on a Panel the note named.
       const cleaned = await made('cleaned', 'p');
       await cleanedUpOnto(cleaned, delta, 'Delta', '09:58:00');
@@ -547,7 +569,7 @@ describe('Triage', () => {
       // Not the Getting started guide's Items, which the account's setup files and no change did: only what this case made.
       const placed = (offered: typeof live) => Object.fromEntries(offered.items.filter((one) => one.id.startsWith('018f0000-')).map((one) => [one.id, one.panelName]));
       expect(placed(rebuilt)).toEqual(placed(live));
-      expect(placed(live)).toMatchObject({ [moved]: 'Beta', [merged]: 'Alpha', [doomed]: null, [cleaned]: 'Delta', [copy]: 'Alpha', [parent]: 'Alpha', [x]: null, [inside]: null });
+      expect(placed(live)).toMatchObject({ [moved]: 'Beta', [merged]: 'Alpha', [doomed]: null, [cleaned]: 'Delta', [copy]: 'Alpha', [parent]: 'Alpha', [x]: null, [inside]: null, [carded]: null });
     });
 
     describe('the Panels it sat on, as the rebuild holds them', () => {

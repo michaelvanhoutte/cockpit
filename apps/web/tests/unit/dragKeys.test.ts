@@ -19,6 +19,9 @@ const FROM_A_TO_A: [LetGoFrom, LetGoOn] = [{ panelId: 'a', arriving: false }, { 
 /** A row of the Inbox, over Panel B. */
 const FROM_THE_INBOX: [LetGoFrom, LetGoOn] = [{ panelId: null, arriving: false }, { kind: 'panel', panelId: 'b', addRefused: false }];
 
+/** On Panel A, over the whiteboard Plan. */
+const FROM_A_TO_BOARD: [LetGoFrom, LetGoOn] = [{ panelId: 'a', arriving: true }, { kind: 'whiteboard', panelId: 'plan' }];
+
 describe('Panels', () => {
   describe('letting go does what the label at the pointer says', () => {
     it.each([
@@ -87,6 +90,13 @@ describe('Panels', () => {
         label: null,
         does: 'nothing',
       })),
+      // A whiteboard asks as a Panel does ("Whiteboard Panels: a drop on a whiteboard always adds a card where other Panels ask Move or Add", issue 2282).
+      { situation: 'from Panel A over a whiteboard, no key', at: FROM_A_TO_BOARD, keys: NONE, label: null, does: 'ask' },
+      { situation: 'from A over a whiteboard, Shift', at: FROM_A_TO_BOARD, keys: SHIFT, label: '→ Move', does: 'move' },
+      { situation: 'from A over a whiteboard, Ctrl', at: FROM_A_TO_BOARD, keys: CTRL, label: '+ Add', does: 'add' },
+      { situation: 'from A over a whiteboard, Option', at: FROM_A_TO_BOARD, keys: OPTION, label: '+ Add', does: 'add' },
+      { situation: 'from the Inbox over a whiteboard, Shift: nothing to leave', at: [{ panelId: null, arriving: false }, { kind: 'whiteboard', panelId: 'plan' }] as [LetGoFrom, LetGoOn], keys: SHIFT, label: null, does: 'file' },
+      { situation: 'a card of the board moved between its boxes, Shift', at: [{ panelId: 'plan', arriving: true }, { kind: 'whiteboard', panelId: 'plan' }] as [LetGoFrom, LetGoOn], keys: SHIFT, label: null, does: 'nothing' },
       // A selection arrives when any of its rows does, which the list reads before asking.
       { situation: 'a selection from A over B, Ctrl: adds every picked row', at: FROM_A_TO_B, keys: CTRL, label: '+ Add', does: 'add' },
     ])('$situation: label $label, letting go $does', ({ at, keys, label, does }) => {
