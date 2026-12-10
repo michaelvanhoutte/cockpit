@@ -487,6 +487,18 @@ describe('MCP connections', () => {
       expect(refusalOf([{ kind: 'delete_line', line: 'ln1' }, { kind: 'set_line_label', line: 'ln1', label: 'x' }], lined)).toContain('Change 2 (set_line_label) was refused: no line ln1');
     });
 
+    it('refuses a name whose link, card or box an earlier change removed, saying so, rather than failing', () => {
+      expect(refusalOf([{ kind: 'link_items', from: 'c1', to: 'c2', line_kind: 'Related', as: 'l1' }, { kind: 'unlink_items', link: 'l1' }, { kind: 'set_link_kind', link: 'l1', line_kind: 'Blocks' }], board)).toContain('Change 3 (set_link_kind) was refused: l1 names a link that an earlier change removed');
+      expect(refusalOf([{ kind: 'place_card', item: ITEM_A, as: 'ca' }, { kind: 'take_card_off', card: 'ca' }, { kind: 'link_items', from: 'ca', to: 'c2', line_kind: 'Related' }], emptyBoard({ ...board, cards: board.cards.filter((card) => card.id === 'c2') }))).toContain('from: ca names a card that an earlier change removed');
+      expect(refusalOf([{ kind: 'draw_box', label: 'B', as: 'bx' }, { kind: 'delete_box', box: 'bx' }, { kind: 'draw_line', start: { on: 'bx', side: 'top' }, end: { x: 0, y: 0 } }], board)).toContain('bx names a box that an earlier change removed');
+    });
+
+    it('refuses a card, a line or a box used after the change that removed it, including a card a deleted box held', () => {
+      const lined = emptyBoard({ ...board, lines: [{ id: 'ln1', panelId: PANEL, x1: 0, y1: 0, x2: 1, y2: 1, label: '' }] });
+      expect(refusalOf([{ kind: 'draw_box', label: 'B', as: 'bx' }, { kind: 'place_card', item: ITEM_A, in: 'bx', as: 'ca' }, { kind: 'delete_box', box: 'bx' }, { kind: 'move_card', card: 'ca', x: 1, y: 1 }], emptyBoard({ ...board, cards: [] }))).toContain('ca names a card that an earlier change removed');
+      expect(refusalOf([{ kind: 'draw_line', start: { x: 0, y: 0 }, end: { x: 1, y: 1 }, as: 'ln' }, { kind: 'delete_line', line: 'ln' }, { kind: 'set_line_label', line: 'ln', label: 'x' }], lined)).toContain('ln names a line that an earlier change removed');
+    });
+
     it.each([
       { situation: 'an over-long link label', change: { kind: 'link_items', from: 'c1', to: 'c2', line_kind: 'Related', label: 'x'.repeat(201) }, says: 'Change 2: label must be text of at most 200 characters' },
       { situation: 'an over-long line label', change: { kind: 'draw_line', start: { x: 0, y: 0 }, end: { x: 1, y: 1 }, label: 'x'.repeat(201) }, says: 'Change 2: label must be text of at most 200 characters' },

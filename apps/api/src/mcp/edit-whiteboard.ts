@@ -402,7 +402,10 @@ export function planEdit(
     const fail = (why: string) => refusal(n, change, why);
     if (NAME.test(value) && !UUID.test(value)) {
       const made = named.get(value);
-      if (made) return made.what === what ? { id: made.id } : fail(`${value} names a ${made.what}, and a ${what} is wanted.`);
+      if (made) {
+        if (made.what !== what) return fail(`${value} names a ${made.what}, and a ${what} is wanted.`);
+        return holds(what, made.id) ? { id: made.id } : fail(`${value} names a ${what} that an earlier change removed.`);
+      }
       const later = givenAt.get(value);
       if (later !== undefined) return fail(`${value} is used before change ${later}, which gives it.`);
     }
@@ -415,7 +418,11 @@ export function planEdit(
   const itemOf = (value: string, n: number, change: Change, field: string): { itemId: string } | string => {
     const fail = (why: string) => refusal(n, change, `${field}: ${why}`);
     const made = NAME.test(value) && !UUID.test(value) ? named.get(value) : undefined;
-    if (made) return made.what === 'card' ? { itemId: cards.get(made.id)?.itemId ?? '' } : fail(`${value} names a ${made.what}, and a card or item is wanted.`);
+    if (made) {
+      if (made.what !== 'card') return fail(`${value} names a ${made.what}, and a card or item is wanted.`);
+      const card = cards.get(made.id);
+      return card ? { itemId: card.itemId } : fail(`${value} names a card that an earlier change removed.`);
+    }
     if (NAME.test(value) && !UUID.test(value) && givenAt.has(value)) return fail(`${value} is used before change ${givenAt.get(value)}, which gives it.`);
     const byCard = cards.get(value);
     if (byCard) return { itemId: byCard.itemId };
@@ -463,7 +470,7 @@ export function planEdit(
     const box = boxes.get(id);
     const held = box ? null : cards.get(id);
     if (!box && !held) {
-      if (made) return refusal(n, change, `${given.on} names a ${made.what}, and a card or box is wanted.`);
+      if (made) return refusal(n, change, made.what === 'box' || made.what === 'card' ? `${given.on} names a ${made.what} that an earlier change removed.` : `${given.on} names a ${made.what}, and a card or box is wanted.`);
       if (NAME.test(given.on) && !UUID.test(given.on) && givenAt.has(given.on)) return refusal(n, change, `${given.on} is used before change ${givenAt.get(given.on)}, which gives it.`);
       return refusal(n, change, `no card or box ${given.on} is on this whiteboard (as it is after the changes before this one), and a line is held only to one of this board. Names come from as, ids from read_whiteboard.`);
     }
