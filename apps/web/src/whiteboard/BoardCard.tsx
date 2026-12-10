@@ -97,9 +97,9 @@ export function BoardCard({
     const watch = new ResizeObserver(read);
     watch.observe(el);
     return () => watch.disconnect();
-  }, [open, children]);
+  }, [open]);
   // The list and its top margin, rounded up to whole grid steps so the card stays on the grid.
-  const grown = open ? Math.ceil((listHeight + LIST_GAP) / GRID) * GRID : 0;
+  const grown = open && listHeight > 0 ? Math.ceil((listHeight + LIST_GAP) / GRID) * GRID : 0;
   const picture = thumbnailId !== null && thumbnailId !== unreadable && (attachmentIdsOf?.(item.id) ?? []).includes(thumbnailId) ? thumbnailId : null;
   return (
     <div
@@ -107,7 +107,7 @@ export function BoardCard({
       data-done={done ? '' : undefined}
       data-picked={picked ? '' : undefined}
       data-item-colour={item.colour ?? undefined}
-      className={`group/card flex flex-col rounded-md border border-shade/10 ${picked ? 'card-picked' : 'bg-field'} px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
+      className={`group/card flex flex-col overflow-hidden rounded-md border border-shade/10 ${picked ? 'card-picked' : 'bg-field'} px-2.5 py-1.5 text-left shadow-panel ${done ? 'opacity-60' : ''}`}
       style={{
         width: nested ? undefined : CARD_W + (picture ? THUMB + THUMB_GAP : 0),
         ...(nested ? {} : { height: CARD_H + grown }),

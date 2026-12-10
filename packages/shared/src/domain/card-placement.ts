@@ -22,7 +22,7 @@ export const CARD_HEIGHT = 100;
 /** The space left between the content and the first card placed beside it. */
 export const PLACED_GAP_X = 40;
 /** The space left between one card placed by the rule and the next under it. */
-export const PLACED_GAP_Y = 16;
+export const PLACED_GAP_Y = 20;
 
 /** What the rule reads of a whiteboard Panel: its live cards, boxes and free lines. */
 export interface BoardRows {
