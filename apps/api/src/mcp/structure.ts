@@ -17,6 +17,7 @@ import {
   type ReadableWorkspace,
 } from '@cockpit/shared';
 import { liveEndings, liveStages, type StageList } from '@cockpit/shared/stages';
+import { foldName } from '../domain/names.js';
 import type { StructureNames } from '../domain/structure-read.js';
 import type { ToolDefinition } from './create-item.js';
 import { PANEL_GIVEN_MAX_LENGTH } from './panels.js';
@@ -117,7 +118,7 @@ const VIEW_LABEL = { list: 'a list', board: 'a board by step', due: 'a board by 
 
 /** A Panel by name, as `Dashboard ▸ Panel` where another Panel shares the name, since a name is only unique within its Dashboard. */
 function panelNamed(panel: Panel, panels: readonly Panel[], dashboards: readonly Dashboard[]): string {
-  const shared = panels.some((other) => other.id !== panel.id && other.name.trim().toLowerCase() === panel.name.trim().toLowerCase());
+  const shared = panels.some((other) => other.id !== panel.id && foldName(other.name) === foldName(panel.name));
   const dashboard = dashboards.find((one) => one.id === panel.dashboardId);
   return quoted(shared && dashboard ? `${dashboard.name} ▸ ${panel.name}` : panel.name);
 }
@@ -135,6 +136,8 @@ function stagesText(panel: Panel, lists: readonly StageList[], panels: readonly 
   ].join('; ');
 }
 
+const STATUS_TEXT = { to_do: 'To do', in_progress: 'In progress' } as const;
+
 const DUE_WINDOW_TEXT: Record<DueWindow, string> = {
   overdue: 'is overdue',
   today: 'is today',
@@ -145,25 +148,30 @@ const DUE_WINDOW_TEXT: Record<DueWindow, string> = {
 };
 
 function conditionText(condition: FilterCondition, panels: readonly Panel[], dashboards: readonly Dashboard[]): string {
-  const is = (exclude: boolean | undefined) => (exclude ? 'is not' : 'is');
+  // An "is not" with no value excludes nothing, so it is told so rather than as "is not nothing".
+  const clause = (label: string, exclude: boolean | undefined, told: readonly string[]) =>
+    told.length ? `${label} ${exclude ? 'is not' : 'is'} ${told.join(' or ')}` : exclude ? `${label} holds no value, so it excludes nothing` : `${label} is nothing`;
   const names = (ids: readonly string[]) =>
     ids.map((id) => {
       const panel = panels.find((one) => one.id === id);
-      return panel ? panelNamed(panel, panels, dashboards) : quoted('a deleted one');
-    }).join(' or ') || 'nothing';
+      return panel ? panelNamed(panel, panels, dashboards) : '(a deleted Panel)';
+    });
   const dashboardNames = (ids: readonly string[]) =>
-    ids.map((id) => quoted(dashboards.find((one) => one.id === id)?.name ?? 'a deleted one')).join(' or ') || 'nothing';
+    ids.map((id) => {
+      const dashboard = dashboards.find((one) => one.id === id);
+      return dashboard ? quoted(dashboard.name) : '(a deleted Dashboard)';
+    });
   switch (condition.field) {
     case 'dueDate':
       return `due date ${DUE_WINDOW_TEXT[condition.window]}${condition.orOverdue && ['today', 'week', 'month', 'quarter'].includes(condition.window) ? ' or overdue' : ''}`;
     case 'priority':
-      return `priority ${is(condition.exclude)} ${condition.values.join(' or ') || 'nothing'}`;
+      return clause('priority', condition.exclude, condition.values);
     case 'panel':
-      return `Panel ${is(condition.exclude)} ${names(condition.values)}`;
+      return clause('Panel', condition.exclude, names(condition.values));
     case 'dashboard':
-      return `Dashboard ${is(condition.exclude)} ${dashboardNames(condition.values)}`;
+      return clause('Dashboard', condition.exclude, dashboardNames(condition.values));
     case 'status':
-      return `status ${is(condition.exclude)} ${statusValuesOf(condition).join(' or ') || 'nothing'}`;
+      return clause('status', condition.exclude, statusValuesOf(condition).map((status) => STATUS_TEXT[status]));
     case 'agent':
       return 'an agent is running';
     case 'waiting':
@@ -177,7 +185,7 @@ function filterText(panel: Panel, panels: readonly Panel[], dashboards: readonly
   const sets = filter.sets.length
     ? filter.sets.map(
         (set, i) =>
-          `set ${i + 1}: ${set.map((row, j) => `row ${j + 1}: ${row.map((condition) => conditionText(condition, panels, dashboards)).join(' or ') || 'no condition'}`).join('; ') || 'no rows'}`,
+          `set ${i + 1}: ${set.map((row, j) => `row ${j + 1}: ${row.map((condition) => conditionText(condition, panels, dashboards)).join('; or ') || 'no condition'}`).join('; ') || 'no rows'}`,
       )
     : ['none'];
   return [

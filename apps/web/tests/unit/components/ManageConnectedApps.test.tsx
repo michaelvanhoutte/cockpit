@@ -125,7 +125,7 @@ describe('MCP connections', () => {
       expect(said).toHaveTextContent('to capture items into it, read your items in every workspace, change them and dismiss them');
     });
 
-    it('says it can read your whiteboards, add one and change what one holds', async () => {
+    it('says it can read your whiteboards, add one and change what one holds, and read how your Cockpit is arranged', async () => {
       showWindow();
 
       const said = await screen.findByText(/Apps you allowed into your Cockpit/);

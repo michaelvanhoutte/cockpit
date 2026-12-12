@@ -35,7 +35,7 @@ function whatItDid(app: ConnectedApp): string {
  * The apps allowed into your Cockpit, and what to paste into an app to connect it: the
  * address, a name, a description and a downloadable icon, each line with its own Copy
  * ("Connect an app", issue 2272; "See the apps connected to your Cockpit, and disconnect one", issue 600) -
- * each saying what it may do: capture, read, change and dismiss items, read, add and change whiteboards, or only read your Panels
+ * each saying what it may do: capture, read, change and dismiss items, read, add and change whiteboards, read how your Cockpit is arranged, or only read your Panels
  * (issues 1445, 1810 and 1811).
  *
  * **Yours, not the account's**: an app somebody else allowed is not listed,

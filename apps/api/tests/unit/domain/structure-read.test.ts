@@ -62,7 +62,7 @@ describe('MCP connections', () => {
       ]);
 
       expect(told).toContain('"A": "D0"');
-      expect(told).toContain('"B": 3 Dashboards');
+      expect(told).toContain('"B": 3 Dashboards not listed');
       expect(told).not.toContain('"B": no Dashboards');
     });
   });

@@ -156,7 +156,7 @@ describe('MCP connections', () => {
       const soon = where(w).split('\n').find((line) => line.includes('"Soon"'))!;
 
       expect(soon).toBe(
-        '- Filter panel "Soon", id f: colour none; sort Manual; view a list; one list; Group by Panel; sets of rows (an Item shows when it meets every row of any one set; a row is met by any one of its conditions): set 1: row 1: priority is high or normal or waiting for a reply; row 2: due date is this week or overdue | set 2: row 1: Panel is not "Admin" or Dashboard is "Day to day"',
+        '- Filter panel "Soon", id f: colour none; sort Manual; view a list; one list; Group by Panel; sets of rows (an Item shows when it meets every row of any one set; a row is met by any one of its conditions): set 1: row 1: priority is high or normal; or waiting for a reply; row 2: due date is this week or overdue | set 2: row 1: Panel is not "Admin"; or Dashboard is "Day to day"',
       );
     });
 
@@ -176,7 +176,30 @@ describe('MCP connections', () => {
 
       const soon = where(w).split('\n').find((line) => line.includes('"Soon"'))!;
 
-      expect(soon).toContain('row 1: status is nothing or due date is not set; row 2: Panel is "Work ▸ Admin"');
+      expect(soon).toContain('row 1: status is nothing; or due date is not set; row 2: Panel is "Work ▸ Admin"');
+    });
+
+    it('tells an is-not condition with no value as excluding nothing, a deleted Panel unquoted, statuses as the product says them, and a shared list by the Panels\' Dashboards', () => {
+      const lists: StageList[] = [{ id: 'list-1', stages: [{ id: 's1', name: 'Draft', deleted: false }], endings: [] }];
+      const w = read(
+        [
+          panel('a', 'Admin', { stageListId: 'list-1' }),
+          panel('b', 'Admin', { stageListId: 'list-1' }, 'd2'),
+          panel('f', 'Soon', {
+            kind: 'filter',
+            filter: { groupBy: 'none', sets: [[[{ field: 'panel', values: [], exclude: true }, { field: 'panel', values: ['gone'] }, { field: 'status', values: ['to_do'] }]]] },
+          }),
+        ],
+        [],
+        [dashboard('d1', 'Day to day'), dashboard('d2', 'Work')],
+      );
+
+      const told = where(w, lists).split('\n');
+
+      expect(told.find((line) => line.includes('"Soon"'))).toContain(
+        'row 1: Panel holds no value, so it excludes nothing; or Panel is (a deleted Panel); or status is To do',
+      );
+      expect(told.find((line) => line.includes('"Admin"'))).toContain('the same list as "Work ▸ Admin"');
     });
 
     it('tells a whiteboard with Wide cards by its kind and card size alone', () => {
