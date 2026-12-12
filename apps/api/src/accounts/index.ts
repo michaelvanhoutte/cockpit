@@ -405,7 +405,7 @@ export interface Account {
    * partway is in the answer's `stopped`, not thrown.
    */
   applyChanges(changes: readonly ChangeToRun[]): Promise<ChangesApplied>;
-  /** A list of whiteboard commands applied all or none in one transaction of the store; a refusal writes nothing and is in the answer, not thrown (issue 2299). */
+  /** A list of commands (`acceptedInAllOrNone`: a whiteboard's, its links, a Panel's rename and a Workspace's structure) applied all or none in one transaction of the store; a refusal writes nothing and is in the answer, not thrown (issue 2299). */
   applyAllOrNone(commands: readonly CommandToRun[], watch: readonly string[]): Promise<AllOrNoneApplied>;
   /**
    * A delivered check of one pulled connection taking its lease, or learning

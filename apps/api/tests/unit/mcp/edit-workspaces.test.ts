@@ -156,9 +156,25 @@ describe('MCP connections', () => {
       expect(refusalOf([{ kind: 'create_workspace', name: 'A', as: 'x' }, { kind: 'create_workspace', name: 'B', as: 'x' }])).toMatch(/x is already given by change 1/);
     });
 
-    it('refuses a name that is a Workspace\'s own name in any capitalisation, and finds a given name in any capitalisation', () => {
-      expect(refusalOf([{ kind: 'create_workspace', name: 'Plan', as: 'home' }])).toMatch(/home is already a Workspace's name/);
-      expect(planned([{ kind: 'create_workspace', name: 'Plan', as: 'plan2' }, { kind: 'rename_workspace', workspace: 'PLAN2', name: 'X' }]).ok).toBe(true);
+    it('refuses a given name that is also the name of a Workspace the call reads or gives, in any capitalisation', () => {
+      expect(refusalOf([{ kind: 'create_workspace', name: 'Plan', as: 'home' }])).toMatch(/home is also the name of a Workspace/);
+      expect(refusalOf([{ kind: 'rename_workspace', workspace: 'Home', name: 'Work2' }, { kind: 'create_workspace', name: 'Projects', as: 'work2' }])).toMatch(/work2 is also the name/);
+    });
+
+    it('finds a Workspace the call made by its given name in any capitalisation', () => {
+      const steps = stepsOf([{ kind: 'create_workspace', name: 'Plan', as: 'plan2' }, { kind: 'rename_workspace', workspace: 'PLAN2', name: 'X' }]);
+      expect(steps[1]!.payload.workspaceId).toBe(steps[0]!.payload.workspaceId);
+    });
+
+    it('lists at most 100 names in a refusal and says how many more there are', () => {
+      const many = Array.from({ length: 101 }, (_, i) => ({ id: `w${i}`, name: `Space ${i}`, colour: VIOLET.tint }));
+      const said = (list: typeof many) => {
+        const answer = planEdit(read([{ kind: 'rename_workspace', workspace: 'Nowhere', name: 'X' }]), list, context());
+        if (answer.ok) throw new Error('planned');
+        return answer.refusal;
+      };
+      expect(said(many)).toMatch(/"Space 99" and 1 more\./);
+      expect(said(many.slice(0, 100))).not.toMatch(/more/);
     });
   });
 

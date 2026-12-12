@@ -236,6 +236,9 @@ describe('MCP connections', () => {
 
       const heard = await heardSince(before);
       expect(heard.map((one) => one.type)).toEqual(['snapshot_invalidated']);
+      const second = await newestChange();
+      await edit(token, [{ kind: 'rename_workspace', workspace: 'Private', name: 'Mine' }, { kind: 'set_workspace_colour', workspace: 'Atlas Copco', colour: 'Blue' }]);
+      expect((await heardSince(second)).map((one) => one.type)).toEqual(['snapshot_invalidated', 'snapshot_invalidated']);
       const after = await newestChange();
       await edit(token, [{ kind: 'rename_workspace', workspace: 'Private', name: 'Home' }, { kind: 'rename_workspace', workspace: 'Atlas Copco', name: 'Home' }]);
       expect(await heardSince(after)).toEqual([]);
