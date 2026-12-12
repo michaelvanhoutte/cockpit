@@ -44,6 +44,7 @@ import type { CheckedNow, PulledRunBegun } from './pulled.js';
 import type { DraftClick, DraftWantedAnswer } from './drafts.js';
 import type { ListingAsk, SentPick } from './sent.js';
 import type { CheckDid } from '../domain/connection-history.js';
+import type { StructureRead } from '../domain/structure-read.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
 
 /**
@@ -83,6 +84,8 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   mostUsedPanels(accountName: string): Awaitable<Answer<MostUsedPanel[]>>;
   /** Every live Workspace with its Dashboards, Panels and Layouts, for the list of Panels an app allowed to read is shown (issue 1445). */
   panelCatalogue(accountName: string): Awaitable<Answer<ReadableWorkspace[]>>;
+  /** How the account is arranged: its Workspaces and Dashboards by name, or one of them read whole (issue 2312). */
+  structure(accountName: string, scope: string | null): Awaitable<Answer<StructureRead>>;
   /** One whiteboard with what it holds, `missing` for a Panel deleted, never held or not a whiteboard (issue 2298). */
   whiteboard(accountName: string, panelId: string): Awaitable<Answer<WhiteboardRead>>;
   /** What one Panel is read from, `missing` for one deleted or never held (issue 1445). */
