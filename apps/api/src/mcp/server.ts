@@ -53,6 +53,7 @@ import {
   readCreateWhiteboard,
   readWhiteboardTool,
 } from './whiteboards.js';
+import { READ_STRUCTURE, describeStructureNames, describeStructurePlace, readStructureScope, readStructureTool } from './structure.js';
 import { EDIT_WHITEBOARD, describeEdited, describeRefused, editWhiteboardTool, planEdit, readEdit } from './edit-whiteboard.js';
 import { MOST_BODY_BYTES, bytesOf, describeAdded, recordFile, resolveRemovals, type FileStored, type FileToAdd } from './files.js';
 import { noteCapture } from './connected-apps.js';
@@ -71,13 +72,14 @@ import type { FoundPage } from '../domain/item-search.js';
  * the account as it is now: a workspace renamed a moment ago is listed by its
  * new name on the next `tools/list`, with nothing to invalidate.
  *
- * Nine tools, `create_item`, `report_run` (issue 1160), `find_items`
+ * Ten tools, `create_item`, `report_run` (issue 1160), `find_items`
  * (issue 1242, which reads Items), `update_item` (issue 1811, which
  * changes an Item's texts, priority, due date and status), `delete_item`
  * with `restore_item` (issue 1810, which dismiss and bring back), and
  * `read_whiteboard` with `create_whiteboard` (issue 2298, which read the
  * whiteboards and add one to a Dashboard), `edit_whiteboard` (issue 2299, which
- * arranges one, all or none), and no
+ * arranges one, all or none), `read_structure` (issue 2312, which reads how
+ * Workspaces, Dashboards and Panels are arranged), and no
  * resources or prompts: the server declares the tools capability alone, so a
  * client never asks for the others.
  */
@@ -144,6 +146,7 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
           readWhiteboardTool(),
           createWhiteboardTool(catalogue),
           editWhiteboardTool(),
+          readStructureTool(),
         ],
       };
     } catch (error) {
@@ -152,7 +155,7 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
     }
   });
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const known = [CREATE_ITEM, REPORT_RUN, FIND_ITEMS, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM, READ_WHITEBOARD, CREATE_WHITEBOARD, EDIT_WHITEBOARD];
+    const known = [CREATE_ITEM, REPORT_RUN, FIND_ITEMS, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM, READ_WHITEBOARD, CREATE_WHITEBOARD, EDIT_WHITEBOARD, READ_STRUCTURE];
     if (!known.includes(params.name)) {
       return toolError(`There is no tool called ${params.name}.`);
     }
@@ -172,7 +175,9 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
                     ? await createBoard(account, app, params.arguments)
                     : params.name === EDIT_WHITEBOARD
                       ? await editBoard(account, app, params.arguments)
-                      : await capture(env, ctx, account, holder.accountName, app, params.arguments);
+                      : params.name === READ_STRUCTURE
+                        ? await readStructure(account, app, params.arguments)
+                        : await capture(env, ctx, account, holder.accountName, app, params.arguments);
       return 'refusal' in said ? toolError(said.refusal) : { content: [{ type: 'text', text: said.reply }] };
     } catch (error) {
       logged(error);
@@ -673,6 +678,30 @@ async function readBoard(
     if (error instanceof NotFoundInAccountError) return { refusal: 'That whiteboard was just removed. Read the list of whiteboards again.' };
     throw error;
   }
+}
+
+/**
+ * One `read_structure` call ("MCP structure tools", issue 2312): admitted at the
+ * rate capture is, then one store read, which is the account's Workspaces and
+ * Dashboards by name alone with no scope, or the one place a scope names, read
+ * whole and bounded by that place. **The scope is matched exactly** and a scope
+ * that matches none or several is refused with the names there are; the store is
+ * this account's alone, so an id of another account's matches nothing.
+ */
+async function readStructure(
+  account: Account,
+  app: { grantId: string },
+  args: unknown,
+): Promise<{ reply: string } | { refusal: string }> {
+  if ((await account.appCaptureArrived(app.grantId, new Date().toISOString())) === 'too-many') {
+    return { refusal: 'Too many calls in the last minute. Wait a minute and try again.' };
+  }
+  const read = readStructureScope(args);
+  if (!read.ok) return { refusal: read.refusal };
+  const answer = await account.structure(read.scope);
+  if (answer.shown === 'refused') return { refusal: answer.refusal };
+  if (answer.shown === 'names') return { reply: describeStructureNames(answer.workspaces) };
+  return { reply: describeStructurePlace(answer.workspace, answer.stageLists, answer.dashboardId) };
 }
 
 /**

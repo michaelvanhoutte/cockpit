@@ -243,6 +243,7 @@ import {
 } from '../domain/text-corrections.js';
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { readWhiteboard } from './whiteboard-read.js';
+import { findPlace, type StructureNames, type StructureRead } from '../domain/structure-read.js';
 import { CHANGES_THE_ALARM, PERSON_OPENS_OR_CLOSES, acceptedInAllOrNone } from './change-kinds.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, cardsOfTheBoards, listWhiteboards } from './board.js';
@@ -452,6 +453,40 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         layouts: listLayoutsInWorkspace(db, accountName, workspace.id),
       })),
     );
+  }
+
+  /**
+   * How the account is arranged ("MCP structure tools: a connected app can't see
+   * how Cockpit is arranged", issue 2312), in one call: with no scope the live
+   * Workspaces and their Dashboards, names and ids alone and nothing per Panel;
+   * with a scope the one Workspace or Dashboard it names, read whole (its
+   * Dashboards, Panels, Layouts and stage lists), or the refusal where it names
+   * none or several. Nothing is read per Item.
+   */
+  structure(accountName: string, scope: string | null): Answer<StructureRead> {
+    return this.#answer(accountName, (db) => {
+      const names: StructureNames[] = listWorkspaces(db, accountName).map((workspace) => ({
+        id: workspace.id,
+        name: workspace.name,
+        colour: workspace.color,
+        dashboards: listDashboards(db, accountName, workspace.id).map((dashboard) => ({ id: dashboard.id, name: dashboard.name })),
+      }));
+      if (scope === null) return { shown: 'names', workspaces: names };
+      const found = findPlace(names, scope);
+      if (!found.ok) return { shown: 'refused', refusal: found.refusal };
+      const workspace = getWorkspace(db, accountName, found.workspaceId)!;
+      return {
+        shown: 'place',
+        workspace: {
+          workspace,
+          dashboards: listDashboards(db, accountName, workspace.id),
+          panels: listPanelsInWorkspace(db, accountName, workspace.id),
+          layouts: listLayoutsInWorkspace(db, accountName, workspace.id),
+        },
+        stageLists: listStageLists(db, accountName, workspace.id),
+        dashboardId: found.dashboardId,
+      };
+    });
   }
 
   /**

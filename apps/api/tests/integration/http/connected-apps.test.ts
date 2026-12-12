@@ -68,7 +68,7 @@ async function listedTool(token: string): Promise<ListedTool> {
   const answer = await mcp(token, 'tools/list');
   expect(answer.status).toBe(200);
   const { tools } = ((await answer.json()) as { result: { tools: ListedTool[] } }).result;
-  expect(tools.map((tool) => tool.name)).toEqual(['create_item', 'report_run', 'find_items', 'update_item', 'delete_item', 'restore_item', 'read_whiteboard', 'create_whiteboard', 'edit_whiteboard']);
+  expect(tools.map((tool) => tool.name)).toEqual(['create_item', 'report_run', 'find_items', 'update_item', 'delete_item', 'restore_item', 'read_whiteboard', 'create_whiteboard', 'edit_whiteboard', 'read_structure']);
   return tools[0]!;
 }
 
