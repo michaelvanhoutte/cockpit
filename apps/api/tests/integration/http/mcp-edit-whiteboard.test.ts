@@ -228,7 +228,7 @@ describe('MCP connections', () => {
         [],
       );
 
-      expect(answer).toMatchObject({ status: 'refused', what: expect.stringContaining('not a whiteboard change') });
+      expect(answer).toMatchObject({ status: 'refused', what: expect.stringContaining('may hold') });
       expect((await snapshot()).items).toBeDefined();
     });
   });

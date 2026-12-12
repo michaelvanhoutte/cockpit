@@ -412,7 +412,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   ): Awaitable<Answer<CommandResult>>;
   /** Several commands run back to back in one call, stopping at the first refused and keeping what applied before it (issue 1811). */
   applyChanges(accountName: string, changes: readonly ChangeToRun[]): Awaitable<Answer<ChangesApplied>>;
-  /** A list of whiteboard commands that applies all or none, in one transaction (issue 2299). */
+  /** A list of commands (`acceptedInAllOrNone`) that applies all or none, in one transaction (issue 2299). */
   applyAllOrNone(accountName: string, commands: readonly CommandToRun[], watch: readonly string[]): Awaitable<Answer<AllOrNoneApplied>>;
   /**
    * The store as it stands, for a backup.
