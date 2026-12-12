@@ -24,6 +24,9 @@ export const PERSON_OPENS_OR_CLOSES: ReadonlySet<CommandName> = new Set<CommandN
   'finish_agent_run',
 ]);
 
+/** The structure commands a connected app may send in a list: make, rename, recolour and order a Workspace. */
+const STRUCTURE_COMMANDS: ReadonlySet<string> = new Set(['create_workspace', 'rename_workspace', 'set_workspace_theme', 'reorder_workspaces']);
+
 /**
  * The commands a list that applies all or none may hold ("Whiteboard Panels over
  * MCP", issue 2299): a whiteboard's own commands, its links and free lines, and
@@ -34,8 +37,6 @@ export const PERSON_OPENS_OR_CLOSES: ReadonlySet<CommandName> = new Set<CommandN
  * command that does is never accepted here (`edit-whiteboard.test.ts`);
  * `delete_workspace`, which arms it, stays out.
  */
-const STRUCTURE_COMMANDS: ReadonlySet<string> = new Set(['create_workspace', 'rename_workspace', 'set_workspace_theme', 'reorder_workspaces']);
-
 export function acceptedInAllOrNone(name: string): boolean {
   return isBoardCommand(name) || isLinkCommand(name) || name === 'rename_panel' || STRUCTURE_COMMANDS.has(name);
 }

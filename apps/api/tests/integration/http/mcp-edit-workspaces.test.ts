@@ -227,7 +227,7 @@ describe('MCP connections', () => {
   });
 
   describe('a change made over MCP reaches open tabs as any change does', () => {
-    it('is announced once after the list that applied, and not at all for one that was refused', async () => {
+    it('is announced after the list that applied, once for each Workspace it touched, and not at all for one that was refused', async () => {
       await alsoWorkspaces();
       const { token } = await connected();
       const before = await newestChange();
@@ -235,7 +235,7 @@ describe('MCP connections', () => {
       await edit(token, [{ kind: 'rename_workspace', workspace: 'Personal', name: 'Private' }, { kind: 'move_workspace', workspace: 'Private', to: 1 }]);
 
       const heard = await heardSince(before);
-      expect(heard.length).toBeGreaterThan(0);
+      expect(heard.map((one) => one.type)).toEqual(['snapshot_invalidated']);
       const after = await newestChange();
       await edit(token, [{ kind: 'rename_workspace', workspace: 'Private', name: 'Home' }, { kind: 'rename_workspace', workspace: 'Atlas Copco', name: 'Home' }]);
       expect(await heardSince(after)).toEqual([]);

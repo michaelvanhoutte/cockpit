@@ -155,6 +155,11 @@ describe('MCP connections', () => {
       );
       expect(refusalOf([{ kind: 'create_workspace', name: 'A', as: 'x' }, { kind: 'create_workspace', name: 'B', as: 'x' }])).toMatch(/x is already given by change 1/);
     });
+
+    it('refuses a name that is a Workspace\'s own name in any capitalisation, and finds a given name in any capitalisation', () => {
+      expect(refusalOf([{ kind: 'create_workspace', name: 'Plan', as: 'home' }])).toMatch(/home is already a Workspace's name/);
+      expect(planned([{ kind: 'create_workspace', name: 'Plan', as: 'plan2' }, { kind: 'rename_workspace', workspace: 'PLAN2', name: 'X' }]).ok).toBe(true);
+    });
   });
 
   describe('an app is told what each change did, and which one was refused', () => {
