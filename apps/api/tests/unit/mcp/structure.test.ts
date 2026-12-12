@@ -156,8 +156,27 @@ describe('MCP connections', () => {
       const soon = where(w).split('\n').find((line) => line.includes('"Soon"'))!;
 
       expect(soon).toBe(
-        '- Filter panel "Soon", id f: colour none; sort Manual; view a list; one list; Group by Panel; sets of rows (an Item shows when it meets every row of any one set; a row is met by any one of its conditions): set 1: row 1: priority is high or normal or waiting for a reply; row 2: due date week or overdue | set 2: row 1: Panel is not "Admin" or Dashboard is "Day to day"',
+        '- Filter panel "Soon", id f: colour none; sort Manual; view a list; one list; Group by Panel; sets of rows (an Item shows when it meets every row of any one set; a row is met by any one of its conditions): set 1: row 1: priority is high or normal or waiting for a reply; row 2: due date is this week or overdue | set 2: row 1: Panel is not "Admin" or Dashboard is "Day to day"',
       );
+    });
+
+    it('tells a Filter condition with no values as nothing, a Due date window as the product words, and a Panel name two Dashboards share with its Dashboard', () => {
+      const w = read(
+        [
+          panel('a', 'Admin'),
+          panel('b', 'Admin', {}, 'd2'),
+          panel('f', 'Soon', {
+            kind: 'filter',
+            filter: { groupBy: 'none', sets: [[[{ field: 'status', values: [] }, { field: 'dueDate', window: 'none' }], [{ field: 'panel', values: ['b'] }]]] },
+          }),
+        ],
+        [],
+        [dashboard('d1', 'Day to day'), dashboard('d2', 'Work')],
+      );
+
+      const soon = where(w).split('\n').find((line) => line.includes('"Soon"'))!;
+
+      expect(soon).toContain('row 1: status is nothing or due date is not set; row 2: Panel is "Work ▸ Admin"');
     });
 
     it('tells a whiteboard with Wide cards by its kind and card size alone', () => {

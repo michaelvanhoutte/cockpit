@@ -112,7 +112,7 @@ export default function ManageConnectedApps({
     <ManageWindow title="MCP connections" open={open} onClose={close} returnFocusTo={returnFocusTo} ref={list}>
       <p className="mt-1 text-sm text-ink-soft">
         Apps you allowed into your Cockpit: to capture items into it, read your items in every workspace, change them and dismiss them, read
-        your whiteboards, add one and change what one holds, or only to read your Panels.
+        your whiteboards, add one and change what one holds, read how your Cockpit is arranged, or only to read your Panels.
       </p>
       <SettingsPanel name="Connect an app" hint="Paste these into the app you want to connect.">
         <div className="space-y-3">

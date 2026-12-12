@@ -52,7 +52,7 @@ export function describeNames(workspaces: readonly StructureNames[]): string {
     const shown = one.dashboards.slice(0, Math.max(left, 0)).map((dashboard) => quoted(dashboard.name));
     left -= shown.length + 1;
     const more = one.dashboards.length - shown.length;
-    return `${quoted(one.name)}: ${shown.length ? shown.join(', ') : 'no Dashboards'}${more > 0 ? ` and ${more} more` : ''}`;
+    return `${quoted(one.name)}: ${shown.length ? `${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}` : more > 0 ? `${more} Dashboards` : 'no Dashboards'}`;
   });
   return `The Workspaces and their Dashboards are ${groups.join('; ')}.`;
 }

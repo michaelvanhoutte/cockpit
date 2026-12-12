@@ -130,7 +130,7 @@ describe('MCP connections', () => {
 
       const said = await screen.findByText(/Apps you allowed into your Cockpit/);
 
-      expect(said).toHaveTextContent('read your whiteboards, add one and change what one holds');
+      expect(said).toHaveTextContent('read your whiteboards, add one and change what one holds, read how your Cockpit is arranged');
     });
   });
 

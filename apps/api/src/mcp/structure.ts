@@ -6,8 +6,10 @@ import {
   panelIsAWhiteboard,
   panelTakesItems,
   rowIsSection,
+  statusValuesOf,
   themeOf,
   type Dashboard,
+  type DueWindow,
   type FilterCondition,
   type LayoutRow,
   type Panel,
@@ -113,12 +115,19 @@ const sortText = (sort: PanelSort | null) =>
 
 const VIEW_LABEL = { list: 'a list', board: 'a board by step', due: 'a board by due date' } as const;
 
-function stagesText(panel: Panel, lists: readonly StageList[], panels: readonly Panel[]): string {
+/** A Panel by name, as `Dashboard ▸ Panel` where another Panel shares the name, since a name is only unique within its Dashboard. */
+function panelNamed(panel: Panel, panels: readonly Panel[], dashboards: readonly Dashboard[]): string {
+  const shared = panels.some((other) => other.id !== panel.id && other.name.trim().toLowerCase() === panel.name.trim().toLowerCase());
+  const dashboard = dashboards.find((one) => one.id === panel.dashboardId);
+  return quoted(shared && dashboard ? `${dashboard.name} ▸ ${panel.name}` : panel.name);
+}
+
+function stagesText(panel: Panel, lists: readonly StageList[], panels: readonly Panel[], dashboards: readonly Dashboard[]): string {
   const list = panel.stageListId ? lists.find((one) => one.id === panel.stageListId) : undefined;
   if (!list) return 'none (one In progress column)';
   const stages = liveStages(list).map((stage) => stage.name);
   const endings = liveEndings(list).map((ending) => ending.name);
-  const sharedWith = panels.filter((other) => other.id !== panel.id && other.stageListId === list.id).map((other) => quoted(other.name));
+  const sharedWith = panels.filter((other) => other.id !== panel.id && other.stageListId === list.id).map((other) => panelNamed(other, panels, dashboards));
   return [
     stages.length ? stages.map(quoted).join(', ') : 'no stages',
     endings.length ? `endings ${endings.map(quoted).join(', ')}` : 'no endings',
@@ -126,21 +135,35 @@ function stagesText(panel: Panel, lists: readonly StageList[], panels: readonly 
   ].join('; ');
 }
 
+const DUE_WINDOW_TEXT: Record<DueWindow, string> = {
+  overdue: 'is overdue',
+  today: 'is today',
+  week: 'is this week',
+  month: 'is this month',
+  quarter: 'is this quarter',
+  none: 'is not set',
+};
+
 function conditionText(condition: FilterCondition, panels: readonly Panel[], dashboards: readonly Dashboard[]): string {
   const is = (exclude: boolean | undefined) => (exclude ? 'is not' : 'is');
-  const names = (ids: readonly string[], known: readonly { id: string; name: string }[]) =>
-    ids.map((id) => known.find((one) => one.id === id)?.name ?? 'a deleted one').map(quoted).join(' or ');
+  const names = (ids: readonly string[]) =>
+    ids.map((id) => {
+      const panel = panels.find((one) => one.id === id);
+      return panel ? panelNamed(panel, panels, dashboards) : quoted('a deleted one');
+    }).join(' or ') || 'nothing';
+  const dashboardNames = (ids: readonly string[]) =>
+    ids.map((id) => quoted(dashboards.find((one) => one.id === id)?.name ?? 'a deleted one')).join(' or ') || 'nothing';
   switch (condition.field) {
     case 'dueDate':
-      return `due date ${condition.window}${condition.orOverdue && ['today', 'week', 'month', 'quarter'].includes(condition.window) ? ' or overdue' : ''}`;
+      return `due date ${DUE_WINDOW_TEXT[condition.window]}${condition.orOverdue && ['today', 'week', 'month', 'quarter'].includes(condition.window) ? ' or overdue' : ''}`;
     case 'priority':
       return `priority ${is(condition.exclude)} ${condition.values.join(' or ') || 'nothing'}`;
     case 'panel':
-      return `Panel ${is(condition.exclude)} ${names(condition.values, panels)}`;
+      return `Panel ${is(condition.exclude)} ${names(condition.values)}`;
     case 'dashboard':
-      return `Dashboard ${is(condition.exclude)} ${names(condition.values, dashboards)}`;
+      return `Dashboard ${is(condition.exclude)} ${dashboardNames(condition.values)}`;
     case 'status':
-      return `status ${is(condition.exclude)} ${(condition.values ?? ['in_progress']).join(' or ')}`;
+      return `status ${is(condition.exclude)} ${statusValuesOf(condition).join(' or ') || 'nothing'}`;
     case 'agent':
       return 'an agent is running';
     case 'waiting':
@@ -177,7 +200,7 @@ export function describePanel(panel: Panel, w: Pick<ReadableWorkspace, 'dashboar
     settings.push(`card size ${panel.cardSize === 'wide' ? `Wide (${CARD_WIDTHS.wide})` : `Standard (${CARD_WIDTHS.standard})`}`);
   } else if (panelTakesItems(panel) || panelGathers(panel)) {
     settings.push(`sort ${sortText(panel.sort)}`);
-    if (panelTakesItems(panel)) settings.push(`stages ${stagesText(panel, lists, w.panels)}`);
+    if (panelTakesItems(panel)) settings.push(`stages ${stagesText(panel, lists, w.panels, w.dashboards)}`);
     settings.push(`view ${VIEW_LABEL[panel.view ?? 'list']}`);
     settings.push(panel.columns ? `columns ${panel.columns}` : 'one list');
     if (panelTakesItems(panel)) {

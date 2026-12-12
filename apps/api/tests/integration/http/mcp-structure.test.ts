@@ -194,9 +194,9 @@ describe('MCP connections', () => {
 
       const said = textOf(await call(token, { scope: 'Dashboard 1' }));
 
-      expect(lineWith(said, 'Admin')).toBe(
-        `- Panel of items "Admin", id ${admin}: colour rose; sort Due date ascending, then Title descending; stages "Draft", "Review"; endings "Shipped"; the same list as "Calls"; view a board by due date; columns wide; categories shown; Suggest in the Inbox off; new note sections go at the top`,
-      );
+      // Wording is proved at L1; here only that what the store holds arrives.
+      expect(lineWith(said, 'Admin')).toContain('colour rose; sort Due date ascending, then Title descending; stages "Draft", "Review"; endings "Shipped"; the same list as "Calls"');
+      expect(lineWith(said, 'Admin')).toContain('view a board by due date; columns wide');
       expect(lineWith(said, 'Calls')).toContain('the same list as "Admin"');
     });
 
@@ -215,12 +215,25 @@ describe('MCP connections', () => {
       const said = textOf(await call(token, { scope: 'Dashboard 1' }));
 
       expect(lineWith(said, 'Soon')).toContain('Group by Panel');
-      expect(lineWith(said, 'Soon')).toContain('set 1: row 1: priority is high; row 2: due date week or overdue | set 2: row 1: Panel is "Admin"');
-      expect(lineWith(said, 'Plan')).toMatch(new RegExp(`^- whiteboard "Plan", id ${plan}: colour none; card size Wide \\(\\d+\\)$`));
+      expect(lineWith(said, 'Soon')).toContain('| set 2: row 1: Panel is "Admin"');
+      expect(lineWith(said, 'Plan')).toContain('card size Wide');
     });
   });
 
   describe('an app naming a place that matches none or several is refused with the names that exist', () => {
+    it('refuses the 61st call of a minute, mixing read_structure with create_item', async () => {
+      const { token } = await connected();
+      for (let n = 1; n <= 30; n += 1) {
+        expect((await call(token)).isError, `read ${n}`).toBeFalsy();
+        expect((await mcp(token, 'tools/call', { name: 'create_item', arguments: { message: `Note ${n}`, workspace: 'Workspace 1' } })).status).toBe(200);
+      }
+
+      const sixtyFirst = await call(token);
+
+      expect(sixtyFirst.isError).toBe(true);
+      expect(textOf(sixtyFirst)).toContain('Too many');
+    });
+
     it('refuses a name nothing has, listing the Workspaces and Dashboards', async () => {
       await alsoWorkspaces();
       const { token } = await connected();

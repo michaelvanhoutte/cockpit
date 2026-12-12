@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findPlace, type StructureNames } from '../../../src/domain/structure-read.js';
+import { describeNames, findPlace, type StructureNames } from '../../../src/domain/structure-read.js';
 
 /**
  * L1: how a connected app names one Workspace or Dashboard to read ("MCP
@@ -50,6 +50,20 @@ describe('MCP connections', () => {
 
     it('says there is nothing to read where the account has no Workspace', () => {
       expect(findPlace([], 'Home')).toEqual({ ok: false, refusal: 'Nothing is called "Home". There are no Workspaces yet.' });
+    });
+  });
+
+  describe('a refusal lists at most the first hundred names and says how many it left out', () => {
+    it('says a Workspace past the cap has Dashboards, never that it has none', () => {
+      const many = Array.from({ length: 101 }, (_, i) => ({ id: `d${i}`, name: `D${i}` }));
+      const told = describeNames([
+        { id: 'a', name: 'A', colour: '#000', dashboards: many },
+        { id: 'b', name: 'B', colour: '#000', dashboards: [{ id: 'x', name: 'X' }, { id: 'y', name: 'Y' }, { id: 'z', name: 'Z' }] },
+      ]);
+
+      expect(told).toContain('"A": "D0"');
+      expect(told).toContain('"B": 3 Dashboards');
+      expect(told).not.toContain('"B": no Dashboards');
     });
   });
 });
