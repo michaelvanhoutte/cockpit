@@ -30,7 +30,7 @@ import {
 } from '@cockpit/shared';
 import { liveEndings } from '@cockpit/shared/stages';
 import type { Env } from '../env.js';
-import type { AccountSnapshot, AllOrNoneApplied, Answer, ChangeToRun, ChangesApplied, CommandToRun } from './answer.js';
+import type { AccountSnapshot, AllOrNoneApplied, AllOrNoneCommand, Answer, ChangeToRun, ChangesApplied, CommandToRun } from './answer.js';
 import { inGroupsOf, thumbnailR2Key } from '../domain/attachments.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { AccountStoreRpc, RestoreReport } from './rpc.js';
@@ -244,6 +244,7 @@ import {
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { readWhiteboard } from './whiteboard-read.js';
 import { findPlace, type StructureNames, type StructureRead } from '../domain/structure-read.js';
+import { LayoutEditRefusedError, layoutSaveFor } from './layout-edit.js';
 import { CHANGES_THE_ALARM, PERSON_OPENS_OR_CLOSES, acceptedInAllOrNone } from './change-kinds.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, cardsOfTheBoards, listWhiteboards } from './board.js';
@@ -1367,15 +1368,15 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * announced to the tabs, which learn of a change from that log. The nested
    * transaction each command opens is a savepoint of this one.
    *
-   * Only a whiteboard's own commands, renaming a Panel and the Workspace
-   * structure commands are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
+   * Only a whiteboard's own commands, renaming a Panel, the Workspace and
+   * Dashboard structure commands and a Section placed in a Layout are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
    * a rollback could not take back. A command that applies nothing (a card for an
    * Item already on the board) is no refusal. `watch` names the Items whose place
    * the caller asks about: those with no Panel, card or holding Item once the list
    * has applied, which is the Inbox.
    */
-  applyAllOrNone(accountName: string, commands: readonly CommandToRun[], watch: readonly string[]): Answer<AllOrNoneApplied> {
-    const bad = commands.find((command) => !acceptedInAllOrNone(command.name));
+  applyAllOrNone(accountName: string, commands: readonly AllOrNoneCommand[], watch: readonly string[]): Answer<AllOrNoneApplied> {
+    const bad = commands.find((command) => !('edit' in command) && !acceptedInAllOrNone(command.name));
     if (bad) return { status: 'refused', what: `${bad.name} is not a change a list that applies all or none may hold` };
     let at = 0;
     const answer = this.#answer(accountName, (db) =>
@@ -1383,7 +1384,12 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         const results: CommandResult[] = [];
         for (at = 0; at < commands.length; at += 1) {
           const command = commands[at]!;
-          results.push(runCommand(db, accountName, command.name, command.payload as never, { mirroring: this.mirroringConnectorIds() }));
+          // A Layout change is built here, from the Layout as the transaction sees it, so a tab's own save landing after the caller read is built on (issue 2314).
+          if ('edit' in command) {
+            results.push(runCommand(db, accountName, 'save_layout', layoutSaveFor(db, accountName, command), { mirroring: this.mirroringConnectorIds() }));
+          } else {
+            results.push(runCommand(db, accountName, command.name, command.payload as never, { mirroring: this.mirroringConnectorIds() }));
+          }
         }
         return {
           applied: true as const,
@@ -2276,7 +2282,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         // Same again: the Panel is there, and names stages it cannot share.
         error instanceof StagesRefusedError ||
         // A 400 as well: the change names a Dashboard's whiteboard, which a release before this one had.
-        error instanceof WhiteboardMovedError
+        error instanceof WhiteboardMovedError ||
+        // A 400 as well: the Dashboard is there, and the Panel or Section a relative place names is not on it.
+        error instanceof LayoutEditRefusedError
       ) {
         return { status: 'refused', what: error.message };
       }

@@ -56,6 +56,7 @@ export const SERVER_INSTRUCTIONS = [
   'Use read_whiteboard when the user asks what a whiteboard in Cockpit holds, create_whiteboard to add a whiteboard to a Dashboard, and edit_whiteboard to arrange one: its boxes, cards, links between items and free lines, in one list that applies whole or not at all.',
   'Use read_structure when the user asks how their Cockpit is arranged: the Workspaces and their Dashboards, or what one Workspace or Dashboard holds, its Panels and their settings.',
   'Use edit_workspaces when the user asks to make, rename, recolour or reorder Workspaces, in one list that applies whole or not at all; read them with read_structure first.',
+  'Use edit_dashboards when the user asks to add, rename or reorder Dashboards, or to add, rename, move or delete the Sections on one, in one list that applies whole or not at all; read them with read_structure first.',
   'When a prompt from Cockpit names a run id, call report_run as your first step with that run id and your conversation id, and again as the task stands: needs_you, ready, done or dropped; later calls need only the conversation id.',
 ].join(' ');
 

@@ -29,7 +29,7 @@ import {
 import { describeForeignRows, type AccountBackup } from './backup.js';
 import { ALLOWANCE_SPENT_MESSAGE } from './allowance.js';
 import type { RestoreReport } from './rpc.js';
-import type { AccountSnapshot, AllOrNoneApplied, Answer, ChangeToRun, ChangesApplied, CommandToRun } from './answer.js';
+import type { AccountSnapshot, AllOrNoneApplied, AllOrNoneCommand, Answer, ChangeToRun, ChangesApplied, CommandToRun } from './answer.js';
 import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StartExample, StorySources, UnfiledCandidate } from './repo.js';
 import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
@@ -405,8 +405,8 @@ export interface Account {
    * partway is in the answer's `stopped`, not thrown.
    */
   applyChanges(changes: readonly ChangeToRun[]): Promise<ChangesApplied>;
-  /** A list of commands (`acceptedInAllOrNone`: a whiteboard's, its links, a Panel's rename and a Workspace's structure) applied all or none in one transaction of the store; a refusal writes nothing and is in the answer, not thrown (issue 2299). */
-  applyAllOrNone(commands: readonly CommandToRun[], watch: readonly string[]): Promise<AllOrNoneApplied>;
+  /** A list of commands (`acceptedInAllOrNone`: a whiteboard's, its links, a Panel's rename and a Workspace's and a Dashboard's structure, and a Section placed relative to a Panel or Section, which the store builds from the Layout as it stands) applied all or none in one transaction of the store; a refusal writes nothing and is in the answer, not thrown (issue 2299). */
+  applyAllOrNone(commands: readonly AllOrNoneCommand[], watch: readonly string[]): Promise<AllOrNoneApplied>;
   /**
    * A delivered check of one pulled connection taking its lease, or learning
    * it does nothing ("Check a pulled connector on its cadence through the
