@@ -1360,15 +1360,15 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /**
-   * A list of whiteboard commands that applies all or none ("Whiteboard Panels
+   * A list of commands that applies all or none ("Whiteboard Panels
    * over MCP", issue 2299): **every command is `runCommand` inside one
    * `transactionSync`**, so the first that is refused (it throws) rolls back the
    * ones before it, with their lines in the command log, and nothing is
    * announced to the tabs, which learn of a change from that log. The nested
    * transaction each command opens is a savepoint of this one.
    *
-   * Only a whiteboard's own commands and renaming a Panel are accepted
-   * (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
+   * Only a whiteboard's own commands, renaming a Panel and the Workspace
+   * structure commands are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
    * a rollback could not take back. A command that applies nothing (a card for an
    * Item already on the board) is no refusal. `watch` names the Items whose place
    * the caller asks about: those with no Panel, card or holding Item once the list
@@ -1376,7 +1376,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    */
   applyAllOrNone(accountName: string, commands: readonly CommandToRun[], watch: readonly string[]): Answer<AllOrNoneApplied> {
     const bad = commands.find((command) => !acceptedInAllOrNone(command.name));
-    if (bad) return { status: 'refused', what: `${bad.name} is not a whiteboard change, so a list that applies all or none cannot hold it` };
+    if (bad) return { status: 'refused', what: `${bad.name} is not a change a list that applies all or none may hold` };
     let at = 0;
     const answer = this.#answer(accountName, (db) =>
       this.ctx.storage.transactionSync(() => {

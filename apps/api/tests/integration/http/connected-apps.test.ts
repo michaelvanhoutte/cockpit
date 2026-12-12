@@ -68,7 +68,7 @@ async function listedTool(token: string): Promise<ListedTool> {
   const answer = await mcp(token, 'tools/list');
   expect(answer.status).toBe(200);
   const { tools } = ((await answer.json()) as { result: { tools: ListedTool[] } }).result;
-  expect(tools.map((tool) => tool.name)).toEqual(['create_item', 'report_run', 'find_items', 'update_item', 'delete_item', 'restore_item', 'read_whiteboard', 'create_whiteboard', 'edit_whiteboard', 'read_structure']);
+  expect(tools.map((tool) => tool.name)).toEqual(['create_item', 'report_run', 'find_items', 'update_item', 'delete_item', 'restore_item', 'read_whiteboard', 'create_whiteboard', 'edit_whiteboard', 'read_structure', 'edit_workspaces']);
   return tools[0]!;
 }
 
@@ -217,6 +217,7 @@ describe('MCP connections', () => {
       expect(page).toContain('It can read your whiteboards');
       expect(page).toContain('It can add a whiteboard to a Dashboard, and change what one holds');
       expect(page).toContain('It can read how your Cockpit is arranged');
+      expect(page).toContain('It can make a Workspace, rename it, give it a colour of the palette and put it in a different place');
       expect(page).not.toContain('delete');
       expect(page).toContain('its attached files, which it is given links to open for an hour');
       expect(page).not.toContain('cannot see your items');
