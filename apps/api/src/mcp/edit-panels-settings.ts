@@ -104,7 +104,7 @@ export function readSettings(given: Record<string, unknown>, kind: string): Give
     if (!oneOf(CARD_SIZES, given.card_size)) return `${kind}: card_size must be ${CARD_SIZES.join(' or ')}.`;
     settings.cardSize = given.card_size;
   }
-  if (Object.keys(settings).length === 0) return `${kind} sets at least one of ${SETTING_FIELDS.join(', ')}.`;
+  if (Object.keys(settings).length === 0) return `${kind} needs at least one of ${SETTING_FIELDS.join(', ')}.`;
   return settings;
 }
 
@@ -180,7 +180,7 @@ function readCondition(value: unknown, kind: string): GivenCondition | string {
     }
     default: {
       const values = given.values;
-      if (!Array.isArray(values) || values.length === 0) return `${kind}: a ${field} condition names at least one value.`;
+      if (!Array.isArray(values) || (values.length === 0 && field === 'status')) return `${kind}: a ${field} condition names at least one value.`;
       if (values.length > CONDITION_VALUES_LIMIT) return `${kind}: a ${field} condition holds at most ${CONDITION_VALUES_LIMIT} values.`;
       if (field === 'priority') {
         const read = values.map((one) => prioritySchema.safeParse(one));
@@ -214,12 +214,12 @@ export function readFilter(given: Record<string, unknown>, kind: string): GivenF
         if (conditions.some((other) => other.field === condition.field)) return `${kind}: a field appears once in a row of a Filter; ${condition.field} is twice in one. The same field in two rows is a real question.`;
         conditions.push(condition);
         total += 1;
+        if (total > CONDITIONS_LIMIT) return `${kind}: a Filter holds at most ${CONDITIONS_LIMIT} conditions.`;
       }
       rows.push(conditions);
     }
     read.push(rows);
   }
-  if (total > CONDITIONS_LIMIT) return `${kind}: a Filter holds at most ${CONDITIONS_LIMIT} conditions, and this one has ${total}.`;
   if (given.group_by !== undefined && !oneOf(GROUP_BYS, given.group_by)) return `${kind}: group_by must be one of ${GROUP_BYS.join(', ')}.`;
   return { sets: read, groupBy: (given.group_by as FilterGrouping | undefined) ?? 'none' };
 }

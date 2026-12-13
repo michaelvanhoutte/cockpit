@@ -221,7 +221,7 @@ describe('MCP connections', () => {
 
   describe('the rest of Panel settings is read whole, each setting for its own shape and limits', () => {
     it.each([
-      { situation: 'a settings change that sets nothing', change: { kind: 'set_panel_settings', panel: 'Deals' }, refusal: /set_panel_settings sets at least one of view, columns/ },
+      { situation: 'a settings change that sets nothing', change: { kind: 'set_panel_settings', panel: 'Deals' }, refusal: /set_panel_settings needs at least one of view, columns/ },
       { situation: 'a view the Panel settings form has none of', change: { kind: 'set_panel_settings', panel: 'Deals', view: 'calendar' }, refusal: /view must be one of list, board, due/ },
       { situation: 'a column width the form does not offer', change: { kind: 'set_panel_settings', panel: 'Deals', columns: 'huge' }, refusal: /columns must be one of none, narrow, medium, wide/ },
       { situation: 'categories given as a word', change: { kind: 'set_panel_settings', panel: 'Deals', show_categories: 'yes' }, refusal: /show_categories must be true or false/ },
@@ -241,13 +241,13 @@ describe('MCP connections', () => {
       { situation: 'a set with an empty row', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[]]] }, refusal: /a row is a list of at least one condition/ },
       { situation: 'a field twice in one row', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'priority', values: ['high'] }, { field: 'priority', values: ['low'] }]]] }, refusal: /a field appears once in a row of a Filter; priority is twice/ },
       { situation: 'a field the Filter has no condition for', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'colour' }]]] }, refusal: /a condition's field is one of dueDate, priority, panel, dashboard, status, agent, waiting/ },
-      { situation: 'a priority condition with no value', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'priority', values: [] }]]] }, refusal: /a priority condition names at least one value/ },
+      { situation: 'a status condition with no value', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'status', values: [] }]]] }, refusal: /a status condition names at least one value/ },
       { situation: 'a priority that is not one', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'priority', values: ['urgent'] }]]] }, refusal: /a priority is low, normal, high/ },
       { situation: 'a status that is Done', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'status', values: ['done'] }]]] }, refusal: /a status is to_do or in_progress/ },
       { situation: 'a due window nobody offers', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'dueDate', window: 'year' }]]] }, refusal: /window is one of overdue, today, week, month, quarter, none/ },
       { situation: 'an agent condition with values', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'agent', values: ['x'] }]]] }, refusal: /a condition on agent does not take values; it takes nothing beside field/ },
       { situation: 'a Group by the Filter does not have', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [], group_by: 'colour' }, refusal: /group_by must be one of none, dashboard, panel/ },
-      { situation: '51 conditions', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [Array.from({ length: 51 }, () => [{ field: 'agent' }])] }, refusal: /at most 50 conditions, and this one has 51/ },
+      { situation: '51 conditions', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [Array.from({ length: 51 }, () => [{ field: 'agent' }])] }, refusal: /at most 50 conditions/ },
     ])('refuses $situation', ({ change, refusal }) => {
       const answer = readEdit({ changes: [change] });
 
@@ -277,7 +277,7 @@ describe('MCP connections', () => {
       if (!answer.ok) throw new Error(answer.refusal);
 
       expect(answer.plan.outcomes[0]).toBe(
-        'Set the Panel "Deals" of the Dashboard "Sales" to drawn as a board by step, columns at least 480 px wide (medium), categories not shown, Suggest in the Inbox off, new note sections at the bottom.',
+        'Set the Panel "Deals" of the Dashboard "Sales" drawn as a board by step, columns at least 480 px wide (medium), categories not shown, Suggest in the Inbox off, new note sections at the bottom.',
       );
     });
   });

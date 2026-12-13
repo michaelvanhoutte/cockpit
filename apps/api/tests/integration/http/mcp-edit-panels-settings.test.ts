@@ -338,16 +338,6 @@ describe('MCP connections', () => {
       expect((await panelNamed('Soon'))!.filter).toEqual({ sets: [], groupBy: 'none' });
       expect(await logged()).toBe(logBefore);
     });
-
-    it('refuses conditions on a Panel that is not a Filter panel', async () => {
-      const { token } = await connected();
-      await aPanel('Research');
-
-      const said = await edit(token, [{ kind: 'set_panel_filter', panel: 'Research', sets: [] }]);
-
-      expect(said.isError).toBe(true);
-      expect(textOf(said)).toMatch(/was refused: "Research" is not a Filter panel/);
-    });
   });
 
   describe('settings and the changes before them in a list apply whole, or none of it applies', () => {

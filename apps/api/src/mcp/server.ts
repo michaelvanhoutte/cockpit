@@ -85,7 +85,7 @@ import type { FoundPage } from '../domain/item-search.js';
  * Workspaces, Dashboards and Panels are arranged), `edit_workspaces` (issue 2313, which
  * makes, renames, recolours and orders Workspaces, all or none), `edit_dashboards`
  * (issue 2314, which adds, renames and orders Dashboards and arranges their
- * Sections, all or none), `edit_panels` (issue 2315, which adds, renames, moves,
+ * Sections, all or none), `edit_panels` (issue 2315, which adds, renames, moves, sets up,
  * colours, sorts and places Panels, all or none), and no
  * resources or prompts: the server declares the tools capability alone, so a
  * client never asks for the others.

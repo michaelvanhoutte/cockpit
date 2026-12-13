@@ -28,7 +28,7 @@ import { filterText } from './structure.js';
 import { MOST_CHANGES, NAME_LENGTH } from './edit-whiteboard.js';
 
 /**
- * The tool an app connected to Cockpit adds, renames, moves, colours, sorts and
+ * The tool an app connected to Cockpit adds, renames, moves, colours, sorts, sets up and
  * places Panels with ("MCP structure tools: a connected app can't add, move or
  * place a Panel", issue 2315): what it is called, what it says it does, how its
  * list of changes is read, and how each change becomes the command the app sends
@@ -808,7 +808,7 @@ export function planEdit(changes: readonly Change[], read: readonly Read[], cont
           ...(given.newSectionsAt !== undefined ? [`new note sections at the ${given.newSectionsAt}`] : []),
           ...(given.cardSize !== undefined ? [`cards ${given.cardSize === 'wide' ? 'Wide' : 'Standard'}`] : []),
         ];
-        outcomes.push(`Set the Panel ${quoted(found.panel.name)} of the Dashboard ${quoted(found.dashboard.name)} to ${said.join(', ')}.`);
+        outcomes.push(`Set the Panel ${quoted(found.panel.name)} of the Dashboard ${quoted(found.dashboard.name)} ${said.join(', ')}.`);
         break;
       }
       case 'set_panel_stages': {
@@ -824,11 +824,12 @@ export function planEdit(changes: readonly Change[], read: readonly Read[], cont
           return { refused: null };
         };
         const NO_LONGER = 'An Item in a stage the Panel no longer offers loses it, as in the app.';
+        const hadStages = !!found.panel.stageListId;
         if (given.use === 'none') {
           const sent = sendStages({ use: 'none' });
           if (sent.refused) return { ok: false, refusal: sent.refused };
           found.panel.stageListId = null;
-          outcomes.push(`Took the stages off the Panel ${name}: it is one In progress column again. ${NO_LONGER}`);
+          outcomes.push(`Took the stages off the Panel ${name}: it is one In progress column again.${hadStages ? ` ${NO_LONGER}` : ''}`);
           break;
         }
         if (given.use === 'same') {
@@ -839,7 +840,7 @@ export function planEdit(changes: readonly Change[], read: readonly Read[], cont
           const sent = sendStages({ use: 'same', panelId: other.id });
           if (sent.refused) return { ok: false, refusal: sent.refused };
           found.panel.stageListId = other.stageListId;
-          outcomes.push(`Gave the Panel ${name} the same stages as the Panel ${quoted(other.name)}, one list for both. ${NO_LONGER}`);
+          outcomes.push(`Gave the Panel ${name} the same stages as the Panel ${quoted(other.name)}, one list for both.${hadStages ? ` ${NO_LONGER}` : ''}`);
           break;
         }
         // A list of its own. Where the Panel already has one nobody else uses, it is that list written whole, so a name it holds keeps its stage and its Items; otherwise it is a new list, and none of its stages is an old one.

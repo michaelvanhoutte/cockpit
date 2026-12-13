@@ -263,6 +263,16 @@ const R2_DELETE_BATCH = 1000;
  * the answer names no cause, so this is the only place that says which limit
  * ran out.
  */
+/** One Workspace with its Dashboards, Panels and Layouts: what `panelCatalogue` and `panelCatalogueWithStages` both read. */
+function readableWorkspace(db: AccountDb, accountName: string, workspace: ReturnType<typeof listWorkspaces>[number]): ReadableWorkspace {
+  return {
+    workspace,
+    dashboards: listDashboards(db, accountName, workspace.id),
+    panels: listPanelsInWorkspace(db, accountName, workspace.id),
+    layouts: listLayoutsInWorkspace(db, accountName, workspace.id),
+  };
+}
+
 function spentAllowance(error: unknown): Answer<never> {
   console.error(
     JSON.stringify({
@@ -446,24 +456,14 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * ("Read a Panel from an app allowed only to read", issue 1445).
    */
   panelCatalogue(accountName: string): Answer<ReadableWorkspace[]> {
-    return this.#answer(accountName, (db) =>
-      listWorkspaces(db, accountName).map((workspace) => ({
-        workspace,
-        dashboards: listDashboards(db, accountName, workspace.id),
-        panels: listPanelsInWorkspace(db, accountName, workspace.id),
-        layouts: listLayoutsInWorkspace(db, accountName, workspace.id),
-      })),
-    );
+    return this.#answer(accountName, (db) => listWorkspaces(db, accountName).map((workspace) => readableWorkspace(db, accountName, workspace)));
   }
 
   /** `panelCatalogue` with each Workspace's stage lists: what a change of a Panel's stages is planned against ("MCP structure tools: a connected app can't set a Panel's stages, view or filter", issue 2316). */
   panelCatalogueWithStages(accountName: string): Answer<ReadableWorkspaceWithStages[]> {
     return this.#answer(accountName, (db) =>
       listWorkspaces(db, accountName).map((workspace) => ({
-        workspace,
-        dashboards: listDashboards(db, accountName, workspace.id),
-        panels: listPanelsInWorkspace(db, accountName, workspace.id),
-        layouts: listLayoutsInWorkspace(db, accountName, workspace.id),
+        ...readableWorkspace(db, accountName, workspace),
         stageLists: listStageLists(db, accountName, workspace.id),
       })),
     );
@@ -1382,7 +1382,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * transaction each command opens is a savepoint of this one.
    *
    * Only a whiteboard's own commands, renaming a Panel, the Workspace and
-   * Dashboard structure commands, adding, moving, colouring and sorting a Panel, and a Section or Panel placed in a Layout are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
+   * Dashboard structure commands, adding, moving, colouring, sorting and setting up a Panel, and a Section or Panel placed in a Layout are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
    * a rollback could not take back. A command that applies nothing (a card for an
    * Item already on the board) is no refusal. `watch` names the Items whose place
    * the caller asks about: those with no Panel, card or holding Item once the list
