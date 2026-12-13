@@ -15,7 +15,7 @@ const panelsOf = (rows: readonly { cells?: { panelId: string }[]; title?: string
 describe('Panels', () => {
   describe('a restored Panel goes back where it sat, unless the person has changed that row since', () => {
     it('goes back into its row, at its place along it and its width', () => {
-      const answer = restoredRows([row(0, 'a'), row(1, 'b')], { row: 0, position: 0, span: 8, beside: [] }, 'x');
+      const answer = restoredRows([row(0, 'a'), row(1, 'b')], { row: 0, position: 0, span: 8, beside: ['a'] }, 'x');
 
       expect(answer.place).toBe('row');
       expect(panelsOf(answer.rows)).toEqual(['x+a', 'b']);
@@ -34,11 +34,11 @@ describe('Panels', () => {
     });
 
     it('goes last in its row where fewer Panels are left than its place', () => {
-      expect(panelsOf(restoredRows([row(0, 'a')], { row: 0, position: 3, span: 12, beside: [] }, 'x').rows)).toEqual(['a+x']);
+      expect(panelsOf(restoredRows([row(0, 'a')], { row: 0, position: 3, span: 12, beside: ['a'] }, 'x').rows)).toEqual(['a+x']);
     });
 
     it('takes a row of its own just below its row once that row holds four', () => {
-      const answer = restoredRows([row(0, 'a', 'b', 'c', 'd'), row(1, 'e')], { row: 0, position: 1, span: 12, beside: [] }, 'x');
+      const answer = restoredRows([row(0, 'a', 'b', 'c', 'd'), row(1, 'e')], { row: 0, position: 1, span: 12, beside: ['a', 'b', 'c'] }, 'x');
 
       expect(answer.place).toBe('own_row');
       expect(panelsOf(answer.rows)).toEqual(['a+b+c+d', 'x', 'e']);
@@ -49,6 +49,13 @@ describe('Panels', () => {
 
       expect(answer.place).toBe('own_row');
       expect(panelsOf(answer.rows)).toEqual(['a', 'x', 'c']);
+    });
+
+    it('takes a row of its own where its row was, never joining the row a save has since numbered as its, when it sat alone', () => {
+      const answer = restoredRows([row(0, 'a', 'b'), row(1, 'c')], { row: 1, position: 0, span: 12, beside: [] }, 'x');
+
+      expect(answer.place).toBe('own_row');
+      expect(panelsOf(answer.rows)).toEqual(['a+b', 'x', 'c']);
     });
 
     it('takes a row of its own above a Section that now stands where its row was', () => {

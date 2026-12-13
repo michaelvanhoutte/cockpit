@@ -289,7 +289,7 @@ export type Removal = z.infer<typeof removalSchema>;
 /**
  * What a `restore_panel` or `restore_dashboard` put back and left: the name it has now (`renamedFrom` where its own was
  * taken since), the Dashboard a Panel is on or the Workspace a Dashboard is in, where a Panel went (`row`, its own row;
- * `own_row`, a row of its own where that row was; `foot`, the foot, where its delete kept no place), whether its delete
+ * `own_row`, a row of its own where that row was; `foot`, the foot, where its delete kept no place; absent on a Dashboard nobody has arranged), whether its delete
  * kept no record at all (`noRecord`), the stages put back, the Items whose stage was left as the person changed it since,
  * and the Items that stayed on a Panel of another stage list and came off the restored one.
  */

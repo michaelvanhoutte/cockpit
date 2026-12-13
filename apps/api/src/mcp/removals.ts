@@ -1,4 +1,4 @@
-import type { CommandResult, Removal, Restoral } from '@cockpit/shared';
+import type { Removal, Restoral } from '@cockpit/shared';
 
 /**
  * How `edit_panels` and `edit_dashboards` tell a delete and a restore ("MCP structure tools: a Panel or Dashboard deleted
@@ -48,13 +48,13 @@ export function tellRestoral(kind: 'Panel' | 'Dashboard', id: string, restoral: 
   if (!restoral) return `Restored the ${kind} ${id}.`;
   const parts: string[] = [];
   if (kind === 'Panel') {
-    parts.push(`Restored the Panel ${quoted(restoral.name)} (id ${id}) to the Dashboard ${quoted(restoral.where)}, ${PLACE_SAID[restoral.place ?? 'foot']}.`);
+    parts.push(`Restored the Panel ${quoted(restoral.name)} (id ${id}) to the Dashboard ${quoted(restoral.where)}${restoral.place ? `, ${PLACE_SAID[restoral.place]}` : ', among its Panels in the order they were made, as nobody has arranged that Dashboard'}.`);
     if (restoral.noRecord) parts.push('It was deleted before Cockpit kept a record of where a Panel sat and of the stages its delete cleared, so it is at the foot with no stages put back.');
   } else {
     parts.push(`Restored the Dashboard ${quoted(restoral.name)} (id ${id}) to the Workspace ${quoted(restoral.where)}, in its place among its tabs, with its Panels and their Layout.`);
   }
   if (restoral.renamedFrom !== undefined) {
-    parts.push(`${quoted(restoral.renamedFrom)} was taken there since, so it is now called ${quoted(restoral.name)}, as the app renames a moved ${kind}.`);
+    parts.push(`${quoted(restoral.renamedFrom)} was taken there since, so it is now called ${quoted(restoral.name)}${kind === 'Panel' ? ', as the app renames a moved Panel' : ''}.`);
   }
   if (restoral.stagesBackCount > 0) {
     const named = restoral.stagesBack.map((one) => `${quoted(one.item)} in ${quoted(one.stage)}`);
@@ -69,6 +69,3 @@ export function tellRestoral(kind: 'Panel' | 'Dashboard', id: string, restoral: 
   }
   return parts.join(' ');
 }
-
-/** The answer of the command a step sent, where the store applied it. */
-export const resultOf = (results: readonly CommandResult[] | undefined, at: number): CommandResult | undefined => results?.[at];

@@ -69,8 +69,18 @@ describe('MCP connections', () => {
       expect(said).toContain('"Call Anna" stayed on "Hiring", which follows other stages, and came off "Deals (2)".');
     });
 
+    it('says a Panel restored to a Dashboard nobody has arranged is among its Panels, claiming neither the foot nor a lost record', () => {
+      const { place: _none, ...unplaced } = restoral();
+
+      expect(tellRestoral('Panel', 'p-1', unplaced)).toBe('Restored the Panel "Deals" (id p-1) to the Dashboard "Sales", among its Panels in the order they were made, as nobody has arranged that Dashboard.');
+    });
+
     it('says a Dashboard is back in its place among its tabs', () => {
       expect(tellRestoral('Dashboard', 'd-1', restoral({ name: 'Sales', where: 'Home' }))).toBe('Restored the Dashboard "Sales" (id d-1) to the Workspace "Home", in its place among its tabs, with its Panels and their Layout.');
+    });
+
+    it('says a restored Dashboard was renamed for a name taken since, without likening it to a move', () => {
+      expect(tellRestoral('Dashboard', 'd-1', restoral({ name: 'Sales (2)', renamedFrom: 'Sales', where: 'Home' }))).toContain('"Sales" was taken there since, so it is now called "Sales (2)".');
     });
   });
 });

@@ -209,6 +209,17 @@ describe('MCP connections', () => {
       expect(refusalOf([{ kind: 'restore_dashboard', dashboard: 'd-sales' }])).toMatch(/the Dashboard "Sales" is not deleted: it is there already/);
     });
 
+    it.each([
+      { situation: 'a move of the tabs', after: { kind: 'move_dashboard', dashboard: 'Sales', to: 1 } },
+      { situation: 'a delete, whose last-Dashboard count it changes', after: { kind: 'delete_dashboard', dashboard: 'Sales' } },
+    ])('refuses $situation after a restore in the same call, as the restored Dashboard\'s place is only the store\'s', ({ after }) => {
+      expect(refusalOf([{ kind: 'restore_dashboard', dashboard: 'd-gone' }, after])).toMatch(/Change 2 .*change 1 restores a Dashboard, which changes the tabs this change works on: send it in the next call/);
+    });
+
+    it('lets a rename or a Section change follow a restore in the same call', () => {
+      expect(stepsOf([{ kind: 'restore_dashboard', dashboard: 'd-gone' }, { kind: 'rename_dashboard', dashboard: 'Sales', name: 'Deals' }]).map((one) => one.name)).toEqual(['restore_dashboard', 'rename_dashboard']);
+    });
+
     it('sends the restore of an id it does not hold, leaving the store to find it', () => {
       expect(stepsOf([{ kind: 'restore_dashboard', dashboard: 'd-gone' }])).toEqual([
         { name: 'restore_dashboard', payload: { commandId: 'new-1', issuedAt: '2026-12-01T10:00:00.000Z', workspaceId: 'ws-home', dashboardId: 'd-gone' } },
@@ -272,7 +283,7 @@ describe('MCP connections', () => {
       const restoral = { name: 'Sales (2)', renamedFrom: 'Sales', where: 'Home', noRecord: false, stagesBack: [{ item: 'Offer', stage: 'Draft' }], stagesBackCount: 1, stagesLeft: [], stagesLeftCount: 0, offRestored: [] };
 
       expect(describeEdited(restore.plan, [{ ok: true, restoral } as never])).toContain(
-        '1. Restored the Dashboard "Sales (2)" (id d-old) to the Workspace "Home", in its place among its tabs, with its Panels and their Layout. "Sales" was taken there since, so it is now called "Sales (2)", as the app renames a moved Dashboard. It put back 1 stage: "Offer" in "Draft".',
+        '1. Restored the Dashboard "Sales (2)" (id d-old) to the Workspace "Home", in its place among its tabs, with its Panels and their Layout. "Sales" was taken there since, so it is now called "Sales (2)". It put back 1 stage: "Offer" in "Draft".',
       );
     });
 

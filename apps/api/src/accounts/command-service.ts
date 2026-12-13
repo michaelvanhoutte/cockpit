@@ -2071,7 +2071,7 @@ export function runCommand<N extends CommandName>(
   let notRewritten: string | null = null;
   // Set only by `split_item`, where it applied: each Item's description exactly as the Split left it.
   let splitTexts: { itemId: string; description: string | null }[] | null = null;
-  // Set only by an applied delete or restore of a Panel or Dashboard: what it took and cleared, or put back and left (issue 2317).
+  // Set only by an applied delete or restore of a Panel or Dashboard: what it took and cleared, or put back and left ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back…", issue 2317).
   let removal: Removal | null = null;
   let restoral: Restoral | null = null;
   const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'rewriteAsked'> => ({
@@ -2237,14 +2237,15 @@ export function runCommand<N extends CommandName>(
       // Counted here rather than left to a rule somewhere else: a workspace
       // with no dashboards has no view at all.
       if (existing.length === 1) throw new LastDashboardError();
-      // What is filed on its Panels may be left in the Inbox, its cards with it.
-      const filedThere = itemsFiledOn(db, tenantId, sql`${panelItems.panelId} IN (SELECT id FROM panels WHERE tenant_id = ${tenantId} AND dashboard_id = ${cmd.dashboardId})`);
+      // What is filed on its live Panels may be left in the Inbox, its cards with it. A Panel deleted before it keeps its
+      // filings, whose Items that delete already settled, so they are no part of this one.
+      const filedThere = itemsFiledOn(db, tenantId, sql`${panelItems.panelId} IN (SELECT id FROM panels WHERE tenant_id = ${tenantId} AND dashboard_id = ${cmd.dashboardId} AND deleted_at IS NULL)`);
       // Its panels and layouts go with it, and no statement here touches them:
       // every read of either joins to a live dashboard (repo.ts), so
       // tombstoning this one takes them off every screen at once. That is
       // "tombstones, not deletes" doing its job rather than being worked
       // around - restoring the dashboard by hand would bring them all back.
-      // Its Panels and the Items with a card on one of its whiteboards, named in the answer (issue 2317).
+      // Its Panels and the Items with a card on one of its whiteboards, named in the answer ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back…", issue 2317).
       const itsPanels = listPanels(db, tenantId, cmd.dashboardId).map((panel) => panel.name);
       const carded = cardItemsOnDashboard(db, tenantId, cmd.dashboardId);
       let cleared: { itemId: string; stageId: string }[] = [];

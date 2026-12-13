@@ -220,14 +220,15 @@ export function restorePanel(db: AccountDb, tenantId: string, cmd: CommandPayloa
     sql`SELECT dashboard_id, name, kind, stage_list_id, deleted_at, deleted_place FROM panels WHERE tenant_id = ${tenantId} AND id = ${cmd.panelId}`,
   );
   if (!panel || panel.kind === 'text') throw new NothingToRestoreError(`no deleted Panel has the id ${cmd.panelId}`);
-  if (panel.deleted_at === null) throw new RestoreRefusedError(`the Panel ${quoted(panel.name)} is not deleted: it is there already`);
   const dashboard = db.get<{ workspace_id: string; name: string; deleted_at: string | null }>(
     sql`SELECT workspace_id, name, deleted_at FROM dashboards WHERE tenant_id = ${tenantId} AND id = ${panel.dashboard_id}`,
   );
   if (!dashboard) throw new NothingToRestoreError(`no deleted Panel has the id ${cmd.panelId}`);
+  // Asked first: a Panel its Dashboard's delete took with it is still live, yet nowhere the person can see it.
   if (dashboard.deleted_at !== null) {
-    throw new RestoreRefusedError(`the Panel ${quoted(panel.name)} was on the Dashboard ${quoted(dashboard.name)}, which is deleted too. Restore the Dashboard first, by its id ${panel.dashboard_id}`);
+    throw new RestoreRefusedError(`the Panel ${quoted(panel.name)} ${panel.deleted_at === null ? 'is' : 'was'} on the Dashboard ${quoted(dashboard.name)}, which is deleted. Restore the Dashboard first, by its id ${panel.dashboard_id}`);
   }
+  if (panel.deleted_at === null) throw new RestoreRefusedError(`the Panel ${quoted(panel.name)} is not deleted: it is there already`);
   if (!getWorkspace(db, tenantId, dashboard.workspace_id)) throw new RestoreRefusedError(`the Panel ${quoted(panel.name)} was in a Workspace that is deleted`);
 
   const name = panelNameForMove(panelNamesTaken(db, tenantId, panel.dashboard_id), panel.name);
@@ -252,13 +253,15 @@ export function restorePanel(db: AccountDb, tenantId: string, cmd: CommandPayloa
     stages = stagesPutBack(tx, tenantId, cmd.panelId);
     tx.insert(commands).values(logged(commandRow, dashboard.workspace_id, cmd, off)).run();
   });
-  const went: RestoredPlace = restored?.place ?? 'foot';
+  // A Dashboard nobody has arranged has no Layout: its Panels are drawn in the order they were made, so a delete keeps no
+  // place there and a restore has none to tell.
+  const went: RestoredPlace | undefined = restored?.place;
   return {
     name,
     ...(name !== panel.name ? { renamedFrom: panel.name } : {}),
     where: dashboard.name,
-    place: went,
-    noRecord: place === null && stages!.stagesBackCount + stages!.stagesLeftCount === 0,
+    ...(went ? { place: went } : {}),
+    noRecord: layout !== null && place === null && stages!.stagesBackCount + stages!.stagesLeftCount === 0,
     ...stages!,
     offRestored: off.slice(0, MOST_NAMED_IN_A_REMOVAL).map(({ item, panel: from, on }) => ({ item, panel: from, on })),
   };

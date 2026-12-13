@@ -47,14 +47,13 @@ export type RestoredPlace = 'row' | 'own_row' | 'foot';
 /**
  * The rows a Dashboard's Layout is saved with once a deleted Panel is back, and where it went:
  *
- * The row the Panel sat in is the one holding a Panel that shared it, or, where it shared it with none, the row stored at
- * its index.
+ * The row the Panel sat in is the one holding a Panel that shared it; where it shared it with none, that row went with it.
  *
  * | That row | Goes |
  * |---|---|
  * | still there, holding Panels, with room | `row`: back in it, at its place along it (or last where fewer are left) and its span |
  * | still there but full, four across | `own_row`: a row of its own just below it |
- * | gone, or a Section there now | `own_row`: a row of its own where that row was, above the next |
+ * | gone, or it shared its row with none | `own_row`: a row of its own where that row was, above the next |
  * | never recorded (`place` null) | `foot`: a row of its own at the foot, as *Add Panel* puts a Panel |
  *
  * Every other row is kept as it is, with its height and its Panels' spans.
@@ -70,7 +69,8 @@ export function restoredRows(stored: readonly StoredRow[], place: DeletedPlace |
     rows.push(ownRow());
     went = 'foot';
   } else {
-    const at = place.beside.length > 0 ? rows.findIndex((row) => row.cells.some((cell) => place.beside.includes(cell.panelId))) : rows.findIndex((row) => row.rowIndex === place.row);
+    // A Panel alone in its row left no row behind, and a save since may have given its index to another row.
+    const at = place.beside.length > 0 ? rows.findIndex((row) => row.cells.some((cell) => place.beside.includes(cell.panelId))) : -1;
     const there = at >= 0 ? rows[at]! : null;
     if (there && there.title === null && there.cells.length < MOST_ACROSS) {
       const cells = [...there.cells];

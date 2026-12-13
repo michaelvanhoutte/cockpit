@@ -2240,7 +2240,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof LineNotFoundError ||
         error instanceof HeldEndNotOnTheBoardError ||
         error instanceof LinkNotOnTheBoardError ||
-        // A restore naming a Panel or Dashboard the account never held, another account's ids included (issue 2317).
+        // A restore naming a Panel or Dashboard the account never held, another account's ids included ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back…", issue 2317).
         error instanceof NothingToRestoreError
       ) {
         return { status: 'missing', what: error.message };
@@ -2302,7 +2302,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof WhiteboardMovedError ||
         // A 400 as well: the Dashboard is there, and the Panel or Section a relative place names is not on it.
         error instanceof LayoutEditRefusedError ||
-        // A 400 as well: what a restore names is there, and is live already or on something deleted (issue 2317).
+        // A 400 as well: what a restore names is there, and is live already or on something deleted ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back…", issue 2317).
         error instanceof RestoreRefusedError
       ) {
         return { status: 'refused', what: error.message };

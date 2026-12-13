@@ -284,6 +284,21 @@ describe('Deleting', () => {
       expect(said).toContain(`Restore it with restore_dashboard, dashboard ${salesId},`);
     });
 
+    it('leaves out of a deleted Dashboard\'s Inbox list an Item a Panel deleted before it had already sent there', async () => {
+      const { token } = await connected();
+      const salesId = nextId();
+      await send('add_dashboard', { dashboardId: salesId, panelId: nextId(), name: 'Sales' });
+      const made = await arranged([['Deals', 'Old']], salesId);
+      await anItem('Offer for Anna', [made.Deals!.id]);
+      await anItem('Earlier call', [made.Old!.id]);
+      await send('delete_panel', { panelId: made.Old!.id });
+
+      const said = await dashboards(token, [{ kind: 'delete_dashboard', dashboard: 'Sales' }]);
+
+      expect(said).toContain('1 Item went back to the Inbox: "Offer for Anna".');
+      expect(said).not.toContain('Earlier call');
+    });
+
     it('refuses the last Dashboard of a Workspace and applies nothing', async () => {
       const { token } = await connected();
       await arranged([['Deals']]);
@@ -303,6 +318,19 @@ describe('Deleting', () => {
       await panels(token, [{ kind: 'restore_panel', panel: id }]);
 
       expect(await panels(token, [{ kind: 'restore_panel', panel: id }])).toContain('the Panel "Deals" is not deleted: it is there already');
+    });
+
+    it('sends a restore of a Panel its Dashboard\'s delete took with it to the Dashboard\'s restore, never calling it there already', async () => {
+      const { token } = await connected();
+      const salesId = nextId();
+      await send('add_dashboard', { dashboardId: salesId, panelId: nextId(), name: 'Sales' });
+      const made = await arranged([['Deals']], salesId);
+      await dashboards(token, [{ kind: 'delete_dashboard', dashboard: 'Sales' }]);
+
+      const said = await panels(token, [{ kind: 'restore_panel', panel: made.Deals!.id }]);
+
+      expect(said).toContain(`the Panel "Deals" is on the Dashboard "Sales", which is deleted. Restore the Dashboard first, by its id ${salesId}`);
+      expect(said).not.toContain('there already');
     });
 
     it('applies nothing when a restore is replayed with its command id', async () => {
@@ -339,6 +367,20 @@ describe('Deleting', () => {
       expect(restored).toContain('at the foot of the Dashboard. It was deleted before Cockpit kept a record');
       expect(await rowsOf()).toEqual(['Admin', 'Calls', 'Deals']);
       expect(await stageOf(offer)).toBeNull();
+    });
+
+    it('claims neither the foot nor a lost record for a Panel deleted now from a Dashboard nobody has arranged', async () => {
+      const { token } = await connected();
+      const id = nextId();
+      await send('add_panel', { dashboardId: DASHBOARD_ID, panelId: id, name: 'Deals', kind: 'items' });
+      expect((await snapshotOf()).layouts.some((one) => one.dashboardId === DASHBOARD_ID)).toBe(false);
+      await panels(token, [{ kind: 'delete_panel', panel: 'Deals' }]);
+
+      const restored = await panels(token, [{ kind: 'restore_panel', panel: id }]);
+
+      expect(restored).toContain('among its Panels in the order they were made');
+      expect(restored).not.toContain('foot');
+      expect(restored).not.toContain('before Cockpit kept a record');
     });
   });
 
