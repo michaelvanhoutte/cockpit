@@ -180,7 +180,8 @@ function readCondition(value: unknown, kind: string): GivenCondition | string {
     }
     default: {
       const values = given.values;
-      if (!Array.isArray(values) || (values.length === 0 && field === 'status')) return `${kind}: a ${field} condition names at least one value.`;
+      if (!Array.isArray(values)) return `${kind}: a ${field} condition takes a list of values.`;
+      if (values.length === 0 && given.exclude !== true) return `${kind}: a ${field} condition names at least one value, unless it is exclude: true, where no value leaves nothing out (an include of no value matches no Item).`;
       if (values.length > CONDITION_VALUES_LIMIT) return `${kind}: a ${field} condition holds at most ${CONDITION_VALUES_LIMIT} values.`;
       if (field === 'priority') {
         const read = values.map((one) => prioritySchema.safeParse(one));

@@ -808,7 +808,7 @@ export function planEdit(changes: readonly Change[], read: readonly Read[], cont
           ...(given.newSectionsAt !== undefined ? [`new note sections at the ${given.newSectionsAt}`] : []),
           ...(given.cardSize !== undefined ? [`cards ${given.cardSize === 'wide' ? 'Wide' : 'Standard'}`] : []),
         ];
-        outcomes.push(`Set the Panel ${quoted(found.panel.name)} of the Dashboard ${quoted(found.dashboard.name)} ${said.join(', ')}.`);
+        outcomes.push(`Set the Panel ${quoted(found.panel.name)} of the Dashboard ${quoted(found.dashboard.name)}: ${said.join('; ')}.`);
         break;
       }
       case 'set_panel_stages': {
@@ -825,6 +825,7 @@ export function planEdit(changes: readonly Change[], read: readonly Read[], cont
         };
         const NO_LONGER = 'An Item in a stage the Panel no longer offers loses it, as in the app.';
         const hadStages = !!found.panel.stageListId;
+        const sameList = (other: string | null | undefined) => !!other && other === found.panel.stageListId;
         if (given.use === 'none') {
           const sent = sendStages({ use: 'none' });
           if (sent.refused) return { ok: false, refusal: sent.refused };
@@ -840,7 +841,7 @@ export function planEdit(changes: readonly Change[], read: readonly Read[], cont
           const sent = sendStages({ use: 'same', panelId: other.id });
           if (sent.refused) return { ok: false, refusal: sent.refused };
           found.panel.stageListId = other.stageListId;
-          outcomes.push(`Gave the Panel ${name} the same stages as the Panel ${quoted(other.name)}, one list for both.${hadStages ? ` ${NO_LONGER}` : ''}`);
+          outcomes.push(`Gave the Panel ${name} the same stages as the Panel ${quoted(other.name)}, one list for both.${hadStages && !sameList(other.stageListId) ? ` ${NO_LONGER}` : ''}`);
           break;
         }
         // A list of its own. Where the Panel already has one nobody else uses, it is that list written whole, so a name it holds keeps its stage and its Items; otherwise it is a new list, and none of its stages is an old one.

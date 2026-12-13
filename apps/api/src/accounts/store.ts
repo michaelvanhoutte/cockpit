@@ -258,11 +258,6 @@ import { retireAgents, whyItFailed } from './retire-agents.js';
 /** R2's own limit on how many keys one `delete()` call accepts ("Attach a file to an item", issue 441). */
 const R2_DELETE_BATCH = 1000;
 
-/**
- * The answer for a spent daily allowance, with what Cloudflare said in the log:
- * the answer names no cause, so this is the only place that says which limit
- * ran out.
- */
 /** One Workspace with its Dashboards, Panels and Layouts: what `panelCatalogue` and `panelCatalogueWithStages` both read. */
 function readableWorkspace(db: AccountDb, accountName: string, workspace: ReturnType<typeof listWorkspaces>[number]): ReadableWorkspace {
   return {
@@ -273,6 +268,11 @@ function readableWorkspace(db: AccountDb, accountName: string, workspace: Return
   };
 }
 
+/**
+ * The answer for a spent daily allowance, with what Cloudflare said in the log:
+ * the answer names no cause, so this is the only place that says which limit
+ * ran out.
+ */
 function spentAllowance(error: unknown): Answer<never> {
   console.error(
     JSON.stringify({

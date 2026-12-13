@@ -277,7 +277,7 @@ describe('MCP connections', () => {
       if (!answer.ok) throw new Error(answer.refusal);
 
       expect(answer.plan.outcomes[0]).toBe(
-        'Set the Panel "Deals" of the Dashboard "Sales" drawn as a board by step, columns at least 480 px wide (medium), categories not shown, Suggest in the Inbox off, new note sections at the bottom.',
+        'Set the Panel "Deals" of the Dashboard "Sales": drawn as a board by step; columns at least 480 px wide (medium); categories not shown; Suggest in the Inbox off; new note sections at the bottom.',
       );
     });
   });
@@ -335,6 +335,17 @@ describe('MCP connections', () => {
       expect(answer.plan.outcomes[0]).toContain('one In progress column again');
     });
 
+    it('tells an Item loses its stage only where the Panel followed a list that is not the one it is given', () => {
+      const none = planned([{ kind: 'set_panel_stages', panel: 'Admin', dashboard: 'Sales', use: 'none' }]);
+      const same = planned([{ kind: 'set_panel_stages', panel: 'Research', use: 'same', same_as: 'p-admin' }]);
+      const took = planned([{ kind: 'set_panel_stages', panel: 'Deals', use: 'none' }]);
+      if (!none.ok || !same.ok || !took.ok) throw new Error('refused');
+
+      expect(none.plan.outcomes[0]).not.toContain('loses it');
+      expect(same.plan.outcomes[0]).not.toContain('loses it');
+      expect(took.plan.outcomes[0]).toContain('loses it');
+    });
+
     it.each([
       { situation: 'a Panel the same as itself', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'same', same_as: 'Deals' }, refusal: /can't use the same stages as itself/ },
       { situation: 'a Panel with no stages to share', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'same', same_as: 'Due soon' }, refusal: /"Due soon" has no stages to use/ },
@@ -346,6 +357,12 @@ describe('MCP connections', () => {
   });
 
   describe('a Filter panel\'s conditions are set whole, with every Panel and Dashboard it names turned into its id', () => {
+    it('takes an empty list of values only as an exclude, and 50 conditions but not 51', () => {
+      expect(stepsOf([{ kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'priority', values: [], exclude: true }]]] }])).toHaveLength(1);
+      expect(() => refusalOf([{ kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'panel', values: [] }]]] }])).toThrow(/names at least one value, unless it is exclude: true/);
+      expect(stepsOf([{ kind: 'set_panel_filter', panel: 'Due soon', sets: [Array.from({ length: 50 }, () => [{ field: 'agent' }])] }])).toHaveLength(1);
+    });
+
     it('sends two sets of rows and a Group by, naming Panels and Dashboards by name, id or the name an earlier add gave', () => {
       const steps = stepsOf([
         { kind: 'add_panel', dashboard: 'Sales', name: 'Fresh', as: 'fresh' },
