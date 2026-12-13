@@ -61,6 +61,7 @@
         "apps/api/src/mcp/find-items.ts",
         "apps/api/src/domain/item-search.ts",
         "apps/api/src/mcp/connected-apps.ts",
+        "apps/api/src/mcp/removals.ts",
         "apps/web/src/components/ManageConnectedApps.tsx",
         "apps/web/src/api/connectedApps.ts",
         "apps/web/src/connectedAppsDrawnAhead.ts",
@@ -599,7 +600,7 @@
       "key": "Deleting",
       "label": "Deleting",
       "parent": "Across the app",
-      "sourcePatterns": ["apps/web/src/components/DeleteQuestion.tsx"]
+      "sourcePatterns": ["apps/web/src/components/DeleteQuestion.tsx", "apps/api/src/domain/structure-restore.ts", "apps/api/src/accounts/structure-restore.ts"]
     },
     {
       "key": "Ordering",

@@ -218,9 +218,13 @@ describe('MCP connections', () => {
       expect(page).toContain('It can add a whiteboard to a Dashboard, and change what one holds');
       expect(page).toContain('It can read how your Cockpit is arranged');
       expect(page).toContain('It can make a Workspace, rename it, give it a colour of the palette and put it in a different place');
-      expect(page).toContain('It can add a Dashboard, rename it and put it in a different place');
+      expect(page).toContain('It can add a Dashboard, rename it, put it in a different place');
       expect(page).toContain('It can add a Panel of items or a Filter panel to a Dashboard');
-      expect(page).not.toContain('delete');
+      // It may delete a Dashboard or a Panel and put one back, said with what that does to the items on it; never an item.
+      expect(page).toContain('delete it with its Panels and put a deleted one back');
+      expect(page).toContain('and delete it and put a deleted one back');
+      expect(page).toContain('Deleting a Dashboard or a Panel sends an item on no other Panel back to the Inbox');
+      expect(page).not.toMatch(/delete (your |an |the )?items?\b/i);
       expect(page).toContain('its attached files, which it is given links to open for an hour');
       expect(page).not.toContain('cannot see your items');
 

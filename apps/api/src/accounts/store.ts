@@ -197,6 +197,7 @@ import {
   listWorkspaces,
   meaningsToCompareWith,
   placesOfItems,
+  itemsInTheInboxNow,
   queueRewriteAttempt,
   recentlyCapturedUnfiled,
   recentCapturedTimeZones,
@@ -245,6 +246,7 @@ import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { readWhiteboard } from './whiteboard-read.js';
 import { findPlace, type ReadableWorkspaceWithStages, type StructureNames, type StructureRead } from '../domain/structure-read.js';
 import { LayoutEditRefusedError, layoutSaveFor } from './layout-edit.js';
+import { NothingToRestoreError, RestoreRefusedError } from './structure-restore.js';
 import { CHANGES_THE_ALARM, PERSON_OPENS_OR_CLOSES, acceptedInAllOrNone } from './change-kinds.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
 import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, cardsOfTheBoards, listWhiteboards } from './board.js';
@@ -1382,7 +1384,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * transaction each command opens is a savepoint of this one.
    *
    * Only a whiteboard's own commands, renaming a Panel, the Workspace and
-   * Dashboard structure commands, adding, moving, colouring, sorting and setting up a Panel, and a Section or Panel placed in a Layout are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
+   * Dashboard structure commands, adding, moving, colouring, sorting, setting up, deleting and restoring a Panel, deleting and restoring a Dashboard, and a Section or Panel placed in a Layout are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
    * a rollback could not take back. A command that applies nothing (a card for an
    * Item already on the board) is no refusal. `watch` names the Items whose place
    * the caller asks about: those with no Panel, card or holding Item once the list
@@ -2237,7 +2239,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof LineKindNotFoundError ||
         error instanceof LineNotFoundError ||
         error instanceof HeldEndNotOnTheBoardError ||
-        error instanceof LinkNotOnTheBoardError
+        error instanceof LinkNotOnTheBoardError ||
+        // A restore naming a Panel or Dashboard the account never held, another account's ids included (issue 2317).
+        error instanceof NothingToRestoreError
       ) {
         return { status: 'missing', what: error.message };
       }
@@ -2297,7 +2301,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         // A 400 as well: the change names a Dashboard's whiteboard, which a release before this one had.
         error instanceof WhiteboardMovedError ||
         // A 400 as well: the Dashboard is there, and the Panel or Section a relative place names is not on it.
-        error instanceof LayoutEditRefusedError
+        error instanceof LayoutEditRefusedError ||
+        // A 400 as well: what a restore names is there, and is live already or on something deleted (issue 2317).
+        error instanceof RestoreRefusedError
       ) {
         return { status: 'refused', what: error.message };
       }
@@ -2436,12 +2442,3 @@ function refreshAskKey(accountName: string, refresh: string): string {
   return `refresh-ask:${accountName}:${refresh}`;
 }
 
-/** Which of these Items are in the Inbox now: on no Panel, no whiteboard and inside no open Item. */
-function itemsInTheInboxNow(db: AccountDb, tenantId: string, itemIds: readonly string[]): string[] {
-  const ids = [...new Set(itemIds)];
-  if (ids.length === 0) return [];
-  // Batches well under the 100 bound values a statement takes, as the ids are bound beside the account's.
-  const places = inGroupsOf(ids, 30).map((batch) => placesOfItems(db, tenantId, batch));
-  const held = new Set(places.flatMap((one) => [...one.filings.map((filing) => filing.itemId), ...one.parents.map((parent) => parent.childId)]));
-  return ids.filter((id) => !held.has(id));
-}

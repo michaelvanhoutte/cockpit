@@ -55,7 +55,7 @@ describe('MCP connections', () => {
     it.each([
       { situation: 'an empty list', args: { changes: [] }, refusal: /at least one change/ },
       { situation: 'an argument the tool does not have', args: { changes: [{ kind: 'add_dashboard', workspace: 'Home', name: 'X' }], dashboard: 'Sales' }, refusal: /dashboard is not an argument/ },
-      { situation: 'a delete, which waits for its restore', args: { changes: [{ kind: 'delete_dashboard', dashboard: 'Sales' }] }, refusal: /A Dashboard is not deleted or restored by this tool/ },
+      { situation: 'a restore that names a Workspace, when the id alone finds it', args: { changes: [{ kind: 'restore_dashboard', dashboard: 'd-gone', workspace: 'Home' }] }, refusal: /restore_dashboard does not take workspace/ },
       { situation: 'a field the kind does not take', args: { changes: [{ kind: 'rename_dashboard', dashboard: 'Sales', name: 'X', title: 'Y' }] }, refusal: /rename_dashboard does not take title/ },
       { situation: 'an add with no Workspace', args: { changes: [{ kind: 'add_dashboard', name: 'X' }] }, refusal: /add_dashboard: workspace must be given/ },
       { situation: 'a rename to nothing', args: { changes: [{ kind: 'rename_dashboard', dashboard: 'Sales', name: '  ' }] }, refusal: /name must be a name of 1 to 60 characters/ },
@@ -196,12 +196,33 @@ describe('MCP connections', () => {
     });
   });
 
+  describe('a Dashboard is deleted by name and restored by the id the delete gave', () => {
+    it('refuses to delete the last Dashboard of a Workspace', () => {
+      expect(refusalOf([{ kind: 'delete_dashboard', dashboard: 'Work ▸ Day to day' }])).toMatch(/"Day to day" is the last Dashboard of the Workspace "Work", and a Workspace keeps at least one/);
+    });
+
+    it('counts a Dashboard deleted earlier in the list, so the second of two cannot go', () => {
+      expect(refusalOf([{ kind: 'delete_dashboard', dashboard: 'Sales' }, { kind: 'delete_dashboard', dashboard: 'Home ▸ Day to day' }])).toMatch(/Change 2 .*the last Dashboard/);
+    });
+
+    it('refuses to restore a Dashboard that is there, naming it', () => {
+      expect(refusalOf([{ kind: 'restore_dashboard', dashboard: 'd-sales' }])).toMatch(/the Dashboard "Sales" is not deleted: it is there already/);
+    });
+
+    it('sends the restore of an id it does not hold, leaving the store to find it', () => {
+      expect(stepsOf([{ kind: 'restore_dashboard', dashboard: 'd-gone' }])).toEqual([
+        { name: 'restore_dashboard', payload: { commandId: 'new-1', issuedAt: '2026-12-01T10:00:00.000Z', workspaceId: 'ws-home', dashboardId: 'd-gone' } },
+      ]);
+    });
+  });
+
   describe('what the store may be sent in a list that applies all or none', () => {
     it.each([
       { kind: 'add_dashboard', accepted: true },
       { kind: 'rename_dashboard', accepted: true },
       { kind: 'reorder_dashboards', accepted: true },
-      { kind: 'delete_dashboard', accepted: false },
+      { kind: 'delete_dashboard', accepted: true },
+      { kind: 'restore_dashboard', accepted: true },
       { kind: 'save_layout', accepted: false },
     ])('$kind is accepted: $accepted', ({ kind, accepted }) => {
       expect(acceptedInAllOrNone(kind)).toBe(accepted);
@@ -231,6 +252,27 @@ describe('MCP connections', () => {
           '2. Added the Section "Ideas" to the Dashboard "Research", at the foot.',
           `Names: r = Dashboard ${answer.plan.names[0]!.id}.`,
         ].join('\n'),
+      );
+    });
+
+    it('tells what a delete took and the id to restore it by, and what its restore put back, from the store\'s answers', () => {
+      const answer = planned([{ kind: 'delete_dashboard', dashboard: 'Sales' }]);
+      if (!answer.ok) throw new Error(answer.refusal);
+      const removal = { panels: ['Deals'], toInbox: ['Call Anna'], toInboxCount: 1, stagesCleared: [{ item: 'Offer', stage: 'Draft' }], stagesClearedCount: 1 };
+
+      expect(describeEdited(answer.plan, [{ ok: true, removal } as never])).toBe(
+        [
+          'Applied 1 change to the Dashboards, all together:',
+          '1. Deleted the Dashboard "Sales" (id d-sales) of "Home". Its Panels went with it: "Deals". 1 Item went back to the Inbox: "Call Anna". It cleared 1 stage: "Offer" was in "Draft". Restore it with restore_dashboard, dashboard d-sales, which puts all of that back as it was, unless it was changed since.',
+        ].join('\n'),
+      );
+
+      const restore = planned([{ kind: 'restore_dashboard', dashboard: 'd-old' }]);
+      if (!restore.ok) throw new Error(restore.refusal);
+      const restoral = { name: 'Sales (2)', renamedFrom: 'Sales', where: 'Home', noRecord: false, stagesBack: [{ item: 'Offer', stage: 'Draft' }], stagesBackCount: 1, stagesLeft: [], stagesLeftCount: 0, offRestored: [] };
+
+      expect(describeEdited(restore.plan, [{ ok: true, restoral } as never])).toContain(
+        '1. Restored the Dashboard "Sales (2)" (id d-old) to the Workspace "Home", in its place among its tabs, with its Panels and their Layout. "Sales" was taken there since, so it is now called "Sales (2)", as the app renames a moved Dashboard. It put back 1 stage: "Offer" in "Draft".',
       );
     });
 

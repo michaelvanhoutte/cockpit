@@ -4891,6 +4891,24 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "repeatTimeZone"
+            },
+            {
+              "name": "stage_before_delete",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "stageBeforeDelete"
+            },
+            {
+              "name": "stage_cleared_by",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "stageClearedBy"
             }
           ],
           "indexes": [
@@ -4901,6 +4919,15 @@
                 "tenant_id",
                 "id"
               ]
+            },
+            {
+              "name": "items_tenant_stage_cleared_by",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "stage_cleared_by"
+              ],
+              "where": "`stage_cleared_by` IS NOT NULL"
             },
             {
               "name": "items_tenant_workspace_status",
@@ -5550,6 +5577,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "cardSize"
+            },
+            {
+              "name": "deleted_place",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "deletedPlace"
             }
           ],
           "indexes": [

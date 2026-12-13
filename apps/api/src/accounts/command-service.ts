@@ -1,7 +1,8 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { asRead, FOLLOW_UP_DAYS, startRefusal, isAskLabel, listHoldingStage, offeredListIdsOf, panelKindSchema, showsCategories, splitBlocksOf, wordsOfBlocks } from '@cockpit/shared';
 import { scheduleRefusal, REWRITE_OPEN_FOR_MS, MERGED_WORDS_DID_NOT_FIT, whyNotRewritten, CLAUDE_REPORT_STAGES, canBeThumbnail, DRAFT_STARTING_PREFIX, NEEDS_YOU_WITHOUT_A_QUESTION, RECURRING_REFUSALS, REPORT_NOTE_LIMIT, claudeFolderRefusal, claudeResultLink, claudeSessionLink, repositoryOf, itemFromASource, itemLabel, reportSaysWhatItNeeds, titleFromAnyTab, descriptionFromAnyTab, nextColor, uuidv7 } from '@cockpit/shared';
-import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, StoredPanelKind } from '@cockpit/shared';
+import type { CommandName, CommandPayload, CommandResult, ConversationTurnBy, FiledHow, FilingSuggestion, Item, Removal, Restoral, StoredPanelKind } from '@cockpit/shared';
+import { cardItemsOnDashboard, cardItemsOnPanel, placeOfPanel, removalOf, restoreDashboard, restorePanel } from './structure-restore.js';
 import type { AccountDb } from './client.js';
 import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-state.js';
 import { boardsHeldBy, isBoardCommand, placeCombinedParent, placeNextCard, prepareCard, putBack, restampCards, runBoardCommand, takeCardsOffDismissed, takeCardsOffPanel, takeEveryCardOff, writeCard } from './board.js';
@@ -2070,6 +2071,9 @@ export function runCommand<N extends CommandName>(
   let notRewritten: string | null = null;
   // Set only by `split_item`, where it applied: each Item's description exactly as the Split left it.
   let splitTexts: { itemId: string; description: string | null }[] | null = null;
+  // Set only by an applied delete or restore of a Panel or Dashboard: what it took and cleared, or put back and left (issue 2317).
+  let removal: Removal | null = null;
+  let restoral: Restoral | null = null;
   const asksForClaude = (): Pick<CommandResult, 'mergeRewriteOf' | 'rewriteAsked'> => ({
     ...(mergeRewriteAsked.size > 0 ? { mergeRewriteOf: [...mergeRewriteAsked] } : {}),
     ...(rewriteAsked ? { rewriteAsked } : {}),
@@ -2240,14 +2244,21 @@ export function runCommand<N extends CommandName>(
       // tombstoning this one takes them off every screen at once. That is
       // "tombstones, not deletes" doing its job rather than being worked
       // around - restoring the dashboard by hand would bring them all back.
+      // Its Panels and the Items with a card on one of its whiteboards, named in the answer (issue 2317).
+      const itsPanels = listPanels(db, tenantId, cmd.dashboardId).map((panel) => panel.name);
+      const carded = cardItemsOnDashboard(db, tenantId, cmd.dashboardId);
+      let cleared: { itemId: string; stageId: string }[] = [];
       db.transaction((tx) => {
         tx.update(dashboards)
           .set({ deletedAt: cmd.issuedAt })
           .where(and(eq(dashboards.tenantId, tenantId), eq(dashboards.id, cmd.dashboardId)))
           .run();
-        settleOneFlow(tx, tenantId, filedThere);
+        // Each stage it clears is kept on its Item with this Dashboard's id, for its restore ("MCP structure tools: a
+        // Panel or Dashboard deleted over MCP can't be put back…", issue 2317).
+        cleared = settleOneFlow(tx, tenantId, filedThere, cmd.dashboardId);
         tx.insert(commands).values(commandRow).run();
       });
+      removal = removalOf(db, tenantId, cmd.workspaceId, { panels: itsPanels, filedThere: [...new Set([...filedThere, ...carded])], cleared });
       break;
     }
     case 'reorder_dashboards': {
@@ -2481,15 +2492,29 @@ export function runCommand<N extends CommandName>(
       // workspace is the one thing the app refuses to delete, because a
       // workspace with no dashboard has no view; a dashboard with no panels is
       // a dashboard you can put one on.
+      // Every delete keeps where the Panel sat and the stages it clears, whoever sends it, for its restore ("MCP
+      // structure tools: a Panel or Dashboard deleted over MCP can't be put back…", issue 2317).
+      const deletedPlace = placeOfPanel(db, tenantId, going.dashboardId, cmd.panelId);
+      const carded = going.kind === 'whiteboard' ? cardItemsOnPanel(db, tenantId, cmd.panelId) : [];
+      let cleared: { itemId: string; stageId: string }[] = [];
       db.transaction((tx) => {
         removedFromItsLayouts(tx, tenantId, going.dashboardId, cmd.panelId);
         tx.update(panels)
-          .set({ deletedAt: cmd.issuedAt })
+          .set({ deletedAt: cmd.issuedAt, deletedPlace })
           .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
           .run();
-        settleOneFlow(tx, tenantId, filedThere);
+        cleared = settleOneFlow(tx, tenantId, filedThere, cmd.panelId);
         tx.insert(commands).values(commandRow).run();
       });
+      removal = removalOf(db, tenantId, cmd.workspaceId, { panels: [], filedThere: [...new Set([...filedThere, ...carded])], cleared });
+      break;
+    }
+    case 'restore_panel': {
+      restoral = restorePanel(db, tenantId, payload as CommandPayload<'restore_panel'>, commandRow);
+      break;
+    }
+    case 'restore_dashboard': {
+      restoral = restoreDashboard(db, tenantId, payload as CommandPayload<'restore_dashboard'>, commandRow);
       break;
     }
     /**
@@ -5569,5 +5594,7 @@ export function runCommand<N extends CommandName>(
     ...(fieldsSet ? { fieldsSet } : {}),
     ...(textsWritten !== null ? { textsWritten } : {}),
     ...(panelsSkipped.length > 0 ? { panelsSkipped } : {}),
+    ...(removal ? { removal } : {}),
+    ...(restoral ? { restoral } : {}),
   };
 }

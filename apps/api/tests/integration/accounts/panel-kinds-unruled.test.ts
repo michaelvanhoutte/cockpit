@@ -61,7 +61,7 @@ const PANELS_BEFORE = `
 const PANELS_UNRULED = PANELS_BEFORE.replace("CHECK (kind IN ('items', 'text'))", '');
 
 /** `PANELS_UNRULED` with the column `0126-panel-new-sections-at` adds, for a rebuild over a store that has run it. */
-const PANELS_UNRULED_NOW = PANELS_UNRULED.replace('\t`view` text,\n', '\t`view` text,\n\t`new_sections_at` text,\n\t`show_categories` integer,\n\t`card_size` text,\n');
+const PANELS_UNRULED_NOW = PANELS_UNRULED.replace('\t`view` text,\n', '\t`view` text,\n\t`new_sections_at` text,\n\t`show_categories` integer,\n\t`card_size` text,\n\t`deleted_place` text,\n');
 
 /** Every table that names a Panel, and the order its rows are compared in. */
 const NAMING_A_PANEL: Record<string, string> = {
@@ -184,6 +184,12 @@ async function asBeforeTheChange(): Promise<void> {
     // Likewise `0151-panel-card-size`.
     sql.exec('ALTER TABLE panels DROP COLUMN card_size');
     sql.exec(`DELETE FROM account_changes WHERE name = '0151-panel-card-size'`);
+    // Likewise `0152-deletes-keep-what-they-cleared`, whose Items columns and index the rebuild of `panels` leaves alone.
+    sql.exec('ALTER TABLE panels DROP COLUMN deleted_place');
+    sql.exec('DROP INDEX IF EXISTS items_tenant_stage_cleared_by');
+    sql.exec('ALTER TABLE items DROP COLUMN stage_before_delete');
+    sql.exec('ALTER TABLE items DROP COLUMN stage_cleared_by');
+    sql.exec(`DELETE FROM account_changes WHERE name = '0152-deletes-keep-what-they-cleared'`);
     rebuildTable(sql, { table: 'panels', definition: PANELS_BEFORE });
     sql.exec('DELETE FROM account_changes WHERE name = ?', CHANGE);
   });
@@ -238,9 +244,13 @@ describe('Panels', () => {
 
       // Rowids too, which the Panels' order made falls back on.
       expect(await rowids()).toEqual(rowidsBefore);
-      // Without the place for a new section, which the same opening adds as null on every Panel (`0126-panel-new-sections-at`).
+      // Without the place for a new section, which the same opening adds as null on every Panel (`0126-panel-new-sections-at`),
+      // and the record of a delete `0152-deletes-keep-what-they-cleared` adds as null on every Panel and Item.
       const opened = await rowsNamingAPanel();
-      const after: typeof opened = { ...opened, panels: opened.panels!.map(({ new_sections_at: _at, show_categories: _on, card_size: _size, ...row }) => row) };
+      const after: typeof opened = {
+        ...Object.fromEntries(Object.entries(opened).map(([table, rows]) => [table, rows.map(({ stage_before_delete: _stage, stage_cleared_by: _by, ...row }) => row)])),
+        panels: opened.panels!.map(({ new_sections_at: _at, show_categories: _on, card_size: _size, deleted_place: _place, ...row }) => row),
+      };
       // The Filter is the one row that changes, and only in its kind.
       const expected = {
         ...before,

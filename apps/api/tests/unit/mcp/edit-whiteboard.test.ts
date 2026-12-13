@@ -354,7 +354,7 @@ describe('MCP connections', () => {
 
     it('accepts whiteboard commands and renaming a Panel, and nothing else a person sends', () => {
       for (const name of ['place_card', 'draw_box', 'delete_box', 'link_items', 'draw_line', 'rename_panel']) expect(acceptedInAllOrNone(name), name).toBe(true);
-      for (const name of ['capture_item', 'set_title', 'delete_panel', 'set_dismissed', 'connect_source_account']) expect(acceptedInAllOrNone(name), name).toBe(false);
+      for (const name of ['capture_item', 'set_title', 'delete_workspace', 'set_dismissed', 'connect_source_account']) expect(acceptedInAllOrNone(name), name).toBe(false);
     });
 
     it('is the kind of every command a plan of every change kind comes to', () => {

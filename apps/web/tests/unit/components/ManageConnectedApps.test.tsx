@@ -125,12 +125,12 @@ describe('MCP connections', () => {
       expect(said).toHaveTextContent('to capture items into it, read your items in every workspace, change them and dismiss them');
     });
 
-    it('says it can read your whiteboards, add one and change what one holds, read how your Cockpit is arranged, make, rename, recolour and order Workspaces, and add, rename and order Dashboards and arrange their Sections, add, rename, move, colour, sort, place and set up Panels', async () => {
+    it('says it can read your whiteboards, add one and change what one holds, read how your Cockpit is arranged, make, rename, recolour and order Workspaces, and add, rename, order, delete and restore Dashboards and arrange their Sections, add, rename, move, colour, sort, place, set up, delete and restore Panels', async () => {
       showWindow();
 
       const said = await screen.findByText(/Apps you allowed into your Cockpit/);
 
-      expect(said).toHaveTextContent('read your whiteboards, add one and change what one holds, read how your Cockpit is arranged, make, rename, recolour and order Workspaces, add, rename and order Dashboards and arrange their Sections, add, rename, move, colour, sort, place and set up Panels');
+      expect(said).toHaveTextContent('read your whiteboards, add one and change what one holds, read how your Cockpit is arranged, make, rename, recolour and order Workspaces, add, rename, order, delete and restore Dashboards and arrange their Sections, add, rename, move, colour, sort, place, set up, delete and restore Panels');
     });
   });
 
