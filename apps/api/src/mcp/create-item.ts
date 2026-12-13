@@ -57,7 +57,7 @@ export const SERVER_INSTRUCTIONS = [
   'Use read_structure when the user asks how their Cockpit is arranged: the Workspaces and their Dashboards, or what one Workspace or Dashboard holds, its Panels and their settings.',
   'Use edit_workspaces when the user asks to make, rename, recolour or reorder Workspaces, in one list that applies whole or not at all; read them with read_structure first.',
   'Use edit_dashboards when the user asks to add, rename or reorder Dashboards, or to add, rename, move or delete the Sections on one, in one list that applies whole or not at all; read them with read_structure first.',
-  'Use edit_panels when the user asks to add a Panel (of items or a Filter panel) or to rename, move, colour, sort or place one, such as a Panel next to another, in one list that applies whole or not at all; read the Dashboard with read_structure first.',
+  'Use edit_panels when the user asks to add a Panel (of items or a Filter panel) or to rename, move, colour, sort or place one, such as a Panel next to another, or to set one up (its view and columns, categories, Suggest in the Inbox, where new note sections go, the card size of a whiteboard, its stages, or the conditions and Group by of a Filter panel), in one list that applies whole or not at all; read the Dashboard with read_structure first.',
   'When a prompt from Cockpit names a run id, call report_run as your first step with that run id and your conversation id, and again as the task stands: needs_you, ready, done or dropped; later calls need only the conversation id.',
 ].join(' ');
 

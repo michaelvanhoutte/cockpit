@@ -13,6 +13,7 @@ import {
   type FilterCondition,
   type LayoutRow,
   type Panel,
+  type PanelFilter,
   type PanelSort,
   type ReadableWorkspace,
 } from '@cockpit/shared';
@@ -116,8 +117,12 @@ const sortText = (sort: PanelSort | null) =>
 
 const VIEW_LABEL = { list: 'a list', board: 'a board by step', due: 'a board by due date' } as const;
 
+/** What naming a Panel or a Dashboard needs of it. */
+export type PanelNamed = Pick<Panel, 'id' | 'name' | 'dashboardId'>;
+export type DashboardNamed = Pick<Dashboard, 'id' | 'name'>;
+
 /** A Panel by name, as `Dashboard ▸ Panel` where another Panel shares the name, since a name is only unique within its Dashboard. */
-function panelNamed(panel: Panel, panels: readonly Panel[], dashboards: readonly Dashboard[]): string {
+export function panelNamed(panel: PanelNamed, panels: readonly PanelNamed[], dashboards: readonly DashboardNamed[]): string {
   const shared = panels.some((other) => other.id !== panel.id && foldName(other.name) === foldName(panel.name));
   const dashboard = dashboards.find((one) => one.id === panel.dashboardId);
   return quoted(shared && dashboard ? `${dashboard.name} ▸ ${panel.name}` : panel.name);
@@ -147,7 +152,7 @@ const DUE_WINDOW_TEXT: Record<DueWindow, string> = {
   none: 'is not set',
 };
 
-function conditionText(condition: FilterCondition, panels: readonly Panel[], dashboards: readonly Dashboard[]): string {
+export function conditionText(condition: FilterCondition, panels: readonly PanelNamed[], dashboards: readonly DashboardNamed[]): string {
   // An "is not" with no value excludes nothing, so it is told so rather than as "is not nothing".
   const clause = (label: string, exclude: boolean | undefined, told: readonly string[]) =>
     told.length ? `${label} ${exclude ? 'is not' : 'is'} ${told.join(' or ')}` : exclude ? `${label} holds no value, so it excludes nothing` : `${label} is nothing`;
@@ -179,8 +184,8 @@ function conditionText(condition: FilterCondition, panels: readonly Panel[], das
   }
 }
 
-function filterText(panel: Panel, panels: readonly Panel[], dashboards: readonly Dashboard[]): string[] {
-  const filter = panel.filter;
+/** A Filter's Group by and its sets of rows, as words. */
+export function filterText(filter: PanelFilter | null | undefined, panels: readonly PanelNamed[], dashboards: readonly DashboardNamed[]): string[] {
   if (!filter) return [];
   const sets = filter.sets.length
     ? filter.sets.map(
@@ -216,7 +221,7 @@ export function describePanel(panel: Panel, w: Pick<ReadableWorkspace, 'dashboar
       settings.push(`Suggest in the Inbox ${panel.neverPropose ? 'off' : 'on'}`);
       settings.push(`new note sections go at the ${panel.newSectionsAt === 'top' ? 'top' : 'bottom'}`);
     }
-    settings.push(...filterText(panel, w.panels, w.dashboards));
+    settings.push(...filterText(panel.filter, w.panels, w.dashboards));
   }
   return `- ${kind} ${quoted(panel.name)}, id ${panel.id}: ${settings.join('; ')}`;
 }

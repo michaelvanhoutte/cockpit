@@ -55,7 +55,7 @@ import type { ListingAsk, SentPick } from './sent.js';
 import type { CheckedNow, PulledRunBegun } from './pulled.js';
 import type { CheckDid, NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
-import type { StructureRead } from '../domain/structure-read.js';
+import type { ReadableWorkspaceWithStages, StructureRead } from '../domain/structure-read.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
 
 export type { AccountSnapshot } from './answer.js';
@@ -138,6 +138,8 @@ export interface Account {
   mostUsedPanels(): Promise<MostUsedPanel[]>;
   /** Every live Workspace with its Dashboards, Panels and Layouts - the list of Panels an app allowed to read is shown (issue 1445). */
   panelCatalogue(): Promise<ReadableWorkspace[]>;
+  /** The same, each Workspace with its stage lists, which a change of a Panel's stages is made against ("MCP structure tools: a connected app can't set a Panel's stages, view or filter", issue 2316). */
+  panelCatalogueWithStages(): Promise<ReadableWorkspaceWithStages[]>;
   /** How the account is arranged: its Workspaces and Dashboards by name, or the one named read whole; a scope matching none or several comes back as a refusal (issue 2312). */
   structure(scope: string | null): Promise<StructureRead>;
   /** One whiteboard with what it holds; throws `NotFoundInAccountError` for a Panel that is deleted, was never this account's or is not a whiteboard (issue 2298). */
@@ -405,7 +407,7 @@ export interface Account {
    * partway is in the answer's `stopped`, not thrown.
    */
   applyChanges(changes: readonly ChangeToRun[]): Promise<ChangesApplied>;
-  /** A list of commands (`acceptedInAllOrNone`: a whiteboard's, its links, a Panel's rename and a Workspace's and a Dashboard's structure, adding, moving, colouring and sorting a Panel, and a Section or Panel placed relative to a Panel or Section, which the store builds from the Layout as it stands) applied all or none in one transaction of the store; a refusal writes nothing and is in the answer, not thrown (issue 2299). */
+  /** A list of commands (`acceptedInAllOrNone`: a whiteboard's, its links, a Panel's rename and a Workspace's and a Dashboard's structure, adding, moving, colouring, sorting and setting up a Panel (its settings, stages and Filter), and a Section or Panel placed relative to a Panel or Section, which the store builds from the Layout as it stands) applied all or none in one transaction of the store; a refusal writes nothing and is in the answer, not thrown (issue 2299). */
   applyAllOrNone(commands: readonly AllOrNoneCommand[], watch: readonly string[]): Promise<AllOrNoneApplied>;
   /**
    * A delivered check of one pulled connection taking its lease, or learning
@@ -531,6 +533,7 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       unwrap(await store.closedItems(accountName, workspaceId, panelId, endingId, after)),
     mostUsedPanels: async () => unwrap(await store.mostUsedPanels(accountName)),
     panelCatalogue: async () => unwrap(await store.panelCatalogue(accountName)),
+    panelCatalogueWithStages: async () => unwrap(await store.panelCatalogueWithStages(accountName)),
     structure: async (scope) => unwrap(await store.structure(accountName, scope)),
     whiteboard: async (panelId) => unwrap(await store.whiteboard(accountName, panelId)),
     panelReadInputs: async (panelId) => unwrap(await store.panelReadInputs(accountName, panelId)),

@@ -243,7 +243,7 @@ import {
 } from '../domain/text-corrections.js';
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { readWhiteboard } from './whiteboard-read.js';
-import { findPlace, type StructureNames, type StructureRead } from '../domain/structure-read.js';
+import { findPlace, type ReadableWorkspaceWithStages, type StructureNames, type StructureRead } from '../domain/structure-read.js';
 import { LayoutEditRefusedError, layoutSaveFor } from './layout-edit.js';
 import { CHANGES_THE_ALARM, PERSON_OPENS_OR_CLOSES, acceptedInAllOrNone } from './change-kinds.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
@@ -257,6 +257,16 @@ import { retireAgents, whyItFailed } from './retire-agents.js';
 
 /** R2's own limit on how many keys one `delete()` call accepts ("Attach a file to an item", issue 441). */
 const R2_DELETE_BATCH = 1000;
+
+/** One Workspace with its Dashboards, Panels and Layouts: what `panelCatalogue` and `panelCatalogueWithStages` both read. */
+function readableWorkspace(db: AccountDb, accountName: string, workspace: ReturnType<typeof listWorkspaces>[number]): ReadableWorkspace {
+  return {
+    workspace,
+    dashboards: listDashboards(db, accountName, workspace.id),
+    panels: listPanelsInWorkspace(db, accountName, workspace.id),
+    layouts: listLayoutsInWorkspace(db, accountName, workspace.id),
+  };
+}
 
 /**
  * The answer for a spent daily allowance, with what Cloudflare said in the log:
@@ -446,12 +456,15 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * ("Read a Panel from an app allowed only to read", issue 1445).
    */
   panelCatalogue(accountName: string): Answer<ReadableWorkspace[]> {
+    return this.#answer(accountName, (db) => listWorkspaces(db, accountName).map((workspace) => readableWorkspace(db, accountName, workspace)));
+  }
+
+  /** `panelCatalogue` with each Workspace's stage lists: what a change of a Panel's stages is planned against ("MCP structure tools: a connected app can't set a Panel's stages, view or filter", issue 2316). */
+  panelCatalogueWithStages(accountName: string): Answer<ReadableWorkspaceWithStages[]> {
     return this.#answer(accountName, (db) =>
       listWorkspaces(db, accountName).map((workspace) => ({
-        workspace,
-        dashboards: listDashboards(db, accountName, workspace.id),
-        panels: listPanelsInWorkspace(db, accountName, workspace.id),
-        layouts: listLayoutsInWorkspace(db, accountName, workspace.id),
+        ...readableWorkspace(db, accountName, workspace),
+        stageLists: listStageLists(db, accountName, workspace.id),
       })),
     );
   }
@@ -1369,7 +1382,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * transaction each command opens is a savepoint of this one.
    *
    * Only a whiteboard's own commands, renaming a Panel, the Workspace and
-   * Dashboard structure commands, adding, moving, colouring and sorting a Panel, and a Section or Panel placed in a Layout are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
+   * Dashboard structure commands, adding, moving, colouring, sorting and setting up a Panel, and a Section or Panel placed in a Layout are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
    * a rollback could not take back. A command that applies nothing (a card for an
    * Item already on the board) is no refusal. `watch` names the Items whose place
    * the caller asks about: those with no Panel, card or holding Item once the list

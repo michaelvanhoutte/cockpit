@@ -18,12 +18,18 @@ const read_ = [
     workspace: { id: 'ws-home', name: 'Home' },
     dashboards: [{ id: 'd-day', name: 'Day to day' }, { id: 'd-sales', name: 'Sales' }],
     panels: [
-      { id: 'p-admin', name: 'Admin', dashboardId: 'd-day' },
-      { id: 'p-research', name: 'Research', dashboardId: 'd-day' },
-      { id: 'p-deals', name: 'Deals', dashboardId: 'd-sales' },
-      { id: 'p-admin-sales', name: 'Admin', dashboardId: 'd-sales' },
+      { id: 'p-admin', name: 'Admin', dashboardId: 'd-day', kind: 'items', stageListId: 'list-shared' },
+      { id: 'p-research', name: 'Research', dashboardId: 'd-day', kind: 'items', stageListId: 'list-shared' },
+      { id: 'p-deals', name: 'Deals', dashboardId: 'd-sales', kind: 'items', stageListId: 'list-deals' },
+      { id: 'p-admin-sales', name: 'Admin', dashboardId: 'd-sales', kind: 'items', stageListId: null },
+      { id: 'p-soon', name: 'Due soon', dashboardId: 'd-sales', kind: 'filter', stageListId: null },
+      { id: 'p-board', name: 'Brainstorm', dashboardId: 'd-sales', kind: 'whiteboard', stageListId: null },
     ],
     layouts: [{ id: 'l-day', dashboardId: 'd-day', rows: [{ height: null, title: 'Later', cells: [] }] }],
+    stageLists: [
+      { id: 'list-shared', stages: [{ id: 's-plan', name: 'Plan', deleted: false }, { id: 's-do', name: 'Do', deleted: false }], endings: [{ id: 'e-shipped', name: 'Shipped', deleted: false }] },
+      { id: 'list-deals', stages: [{ id: 's-draft', name: 'Draft', deleted: false }, { id: 's-old', name: 'Old', deleted: true }, { id: 's-review', name: 'Review', deleted: false }], endings: [{ id: 'e-won', name: 'Won', deleted: false }] },
+    ],
   },
   {
     workspace: { id: 'ws-work', name: 'Work' },
@@ -213,6 +219,226 @@ describe('MCP connections', () => {
     });
   });
 
+  describe('the rest of Panel settings is read whole, each setting for its own shape and limits', () => {
+    it.each([
+      { situation: 'a settings change that sets nothing', change: { kind: 'set_panel_settings', panel: 'Deals' }, refusal: /set_panel_settings needs at least one of view, columns/ },
+      { situation: 'a view the Panel settings form has none of', change: { kind: 'set_panel_settings', panel: 'Deals', view: 'calendar' }, refusal: /view must be one of list, board, due/ },
+      { situation: 'a column width the form does not offer', change: { kind: 'set_panel_settings', panel: 'Deals', columns: 'huge' }, refusal: /columns must be one of none, narrow, medium, wide/ },
+      { situation: 'categories given as a word', change: { kind: 'set_panel_settings', panel: 'Deals', show_categories: 'yes' }, refusal: /show_categories must be true or false/ },
+      { situation: 'a card size outside Standard and Wide', change: { kind: 'set_panel_settings', panel: 'Deals', card_size: 'huge' }, refusal: /card_size must be standard or wide/ },
+      { situation: 'a setting the kind does not take', change: { kind: 'set_panel_settings', panel: 'Deals', sets: [] }, refusal: /set_panel_settings does not take sets/ },
+      { situation: 'stages with no use', change: { kind: 'set_panel_stages', panel: 'Deals', stages: ['A'] }, refusal: /use must be one of none, own, same/ },
+      { situation: 'own stages with no stages', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'own' }, refusal: /stages must be a list of names/ },
+      { situation: 'own stages with an empty list', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'own', stages: [] }, refusal: /stages holds at least 1 stage/ },
+      { situation: 'two stages of one name in different capitals', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'own', stages: ['Draft', 'draft'] }, refusal: /two stages are called draft/ },
+      { situation: 'a stage with a line break', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'own', stages: ['A\nB'] }, refusal: /a stage name is 1 to 40 characters on a single line/ },
+      { situation: 'more stages than a list holds', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'own', stages: Array.from({ length: 21 }, (_, i) => `S${i}`) }, refusal: /at most 20 stages, and this one has 21/ },
+      { situation: 'two endings of one name', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'own', stages: ['A'], endings: ['Won', 'won'] }, refusal: /two endings are called won/ },
+      { situation: 'the same list with no Panel named', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'same' }, refusal: /same_as must be the exact name or id/ },
+      { situation: 'a Panel named with use none', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'none', same_as: 'Admin' }, refusal: /same_as goes with use same/ },
+      { situation: 'stages with use same', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'same', same_as: 'Admin', stages: ['A'] }, refusal: /stages goes with use own/ },
+      { situation: 'conditions that are not sets of rows', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [{ field: 'agent' }] }, refusal: /a set is a list of at least one row/ },
+      { situation: 'a set with an empty row', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[]]] }, refusal: /a row is a list of at least one condition/ },
+      { situation: 'a field twice in one row', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'priority', values: ['high'] }, { field: 'priority', values: ['low'] }]]] }, refusal: /a field appears once in a row of a Filter; priority is twice/ },
+      { situation: 'a field the Filter has no condition for', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'colour' }]]] }, refusal: /a condition's field is one of dueDate, priority, panel, dashboard, status, agent, waiting/ },
+      { situation: 'a status condition with no value', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'status', values: [] }]]] }, refusal: /a status condition names at least one value/ },
+      { situation: 'a priority that is not one', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'priority', values: ['urgent'] }]]] }, refusal: /a priority is low, normal, high/ },
+      { situation: 'a status that is Done', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'status', values: ['done'] }]]] }, refusal: /a status is to_do or in_progress/ },
+      { situation: 'a due window nobody offers', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'dueDate', window: 'year' }]]] }, refusal: /window is one of overdue, today, week, month, quarter, none/ },
+      { situation: 'an agent condition with values', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'agent', values: ['x'] }]]] }, refusal: /a condition on agent does not take values; it takes nothing beside field/ },
+      { situation: 'a Group by the Filter does not have', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [], group_by: 'colour' }, refusal: /group_by must be one of none, dashboard, panel/ },
+      { situation: '51 conditions', change: { kind: 'set_panel_filter', panel: 'Due soon', sets: [Array.from({ length: 51 }, () => [{ field: 'agent' }])] }, refusal: /at most 50 conditions/ },
+    ])('refuses $situation', ({ change, refusal }) => {
+      const answer = readEdit({ changes: [change] });
+
+      expect(answer.ok).toBe(false);
+      expect(answer.ok === false && answer.refusal).toMatch(refusal);
+    });
+  });
+
+  describe('a setting becomes the one change the Panel settings form sends for it, only the fields given', () => {
+    it('sends the view, columns, categories, Suggest in the Inbox, where new sections go and the card size as one set_panel_settings', () => {
+      const steps = stepsOf([
+        { kind: 'set_panel_settings', panel: 'Deals', view: 'due', columns: 'wide', show_categories: true, suggest_in_inbox: false, new_sections_at: 'top' },
+        { kind: 'set_panel_settings', panel: 'Brainstorm', card_size: 'wide' },
+        { kind: 'set_panel_settings', panel: 'Deals', columns: 'none', view: 'list', suggest_in_inbox: true },
+      ]);
+
+      expect(steps.map((step) => step.name)).toEqual(['set_panel_settings', 'set_panel_settings', 'set_panel_settings']);
+      expect(steps[0]!.payload).toMatchObject({ panelId: 'p-deals', workspaceId: 'ws-home', view: 'due', columns: 'wide', showCategories: true, neverPropose: true, newSectionsAt: 'top' });
+      expect(steps[0]!.payload).not.toHaveProperty('cardSize');
+      expect(steps[1]!.payload).toMatchObject({ panelId: 'p-board', cardSize: 'wide' });
+      expect(steps[1]!.payload).not.toHaveProperty('view');
+      expect(steps[2]!.payload).toMatchObject({ columns: null, view: 'list', neverPropose: false });
+    });
+
+    it('tells each setting as it comes to be', () => {
+      const answer = planned([{ kind: 'set_panel_settings', panel: 'Deals', view: 'board', columns: 'medium', show_categories: false, suggest_in_inbox: false, new_sections_at: 'bottom' }]);
+      if (!answer.ok) throw new Error(answer.refusal);
+
+      expect(answer.plan.outcomes[0]).toBe(
+        'Set the Panel "Deals" of the Dashboard "Sales": drawn as a board by step; columns at least 480 px wide (medium); categories not shown; Suggest in the Inbox off; new note sections at the bottom.',
+      );
+    });
+  });
+
+  describe('stages become the change the Panel settings form sends, with a name the list already has keeping its stage', () => {
+    it('writes the list a Panel has alone whole: a name it holds keeps its id, a new one is made, and endings left out are not sent', () => {
+      const steps = stepsOf([{ kind: 'set_panel_stages', panel: 'Deals', use: 'own', stages: ['review', 'Test', 'Draft'] }]);
+
+      expect(steps[0]!.payload).toMatchObject({
+        panelId: 'p-deals',
+        stages: { use: 'own', listId: 'list-deals', stages: [{ id: 's-review', name: 'review' }, { id: 'new-1', name: 'Test' }, { id: 's-draft', name: 'Draft' }] },
+      });
+      expect((steps[0]!.payload as { stages: object }).stages).not.toHaveProperty('endings');
+    });
+
+    it('writes the endings given, keeping the ones it holds, and takes out a stage left out, telling what becomes of the Items in it', () => {
+      const answer = planned([{ kind: 'set_panel_stages', panel: 'Deals', use: 'own', stages: ['Draft'], endings: ['Won', 'Lost'] }]);
+      if (!answer.ok) throw new Error(answer.refusal);
+
+      expect(answer.plan.steps[0]!.command.payload).toMatchObject({ stages: { listId: 'list-deals', endings: [{ id: 'e-won', name: 'Won' }, { id: 'new-1', name: 'Lost' }] } });
+      expect(answer.plan.outcomes[0]).toBe(
+        'Gave the Panel "Deals" its own stages "Draft" and endings "Won", "Lost"; "Review" was taken out of the list, and an Item in it stays there, shown as deleted, as the app leaves it.',
+      );
+    });
+
+    it('gives a Panel that shares a list a new one of its own, with the endings it had copied, and leaves the others theirs', () => {
+      const answer = planned([{ kind: 'set_panel_stages', panel: 'Research', use: 'own', stages: ['Plan', 'Review'] }]);
+      if (!answer.ok) throw new Error(answer.refusal);
+
+      expect(answer.plan.steps[0]!.command.payload).toMatchObject({
+        panelId: 'p-research',
+        stages: { use: 'own', listId: 'new-1', stages: [{ id: 'new-2', name: 'Plan' }, { id: 'new-3', name: 'Review' }], endings: [{ id: 'new-4', name: 'Shipped' }] },
+      });
+      expect(answer.plan.outcomes[0]).toContain('it left the list it shared with "Admin", which keep theirs');
+    });
+
+    it('shares the list of another Panel of the Workspace, and later changes see the Panel on that list', () => {
+      const steps = stepsOf([
+        { kind: 'set_panel_stages', panel: 'Deals', use: 'same', same_as: 'Research' },
+        { kind: 'set_panel_stages', panel: 'Admin', dashboard: 'Sales', use: 'same', same_as: 'Deals' },
+        { kind: 'set_panel_stages', panel: 'Deals', use: 'own', stages: ['Only'] },
+      ]);
+
+      expect(steps[0]!.payload).toMatchObject({ panelId: 'p-deals', stages: { use: 'same', panelId: 'p-research' } });
+      expect(steps[1]!.payload).toMatchObject({ panelId: 'p-admin-sales', stages: { use: 'same', panelId: 'p-deals' } });
+      // Deals shares with Research and Admin now, so its own is a new list.
+      expect(steps[2]!.payload).toMatchObject({ stages: { use: 'own', listId: expect.stringMatching(/^new-/) } });
+    });
+
+    it('takes a Panel back to one In progress column', () => {
+      const answer = planned([{ kind: 'set_panel_stages', panel: 'Deals', use: 'none' }]);
+      if (!answer.ok) throw new Error(answer.refusal);
+
+      expect(answer.plan.steps[0]!.command.payload).toMatchObject({ panelId: 'p-deals', stages: { use: 'none' } });
+      expect(answer.plan.outcomes[0]).toContain('one In progress column again');
+    });
+
+    it('tells an Item loses its stage only where the Panel followed a list that is not the one it is given', () => {
+      const none = planned([{ kind: 'set_panel_stages', panel: 'Admin', dashboard: 'Sales', use: 'none' }]);
+      const same = planned([{ kind: 'set_panel_stages', panel: 'Research', use: 'same', same_as: 'p-admin' }]);
+      const took = planned([{ kind: 'set_panel_stages', panel: 'Deals', use: 'none' }]);
+      if (!none.ok || !same.ok || !took.ok) throw new Error('refused');
+
+      expect(none.plan.outcomes[0]).not.toContain('loses it');
+      expect(same.plan.outcomes[0]).not.toContain('loses it');
+      expect(took.plan.outcomes[0]).toContain('loses it');
+    });
+
+    it.each([
+      { situation: 'a Panel the same as itself', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'same', same_as: 'Deals' }, refusal: /can't use the same stages as itself/ },
+      { situation: 'a Panel with no stages to share', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'same', same_as: 'Due soon' }, refusal: /"Due soon" has no stages to use/ },
+      { situation: 'a Panel of another Workspace', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'same', same_as: 'Plan' }, refusal: /no Panel is called "Plan" in the Workspace "Home"/ },
+      { situation: 'a name that is a Panel of its own Dashboard without stages, though another Dashboard has one by that name', change: { kind: 'set_panel_stages', panel: 'Deals', use: 'same', same_as: 'Admin' }, refusal: /"Admin" has no stages to use/ },
+    ])('refuses $situation', ({ change, refusal }) => {
+      expect(refusalOf([change])).toMatch(refusal);
+    });
+  });
+
+  describe('a Filter panel\'s conditions are set whole, with every Panel and Dashboard it names turned into its id', () => {
+    it('takes an empty list of values only as an exclude, and 50 conditions but not 51', () => {
+      expect(stepsOf([{ kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'priority', values: [], exclude: true }]]] }])).toHaveLength(1);
+      expect(() => refusalOf([{ kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'panel', values: [] }]]] }])).toThrow(/names at least one value, unless it is exclude: true/);
+      expect(stepsOf([{ kind: 'set_panel_filter', panel: 'Due soon', sets: [Array.from({ length: 50 }, () => [{ field: 'agent' }])] }])).toHaveLength(1);
+    });
+
+    it('sends two sets of rows and a Group by, naming Panels and Dashboards by name, id or the name an earlier add gave', () => {
+      const steps = stepsOf([
+        { kind: 'add_panel', dashboard: 'Sales', name: 'Fresh', as: 'fresh' },
+        {
+          kind: 'set_panel_filter',
+          panel: 'Due soon',
+          sets: [
+            [[{ field: 'dueDate', window: 'week' }, { field: 'priority', values: ['high', 'normal'] }], [{ field: 'panel', values: ['Research', 'p-deals', 'fresh'], exclude: true }]],
+            [[{ field: 'dashboard', values: ['Sales'] }], [{ field: 'waiting' }, { field: 'status', values: ['to_do'] }]],
+          ],
+          group_by: 'panel',
+        },
+      ]);
+
+      expect(steps[1]).toMatchObject({
+        name: 'set_panel_filter',
+        payload: {
+          panelId: 'p-soon',
+          groupBy: 'panel',
+          sets: [
+            [[{ field: 'dueDate', window: 'week', orOverdue: true }, { field: 'priority', values: ['high', 'normal'] }], [{ field: 'panel', values: ['p-research', 'p-deals', 'new-1'], exclude: true }]],
+            [[{ field: 'dashboard', values: ['d-sales'] }], [{ field: 'waiting' }, { field: 'status', values: ['to_do'] }]],
+          ],
+        },
+      });
+    });
+
+    it('sets no conditions, and no Group by is none', () => {
+      const steps = stepsOf([{ kind: 'set_panel_filter', panel: 'Due soon', sets: [] }]);
+
+      expect(steps[0]!.payload).toMatchObject({ sets: [], groupBy: 'none' });
+    });
+
+    it('tells the conditions as the structure read tells them', () => {
+      const answer = planned([{ kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'priority', values: ['high'] }]]], group_by: 'dashboard' }]);
+      if (!answer.ok) throw new Error(answer.refusal);
+
+      expect(answer.plan.outcomes[0]).toBe(
+        'Set the conditions of the Filter panel "Due soon" of the Dashboard "Sales" whole, replacing what it had: sets of rows (an Item shows when it meets every row of any one set; a row is met by any one of its conditions): set 1: row 1: priority is high; Group by Dashboard.',
+      );
+    });
+
+    it.each([
+      { situation: 'a Panel that does not exist', sets: [[[{ field: 'panel', values: ['Nowhere'] }]]], refusal: /no Panel is called "Nowhere" in the Workspace "Home"/ },
+      { situation: 'a Panel of another Workspace', sets: [[[{ field: 'panel', values: ['Plan'] }]]], refusal: /no Panel is called "Plan" in the Workspace "Home"/ },
+      { situation: 'a Panel that is not a Panel of items', sets: [[[{ field: 'panel', values: ['Brainstorm'] }]]], refusal: /"Brainstorm" is not a Panel of items/ },
+      { situation: 'a Dashboard that does not exist', sets: [[[{ field: 'dashboard', values: ['Nowhere'] }]]], refusal: /no Dashboard is called "Nowhere" in the Workspace "Home". Its Dashboards are "Day to day", "Sales"/ },
+      { situation: 'a Dashboard of another Workspace', sets: [[[{ field: 'dashboard', values: ['Plans'] }]]], refusal: /no Dashboard is called "Plans"/ },
+    ])('refuses $situation, naming the change and writing nothing', ({ sets, refusal }) => {
+      const text = refusalOf([{ kind: 'set_panel_filter', panel: 'Due soon', sets }]);
+
+      expect(text).toMatch(/^Change 1 \(set_panel_filter\) was refused: /);
+      expect(text).toMatch(refusal);
+      expect(text).toMatch(/Nothing was changed\.$/);
+    });
+
+    it('takes the Panel of the Filter\'s own Dashboard where a name is two Panels of the Workspace', () => {
+      const own = stepsOf([{ kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'panel', values: ['Admin'] }]]] }]);
+
+      expect(own[0]!.payload).toMatchObject({ sets: [[[{ field: 'panel', values: ['p-admin-sales'] }]]] });
+    });
+
+    it('refuses conditions on a Panel that is not a Filter panel', () => {
+      expect(refusalOf([{ kind: 'set_panel_filter', panel: 'Deals', sets: [] }])).toMatch(/"Deals" is not a Filter panel, and only a Filter panel has conditions/);
+    });
+
+    it('refuses a Panel used before the change that gives its name', () => {
+      expect(
+        refusalOf([
+          { kind: 'set_panel_filter', panel: 'Due soon', sets: [[[{ field: 'panel', values: ['fresh'] }]]] },
+          { kind: 'add_panel', dashboard: 'Sales', name: 'Fresh', as: 'fresh' },
+        ]),
+      ).toMatch(/fresh is used before change 2/);
+    });
+  });
+
   describe('what the store may be sent in a list that applies all or none', () => {
     it.each([
       { kind: 'add_panel', accepted: true },
@@ -221,8 +447,9 @@ describe('MCP connections', () => {
       { kind: 'set_panel_sort', accepted: true },
       { kind: 'rename_panel', accepted: true },
       { kind: 'delete_panel', accepted: false },
-      { kind: 'set_panel_filter', accepted: false },
-      { kind: 'set_panel_settings', accepted: false },
+      { kind: 'set_panel_filter', accepted: true },
+      { kind: 'set_panel_settings', accepted: true },
+      { kind: 'set_panel_stages', accepted: true },
       { kind: 'save_layout', accepted: false },
     ])('$kind is accepted: $accepted', ({ kind, accepted }) => {
       expect(acceptedInAllOrNone(kind)).toBe(accepted);
