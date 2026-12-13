@@ -32,7 +32,9 @@ import type { AccountDb } from './client.js';
  * | `bring_back_occurrence` that wrote a copy | the copy on the Panels it is filed on now |
  * | `propose_item_fields` filing on Panels the note named | on, where a clean-up recorded that it filed |
  * | `set_panel_stages` | off the filings it takes off |
- * | `delete_panel` | every Item off that Panel |
+ * | `delete_panel` | every Item off that Panel, kept aside for its restore |
+ * | `restore_panel` | the Items kept aside back on it, but the filings its log line says it took off |
+ * | `restore_dashboard` | off the filings its log line says it took off |
  *
  * **What does not change placement**: `delete_dashboard` and `delete_workspace`
  * tombstone the Dashboard or Workspace and leave the rows (the reads join to a
@@ -75,6 +77,8 @@ const REPLAYED: CommandName[] = [
   'propose_item_fields',
   'set_panel_stages',
   'delete_panel',
+  'restore_panel',
+  'restore_dashboard',
 ];
 
 interface PanelFacts {
@@ -125,6 +129,8 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
   );
 
   const sat: PlacementThen = new Map();
+  // What each deleted Panel held when it went, which its restore puts back: the rows stay while it is deleted.
+  const keptAside = new Map<string, Map<string, { order: number; at: string }>>();
   const made = new Set<string>();
   let order = 0;
   let at = '';
@@ -156,7 +162,11 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
         const cmd = payload as CommandPayload<'move_item_to_panel'>;
         const held = on(cmd.itemId);
         const named = cmd.panelId === null ? [] : (cmd.fromPanelIds ?? []);
-        if (named.length === 0) held.clear();
+        // Off every Panel takes its rows on deleted ones too, so their restore finds it gone.
+        if (named.length === 0) {
+          held.clear();
+          for (const aside of keptAside.values()) aside.delete(cmd.itemId);
+        }
         // One that has gone is nothing to take it off, and every one named gone takes it off none.
         else for (const from of named) if (panels.has(from)) held.delete(from);
         // A whiteboard is filed on by a card, never a `panel_items` row, which is all this rebuilds (issue 2282).
@@ -234,7 +244,24 @@ export function placementAsOf(db: AccountDb, tenantId: string, asOf: string): Pl
       }
       case 'delete_panel': {
         const cmd = payload as CommandPayload<'delete_panel'>;
-        for (const held of sat.values()) held.delete(cmd.panelId);
+        const aside = new Map<string, { order: number; at: string }>();
+        for (const [itemId, held] of sat) {
+          const place = held.get(cmd.panelId);
+          if (place) aside.set(itemId, place);
+          held.delete(cmd.panelId);
+        }
+        keptAside.set(cmd.panelId, aside);
+        break;
+      }
+      case 'restore_panel': {
+        const cmd = payload as CommandPayload<'restore_panel'> & { takesOff?: { itemId: string; panelId: string }[] };
+        const takenOff = new Set((cmd.takesOff ?? []).map((filing) => filing.itemId));
+        for (const [itemId, place] of keptAside.get(cmd.panelId) ?? []) if (!takenOff.has(itemId)) on(itemId).set(cmd.panelId, place);
+        keptAside.delete(cmd.panelId);
+        break;
+      }
+      case 'restore_dashboard': {
+        leave((payload as { takesOff?: { itemId: string; panelId: string }[] }).takesOff);
         break;
       }
       default:

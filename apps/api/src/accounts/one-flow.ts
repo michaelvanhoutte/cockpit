@@ -70,16 +70,34 @@ export function reopenedAt(db: Db, tenantId: string, item: Pick<Item, 'id' | 'wo
  * another or takes it off a Panel, after its writes, with the Items the change
  * touched: the clearing is part of the change, so one Undo of it, and the stage
  * set again, puts it back.
+ *
+ * **A Panel's or Dashboard's delete names itself as `clearedBy`**, and each Item
+ * keeps the stage it cleared and that id (`items.stage_before_delete`,
+ * `stage_cleared_by`), which its restore reads back ("MCP structure tools: a Panel
+ * or Dashboard deleted over MCP can't be put back…", issue 2317). Answers the
+ * stages it cleared.
  */
-export function settleOneFlow(tx: Db, tenantId: string, itemIds: readonly string[]): void {
+export function settleOneFlow(tx: Db, tenantId: string, itemIds: readonly string[], clearedBy?: string): { itemId: string; stageId: string }[] {
+  const cleared: { itemId: string; stageId: string }[] = [];
   for (const itemId of new Set(itemIds)) {
     const item = tx.get<{ workspace_id: string; stage_id: string | null }>(
       sql`SELECT workspace_id, stage_id FROM items WHERE tenant_id = ${tenantId} AND id = ${itemId}`,
     );
     if (!item?.stage_id) continue;
     if (!oneFlowClears(factsOf(tx, tenantId, item.workspace_id, itemId, item.stage_id))) continue;
-    tx.run(sql`UPDATE items SET stage_id = NULL WHERE tenant_id = ${tenantId} AND id = ${itemId}`);
+    if (clearedBy === undefined) {
+      tx.run(sql`UPDATE items SET stage_id = NULL WHERE tenant_id = ${tenantId} AND id = ${itemId}`);
+    } else {
+      tx.run(sql`UPDATE items SET stage_id = NULL, stage_before_delete = ${item.stage_id}, stage_cleared_by = ${clearedBy} WHERE tenant_id = ${tenantId} AND id = ${itemId}`);
+    }
+    cleared.push({ itemId, stageId: item.stage_id });
   }
+  return cleared;
+}
+
+/** Whether the one-flow rule lets an Item hold this stage, as the account holds it now: offered by a live Panel it is on, and inside no other Item. */
+export function stageFollowsOneFlow(db: Db, tenantId: string, workspaceId: string, itemId: string, stageId: string): boolean {
+  return !oneFlowClears(factsOf(db, tenantId, workspaceId, itemId, stageId));
 }
 
 /** Every Item filed on any of these Panels, each once: who a Panel's going or changing may leave without a stage. */

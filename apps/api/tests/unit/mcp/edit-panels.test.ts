@@ -66,7 +66,7 @@ describe('MCP connections', () => {
     it.each([
       { situation: 'an empty list', args: { changes: [] }, refusal: /at least one change/ },
       { situation: 'an argument the tool does not have', args: { changes: [{ kind: 'add_panel', dashboard: 'Sales', name: 'X' }], panel: 'Deals' }, refusal: /panel is not an argument/ },
-      { situation: 'a delete, which belongs to its own tool', args: { changes: [{ kind: 'delete_panel', panel: 'Deals' }] }, refusal: /A Panel is not deleted or restored by this tool/ },
+      { situation: 'a restore by name, which a deleted Panel no longer has', args: { changes: [{ kind: 'restore_panel', panel: 'Deals' }] }, refusal: /restore_panel: panel must be the id the delete's reply gave/ },
       { situation: 'a field the kind does not take', args: { changes: [{ kind: 'rename_panel', panel: 'Deals', name: 'X', colour: 'teal' }] }, refusal: /rename_panel does not take colour/ },
       { situation: 'a row height, which is set by dragging', args: { changes: [{ kind: 'place_panel', panel: 'Deals', height: 300, place: { side: 'before', panel: 'Admin', row: 'own' } }] }, refusal: /place_panel does not take height/ },
       { situation: 'a Panel width in a place', args: { changes: [{ kind: 'place_panel', panel: 'Deals', place: { side: 'before', panel: 'Admin', row: 'same', span: 6 } }] }, refusal: /place does not take span/ },
@@ -439,6 +439,32 @@ describe('MCP connections', () => {
     });
   });
 
+  describe('a Panel is deleted by name and restored by the id the delete gave', () => {
+    const GONE = '0d7f3b4e-2a51-4c8e-9f60-1b2c3d4e5f60';
+
+    it('sends the delete under the Panel\'s Workspace, and a later change cannot name the Panel it deleted', () => {
+      expect(stepsOf([{ kind: 'delete_panel', panel: 'Deals' }])).toEqual([
+        { name: 'delete_panel', payload: { commandId: 'new-1', workspaceId: 'ws-home', issuedAt: '2026-12-01T10:00:00.000Z', panelId: 'p-deals' } },
+      ]);
+      expect(refusalOf([{ kind: 'delete_panel', panel: 'Deals' }, { kind: 'rename_panel', panel: 'Deals', name: 'X' }])).toMatch(/Change 2/);
+    });
+
+    it('refuses to restore a Panel that is there, naming it', () => {
+      const live = structuredClone(read_);
+      live[0]!.panels[0]!.id = GONE;
+
+      const answer = planEdit(read([{ kind: 'restore_panel', panel: GONE }]), live, context());
+
+      expect(answer.ok === false && answer.refusal).toMatch(/the Panel "Admin" is not deleted: it is there already/);
+    });
+
+    it('sends the restore of an id it does not hold, leaving the store to find it', () => {
+      expect(stepsOf([{ kind: 'restore_panel', panel: GONE }])).toEqual([
+        { name: 'restore_panel', payload: { commandId: 'new-1', workspaceId: 'ws-home', issuedAt: '2026-12-01T10:00:00.000Z', panelId: GONE } },
+      ]);
+    });
+  });
+
   describe('what the store may be sent in a list that applies all or none', () => {
     it.each([
       { kind: 'add_panel', accepted: true },
@@ -446,7 +472,8 @@ describe('MCP connections', () => {
       { kind: 'set_panel_colour', accepted: true },
       { kind: 'set_panel_sort', accepted: true },
       { kind: 'rename_panel', accepted: true },
-      { kind: 'delete_panel', accepted: false },
+      { kind: 'delete_panel', accepted: true },
+      { kind: 'restore_panel', accepted: true },
       { kind: 'set_panel_filter', accepted: true },
       { kind: 'set_panel_settings', accepted: true },
       { kind: 'set_panel_stages', accepted: true },

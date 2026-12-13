@@ -46,6 +46,7 @@ import {
 import type { AccountDb } from './client.js';
 import { statusBeforeDraftIn } from '../domain/conversations.js';
 import type { AttachmentForDownload, AttachmentRow } from '../domain/attachments.js';
+import { inGroupsOf } from '../domain/attachments.js';
 import type { LayoutRowRow, PlacementRow } from '../domain/panels.js';
 import type { FilingChoice, FilingKind } from '../domain/filing-decisions.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
@@ -950,6 +951,16 @@ export function listItemsToSearch(
       ),
     )
     .all();
+}
+
+/** Which of these Items are in the Inbox now: on no Panel, no whiteboard and inside no open Item. */
+export function itemsInTheInboxNow(db: AccountDb, tenantId: string, itemIds: readonly string[]): string[] {
+  const ids = [...new Set(itemIds)];
+  if (ids.length === 0) return [];
+  // Batches well under the 100 bound values a statement takes, as the ids are bound beside the account's.
+  const places = inGroupsOf(ids, 30).map((batch) => placesOfItems(db, tenantId, batch));
+  const held = new Set(places.flatMap((one) => [...one.filings.map((filing) => filing.itemId), ...one.parents.map((parent) => parent.childId)]));
+  return ids.filter((id) => !held.has(id));
 }
 
 /**

@@ -578,6 +578,15 @@ export const panels = sqliteTable(
     cardSize: text('card_size'),
     createdAt: text('created_at').notNull(),
     deletedAt: text('deleted_at'),
+    /**
+     * Where a deleted Panel sat in its Dashboard's Layout, as the JSON `{"row", "position", "span", "beside"}` of its placement there and the Panels that shared its row
+     * ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back…", issue 2317), and NULL for a live
+     * Panel, one on no Layout and one deleted before deletes kept it. Written by `delete_panel` and cleared by
+     * `restore_panel`, which puts the Panel back in that row (`restoredRows`), or at the foot where it is NULL. Read by the
+     * Panel's primary key, so no index; **no CHECK**, since `delete_panel` is the one writer and a shape a release cannot
+     * read is restored at the foot.
+     */
+    deletedPlace: text('deleted_place'),
   },
   (t) => [
     /**
@@ -1249,6 +1258,17 @@ export const items = sqliteTable(
     storyProposedAt: text('story_proposed_at'),
     unseen: integer('unseen', { mode: 'boolean' }).notNull().default(false),
     deletedAt: text('deleted_at'),
+    /**
+     * The stage a Panel's or Dashboard's delete cleared from this Item, and the id of that Panel or Dashboard
+     * ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back…", issue 2317); NULL on an Item no
+     * delete cleared, or one cleared before deletes kept it. Written by `delete_panel` and `delete_dashboard` wherever the
+     * one-flow rule clears a stage, so the latest delete wins, and read and cleared by `restore_panel` and
+     * `restore_dashboard`, which put the stage back where the Item is still open, started and without one. **No
+     * REFERENCES**: added by `ADD COLUMN`, and `stage_cleared_by` names a Panel or a Dashboard. Read through
+     * `items_tenant_stage_cleared_by` alone.
+     */
+    stageBeforeDelete: text('stage_before_delete'),
+    stageClearedBy: text('stage_cleared_by'),
 
     /**
      * Dead columns, kept because they cannot go. `status` is written
@@ -1271,6 +1291,9 @@ export const items = sqliteTable(
     // picks out nothing within one account, so the index has to carry `id`
     // too for the `id > ?` range and the walk's own order to use it.
     index('items_tenant_id').on(t.tenantId, t.id),
+    // A restore's read of the Items its delete cleared a stage from, bounded by them however many the account holds;
+    // partial, since only a delete writes the column.
+    index('items_tenant_stage_cleared_by').on(t.tenantId, t.stageClearedBy).where(sql`${t.stageClearedBy} IS NOT NULL`),
     // `STORED_SOURCES`, not `sourceSchema`: the five this column was created
     // with are the five it may hold, and any other lives in `source_connector`
     // beside it.

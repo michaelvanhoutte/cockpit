@@ -262,6 +262,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     DROP_ACCOUNT_EMAIL_ADDRESS,
     OLD_RECURRING_ITEMS_DROPPED,
     PANEL_CARD_SIZE,
+    DELETES_KEEP_WHAT_THEY_CLEARED,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3217,6 +3218,34 @@ const PANEL_SHOW_CATEGORIES: Change = {
 const PANEL_CARD_SIZE: Change = {
   name: '0151-panel-card-size',
   statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `card_size` text' }],
+};
+
+/**
+ * What a delete keeps so a restore can put it back ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be
+ * put back…", issue 2317): `panels.deleted_place`, `items.stage_before_delete` and `items.stage_cleared_by`, and the
+ * partial index a restore reads its Items through. `schema.ts` says what each carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: three `ADD COLUMN`s, nullable with no default, and one
+ *   `CREATE INDEX`; no statement reads or writes a row. A Panel or Item deleted or cleared before it holds NULL, which is
+ *   no record, and a restore of one says so.
+ * - **Rows the new rule rejects:** none; an index is no rule, and the partial index holds no row until a delete clears a stage.
+ * - **If it stops halfway, or runs twice:** the four statements and the record that they ran commit in one transaction,
+ *   so a failure leaves none of them and the change is retried whole; once recorded it never runs again.
+ * - **Rolled back after it has run:** an older release names its columns on insert and never reads these, so its deletes
+ *   keep no record, and a record kept meanwhile is used again when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded changes, so this one applies the next time
+ *   the account is opened.
+ */
+const DELETES_KEEP_WHAT_THEY_CLEARED: Change = {
+  name: '0152-deletes-keep-what-they-cleared',
+  statements: [
+    { sql: 'ALTER TABLE `panels` ADD COLUMN `deleted_place` text' },
+    { sql: 'ALTER TABLE `items` ADD COLUMN `stage_before_delete` text' },
+    { sql: 'ALTER TABLE `items` ADD COLUMN `stage_cleared_by` text' },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `items_tenant_stage_cleared_by` ON `items` (`tenant_id`,`stage_cleared_by`) WHERE `stage_cleared_by` IS NOT NULL',
+    },
+  ],
 };
 
 /** A free line end's side: one of the four, or null for a loose end. */

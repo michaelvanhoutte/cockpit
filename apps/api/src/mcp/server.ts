@@ -853,7 +853,7 @@ async function editDashboards(
   const { plan } = planned;
   const done = await account.applyAllOrNone(plan.steps.map((step) => step.command), []);
   if (!done.applied) return { refusal: describeDashboardsRefused(plan, done.stopped, read.changes) };
-  return { reply: describeDashboardsEdited(plan) };
+  return { reply: describeDashboardsEdited(plan, done.results) };
 }
 
 /**
@@ -878,7 +878,7 @@ async function editPanels(
   const { plan } = planned;
   const done = await account.applyAllOrNone(plan.steps.map((step) => step.command), []);
   if (!done.applied) return { refusal: describePanelsRefused(plan, done.stopped, read.changes) };
-  return { reply: describePanelsEdited(plan) };
+  return { reply: describePanelsEdited(plan, done.results) };
 }
 
 /**

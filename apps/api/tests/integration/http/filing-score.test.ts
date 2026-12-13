@@ -589,6 +589,23 @@ describe('Triage', () => {
         expect(await satAt(other, at(MOMENT))).toEqual([]);
       });
 
+      it('has an Item back on a Panel once it is restored, but not one its restore took off', async () => {
+        const [kept, takenOff] = [await aNoteCapturedAt('08:00:00', 'kept note'), await aNoteCapturedAt('08:00:00', 'taken off')];
+        await moveTo(kept, gamma, BEFORE);
+        await moveTo(takenOff, gamma, BEFORE);
+        expect((await postChange('delete_panel', { commandId: nextId(), issuedAt: at(LATER_BEFORE), workspaceId: WORKSPACE_ID, panelId: gamma })).status).toBe(200);
+        expect(await satAt(kept, at('09:40:00'))).toEqual([]);
+        // The restore's log line, as the store writes it: the filings it took off ride along (`structure-restore.ts`).
+        const restored = await storeNamed(ACCOUNT_NAME).applyAllOrNone(ACCOUNT_NAME, [{ name: 'restore_panel', payload: { commandId: nextId(), issuedAt: at('09:45:00'), workspaceId: WORKSPACE_ID, panelId: gamma } }], []);
+        expect(restored).toMatchObject({ status: 'ok', value: { applied: true } });
+        await inTheStore((sql) =>
+          sql.exec("UPDATE commands SET payload = json_set(payload, '$.takesOff', json(?)) WHERE name = 'restore_panel'", JSON.stringify([{ itemId: takenOff, panelId: gamma }])),
+        );
+
+        expect(await satAt(kept, at(MOMENT))).toEqual([gamma]);
+        expect(await satAt(takenOff, at(MOMENT))).toEqual([]);
+      });
+
       it('has an Item off the Panel a save of another Panel’s Stages took it off', async () => {
         const [quizId, listA, listB] = [await aPanel('Quiz'), nextId(), nextId()];
         const staged = (panelId: string, listId: string, clock: string, takesOff?: { itemId: string; panelId: string }[]) =>

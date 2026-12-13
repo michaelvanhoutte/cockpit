@@ -250,6 +250,65 @@ export const deletePanelSchema = commandEnvelopeSchema.extend({
 export type DeletePanelCommand = z.infer<typeof deletePanelSchema>;
 
 /**
+ * restore_panel and restore_dashboard — a deleted Panel or Dashboard put back as its delete left it ("MCP structure tools:
+ * a Panel or Dashboard deleted over MCP can't be put back…", issue 2317): untombstoned, a Panel in the row it sat in (or
+ * a row of its own where that row has gone, or at the foot where its delete kept no place), its Items' filings and the
+ * stages its delete cleared put back where nothing changed them since. Sent by `edit_panels` and `edit_dashboards`
+ * alone, never posted as JSON: the store finds the Workspace from the Panel or Dashboard, so the envelope's
+ * `workspaceId` is not read, and logs the change under the one it found.
+ */
+export const restorePanelSchema = commandEnvelopeSchema.extend({
+  panelId: z.uuid(),
+});
+export type RestorePanelCommand = z.infer<typeof restorePanelSchema>;
+
+export const restoreDashboardSchema = commandEnvelopeSchema.extend({
+  dashboardId: z.string().min(1),
+});
+export type RestoreDashboardCommand = z.infer<typeof restoreDashboardSchema>;
+
+/** How many Items, Panels or stages a delete's or restore's answer names; the rest are counted. */
+export const MOST_NAMED_IN_A_REMOVAL = 20;
+
+/** An Item by its label and a stage by its name, as a reply names them. */
+const itemStageSchema = z.object({ item: z.string(), stage: z.string() });
+
+/**
+ * What a `delete_panel` or `delete_dashboard` took and cleared: a Dashboard's live Panels by name, the Items it left in
+ * the Inbox by label, and the stages it cleared, each list the first `MOST_NAMED_IN_A_REMOVAL` with the whole count.
+ */
+export const removalSchema = z.object({
+  panels: z.array(z.string()),
+  toInbox: z.array(z.string()),
+  toInboxCount: z.number().int().min(0),
+  stagesCleared: z.array(itemStageSchema),
+  stagesClearedCount: z.number().int().min(0),
+});
+export type Removal = z.infer<typeof removalSchema>;
+
+/**
+ * What a `restore_panel` or `restore_dashboard` put back and left: the name it has now (`renamedFrom` where its own was
+ * taken since), the Dashboard a Panel is on or the Workspace a Dashboard is in, where a Panel went (`row`, its own row;
+ * `own_row`, a row of its own where that row was; `foot`, the foot, where its delete kept no place; absent on a Dashboard nobody has arranged), whether its delete
+ * kept no record at all (`noRecord`), the stages put back, the Items whose stage was left as the person changed it since,
+ * and the Items that stayed on a Panel of another stage list and came off the restored one.
+ */
+export const restoralSchema = z.object({
+  name: z.string(),
+  renamedFrom: z.string().optional(),
+  where: z.string(),
+  place: z.enum(['row', 'own_row', 'foot']).optional(),
+  noRecord: z.boolean(),
+  stagesBack: z.array(itemStageSchema),
+  stagesBackCount: z.number().int().min(0),
+  stagesLeft: z.array(z.string()),
+  stagesLeftCount: z.number().int().min(0),
+  offRestored: z.array(z.object({ item: z.string(), panel: z.string(), on: z.string() })),
+  offRestoredCount: z.number().int().min(0),
+});
+export type Restoral = z.infer<typeof restoralSchema>;
+
+/**
  * move_panel_to_dashboard — a Panel taken off the dashboard it was made on and
  * given to another of the same workspace, placement and all ("Move a panel to
  * another dashboard, from its menu or by dragging it onto a tab", issue 439;
@@ -1670,6 +1729,8 @@ export const commandSchemas = {
   rename_panel: renamePanelSchema,
   set_panel_settings: setPanelSettingsSchema,
   delete_panel: deletePanelSchema,
+  restore_panel: restorePanelSchema,
+  restore_dashboard: restoreDashboardSchema,
   move_panel_to_dashboard: movePanelToDashboardSchema,
   set_panel_never_propose: setPanelNeverProposeSchema,
   set_panel_colour: setPanelColourSchema,
@@ -1773,6 +1834,9 @@ export type SelfSentCommandName =
   | 'connect_source_account'
   // Sent by the `report_run` MCP tool (see `reportClaudeRunSchema` above).
   | 'report_claude_run'
+  // Sent by the `edit_panels` and `edit_dashboards` MCP tools (see `restorePanelSchema` above).
+  | 'restore_panel'
+  | 'restore_dashboard'
   // Sent by nothing now, and refused by the store; kept so the command log's earlier lines still read (see `bringBackOccurrenceSchema` above).
   | 'bring_back_occurrence'
   // Sent by the account's store on a pulled check (see `followConversationSchema` above).
@@ -1855,6 +1919,11 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * pull, a repeat's new copy, the next Item of a repeating Item finished or dismissed;
  * "One flow per Item", issue 1992). Absent where none.
  *
+ * `removal` is present only for an applied `delete_panel` or `delete_dashboard`, and `restoral` only for an applied
+ * `restore_panel` or `restore_dashboard` ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back…",
+ * issue 2317): what the delete took and cleared, and what the restore put back and left, read off the same atomic call
+ * for `edit_panels` and `edit_dashboards` to tell.
+ *
  * All absent, not `false`, everywhere else - every other command answers
  * `applied` alone, exactly as before any of them existed.
  */
@@ -1880,5 +1949,7 @@ export const commandResultSchema = z.object({
       filedOnPanelIds: z.array(z.string().min(1)).optional(),
     })
     .optional(),
+  removal: removalSchema.optional(),
+  restoral: restoralSchema.optional(),
 });
 export type CommandResult = z.infer<typeof commandResultSchema>;
