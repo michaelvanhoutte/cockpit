@@ -55,6 +55,7 @@ import {
 } from './whiteboards.js';
 import { READ_STRUCTURE, describeStructureNames, describeStructurePlace, readStructureScope, readStructureTool } from './structure.js';
 import { EDIT_WORKSPACES, describeEdited as describeWorkspacesEdited, describeRefused as describeWorkspacesRefused, editWorkspacesTool, planEdit as planWorkspaceEdit, readEdit as readWorkspaceEdit } from './edit-workspaces.js';
+import { EDIT_DASHBOARDS, describeEdited as describeDashboardsEdited, describeRefused as describeDashboardsRefused, editDashboardsTool, planEdit as planDashboardEdit, readEdit as readDashboardEdit } from './edit-dashboards.js';
 import { EDIT_WHITEBOARD, describeEdited, describeRefused, editWhiteboardTool, planEdit, readEdit } from './edit-whiteboard.js';
 import { MOST_BODY_BYTES, bytesOf, describeAdded, recordFile, resolveRemovals, type FileStored, type FileToAdd } from './files.js';
 import { noteCapture } from './connected-apps.js';
@@ -73,7 +74,7 @@ import type { FoundPage } from '../domain/item-search.js';
  * the account as it is now: a workspace renamed a moment ago is listed by its
  * new name on the next `tools/list`, with nothing to invalidate.
  *
- * Eleven tools, `create_item`, `report_run` (issue 1160), `find_items`
+ * Twelve tools, `create_item`, `report_run` (issue 1160), `find_items`
  * (issue 1242, which reads Items), `update_item` (issue 1811, which
  * changes an Item's texts, priority, due date and status), `delete_item`
  * with `restore_item` (issue 1810, which dismiss and bring back), and
@@ -81,7 +82,9 @@ import type { FoundPage } from '../domain/item-search.js';
  * whiteboards and add one to a Dashboard), `edit_whiteboard` (issue 2299, which
  * arranges one, all or none), `read_structure` (issue 2312, which reads how
  * Workspaces, Dashboards and Panels are arranged), `edit_workspaces` (issue 2313, which
- * makes, renames, recolours and orders Workspaces, all or none), and no
+ * makes, renames, recolours and orders Workspaces, all or none), `edit_dashboards`
+ * (issue 2314, which adds, renames and orders Dashboards and arranges their
+ * Sections, all or none), and no
  * resources or prompts: the server declares the tools capability alone, so a
  * client never asks for the others.
  */
@@ -150,6 +153,7 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
           editWhiteboardTool(),
           readStructureTool(),
           editWorkspacesTool(),
+          editDashboardsTool(),
         ],
       };
     } catch (error) {
@@ -158,7 +162,7 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
     }
   });
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const known = [CREATE_ITEM, REPORT_RUN, FIND_ITEMS, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM, READ_WHITEBOARD, CREATE_WHITEBOARD, EDIT_WHITEBOARD, READ_STRUCTURE, EDIT_WORKSPACES];
+    const known = [CREATE_ITEM, REPORT_RUN, FIND_ITEMS, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM, READ_WHITEBOARD, CREATE_WHITEBOARD, EDIT_WHITEBOARD, READ_STRUCTURE, EDIT_WORKSPACES, EDIT_DASHBOARDS];
     if (!known.includes(params.name)) {
       return toolError(`There is no tool called ${params.name}.`);
     }
@@ -182,7 +186,9 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
                         ? await readStructure(account, app, params.arguments)
                         : params.name === EDIT_WORKSPACES
                           ? await editWorkspaces(account, app, params.arguments)
-                          : await capture(env, ctx, account, holder.accountName, app, params.arguments);
+                          : params.name === EDIT_DASHBOARDS
+                            ? await editDashboards(account, app, params.arguments)
+                            : await capture(env, ctx, account, holder.accountName, app, params.arguments);
       return 'refusal' in said ? toolError(said.refusal) : { content: [{ type: 'text', text: said.reply }] };
     } catch (error) {
       logged(error);
@@ -815,6 +821,34 @@ async function editWorkspaces(
   const done = await account.applyAllOrNone(plan.steps.map((step) => step.command), []);
   if (!done.applied) return { refusal: describeWorkspacesRefused(plan, done.stopped, read.changes) };
   return { reply: describeWorkspacesEdited(plan) };
+}
+
+/**
+ * One `edit_dashboards` call (issue 2314): admitted at the rate capture is (once,
+ * whatever it holds), its arguments read, the account's Workspaces, Dashboards and
+ * Panels read, the changes planned into the commands the app sends and, for a
+ * Section's place, the edit the store builds the Layout from, and those sent to the
+ * account's store in one call, which applies all of them or none. **The Layout of a
+ * Section's place is never built here**: the store works it out from the Layout as it
+ * stands where it applies it. The names are read from this account's store alone, so
+ * a Dashboard of another account matches nothing.
+ */
+async function editDashboards(
+  account: Account,
+  app: { grantId: string },
+  args: unknown,
+): Promise<{ reply: string } | { refusal: string }> {
+  if ((await account.appCaptureArrived(app.grantId, new Date().toISOString())) === 'too-many') {
+    return { refusal: 'Too many calls in the last minute. Wait a minute and try again.' };
+  }
+  const read = readDashboardEdit(args);
+  if (!read.ok) return { refusal: read.refusal };
+  const planned = planDashboardEdit(read.changes, await account.panelCatalogue(), { newId: uuidv7, at: new Date().toISOString() });
+  if (!planned.ok) return { refusal: planned.refusal };
+  const { plan } = planned;
+  const done = await account.applyAllOrNone(plan.steps.map((step) => step.command), []);
+  if (!done.applied) return { refusal: describeDashboardsRefused(plan, done.stopped, read.changes) };
+  return { reply: describeDashboardsEdited(plan) };
 }
 
 /**

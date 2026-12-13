@@ -15,6 +15,7 @@ import type {
 } from '@cockpit/shared';
 import type { Whiteboards } from '@cockpit/shared/board';
 import type { StageList } from '@cockpit/shared/stages';
+import type { LayoutEditToRun } from './layout-edit.js';
 
 /** The full read model for one workspace, as the store answers it. */
 export interface AccountSnapshot {
@@ -94,6 +95,9 @@ export type CommandToRun = { [N in CommandName]: { name: N; payload: CommandPayl
 export type FilingOnTop =
   | { name: 'add_item_to_panel'; onTop: true; payload: Omit<CommandPayload<'add_item_to_panel'>, 'order'> }
   | { name: 'move_item_to_panel'; onTop: true; payload: Omit<CommandPayload<'move_item_to_panel'>, 'order'> & { panelId: string } };
+
+/** One command of `applyAllOrNone`: a command as it is, or a Layout change the store builds from the Layout as it stands where it is applied (`layout-edit.ts`). */
+export type AllOrNoneCommand = CommandToRun | LayoutEditToRun;
 
 /** One change of `applyChanges`: a command as it is, or a filing whose order the store builds. */
 export type ChangeToRun = CommandToRun | FilingOnTop;

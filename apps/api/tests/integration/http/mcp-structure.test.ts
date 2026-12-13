@@ -221,7 +221,7 @@ describe('MCP connections', () => {
   });
 
   describe('an app is held to the 60 calls a minute every tool shares', () => {
-    it('refuses the 61st call of a minute, mixing read_structure with create_item', async () => {
+    it('refuses the 61st call of a minute, whichever tools they were', async () => {
       const { token } = await connected();
       for (let n = 1; n <= 30; n += 1) {
         expect((await call(token)).isError, `read ${n}`).toBeFalsy();

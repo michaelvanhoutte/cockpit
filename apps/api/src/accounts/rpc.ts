@@ -16,7 +16,7 @@ import type {
   SourceAccount,
   Workspace,
 } from '@cockpit/shared';
-import type { AccountSnapshot, AllOrNoneApplied, Answer, ChangeToRun, ChangesApplied, CommandToRun } from './answer.js';
+import type { AccountSnapshot, AllOrNoneApplied, AllOrNoneCommand, Answer, ChangeToRun, ChangesApplied, CommandToRun } from './answer.js';
 import type { AccountBackup, ForeignRow } from './backup.js';
 import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StartExample, StorySources, UnfiledCandidate } from './repo.js';
 import type { AttachmentForDownload } from '../domain/attachments.js';
@@ -413,7 +413,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   /** Several commands run back to back in one call, stopping at the first refused and keeping what applied before it (issue 1811). */
   applyChanges(accountName: string, changes: readonly ChangeToRun[]): Awaitable<Answer<ChangesApplied>>;
   /** A list of commands (`acceptedInAllOrNone`) that applies all or none, in one transaction (issue 2299). */
-  applyAllOrNone(accountName: string, commands: readonly CommandToRun[], watch: readonly string[]): Awaitable<Answer<AllOrNoneApplied>>;
+  applyAllOrNone(accountName: string, commands: readonly AllOrNoneCommand[], watch: readonly string[]): Awaitable<Answer<AllOrNoneApplied>>;
   /**
    * The store as it stands, for a backup.
    *

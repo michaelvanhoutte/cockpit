@@ -207,7 +207,7 @@ describe('MCP connections', () => {
       expect(await names()).toEqual(['Workspace 1', 'Atlas Copco', 'Personal']);
     });
 
-    it('has the account store refuse delete_workspace in a list that applies all or none, and delete nothing', async () => {
+    it('never deletes a Workspace, even in a list, and deletes nothing', async () => {
       await alsoWorkspaces();
       await connected();
       const account = accountOf(USER_ID);
