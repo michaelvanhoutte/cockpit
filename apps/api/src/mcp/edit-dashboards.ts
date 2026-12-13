@@ -20,7 +20,7 @@ import { MOST_CHANGES, NAME_LENGTH } from './edit-whiteboard.js';
  * applies it**, from the Layout as it stands there (`domain/layout-edit.ts`):
  * this file only names the Panel (by its id, which does not change) and the Section
  * (by its title, which has no id) the place is relative to, and never builds the
- * rows from what it read. Deleting and restoring a Dashboard are issue 2317's.
+ * rows from what it read. Deleting and restoring a Dashboard are "MCP structure tools: delete and restore a Dashboard" (issue 2317).
  * Everything that can be refused from what was read is refused before the store
  * is asked; what only the store knows (a name another Dashboard has, a Section
  * a tab removed since) it refuses as it applies, rolling the rest back. Pure, and
@@ -61,7 +61,7 @@ export function editDashboardsTool(): ToolDefinition {
       'add_dashboard (workspace, name; as) adds a Dashboard as the + does, arriving with Panel 1 and last in the Workspace\'s tab order;',
       'rename_dashboard (dashboard, name); move_dashboard (dashboard; to: the place in its Workspace\'s tab order, 1 for first);',
       'add_section (dashboard, title; place), rename_section (dashboard, section, title), move_section (dashboard, section; place) and delete_section (dashboard, section), where section is the title of a Section as read_structure tells it, and nth (1 for the first from the top) tells apart Sections that share a title.',
-      'place puts a Section in a row of its own before or after a Panel or a Section: side is before or after, and panel (a Panel\'s exact name or id on that Dashboard) or section (a Section\'s title, with nth where several share it) says which; with no place a Section goes at the foot, as Add Panel puts a Panel. The place is worked out from the Layout as it stands when the change applies, so a Dashboard a person is rearranging at that moment is built on, not overwritten.',
+      'place puts a Section in a row of its own before or after a Panel or a Section: side is before or after, and panel (a Panel\'s exact name or id on that Dashboard) or section (a Section\'s title, with nth where several share it) says which; with no place a Section goes at the foot, as Add Panel puts a Panel. On a Dashboard nobody has arranged, the first Section puts its Panels one to a row, in the order read_structure tells. The place is worked out from the Layout as it stands when the change applies, so a Dashboard a person is rearranging at that moment is built on, not overwritten.',
       'workspace may be given with dashboard to say which Workspace it is in; a Dashboard in another Workspace is refused with where it is.',
       `as gives a new Dashboard a name of letters, digits, - and _ (at most ${NAME_LENGTH}, capitalisation ignored, and not the name of a Dashboard there already or that a change in this call gives) that later changes in this call use as dashboard, before or instead of its name; the reply gives its id. A name is used only after the change that gives it, and once.`,
       'The app\'s rules apply as when the user makes the change: a Dashboard name is one line of at most 60 characters that no other Dashboard of the Workspace has, in any capitalisation, and a Section needs a title of one line of at most 60 characters. A Workspace keeps at least one Dashboard.',
@@ -161,9 +161,12 @@ export function readEdit(args: unknown): ReadEdit {
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' && value.length <= 2048 ? value.trim() : null);
 const wholeNumber = (value: unknown): number | null => (typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : null);
 
+/** A field a client sends as null is a field it left out. */
+const withoutNulls = (given: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null));
+
 function readPlace(value: unknown, kind: string): GivenPlace | string {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return `${kind}: place is an object with a side and a panel or a section.`;
-  const given = value as Record<string, unknown>;
+  const given = withoutNulls(value as Record<string, unknown>);
   const odd = Object.keys(given).filter((name) => !['side', 'panel', 'section', 'nth'].includes(name));
   if (odd.length) return `${kind}: place does not take ${odd.join(', ')}; it takes side, panel, section and nth.`;
   if (given.side !== 'before' && given.side !== 'after') return `${kind}: place.side must be before or after.`;
@@ -190,7 +193,7 @@ function readPlace(value: unknown, kind: string): GivenPlace | string {
 function readChange(one: unknown, n: number): Change | string {
   const of = (what: string) => `Change ${n}: ${what}`;
   if (!one || typeof one !== 'object' || Array.isArray(one)) return of('a change is an object with a kind.');
-  const given = one as Record<string, unknown>;
+  const given = withoutNulls(one as Record<string, unknown>);
   const kind = given.kind;
   if (typeof kind !== 'string' || !KIND_NAMES.includes(kind as Kind)) {
     return of(`kind must be one of ${KIND_NAMES.join(', ')}.${kind === 'delete_dashboard' || kind === 'restore_dashboard' ? ' A Dashboard is not deleted or restored by this tool.' : ''}`);
@@ -405,6 +408,15 @@ export function planEdit(changes: readonly Change[], read: readonly Read[], cont
   };
 
   const sectionRef = (change: Change) => ({ title: change.section!, ...(change.nth !== undefined ? { nth: change.nth } : {}) });
+  /** Keeps the Sections a later refusal names current: the one a change renames (to `title`) or deletes (null). */
+  const forgetSection = (dashboard: ModelDashboard, change: Change, title: string | null) => {
+    const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    let seen = 0;
+    const at = dashboard.sections.findIndex((one) => same(one, change.section!) && ++seen === (change.nth ?? 1));
+    if (at < 0) return;
+    if (title === null) dashboard.sections.splice(at, 1);
+    else dashboard.sections[at] = title;
+  };
   const layoutStep = (n: number, workspace: ModelWorkspace, dashboard: ModelDashboard, edit: LayoutEdit) => {
     steps.push({
       change: n,
@@ -469,6 +481,7 @@ export function planEdit(changes: readonly Change[], read: readonly Read[], cont
         const found = resolveDashboard(change, n);
         if (typeof found === 'string') return { ok: false, refusal: found };
         layoutStep(n, found.workspace, found.dashboard, { kind: 'rename_section', section: sectionRef(change), title: change.title! });
+        forgetSection(found.dashboard, change, change.title!);
         outcomes.push(`Renamed the Section ${quoted(change.section!)} of the Dashboard ${quoted(found.dashboard.name)} to ${quoted(change.title!)}.`);
         break;
       }
@@ -485,6 +498,7 @@ export function planEdit(changes: readonly Change[], read: readonly Read[], cont
         const found = resolveDashboard(change, n);
         if (typeof found === 'string') return { ok: false, refusal: found };
         layoutStep(n, found.workspace, found.dashboard, { kind: 'delete_section', section: sectionRef(change) });
+        forgetSection(found.dashboard, change, null);
         outcomes.push(`Deleted the Section ${quoted(change.section!)} of the Dashboard ${quoted(found.dashboard.name)}; the Panels stay where they were.`);
         break;
       }

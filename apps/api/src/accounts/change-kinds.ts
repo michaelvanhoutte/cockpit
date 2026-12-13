@@ -24,8 +24,8 @@ export const PERSON_OPENS_OR_CLOSES: ReadonlySet<CommandName> = new Set<CommandN
   'finish_agent_run',
 ]);
 
-/** The structure commands a connected app may send in a list: make, rename, recolour and order a Workspace; add, rename and order a Dashboard. `delete_dashboard` waits for its restore (issue 2317). */
-const STRUCTURE_COMMANDS: ReadonlySet<string> = new Set([
+/** The structure commands a connected app may send in a list: make, rename, recolour and order a Workspace; add, rename and order a Dashboard. `delete_dashboard` waits for its restore ("MCP structure tools: delete and restore a Dashboard", issue 2317). */
+const STRUCTURE_COMMANDS: ReadonlySet<string> = new Set<CommandName>([
   'create_workspace',
   'rename_workspace',
   'set_workspace_theme',

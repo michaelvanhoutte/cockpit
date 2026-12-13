@@ -176,7 +176,7 @@ describe('MCP connections', () => {
     });
   });
 
-  describe('a Section placed relative to a Panel is built by the store from the Layout it holds when the change applies', () => {
+  describe('a Section placed beside a Panel is put where the Dashboard is drawn when the change applies', () => {
     it('puts a Section in a row of its own above the row of a named Panel, and another at the foot', async () => {
       const { token } = await connected();
       const admin = await aPanel('Admin');
@@ -383,7 +383,7 @@ describe('MCP connections', () => {
       expect((await dashboardNames()).filter((name) => name === 'Research')).toHaveLength(1);
     });
 
-    it('adds one Dashboard when the store is sent the same commands twice', async () => {
+    it('adds one Dashboard when the same changes arrive twice', async () => {
       await connected();
       const account = accountOf(USER_ID);
       const dashboardId = nextId();

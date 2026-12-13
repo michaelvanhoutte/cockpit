@@ -152,6 +152,29 @@ describe('MCP connections', () => {
       expect(said).toContain('is also the name of a Dashboard the call reads or gives');
     });
 
+    it('does not name a Section a change before it renamed or deleted, and names the one it renamed to', () => {
+      const said = refusalOf([
+        { kind: 'rename_section', dashboard: 'Day to day', workspace: 'Home', section: 'Later', title: 'Soon' },
+        { kind: 'add_section', dashboard: 'Day to day', workspace: 'Home', title: 'X', place: { side: 'before', panel: 'Deals' } },
+      ]);
+      const deleted = refusalOf([
+        { kind: 'delete_section', dashboard: 'Day to day', workspace: 'Home', section: 'Later' },
+        { kind: 'add_section', dashboard: 'Day to day', workspace: 'Home', title: 'X', place: { side: 'before', panel: 'Deals' } },
+      ]);
+
+      expect(said).toContain('its Sections are "Soon"');
+      expect(deleted).toContain('its Sections are none');
+    });
+
+    it('reads a field the app sent as null as a field it left out', () => {
+      const changes = read([
+        { kind: 'rename_section', dashboard: 'Day to day', workspace: null, section: 'Later', nth: null, title: 'Soon' },
+        { kind: 'add_section', dashboard: 'Sales', title: 'X', place: { side: 'before', panel: 'Deals', section: null, nth: null } },
+      ]);
+
+      expect(changes).toHaveLength(2);
+    });
+
     it('refuses one name given to two new Dashboards', () => {
       const said = refusalOf([{ kind: 'add_dashboard', workspace: 'Home', name: 'A', as: 'x' }, { kind: 'add_dashboard', workspace: 'Home', name: 'B', as: 'X' }]);
 

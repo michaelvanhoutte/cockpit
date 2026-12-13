@@ -11,10 +11,10 @@ import { foldName } from './names.js';
  * it**, on the Layout as it stands there (`accounts/layout-edit.ts`), never by
  * the Worker from an earlier read: a tab that saves its own Layout between the
  * read and the apply is built on, not overwritten. What it makes is the Layout
- * the app would save for the same move, from the rows the board draws
- * (`drawnRows`): a Panel the Layout has never heard of in a row of its own, a
- * Dashboard nobody has arranged with its Panels one to a row in the order drawn,
- * heights kept. A Section is told apart from another by its title and, where
+ * the app would save, from the rows the board draws (`drawnRows`): a Panel the
+ * Layout has never heard of in a row of its own, heights kept, and a Dashboard
+ * nobody has arranged with its Panels one to a row in the order drawn (the
+ * in-app Add Panel keeps them as drawn, several across). A Section is told apart from another by its title and, where
  * several share one, by how many come before it (`nth`).
  */
 
