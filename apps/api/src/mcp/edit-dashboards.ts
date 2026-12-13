@@ -47,8 +47,8 @@ const KINDS = {
 type Kind = keyof typeof KINDS;
 const KIND_NAMES = Object.keys(KINDS) as Kind[];
 
-const ALIAS = /^[A-Za-z][A-Za-z0-9_-]*$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const ALIAS = /^[A-Za-z][A-Za-z0-9_-]*$/;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const quoted = (name: string) => JSON.stringify(name);
 
 export function editDashboardsTool(): ToolDefinition {
@@ -158,11 +158,11 @@ export function readEdit(args: unknown): ReadEdit {
   return { ok: true, changes };
 }
 
-const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' && value.length <= 2048 ? value.trim() : null);
-const wholeNumber = (value: unknown): number | null => (typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : null);
+export const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' && value.length <= 2048 ? value.trim() : null);
+export const wholeNumber = (value: unknown): number | null => (typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : null);
 
 /** A field a client sends as null is a field it left out. */
-const withoutNulls = (given: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null));
+export const withoutNulls = (given: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null));
 
 function readPlace(value: unknown, kind: string): GivenPlace | string {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return `${kind}: place is an object with a side and a panel or a section.`;

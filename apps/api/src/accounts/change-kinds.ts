@@ -24,7 +24,7 @@ export const PERSON_OPENS_OR_CLOSES: ReadonlySet<CommandName> = new Set<CommandN
   'finish_agent_run',
 ]);
 
-/** The structure commands a connected app may send in a list: make, rename, recolour and order a Workspace; add, rename and order a Dashboard. `delete_dashboard` waits for its restore ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back", issue 2317). */
+/** The structure commands a connected app may send in a list: make, rename, recolour and order a Workspace; add, rename and order a Dashboard; add, move to another Dashboard, colour and sort a Panel ("MCP structure tools: a connected app can't add, move or place a Panel", issue 2315). `delete_dashboard` waits for its restore ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back", issue 2317). */
 const STRUCTURE_COMMANDS: ReadonlySet<string> = new Set<CommandName>([
   'create_workspace',
   'rename_workspace',
@@ -33,6 +33,10 @@ const STRUCTURE_COMMANDS: ReadonlySet<string> = new Set<CommandName>([
   'add_dashboard',
   'rename_dashboard',
   'reorder_dashboards',
+  'add_panel',
+  'move_panel_to_dashboard',
+  'set_panel_colour',
+  'set_panel_sort',
 ]);
 
 /**

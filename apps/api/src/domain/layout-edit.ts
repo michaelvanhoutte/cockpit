@@ -1,4 +1,4 @@
-import { DEFAULT_CELL_SPAN, drawnRows, rowIsSection, type LayoutRow, type Panel, type RowInput } from '@cockpit/shared';
+import { DEFAULT_CELL_SPAN, MOST_ACROSS, drawnRows, rowIsSection, type LayoutCell, type LayoutRow, type Panel, type RowInput } from '@cockpit/shared';
 import { foldName } from './names.js';
 
 /**
@@ -27,17 +27,22 @@ export interface SectionRef {
 /** What a place is relative to: a Panel by id, or a Section. */
 export type Anchor = { panelId: string } | { section: SectionRef };
 
-/** Before or after an anchor, in a row of its own; no place is the foot, where *Add Panel* puts a Panel. */
+/**
+ * Before or after an anchor, in a row of its own; no place is the foot, where *Add Panel* puts a Panel.
+ * A Panel (and only a Panel, `place_panel`) can instead be put `sameRow`: in its anchor Panel's row, on the anchor's left (before) or right (after).
+ */
 export interface Place {
   side: 'before' | 'after';
   anchor: Anchor;
+  sameRow?: true;
 }
 
 export type LayoutEdit =
   | { kind: 'add_section'; title: string; place: Place | null }
   | { kind: 'rename_section'; section: SectionRef; title: string }
   | { kind: 'move_section'; section: SectionRef; place: Place | null }
-  | { kind: 'delete_section'; section: SectionRef };
+  | { kind: 'delete_section'; section: SectionRef }
+  | { kind: 'place_panel'; panelId: string; place: Place };
 
 export type Edited = { ok: true; rows: RowInput[] } | { ok: false; refusal: string };
 
@@ -132,5 +137,51 @@ export function editedRows(rows: readonly LayoutRow[], edit: LayoutEdit, panels:
       next.splice(found.at, 1);
       return { ok: true, rows: toSave(next) };
     }
+    case 'place_panel':
+      return placedPanel(next, edit.panelId, edit.place, panels);
   }
+}
+
+const findCell = (rows: readonly LayoutRow[], panelId: string) => {
+  const row = rows.findIndex((one) => one.cells.some((cell) => cell.panelId === panelId));
+  return row < 0 ? null : { row, at: rows[row]!.cells.findIndex((cell) => cell.panelId === panelId) };
+};
+
+/** The rows with one Panel taken out, and any row it emptied with it; a Section stays. */
+const withoutPanel = (rows: readonly LayoutRow[], panelId: string): LayoutRow[] =>
+  rows.map((row) => ({ ...row, cells: row.cells.filter((cell) => cell.panelId !== panelId) })).filter((row) => row.cells.length > 0 || rowIsSection(row));
+
+/** A row's cells sharing it equally, which is what a row does when its membership changes. */
+const evenly = (cells: readonly LayoutCell[]): LayoutCell[] => cells.map((cell) => ({ panelId: cell.panelId, span: DEFAULT_CELL_SPAN }));
+
+/**
+ * The rows with one Panel put where `place` says, as the app's own gestures put
+ * it: beside another Panel in its row (the row it joins sharing itself out
+ * evenly, **four across at most**, a Panel moving along its own row keeping its
+ * share), or in a row of its own above or below a Panel's row or a Section. The row
+ * it leaves goes if that emptied it. Row heights and Panel widths are never set here.
+ */
+function placedPanel(rows: readonly LayoutRow[], panelId: string, place: Place, panels: readonly Panel[]): Edited {
+  const moving = findCell(rows, panelId);
+  if (!moving || !panels.some((panel) => panel.id === panelId)) return refuse(`the Panel ${quoted(panelId)} is not on this Dashboard. ${describeContents(panels, rows)}`);
+  if ('panelId' in place.anchor && place.anchor.panelId === panelId) return refuse('a Panel cannot be placed next to itself.');
+  const span = rows[moving.row]!.cells[moving.at]!.span;
+  const without = withoutPanel(rows, panelId);
+  if (place.sameRow) {
+    if (!('panelId' in place.anchor)) return refuse('a Panel is put in a Panel\'s row, not in a Section\'s.');
+    const anchorPanelId = place.anchor.panelId;
+    const landing = findCell(without, anchorPanelId);
+    if (!landing || !panels.some((panel) => panel.id === anchorPanelId)) return refuse(`the Panel ${quoted(anchorPanelId)} is not on this Dashboard. ${describeContents(panels, rows)}`);
+    const joined = moving.row !== (findCell(rows, anchorPanelId)?.row ?? -1);
+    if (joined && without[landing.row]!.cells.length >= MOST_ACROSS) return refuse(`that row already holds ${MOST_ACROSS} Panels, the most a row takes.`);
+    const next = without.map((row) => ({ ...row, cells: [...row.cells] }));
+    next[landing.row]!.cells.splice(place.side === 'before' ? landing.at : landing.at + 1, 0, { panelId, span });
+    if (joined) next[landing.row]!.cells = evenly(next[landing.row]!.cells);
+    return { ok: true, rows: toSave(next) };
+  }
+  const at = insertionAt(without, place, panels);
+  if ('refusal' in at) return refuse(at.refusal);
+  const next = without.map((row) => ({ ...row, cells: [...row.cells] }));
+  next.splice(at.at, 0, { height: null, cells: [{ panelId, span: DEFAULT_CELL_SPAN }] });
+  return { ok: true, rows: toSave(next) };
 }
