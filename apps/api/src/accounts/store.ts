@@ -243,7 +243,7 @@ import {
 } from '../domain/text-corrections.js';
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { readWhiteboard } from './whiteboard-read.js';
-import { findPlace, type StructureNames, type StructureRead } from '../domain/structure-read.js';
+import { findPlace, type ReadableWorkspaceWithStages, type StructureNames, type StructureRead } from '../domain/structure-read.js';
 import { LayoutEditRefusedError, layoutSaveFor } from './layout-edit.js';
 import { CHANGES_THE_ALARM, PERSON_OPENS_OR_CLOSES, acceptedInAllOrNone } from './change-kinds.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
@@ -452,6 +452,19 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         dashboards: listDashboards(db, accountName, workspace.id),
         panels: listPanelsInWorkspace(db, accountName, workspace.id),
         layouts: listLayoutsInWorkspace(db, accountName, workspace.id),
+      })),
+    );
+  }
+
+  /** `panelCatalogue` with each Workspace's stage lists: what a change of a Panel's stages is planned against ("MCP structure tools: a connected app can't set a Panel's stages, view or filter", issue 2316). */
+  panelCatalogueWithStages(accountName: string): Answer<ReadableWorkspaceWithStages[]> {
+    return this.#answer(accountName, (db) =>
+      listWorkspaces(db, accountName).map((workspace) => ({
+        workspace,
+        dashboards: listDashboards(db, accountName, workspace.id),
+        panels: listPanelsInWorkspace(db, accountName, workspace.id),
+        layouts: listLayoutsInWorkspace(db, accountName, workspace.id),
+        stageLists: listStageLists(db, accountName, workspace.id),
       })),
     );
   }

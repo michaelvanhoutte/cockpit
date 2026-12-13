@@ -873,7 +873,7 @@ async function editPanels(
   }
   const read = readPanelEdit(args);
   if (!read.ok) return { refusal: read.refusal };
-  const planned = planPanelEdit(read.changes, await account.panelCatalogue(), { newId: uuidv7, at: new Date().toISOString() });
+  const planned = planPanelEdit(read.changes, await account.panelCatalogueWithStages(), { newId: uuidv7, at: new Date().toISOString() });
   if (!planned.ok) return { refusal: planned.refusal };
   const { plan } = planned;
   const done = await account.applyAllOrNone(plan.steps.map((step) => step.command), []);

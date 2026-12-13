@@ -24,6 +24,9 @@ export interface StructureNames {
   dashboards: { id: string; name: string }[];
 }
 
+/** A Workspace's rows with its stage lists: what a change of a Panel's stages is planned against ("MCP structure tools: a connected app can't set a Panel's stages, view or filter", issue 2316). */
+export type ReadableWorkspaceWithStages = ReadableWorkspace & { stageLists: StageList[] };
+
 export type StructureRead =
   | { shown: 'names'; workspaces: StructureNames[] }
   | { shown: 'refused'; refusal: string }
