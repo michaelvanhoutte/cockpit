@@ -1369,7 +1369,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * transaction each command opens is a savepoint of this one.
    *
    * Only a whiteboard's own commands, renaming a Panel, the Workspace and
-   * Dashboard structure commands and a Section placed in a Layout are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
+   * Dashboard structure commands, adding, moving, colouring and sorting a Panel, and a Section or Panel placed in a Layout are accepted (`acceptedInAllOrNone`): none arms the alarm or reaches a pulled source, which
    * a rollback could not take back. A command that applies nothing (a card for an
    * Item already on the board) is no refusal. `watch` names the Items whose place
    * the caller asks about: those with no Panel, card or holding Item once the list
