@@ -24,7 +24,7 @@ export const PERSON_OPENS_OR_CLOSES: ReadonlySet<CommandName> = new Set<CommandN
   'finish_agent_run',
 ]);
 
-/** The structure commands a connected app may send in a list: make, rename, recolour and order a Workspace; add, rename and order a Dashboard. `delete_dashboard` waits for its restore ("MCP structure tools: delete and restore a Dashboard", issue 2317). */
+/** The structure commands a connected app may send in a list: make, rename, recolour and order a Workspace; add, rename and order a Dashboard. `delete_dashboard` waits for its restore ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back", issue 2317). */
 const STRUCTURE_COMMANDS: ReadonlySet<string> = new Set<CommandName>([
   'create_workspace',
   'rename_workspace',
@@ -40,8 +40,8 @@ const STRUCTURE_COMMANDS: ReadonlySet<string> = new Set<CommandName>([
  * MCP", issue 2299): a whiteboard's own commands, its links and free lines, and
  * renaming a Panel; and, as of "MCP structure tools: a connected app can't make,
  * rename, recolour or reorder a Workspace" (issue 2313), the structure commands
- * that make, rename, recolour and order a Workspace, and, as of issue 2314, add,
- * rename and order a Dashboard. **None of them arms the alarm or reaches a pulled
+ * that make, rename, recolour and order a Workspace, and, as of "MCP structure tools: a connected app can't add, rename or reorder a Dashboard or its Sections"
+ * (issue 2314), add, rename and order a Dashboard. **None of them arms the alarm or reaches a pulled
  * source**, which a rollback could not take back, so a command that does is never
  * accepted here (`edit-whiteboard.test.ts`); `delete_workspace`, which arms it,
  * stays out, and `save_layout` as the app sends it whole is no kind of list: a

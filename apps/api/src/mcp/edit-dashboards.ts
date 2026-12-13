@@ -20,7 +20,7 @@ import { MOST_CHANGES, NAME_LENGTH } from './edit-whiteboard.js';
  * applies it**, from the Layout as it stands there (`domain/layout-edit.ts`):
  * this file only names the Panel (by its id, which does not change) and the Section
  * (by its title, which has no id) the place is relative to, and never builds the
- * rows from what it read. Deleting and restoring a Dashboard are "MCP structure tools: delete and restore a Dashboard" (issue 2317).
+ * rows from what it read. Deleting and restoring a Dashboard belong to ("MCP structure tools: a Panel or Dashboard deleted over MCP can't be put back", issue 2317).
  * Everything that can be refused from what was read is refused before the store
  * is asked; what only the store knows (a name another Dashboard has, a Section
  * a tab removed since) it refuses as it applies, rolling the rest back. Pure, and
@@ -240,12 +240,12 @@ function readChange(one: unknown, n: number): Change | string {
     if (nth === null) return of(`${kind}: nth must be a whole number of 1 or more.`);
     change.nth = nth;
   }
-  if (takes.includes('place') && given.place !== undefined && given.place !== null) {
+  if (takes.includes('place') && given.place !== undefined) {
     const place = readPlace(given.place, kind);
     if (typeof place === 'string') return of(place);
     change.place = place;
   }
-  if (takes.includes('as') && given.as !== undefined && given.as !== null) {
+  if (takes.includes('as') && given.as !== undefined) {
     if (typeof given.as !== 'string' || !ALIAS.test(given.as) || UUID.test(given.as) || given.as.length > NAME_LENGTH) {
       return of(`${kind}: as must be letters, digits, - and _, starting with a letter, of at most ${NAME_LENGTH} characters.`);
     }
@@ -408,12 +408,11 @@ export function planEdit(changes: readonly Change[], read: readonly Read[], cont
   };
 
   const sectionRef = (change: Change) => ({ title: change.section!, ...(change.nth !== undefined ? { nth: change.nth } : {}) });
-  /** Keeps the Sections a later refusal names current: the one a change renames (to `title`) or deletes (null). */
+  /** Keeps the names of the Sections a later refusal tells current (not their order): the one a change renames (to `title`) or deletes (null). */
   const forgetSection = (dashboard: ModelDashboard, change: Change, title: string | null) => {
-    const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-    let seen = 0;
-    const at = dashboard.sections.findIndex((one) => same(one, change.section!) && ++seen === (change.nth ?? 1));
-    if (at < 0) return;
+    const matching = dashboard.sections.flatMap((one, at) => (foldName(one) === foldName(change.section!) ? [at] : []));
+    const at = matching[(change.nth ?? 1) - 1];
+    if (at === undefined) return;
     if (title === null) dashboard.sections.splice(at, 1);
     else dashboard.sections[at] = title;
   };

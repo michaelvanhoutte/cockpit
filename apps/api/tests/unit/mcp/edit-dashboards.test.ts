@@ -166,13 +166,27 @@ describe('MCP connections', () => {
       expect(deleted).toContain('its Sections are none');
     });
 
+    it('forgets the second of two Sections of one title when nth says so, and matches a title in any capitalisation', () => {
+      const two = [{ ...read_[0]!, layouts: [{ id: 'l-day', dashboardId: 'd-day', rows: [{ height: null, title: 'Later', cells: [] }, { height: null, title: 'later', cells: [] }] }] }] as unknown as ReadableWorkspace[];
+      const changes = read([
+        { kind: 'delete_section', dashboard: 'Day to day', section: 'LATER', nth: 2 },
+        { kind: 'add_section', dashboard: 'Day to day', title: 'X', place: { side: 'before', panel: 'Deals' } },
+      ]);
+      const answer = planEdit(changes, two, context());
+
+      expect(answer.ok === false && answer.refusal).toContain('its Sections are "Later".');
+    });
+
     it('reads a field the app sent as null as a field it left out', () => {
       const changes = read([
         { kind: 'rename_section', dashboard: 'Day to day', workspace: null, section: 'Later', nth: null, title: 'Soon' },
         { kind: 'add_section', dashboard: 'Sales', title: 'X', place: { side: 'before', panel: 'Deals', section: null, nth: null } },
       ]);
 
-      expect(changes).toHaveLength(2);
+      expect(changes).toEqual([
+        { kind: 'rename_section', dashboard: 'Day to day', section: 'Later', title: 'Soon' },
+        { kind: 'add_section', dashboard: 'Sales', title: 'X', place: { side: 'before', panel: 'Deals' } },
+      ]);
     });
 
     it('refuses one name given to two new Dashboards', () => {
