@@ -133,11 +133,12 @@ export function itemsClearedByQuery(db: Db, tenantId: string, clearedBy: string)
 }
 
 /**
- * Puts back each stage the delete `clearedBy` cleared where nothing since says otherwise (`stageComesBack`): the stage
- * still a live one of its list and the one-flow rule letting the Item hold it with the restored Panels back. Then clears
- * the record on every Item it named, in one statement. Answers what it put back and what it left.
+ * Puts back each stage the delete `clearedBy`, made at `deletedAt`, cleared where nothing since says otherwise
+ * (`stageComesBack`): the stage still a live one of its list and the one-flow rule letting the Item hold it with the
+ * restored Panels back. An Item dismissed before the delete was cleared with the rest, so only a dismissal after it
+ * counts. Then clears the record on every Item it named, in one statement. Answers what it put back and what it left.
  */
-function stagesPutBack(tx: InATransaction, tenantId: string, clearedBy: string) {
+function stagesPutBack(tx: InATransaction, tenantId: string, clearedBy: string, deletedAt: string) {
   const back: { item: string; stage: string }[] = [];
   const left: string[] = [];
   const namers = new Map<string, ReturnType<typeof stageNamer>>();
@@ -148,10 +149,15 @@ function stagesPutBack(tx: InATransaction, tenantId: string, clearedBy: string) 
       livePerWorkspace.set(item.workspaceId, new Set(listStageLists(tx, tenantId, item.workspaceId).flatMap((list) => list.stages.filter((stage) => !stage.deleted).map((stage) => stage.id))));
       namers.set(item.workspaceId, stageNamer(tx, tenantId, item.workspaceId));
     }
+    if (stageId !== null && item.stageId === stageId) {
+      // Given that same stage again since: it is back, with nothing to write.
+      back.push({ item: itemLabel(item), stage: namers.get(item.workspaceId)!(stageId) });
+      continue;
+    }
     const live = stageId !== null && livePerWorkspace.get(item.workspaceId)!.has(stageId);
     const comesBack = stageComesBack({
       stageId: item.stageId,
-      dismissed: item.deletedAt !== null,
+      dismissed: item.deletedAt !== null && Date.parse(item.deletedAt) > Date.parse(deletedAt),
       closed: item.completedAt !== null,
       started: item.startedAt !== null,
       ruleAllows: live && stageFollowsOneFlow(tx, tenantId, item.workspaceId, item.id, stageId),
@@ -250,7 +256,7 @@ export function restorePanel(db: AccountDb, tenantId: string, cmd: CommandPayloa
         .where(and(eq(panelItems.tenantId, tenantId), eq(panelItems.panelId, filing.panelId), eq(panelItems.itemId, filing.itemId)))
         .run();
     }
-    stages = stagesPutBack(tx, tenantId, cmd.panelId);
+    stages = stagesPutBack(tx, tenantId, cmd.panelId, panel.deleted_at!);
     tx.insert(commands).values(logged(commandRow, dashboard.workspace_id, cmd, off)).run();
   });
   // A Dashboard nobody has arranged has no Layout: its Panels are drawn in the order they were made, so a delete keeps no
@@ -264,6 +270,7 @@ export function restorePanel(db: AccountDb, tenantId: string, cmd: CommandPayloa
     noRecord: layout !== null && place === null && stages!.stagesBackCount + stages!.stagesLeftCount === 0,
     ...stages!,
     offRestored: off.slice(0, MOST_NAMED_IN_A_REMOVAL).map(({ item, panel: from, on }) => ({ item, panel: from, on })),
+    offRestoredCount: off.length,
   };
 }
 
@@ -295,7 +302,7 @@ export function restoreDashboard(db: AccountDb, tenantId: string, cmd: CommandPa
         .where(and(eq(panelItems.tenantId, tenantId), eq(panelItems.panelId, filing.panelId), eq(panelItems.itemId, filing.itemId)))
         .run();
     }
-    stages = stagesPutBack(tx, tenantId, cmd.dashboardId);
+    stages = stagesPutBack(tx, tenantId, cmd.dashboardId, dashboard.deleted_at!);
     tx.insert(commands).values(logged(commandRow, dashboard.workspace_id, cmd, off)).run();
   });
   return {
@@ -305,6 +312,7 @@ export function restoreDashboard(db: AccountDb, tenantId: string, cmd: CommandPa
     noRecord: false,
     ...stages!,
     offRestored: off.slice(0, MOST_NAMED_IN_A_REMOVAL).map(({ item, panel, on }) => ({ item, panel, on })),
+    offRestoredCount: off.length,
   };
 }
 

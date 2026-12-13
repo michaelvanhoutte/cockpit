@@ -280,7 +280,7 @@ describe('MCP connections', () => {
 
       const restore = planned([{ kind: 'restore_dashboard', dashboard: 'd-old' }]);
       if (!restore.ok) throw new Error(restore.refusal);
-      const restoral = { name: 'Sales (2)', renamedFrom: 'Sales', where: 'Home', noRecord: false, stagesBack: [{ item: 'Offer', stage: 'Draft' }], stagesBackCount: 1, stagesLeft: [], stagesLeftCount: 0, offRestored: [] };
+      const restoral = { name: 'Sales (2)', renamedFrom: 'Sales', where: 'Home', noRecord: false, stagesBack: [{ item: 'Offer', stage: 'Draft' }], stagesBackCount: 1, stagesLeft: [], stagesLeftCount: 0, offRestored: [], offRestoredCount: 0 };
 
       expect(describeEdited(restore.plan, [{ ok: true, restoral } as never])).toContain(
         '1. Restored the Dashboard "Sales (2)" (id d-old) to the Workspace "Home", in its place among its tabs, with its Panels and their Layout. "Sales" was taken there since, so it is now called "Sales (2)". It put back 1 stage: "Offer" in "Draft".',

@@ -67,5 +67,7 @@ export function tellRestoral(kind: 'Panel' | 'Dashboard', id: string, restoral: 
   for (const off of restoral.offRestored) {
     parts.push(`${quoted(off.item)} stayed on ${quoted(off.on)}, which follows other stages, and came off ${quoted(off.panel)}.`);
   }
+  const moreOff = restoral.offRestoredCount - restoral.offRestored.length;
+  if (moreOff > 0) parts.push(`${moreOff} more ${moreOff === 1 ? 'Item' : 'Items'} stayed on a Panel that follows other stages and came off the restored ${kind === 'Panel' ? 'Panel' : 'Panels'}.`);
   return parts.join(' ');
 }

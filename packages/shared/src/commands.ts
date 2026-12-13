@@ -304,6 +304,7 @@ export const restoralSchema = z.object({
   stagesLeft: z.array(z.string()),
   stagesLeftCount: z.number().int().min(0),
   offRestored: z.array(z.object({ item: z.string(), panel: z.string(), on: z.string() })),
+  offRestoredCount: z.number().int().min(0),
 });
 export type Restoral = z.infer<typeof restoralSchema>;
 

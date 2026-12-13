@@ -19,6 +19,7 @@ const restoral = (over: Partial<Restoral> = {}): Restoral => ({
   stagesLeft: [],
   stagesLeftCount: 0,
   offRestored: [],
+  offRestoredCount: 0,
   ...over,
 });
 const PANEL = { kind: 'restore_panel', field: 'panel', id: 'p-1' } as const;
@@ -61,12 +62,18 @@ describe('MCP connections', () => {
     });
 
     it('says the rename, the stages left and the Items that came off', () => {
-      const said = tellRestoral('Panel', 'p-1', restoral({ name: 'Deals (2)', renamedFrom: 'Deals', place: 'own_row', stagesLeft: ['Offer'], stagesLeftCount: 1, offRestored: [{ item: 'Call Anna', panel: 'Deals (2)', on: 'Hiring' }] }));
+      const said = tellRestoral('Panel', 'p-1', restoral({ name: 'Deals (2)', renamedFrom: 'Deals', place: 'own_row', stagesLeft: ['Offer'], stagesLeftCount: 1, offRestored: [{ item: 'Call Anna', panel: 'Deals (2)', on: 'Hiring' }], offRestoredCount: 1 }));
 
       expect(said).toContain('in a row of its own where its row was');
       expect(said).toContain('"Deals" was taken there since, so it is now called "Deals (2)", as the app renames a moved Panel.');
       expect(said).toContain('"Offer" was changed since the delete');
       expect(said).toContain('"Call Anna" stayed on "Hiring", which follows other stages, and came off "Deals (2)".');
+    });
+
+    it('counts the Items that came off past those it names', () => {
+      expect(tellRestoral('Panel', 'p-1', restoral({ offRestored: [{ item: 'Call Anna', panel: 'Deals', on: 'Hiring' }], offRestoredCount: 31 }))).toContain(
+        '"Call Anna" stayed on "Hiring", which follows other stages, and came off "Deals". 30 more Items stayed on a Panel that follows other stages and came off the restored Panel.',
+      );
     });
 
     it('says a Panel restored to a Dashboard nobody has arranged is among its Panels, claiming neither the foot nor a lost record', () => {

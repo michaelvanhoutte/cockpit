@@ -227,13 +227,45 @@ describe('Deleting', () => {
       const { token } = await connected();
       const made = await arranged([['Deals*']]);
       const offer = await anItem('Offer for Anna', [made.Deals!.id], made.Deals!.stages[0]);
-      const deleted = await panels(token, [{ kind: 'delete_panel', panel: 'Deals' }]);
+      // From the app, on the same clock as the dismissal after it.
+      await send('delete_panel', { panelId: made.Deals!.id });
       await send('set_dismissed', { itemId: offer, dismissed: true });
 
-      await panels(token, [{ kind: 'restore_panel', panel: restoreIdIn(deleted) }]);
+      await panels(token, [{ kind: 'restore_panel', panel: made.Deals!.id }]);
 
       expect(await stageOf(offer)).toBeNull();
       expect(await inTheStore((sql) => sql.exec<{ deleted_at: string | null }>('SELECT deleted_at FROM items WHERE id = ?', offer).one().deleted_at)).not.toBeNull();
+    });
+
+    it('puts back the stage of an Item dismissed before the delete, which the delete cleared with the rest', async () => {
+      const { token } = await connected();
+      const made = await arranged([['Deals*']]);
+      const offer = await anItem('Offer for Anna', [made.Deals!.id], made.Deals!.stages[0]);
+      await send('set_dismissed', { itemId: offer, dismissed: true });
+      await send('delete_panel', { panelId: made.Deals!.id });
+      expect(await stageOf(offer)).toBeNull();
+
+      const restored = await panels(token, [{ kind: 'restore_panel', panel: made.Deals!.id }]);
+
+      expect(restored).toContain('It put back 1 stage: "Offer for Anna" in "Draft".');
+      expect(await stageOf(offer)).toBe(made.Deals!.stages[0]);
+    });
+
+    it('counts an Item given the same stage again since as back, never as changed', async () => {
+      const { token } = await connected();
+      const made = await arranged([['Deals*', 'Leads']]);
+      await send('set_panel_stages', { panelId: made.Leads!.id, stages: { use: 'same', panelId: made.Deals!.id } });
+      const offer = await anItem('Offer for Anna', [made.Deals!.id], made.Deals!.stages[0]);
+      await send('delete_panel', { panelId: made.Deals!.id });
+      expect(await stageOf(offer)).toBeNull();
+      await send('add_item_to_panel', { itemId: offer, panelId: made.Leads!.id, order: [offer] });
+      await send('set_started', { itemId: offer, started: true, stageId: made.Deals!.stages[0] });
+      expect(await stageOf(offer)).toBe(made.Deals!.stages[0]);
+
+      const restored = await panels(token, [{ kind: 'restore_panel', panel: made.Deals!.id }]);
+
+      expect(restored).toContain('It put back 1 stage: "Offer for Anna" in "Draft".');
+      expect(restored).not.toContain('changed since the delete');
     });
   });
 
