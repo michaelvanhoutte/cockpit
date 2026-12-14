@@ -53,8 +53,11 @@ export function putCardsBackBefore(
 ): () => Promise<unknown> {
   return async () => {
     const taken = (await Promise.allSettled(answers)).flatMap((one) => (one.status === 'fulfilled' ? cardsTakenOffBy(one.value) : []));
-    if (taken.length > 0) await putCardsBack(send, workspaceId, taken);
-    return inverse();
+    // Its own inverse runs whether or not the cards came back, and the put-back's refusal is thrown after it.
+    const [backed] = await Promise.allSettled([taken.length > 0 ? putCardsBack(send, workspaceId, taken) : Promise.resolve()]);
+    const undone = await inverse();
+    if (backed.status === 'rejected') throw backed.reason;
+    return undone;
   };
 }
 

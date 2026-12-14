@@ -158,6 +158,8 @@ export interface ArrangedDrops {
  * at a chosen place is a later gesture, and it is the same command with a
  * different order in it.
  */
+const NOTHING_SHOWN: readonly string[] = [];
+
 export function ItemList({
   workspaceId,
   items,
@@ -166,6 +168,7 @@ export function ItemList({
   gathered = false,
   onTakeOffTheWhiteboard,
   itsCard,
+  asACardMenu = false,
   hidden = false,
   sorted = false,
   categoryHeaded = false,
@@ -247,6 +250,8 @@ export function ItemList({
    * card dropped on another card does, since the parent's unfolded card draws the Item now.
    */
   itsCard?: { takeOff: () => Promise<unknown>; putBack: () => Promise<unknown> } | undefined;
+  /** That the list is only the menu of one card, kept out of sight: it reports nothing as shown to its Dashboard's selection, which it would hold on to after the menu closed. */
+  asACardMenu?: boolean;
   /**
    * That the list is mounted but not on screen - a Panel collapsed on a phone.
    * Its rows stay known to the selection, which keeps what was picked, but
@@ -443,8 +448,8 @@ export function ItemList({
   // does the dropping across all its Panels; the Inbox's list is the only one
   // there is, so it does its own.
   const shownIds = useMemo(() => items.map((item) => item.id), [items]);
-  useShowing(scope, shownIds, hidden);
-  useHeldTo(onDashboard || heldBy ? null : scope);
+  useShowing(scope, asACardMenu ? NOTHING_SHOWN : shownIds, hidden);
+  useHeldTo(onDashboard || heldBy || asACardMenu ? null : scope);
 
   const filingSeveral = useFilingSeveral({ workspaceId, openDashboardId, scope, picked, alsoFiled: beyond.filings });
   const splitting = useSplitting(workspaceId);
@@ -469,14 +474,16 @@ export function ItemList({
     scope,
   });
   const { whereItIs, showOnItsPanel, nameOf } = filingSeveral;
+  /** The whiteboards the Item has a card on: a card files it there, though no filing says so. */
+  const boardsWithACardOf = (item: Item): string[] => (data?.whiteboards?.cards ?? []).filter((card) => card.itemId === item.id).map((card) => card.panelId);
   /** Puts Items inside the Item chosen in *Move to…*'s window, each leaving what it leaves when put there from the row it was picked on. */
   const putInsideFromHere = (chosen: readonly Item[], target: Item) =>
     void (async () => {
       const snapshot = await latestSnapshot(workspaceId);
       const { addAsChildren } = await import('./addAsChildren');
-      const { offeredWithItsCard } = itsCard ? await import('../whiteboard/gestures') : { offeredWithItsCard: (offer: typeof offerToUndo) => offer };
+      const gestures = itsCard ? await import('../whiteboard/gestures') : null;
       addAsChildren(
-        { workspaceId, send, latest: latestSnapshot, offerToUndo: itsCard ? offeredWithItsCard(offerToUndo, itsCard) : offerToUndo, data: snapshot, where: { panelId, heldBy: heldBy?.id ?? null, dashboardId: onDashboard ? openDashboardId : null, selection: false } },
+        { workspaceId, send, latest: latestSnapshot, offerToUndo: gestures && itsCard ? gestures.offeredWithItsCard(offerToUndo, itsCard) : offerToUndo, data: snapshot, where: gestures && openDashboardId ? gestures.pickedOnTheBoard(openDashboardId, null) : { panelId, heldBy: heldBy?.id ?? null, dashboardId: onDashboard ? openDashboardId : null, selection: false } },
         chosen,
         target,
         'chosen',
@@ -1007,7 +1014,7 @@ export function ItemList({
     }
     // Adding it where it already is changes nothing — and the undo would take
     // it off a panel it was legitimately on, which is worse than doing nothing.
-    if ([...(data?.filings ?? []), ...beyond.filings].some((f) => f.itemId === item.id && f.panelId === panelId)) {
+    if ([...(data?.filings ?? []), ...beyond.filings].some((f) => f.itemId === item.id && f.panelId === panelId) || boardsWithACardOf(item).includes(panelId)) {
       setAdding(null);
       setAsking(null);
       return;
@@ -2278,7 +2285,7 @@ export function ItemList({
               onPanel={(target) => add(adding, target, 0)}
               asAlso={{
                 // Nothing is offered that would change nothing: the Panels it is on already, and those of another stage list.
-                alreadyOn: whereItIs(adding).map((at) => at.panelId),
+                alreadyOn: [...whereItIs(adding).map((at) => at.panelId), ...boardsWithACardOf(adding)],
                 cannotTake: cannotAddOn(data, adding.id),
                 onChildOf: (target: Item) =>
                   void import('../topFiling').then(({ alsoChildOf }) => data && alsoChildOf({ workspaceId, send, offerToUndo, data }, target, [adding])),
@@ -2303,6 +2310,8 @@ export function ItemList({
               onPanel={(target) => move(moving, target, 0, undefined, rowPanel ?? undefined)}
               asMove={{
                 from: rowPanel,
+                // A move onto a whiteboard the Item already has a card on changes nothing, so it is not offered.
+                cardsOn: boardsWithACardOf(moving),
                 // A child whose parent is drawn in the Inbox is out of it by being taken out, which is that place's own entry; one whose parent is itself a child is taken out into the grandparent, so the Inbox is a place of its own.
                 inbox: !(heldBy && panelId === null && !takenOutInto),
                 onInbox: () => move(moving, null, 0),

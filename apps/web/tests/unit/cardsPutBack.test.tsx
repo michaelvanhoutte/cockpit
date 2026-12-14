@@ -36,6 +36,8 @@ const held = {
       { id: 'card-d1', panelId: 'plan', itemId: 'd', boxId: null, x: 0, y: 0 },
       { id: 'card-d2', panelId: 'ideas', itemId: 'd', boxId: null, x: 0, y: 0 },
       { id: 'card-e', panelId: 'plan', itemId: 'e', boxId: null, x: 0, y: 0 },
+      { id: 'card-f1', panelId: 'plan', itemId: 'f', boxId: null, x: 0, y: 0 },
+      { id: 'card-f2', panelId: 'scenes', itemId: 'f', boxId: null, x: 0, y: 0 },
     ],
   },
 } as unknown as WorkspaceSnapshot;
@@ -109,12 +111,31 @@ describe('Whiteboard', () => {
       expect(answer).toMatchObject({ cardsTakenOff: cards });
     });
 
+    it('never names the card of the board it lands on, which the move does not take off', async () => {
+      sends.mockResolvedValue({ ok: true, applied: true });
+      const send = aSender();
+
+      const answer = await act(() => send.current(ontoAPanel('f', ['plan', 'scenes'])));
+
+      expect(answer).toMatchObject({ cardsTakenOff: ['card-f1'] });
+    });
+
     it('names no card for a move that leaves no whiteboard', async () => {
       sends.mockResolvedValue({ ok: true, applied: true });
       const send = aSender();
 
       expect(await act(() => send.current(ontoAPanel('e')))).not.toHaveProperty('cardsTakenOff');
       expect(await act(() => send.current(ontoAPanel('e', ['other'])))).not.toHaveProperty('cardsTakenOff');
+    });
+
+    it('still runs its own Undo when the cards cannot be put back, and then says so', async () => {
+      const failed = new Error('refused');
+      const send = vi.fn().mockRejectedValue(failed);
+      const inverse = vi.fn(() => Promise.resolve('undone'));
+
+      await expect(putCardsBackBefore(send, 'ws', [Promise.resolve({ cardsTakenOff: ['card-x'] })], inverse)()).rejects.toBe(failed);
+
+      expect(inverse).toHaveBeenCalledTimes(1);
     });
 
     it('puts the cards back before its own Undo', async () => {

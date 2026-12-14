@@ -80,6 +80,8 @@ export default function FilingWindow({
     | {
         /** The Panel the row is on, which is no place to move it to. */
         from: string | null;
+        /** The whiteboards the Item has a card on, which a move there would change nothing on: not offered. */
+        cardsOn?: readonly string[];
         /** Whether the Inbox is offered: not where it would be the place the child already is. */
         inbox: boolean;
         onInbox: () => void;
@@ -249,6 +251,7 @@ export default function FilingWindow({
                 (p) =>
                   p.dashboardId === d.id &&
                   p.id !== asMove?.from &&
+                  !asMove?.cardsOn?.includes(p.id) &&
                   !asAlso?.alreadyOn.includes(p.id) &&
                   !asAlso?.cannotTake.includes(p.id) &&
                   (matches(p.name) || matches(d.name)),

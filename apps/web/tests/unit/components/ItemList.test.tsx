@@ -19,7 +19,7 @@ import type {
 import { CommandRefused } from '../../../src/api/client';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { landItem, liftItem, selectionCarried } from '../../../src/itemInTheAir';
-import { dashboardScope, endSelection, inboxScope, pickedNow, updateSelection, useEndingTheSelection } from '../../../src/selection';
+import { dashboardScope, endSelection, inboxScope, pickedNow, shownOn, updateSelection, useEndingTheSelection } from '../../../src/selection';
 import { DragKeyLabel } from '../../../src/components/DragKeyLabel';
 import { ItemList } from '../../../src/components/ItemList';
 import { CaptureOpenerContext, type CaptureOpening } from '../../../src/captureOpener';
@@ -50,6 +50,8 @@ const held = vi.hoisted(() => ({
   /** The Workspace's stage lists (issue 1895). */
   stageLists: [] as { id: string; stages: { id: string; name: string; deleted: boolean }[] }[],
   duplicates: [] as PossibleDuplicate[],
+  /** The whiteboards' cards, which file an Item without a filing of their own. */
+  cards: [] as { id: string; panelId: string; itemId: string; boxId: string | null; x: number; y: number }[],
   /** Every workspace of the account, which the picker offers as Inboxes. */
   workspaces: [] as Workspace[],
   mutate: vi.fn(),
@@ -137,6 +139,7 @@ vi.mock('../../../src/api/queries', async () => {
     followUpDays: 3,
     replyDays: 1,
     duplicates: held.duplicates,
+      whiteboards: { layouts: [], boxes: [], lineKinds: [], links: [], lines: [], linkEnds: [], cards: held.cards },
       filings: held.filings,
       children: held.children,
       stageLists: held.stageLists,
@@ -166,6 +169,7 @@ vi.mock('../../../src/api/queries', async () => {
     followUpDays: 3,
     replyDays: 1,
     duplicates: held.duplicates,
+        whiteboards: { layouts: [], boxes: [], lineKinds: [], links: [], lines: [], linkEnds: [], cards: held.cards },
         filings: held.filings,
         children: held.children,
         stageLists: held.stageLists,
@@ -307,10 +311,12 @@ async function showList({
   groupByProposal = false,
   columns = null as PanelColumns | null,
   onTakeOffTheWhiteboard = undefined as (() => void) | undefined,
+  asACardMenu = false,
   itsCard = undefined as { takeOff: () => Promise<unknown>; putBack: () => Promise<unknown> } | undefined,
   capture = undefined as ((opening: CaptureOpening) => void) | undefined,
 }: {
   onTakeOffTheWhiteboard?: (() => void) | undefined;
+  asACardMenu?: boolean;
   itsCard?: { takeOff: () => Promise<unknown>; putBack: () => Promise<unknown> } | undefined;
   capture?: ((opening: CaptureOpening) => void) | undefined;
   columns?: PanelColumns | null;
@@ -342,6 +348,7 @@ async function showList({
           columns={columns}
           onTakeOffTheWhiteboard={onTakeOffTheWhiteboard}
           itsCard={itsCard}
+          asACardMenu={asACardMenu}
           emptyMessage="Nothing to deal with."
         />
         <StageLossQuestion />
@@ -441,6 +448,7 @@ beforeEach(() => {
   ];
   held.workspaces = [aWorkspace('ws-work', 'Work'), aWorkspace('ws-home', 'Home')];
   held.duplicates = [];
+  held.cards = [];
   held.error = null;
   held.variables = { payload: { itemId: BART.id } };
   held.refuses = null;
@@ -2090,7 +2098,7 @@ describe('Whiteboard', () => {
     });
 
     const aCard = (extra: Partial<Parameters<typeof showList>[0]> = {}) =>
-      showList({ items: [BART], openDashboardId: TODAY.id, panelId: BOARD, onTakeOffTheWhiteboard: vi.fn(), capture, ...extra });
+      showList({ items: [BART], openDashboardId: TODAY.id, panelId: BOARD, onTakeOffTheWhiteboard: vi.fn(), asACardMenu: true, capture, ...extra });
 
     it('offers Move to…, Also show on… and Remove from this panel in Place ▸, and Add a child item… before Split… in Children ▸', async () => {
       const user = await aCard({ items: [{ ...BART, description: 'Pay the rent.\n\nBook the ferry.' }] });
@@ -2200,6 +2208,63 @@ describe('Whiteboard', () => {
       await waitFor(() => expect(putBack).toHaveBeenCalledTimes(1));
       expect(order[0]).toBe('put_inside');
       expect(order.at(-1)).toBe('put_cards_back');
+    });
+
+    describe('where a card’s Item can be put, counting the cards it has on other whiteboards as places', () => {
+      const OTHER = { ...aPanel('p-other', TODAY.id, 'Ideas'), kind: 'whiteboard' as const };
+      const FREE = { ...aPanel('p-free', TODAY.id, 'Sketches'), kind: 'whiteboard' as const };
+      const cardOn = (panelId: string) => ({ id: `card-${panelId}`, panelId, itemId: BART.id, boxId: null, x: 0, y: 0 });
+      beforeEach(() => {
+        held.panels = [...held.panels, OTHER, FREE];
+        held.cards = [cardOn(BOARD), cardOn('p-other')];
+      });
+
+      it.each([
+        { situation: 'Also show on…', open: (user: Awaited<ReturnType<typeof showList>>) => chooseFromSubmenu(user, 'Place', 'Also show on…') },
+        { situation: 'Move to…', open: (user: Awaited<ReturnType<typeof showList>>) => chooseFromSubmenu(user, 'Place', 'Move to…') },
+      ])('leaves out this whiteboard and every board the Item has a card on, in $situation', async ({ open }) => {
+        const user = await aCard();
+        await user.click(await screen.findByRole('button', { name: 'Item actions' }));
+        await open(user);
+
+        const picker = await screen.findByRole('dialog');
+        expect(within(picker).getByRole('button', { name: 'Sketches' })).toBeVisible();
+        expect(within(picker).queryByRole('button', { name: 'Ideas' })).toBeNull();
+        expect(within(picker).queryByRole('button', { name: 'Plan' })).toBeNull();
+      });
+
+      it('still files it on a whiteboard it has no card on with Also show on…', async () => {
+        const user = await aCard();
+        await user.click(await screen.findByRole('button', { name: 'Item actions' }));
+        await chooseFromSubmenu(user, 'Place', 'Also show on…');
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sketches' }));
+
+        expect(held.mutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'add_item_to_panel', payload: expect.objectContaining({ panelId: 'p-free' }) }));
+      });
+    });
+
+    it('reports nothing as shown to the Dashboard’s selection, so a pick on its Item is still let go of once the Item leaves', async () => {
+      await aCard();
+
+      expect(shownOn(dashboardScope(TODAY.id)).has(BART.id)).toBe(false);
+      cleanup();
+      await showList({ items: [BART], openDashboardId: TODAY.id, panelId: 'p-falcon' });
+      expect(shownOn(dashboardScope(TODAY.id)).has(BART.id)).toBe(true);
+    });
+
+    it('leaves the Panels of this Dashboard the Item is on when put inside another Item from Move to…, as dropping its card on a card does', async () => {
+      held.items = [BART, CHAPTER];
+      held.filings = [{ panelId: 'p-falcon', itemId: BART.id, position: 0 }];
+      const user = await aCard({ itsCard: { takeOff: () => Promise.resolve(), putBack: () => Promise.resolve() } });
+
+      await user.click(await screen.findByRole('button', { name: 'Item actions' }));
+      await putInsideFromTheMenu(user, 'Chapter 3');
+
+      await waitFor(() =>
+        expect(held.send).toHaveBeenCalledWith(
+          expect.objectContaining({ name: 'put_inside', payload: expect.objectContaining({ leaves: [{ itemId: BART.id, panelId: 'p-falcon' }] }) }),
+        ),
+      );
     });
 
     describe('the Undo of Move to… puts the card back first, so the Item is never in the Inbox between', () => {

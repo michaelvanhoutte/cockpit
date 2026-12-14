@@ -2020,6 +2020,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
               items={[items.get(cardMenu.itemId)!]}
               openDashboardId={dashboardId}
               panelId={panelId}
+              asACardMenu
               emptyMessage=""
               onTakeOffTheWhiteboard={() => {
                 const card = board.cards.find((one) => one.itemId === cardMenu.itemId);

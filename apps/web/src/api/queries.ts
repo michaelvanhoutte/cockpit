@@ -345,7 +345,8 @@ function cardsTakenBy(args: CommandArgs): { boards: 'every' | readonly string[] 
   if (args.name === 'remove_item_from_panel') return { boards: [args.payload.panelId] };
   if (args.name !== 'move_item_to_panel') return null;
   if (args.payload.panelId === null) return { boards: 'every' };
-  const left = args.payload.fromPanelIds ?? [];
+  // The Panel it lands on is never one whose card comes off with it.
+  const left = (args.payload.fromPanelIds ?? []).filter((left) => left !== args.payload.panelId);
   return left.length > 0 ? { boards: left } : null;
 }
 
