@@ -16,8 +16,8 @@ import type { Layout, LayoutRow, Panel } from './panel.js';
  * answer rather than falling into a bucket.
  *
  * 420px is about the width of a phone laid out at its comfortable size, and it
- * is what makes a phone one panel across (anything under 480px, `isPhoneWidth`,
- * and 480px itself), a 1280px laptop three, and anything wider four.
+ * is what makes a phone one panel across (anything under 768px, `isPhoneWidth`,
+ * which a 480px phone is), a 1280px laptop three, and anything wider four.
  *
  * What it is divided into is the width the *panels* have, not the window's:
  * where the Inbox sits beside them it takes about a fifth of the screen

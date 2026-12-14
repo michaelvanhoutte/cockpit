@@ -14,6 +14,7 @@ test.describe('Offline', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'the change this walk refuses is a new Workspace, made from a Workspace tab, which a phone has not');
       await openFirstWorkspace(page, isMobile);
       await expect
         .poll(async () => (await whatTheBrowserStillHolds(page)).storedQueries.some((key) => key.includes('snapshot')))

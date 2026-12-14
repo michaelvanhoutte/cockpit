@@ -10,6 +10,7 @@ import {
   itemRow,
   itemsOn,
   openDashboard,
+  phoneBar,
   press,
   signIn,
   tapRow,
@@ -82,11 +83,14 @@ async function signedInWithInboxRows(page: Page, isMobile: boolean, titles: stri
  * because the walk has to get to both lists to say an item moved between them.
  */
 async function goToTheInbox(page: Page, isMobile: boolean): Promise<void> {
-  if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+  if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
   await expect(inbox(page)).toBeVisible();
 }
 
 async function goToTheDashboard(page: Page, dashboard: string, isMobile: boolean): Promise<void> {
+  // From the Inbox a phone's bar goes straight back to the Dashboard it left: no sheet, so the undo offer is still up.
+  if (isMobile && (await phoneBar(page).isVisible()) && !(await dashboardBar(page).isVisible()))
+    await press(phoneBar(page).getByRole('link', { name: /^Dashboard/ }), isMobile);
   await openDashboard(page, dashboard, isMobile);
   await expect(page.getByRole('heading', { name: dashboard, level: 2 })).toBeVisible();
 }

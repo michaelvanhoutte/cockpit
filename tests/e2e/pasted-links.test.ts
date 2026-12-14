@@ -13,11 +13,11 @@ import {
   openCapture,
   openFirstWorkspace,
   openSettings,
+  phoneBar,
   press,
   switchTo,
   test,
   uniqueTitle,
-  workspaceTab,
 } from './support/app';
 
 /**
@@ -49,12 +49,12 @@ test.describe('Capture', () => {
 
       if (isMobile) {
         // A phone connects by the same navigation the Connect button starts, and is brought back to Settings as a desk is.
-        const workspaceId = (await workspaceTab(page, workspace).getAttribute('href'))!.split('/').at(-1)!;
+        const workspaceId = new URL(page.url()).pathname.split('/')[2]!;
         await page.goto(`/v1/workspaces/${workspaceId}/connections/teams/connect`);
         await press(page.getByRole('link', { name: 'michael@example.com', exact: true }), isMobile);
         await page.waitForURL((url) => url.pathname.startsWith(`/w/${workspaceId}/`));
         await closeSettings(page, isMobile);
-        await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+        await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       } else {
         const settings = await openSettings(page, 'Connections', isMobile);
         await press(settings.getByRole('button', { name: 'Connect Microsoft Teams' }), isMobile);

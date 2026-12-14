@@ -2,29 +2,30 @@ import type { Locator, Page } from '@playwright/test';
 import { ACCOUNT_WIDE, MAX_ATTACHMENT_SIZE, thumbnailAddress } from '@cockpit/shared';
 import { arrange, giveAnEmptyDashboard, giveAWorkspace, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
-  openAddDashboard,
   ADA,
-  STARTING_WORKSPACE,
   askFormToWait,
   captureBox,
   closeCapture,
-  openCapture,
   dashboardBar,
   dashboardTab,
   expect,
   inbox,
   itemRow,
   itemsOn,
+  openAddDashboard,
+  openCapture,
   openDashboard,
   openFirstWorkspace,
   openPanelSettings,
   panelInPicker,
+  phoneBar,
   press,
   saveTheItem,
   setFormDueDate,
   setFormStatus,
   signIn,
   startEditingTheItem,
+  STARTING_WORKSPACE,
   switchTo,
   test,
   uniqueTitle,
@@ -40,7 +41,7 @@ async function openInboxHolding(page: Page, isMobile: boolean, titles: string[])
   await giveToTheInbox(page, titles);
   await page.reload();
   // The Inbox is a screen of its own on a phone, and a column beside the dashboards at a desk.
-  if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+  if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
   await expect(inbox(page)).toBeVisible();
 }
 
@@ -438,7 +439,7 @@ test.describe('Item editing', () => {
 
       await expect(itemRow(page, thought).locator('[data-item-colour="green"]')).toHaveCount(1);
       await page.reload();
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(itemRow(page, thought).locator('[data-item-colour="green"]')).toHaveCount(1);
     });
   });
@@ -489,7 +490,7 @@ test.describe('Item editing', () => {
       const [itemId] = await giveToTheInbox(page, [thought]);
       await arrange(page, 'wait_for_reply', { itemId, days: 3, timeZone: 'UTC' });
       await page.reload();
-      await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(itemRow(page, thought).getByText(/^Waiting since/)).toBeVisible();
 
       await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
@@ -604,6 +605,7 @@ test.describe('Item editing', () => {
    */
   test.describe('an Item carried over from a recurring item reads its schedule on its own chip, and the Workspace menu has no Recurring items', () => {
     test('the row wears ↻ saying how often, the form’s chip reads Weekly with no line naming a recurring item, and the menu offers none', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone has no Workspace tab, so no Workspace menu to read');
       await signIn(page, ADA, isMobile);
       const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every week')]);
       const panel = dashboard.panels[0]!;

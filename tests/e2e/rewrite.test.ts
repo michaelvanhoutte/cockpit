@@ -1,6 +1,16 @@
 import { type Page, type Route } from '@playwright/test';
 import { arrange, giveToTheInbox } from './support/arrange';
-import { dashboardBar, expect, itemRow, openFirstWorkspace, press, startEditingTheItem, test, uniqueTitle } from './support/app';
+import {
+  dashboardBar,
+  expect,
+  itemRow,
+  openFirstWorkspace,
+  phoneBar,
+  press,
+  startEditingTheItem,
+  test,
+  uniqueTitle,
+} from './support/app';
 
 /**
  * F3: *Rewrite* on an Item's form works for a person ("Item form: a description can't be rewritten once words were added at its
@@ -36,7 +46,7 @@ test.describe('Triage', () => {
       const [itemId] = await giveToTheInbox(page, [title]);
       await arrange(page, 'set_description', { itemId, description: words });
       await page.reload();
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       await startEditingTheItem(page, isMobile);
@@ -64,7 +74,7 @@ test.describe('Triage', () => {
       await press(bar.getByRole('button', { name: 'Undo' }), isMobile);
       expect((await undone).status()).toBe(200);
       await page.reload();
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       await startEditingTheItem(page, isMobile);

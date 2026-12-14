@@ -18,6 +18,7 @@ import {
   switchTo,
   test,
   uniqueTitle,
+  phoneBar,
 } from "./support/app";
 import {
   arrange,
@@ -258,7 +259,7 @@ test.describe("Triage", () => {
       await giveToTheInbox(page, [first, second, third]);
       await page.reload();
       if (isMobile)
-        await press(dashboardBar(page).getByRole("link", { name: "Inbox" }), isMobile);
+        await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
 
       const followAnEmail = async (title: string) => {
         await press(itemRow(page, title).getByRole("button", { name: "Item actions" }), isMobile);
@@ -391,7 +392,7 @@ test.describe("Triage", () => {
       // A phone draws the Inbox as a screen of its own.
       if (isMobile)
         await press(
-          dashboardBar(page).getByRole("link", { name: "Inbox" }),
+          phoneBar(page).getByRole('link', { name: /Inbox/ }),
           isMobile,
         );
       // One Item, titled by the note.
@@ -1045,7 +1046,7 @@ test.describe("Triage", () => {
       });
       if (isMobile)
         await press(
-          dashboardBar(page).getByRole("link", { name: "Inbox" }),
+          phoneBar(page).getByRole('link', { name: /Inbox/ }),
           isMobile,
         );
       const row = itemRow(page, purpose);

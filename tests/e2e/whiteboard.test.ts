@@ -265,7 +265,8 @@ test.describe('Whiteboard', () => {
       // In a window narrower than the Inbox breakpoint the Panel draws the still picture, which a desk's live board replaces.
       await page.setViewportSize({ width: 700, height: 900 });
       await page.reload();
-      await openDashboard(page, board.name, isMobile);
+      // Below the line the shell is a phone's, so the Dashboard is opened from its sheet.
+      await openDashboard(page, board.name, true);
       const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
       await picture.scrollIntoViewIfNeeded();
       await expect(picture.locator('.react-flow__node-card')).toHaveCount(100);

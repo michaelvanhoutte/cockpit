@@ -1,6 +1,17 @@
 import { type Page, type Route } from '@playwright/test';
 import { arrange, giveToTheInbox } from './support/arrange';
-import { dashboardBar, expect, inbox, itemRow, openFirstWorkspace, press, startEditingTheItem, test, uniqueTitle } from './support/app';
+import {
+  dashboardBar,
+  expect,
+  inbox,
+  itemRow,
+  openFirstWorkspace,
+  phoneBar,
+  press,
+  startEditingTheItem,
+  test,
+  uniqueTitle,
+} from './support/app';
 
 /**
  * F3: a merge through File…'s merge tab works for a person ("Merge: an Item merged into another…", issue 2090). What
@@ -57,7 +68,7 @@ test.describe('Triage', () => {
       await arrange(page, 'set_description', { itemId: hedgeId, description: 'Beech, along the back fence.' });
       await arrange(page, 'set_description', { itemId: gutterId, description: gutterWords });
       await page.reload();
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(itemRow(page, gutter)).toBeVisible();
 
       // Gone before the server has answered, and Plant hedge still there.

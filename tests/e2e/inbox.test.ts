@@ -6,6 +6,7 @@ import {
   expectNothingSpillsOutOfTheInbox,
   inbox,
   openFirstWorkspace,
+  phoneBar,
   press,
   test,
   uniqueTitle,
@@ -44,10 +45,10 @@ test.describe('Triage', () => {
       const dashboard = dashboardBar(page).getByRole('link', { name: 'Dashboard 1' });
 
       if (isMobile) {
-        // No room for a column, so the Inbox is what it was: a tab at the left
-        // of the bar, opening a screen of its own.
+        // No room for a column, so the Inbox is a screen of its own, reached
+        // from the phone's bottom bar.
         await expect(column).toHaveCount(0);
-        const tab = dashboardBar(page).getByRole('link', { name: 'Inbox' });
+        const tab = phoneBar(page).getByRole('link', { name: /Inbox/ });
         await expect(tab).toBeVisible();
         await press(tab, isMobile);
         await expect(inbox(page)).toBeInViewport();

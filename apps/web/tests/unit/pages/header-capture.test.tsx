@@ -100,6 +100,7 @@ vi.mock('../../../src/api/client', async (importOriginal) => ({
 vi.mock('../../../src/components/DashboardBar', () => ({ DashboardBar: () => null }));
 vi.mock('../../../src/components/InboxPanel', () => ({
   InboxPanel: () => null,
+  useInboxCount: () => null,
   InboxHeading: () => null,
   InboxChip: () => null,
 }));
@@ -242,7 +243,7 @@ function filledWith(element: Element | null | undefined): string {
 
 /**
  * The Capture control inside a Workspace: the button above the Inbox at a
- * desk, and the first link of the second row on a phone (`onA` says which).
+ * desk, and the first link of the bottom bar on a phone (`onA` says which).
  */
 function theCaptureControl() {
   return screen.queryByRole('button', { name: /^Capture/ }) ?? screen.getByRole('link', { name: /Capture/ });
@@ -266,6 +267,7 @@ describe('Capture', () => {
     });
 
     it('is the open pill on the capture page, as any open tab is', async () => {
+      onA('desk');
       const { header } = await theShell({ inside: null, address: '/capture' });
 
       const capture = header.getByRole('link', { name: 'Capture' });
@@ -274,6 +276,7 @@ describe('Capture', () => {
     });
 
     it('is plain text outside a workspace on any other page', async () => {
+      onA('desk');
       const { header } = await theShell({ inside: null, address: '/start' });
 
       const capture = header.getByRole('link', { name: 'Capture' });
@@ -284,6 +287,7 @@ describe('Capture', () => {
 
   describe('capture is the first tab in the header outside a workspace, and the first thing left to right inside one', () => {
     it('opens the capture page, ahead of the workspaces and outside their strip', async () => {
+      onA('desk');
       const { header } = await theShell({ inside: null });
 
       const capture = header.getByRole('link', { name: 'Capture' });
@@ -304,13 +308,13 @@ describe('Capture', () => {
       expect(within(column).getAllByRole('button')[0]).toBe(button);
     });
 
-    it('is the first of the phone’s second row, before the Dashboards', async () => {
+    it('is the first of the phone’s bottom bar, before the Inbox', async () => {
       onA('phone');
-      const { container } = await theShell();
+      await theShell();
 
-      const band = container.querySelector('[data-band]') as HTMLElement;
-      expect(band.firstElementChild).toBe(within(band).getByRole('link', { name: /Capture/ }));
-      expect(band.firstElementChild).toHaveAttribute('href', '/capture');
+      const bar = screen.getByRole('navigation', { name: 'Phone' });
+      expect(bar.firstElementChild).toBe(within(bar).getByRole('link', { name: /Capture/ }));
+      expect(bar.firstElementChild).toHaveAttribute('href', '/capture');
     });
 
     it('is a square button in the narrow strip the Inbox folds to, so Capture stays where it was', async () => {

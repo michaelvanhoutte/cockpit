@@ -14,7 +14,7 @@ import {
 // before the row is picked out. Read rather than repeated, so a change to the
 // gesture cannot leave the walk holding for the old length and passing anyway.
 import { HOLD_MS } from '../../../apps/web/src/hold';
-import { holdWorkspacesToPutBack, putBackWorkspaces, recordWorkspace } from './arrange';
+import { giveAWorkspace, holdWorkspacesToPutBack, putBackWorkspaces, recordWorkspace } from './arrange';
 import { signInProjectOf } from './projects';
 
 /**
@@ -347,8 +347,11 @@ export async function signInThroughGoogle(page: Page, name: string, isMobile: bo
  */
 export async function pastCapture(page: Page, isMobile: boolean): Promise<void> {
   // A phone's bare `/` opens Capture ("Open Cockpit on the Capture page on a
-  // phone", issue 644), which is no dashboard: press the first workspace's tab.
-  if (await captureBox(page).isVisible()) await press(page.locator('nav[aria-label="Workspaces"] a').first(), isMobile);
+  // phone", issue 644), which is no dashboard: at a desk press the first
+  // workspace's tab, on a phone Dashboard in the bottom bar.
+  if (await captureBox(page).isVisible()) {
+    await press(isMobile ? phoneBar(page).getByRole('link', { name: /Dashboard/ }) : page.locator('nav[aria-label="Workspaces"] a').first(), isMobile);
+  }
   await expect(dashboardBar(page)).toBeVisible();
 }
 
@@ -456,6 +459,9 @@ export async function openFirstWorkspace(page: Page, isMobile: boolean): Promise
  * workspaces it does not need afterwards puts them back.
  */
 export async function deleteWorkspace(page: Page, name: string, isMobile: boolean): Promise<void> {
+  // A phone has no Workspace tab to delete from. What a walk gave from outside is put back by
+  // `workspacesPutBack`; deleting one from its tab is walked at a desk (workspace-management.test.ts).
+  if (isMobile) return;
   await chooseTabAction(page, workspaceTab(page, name), 'Delete', isMobile);
   await press(page.getByRole('button', { name: `Yes, delete ${name}` }), isMobile);
   await expect(workspaceTab(page, name)).toHaveCount(0);
@@ -519,11 +525,21 @@ export function currentWorkspaceTab(page: Page): Locator {
  * itself asserts its way through it rather than calling this.
  */
 export async function openAddDashboard(page: Page, isMobile: boolean): Promise<void> {
+  if (isMobile) {
+    await (await openDashboardsSheet(page)).getByRole('button', { name: /New Dashboard/ }).click();
+    return;
+  }
   await chooseTabAction(page, currentWorkspaceTab(page), 'Add Dashboard…', isMobile);
 }
 
-export async function workspaceTabs(page: Page): Promise<string[]> {
-  return page.locator('nav[aria-label="Workspaces"] a').allTextContents();
+export async function workspaceTabs(page: Page, isMobile = false): Promise<string[]> {
+  if (!isMobile) return page.locator('nav[aria-label="Workspaces"] a').allTextContents();
+  // A phone lists its Workspaces as the chips of the Dashboards sheet, then closes it again.
+  const sheet = await openDashboardsSheet(page);
+  const names = await sheet.getByRole('tab').allTextContents();
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+  return names;
 }
 
 /**
@@ -556,6 +572,24 @@ export async function workspaceTabs(page: Page): Promise<string[]> {
  * from.
  */
 export async function switchTo(page: Page, name: string, isMobile: boolean): Promise<void> {
+  if (isMobile) {
+    // A phone has no Workspace tabs: its Dashboards sheet has a chip for each. Clicked, not tapped, so a narrow window on the desk project can use it too.
+    const sheet = await openDashboardsSheet(page);
+    await sheet.getByRole('tab', { name, exact: true }).click();
+    await expect(sheet.getByRole('heading', { name: new RegExp(`^Dashboards in ${name}$`, 'i') })).toBeVisible();
+    const first = sheet.getByRole('link').first();
+    await expect(first).toBeVisible();
+    const workspace = (await first.getAttribute('href'))?.match(/^\/w\/[^/]+/)?.[0];
+    if (!workspace) throw new Error(`the sheet lists no Dashboard of ${name} to open`);
+    if (new URL(page.url()).pathname.startsWith(`${workspace}/`)) {
+      await sheet.getByRole('button', { name: 'Close' }).click();
+      await expect(sheet).toBeHidden();
+      return;
+    }
+    await first.click();
+    await page.waitForURL((url) => url.pathname.startsWith(`${workspace}/`));
+    return;
+  }
   const tab = workspaceTab(page, name);
   const workspace = await tab.getAttribute('href');
   if (!workspace) throw new Error(`the tab for ${name} has no address to wait for`);
@@ -626,6 +660,35 @@ export function dashboardBar(page: Page): Locator {
   return page.getByRole('navigation', { name: 'Dashboards' });
 }
 
+/**
+ * The bar at the foot of every phone screen: Capture, Inbox, Dashboard, Find
+ * ("Phone shell: the bottom bar, the Dashboards sheet and Find", issue 2328).
+ * Where a phone moves between screens and Workspaces; a desk has none.
+ */
+export function phoneBar(page: Page): Locator {
+  return page.getByRole('navigation', { name: 'Phone' });
+}
+
+/** The phone's Dashboards sheet, which names a Dashboard to open and a Workspace to switch to. */
+export function dashboardsSheet(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Dashboards' });
+}
+
+/**
+ * Opens the Dashboards sheet from the header's name, first going to the
+ * Dashboard where the screen is not one: the sheet is a Dashboard's.
+ */
+export async function openDashboardsSheet(page: Page): Promise<Locator> {
+  const sheet = dashboardsSheet(page);
+  if (await sheet.isVisible()) return sheet;
+  const name = page.locator('header[data-shell-header] button[aria-haspopup="dialog"]');
+  if (!(await name.isVisible())) await phoneBar(page).getByRole('link', { name: /Dashboard/ }).click();
+  // From a Dashboard the bar's own Dashboard opens the sheet; from elsewhere it goes there first.
+  if (!(await sheet.isVisible())) await name.click();
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
 /** The Dashboard filter's bottom sheet, which is what a phone has in place of the bar. */
 export function filterSheet(page: Page): Locator {
   return page.getByRole('dialog', { name: /^Filter/ });
@@ -669,6 +732,15 @@ export async function dashboardTabs(page: Page): Promise<string[]> {
  * really is a switch; on a wide screen the dashboard was never left.
  */
 export async function openDashboard(page: Page, name: string, isMobile: boolean): Promise<void> {
+  if (isMobile) {
+    // A phone's bar holds the open Dashboard alone: another is chosen in the sheet.
+    const open = dashboardBar(page).getByRole('link', { name });
+    if ((await open.count()) > 0 && (await open.first().evaluate((el) => el.classList.contains('active')))) return;
+    const sheet = await openDashboardsSheet(page);
+    await sheet.getByRole('link', { name: new RegExp(`^${name}`) }).click();
+    await expect(dashboardBar(page).getByRole('link', { name })).toHaveClass(/(^|\s)active(\s|$)/);
+    return;
+  }
   const tab = dashboardTab(page, name);
   // Asked of the element's own class list rather than of the attribute as a
   // string: the tab's classes include the variants that style the current one
@@ -691,7 +763,7 @@ export async function openDashboard(page: Page, name: string, isMobile: boolean)
  */
 export async function openInbox(page: Page, isMobile: boolean): Promise<void> {
   await openFirstWorkspace(page, isMobile);
-  if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+  if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
   await expect(inbox(page)).toBeVisible();
 }
 
@@ -708,6 +780,13 @@ export async function openAddWorkspace(page: Page, isMobile: boolean): Promise<v
  * that can make its own test vacuous.
  */
 export async function makeWorkspace(page: Page, name: string, isMobile: boolean): Promise<void> {
+  if (isMobile) {
+    // A phone has no Workspace menu to make one from, so the account is given it and the phone opens it.
+    await giveAWorkspace(page, name);
+    await page.reload();
+    await switchTo(page, name, true);
+    return;
+  }
   await openAddWorkspace(page, isMobile);
   await page.getByLabel('Name of the new workspace').fill(name);
   await page.getByLabel('Name of the new workspace').press('Enter');
@@ -880,7 +959,7 @@ export function captureBox(page: Page): Locator {
 /**
  * The control that opens Capture, wherever the screen draws it: the header's
  * tab outside a workspace, the button above the Inbox at a desk (a square one
- * when the Inbox is folded), and the first link of the phone's second row.
+ * when the Inbox is folded), and the first link of the phone's bottom bar.
  * Never two of them at once.
  */
 export function captureControl(page: Page): Locator {
@@ -889,7 +968,7 @@ export function captureControl(page: Page): Locator {
     .locator('header')
     .first()
     .locator('a', { hasText: /^Capture/ })
-    .or(page.locator('[data-band] a', { hasText: /Capture/ }))
+    .or(phoneBar(page).getByRole('link', { name: /Capture/ }))
     .or(page.locator('[data-shortcut-tip="capture"]'));
 }
 

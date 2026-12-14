@@ -344,10 +344,14 @@ function dragTab(name: string, overSlot: number) {
   fireEvent.pointerUp(tab, { pointerId: 1, pointerType: 'mouse' });
 }
 
-/** The bar as it is drawn, the Inbox included. */
+/** The bar as it is drawn. */
 function theBar(): (string | null)[] {
   return screen.getAllByRole('link').map((tab) => tab.textContent);
 }
+
+// The strip of every Dashboard is a desk's; a phone's bar holds the open one alone (the phone cases below say so).
+beforeEach(() => onAScreen(A_DESK));
+afterEach(() => vi.unstubAllGlobals());
 
 describe('Dashboards', () => {
   describe('a dashboard you move is asked for as the whole order', () => {
@@ -367,7 +371,7 @@ describe('Dashboards', () => {
       const { sent } = showBar(['Dashboard 1', 'Research', 'Admin']);
       await screen.findByRole('link', { name: 'Admin' });
 
-      dragTab('Dashboard 1', 2);
+      dragTab('Dashboard 1', 1);
 
       await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
       expect(sent.mock.calls[0]?.[0]).toMatchObject({
@@ -384,14 +388,14 @@ describe('Dashboards', () => {
       const { sent } = showBar(['Dashboard 1', 'Research', 'Admin']);
       await screen.findByRole('link', { name: 'Admin' });
 
-      dragTab('Research', 2);
+      dragTab('Research', 1);
 
       // Settled before asking, because a move that did go out would only reach
       // the sender a microtask later - so a bare "not called" here would pass
       // over exactly the regression this case exists to catch.
       await act(async () => {});
       expect(sent).not.toHaveBeenCalled();
-      expect(theBar()).toEqual(['Inbox', 'Dashboard 1', 'Research', 'Admin']);
+      expect(theBar()).toEqual(['Dashboard 1', 'Research', 'Admin']);
     });
 
     it('says why in the undo bar when the move is refused', async () => {
@@ -400,33 +404,14 @@ describe('Dashboards', () => {
       });
       await screen.findByRole('link', { name: 'Admin' });
 
-      dragTab('Dashboard 1', 3);
+      dragTab('Dashboard 1', 2);
 
       expect(await screen.findByRole('status')).toHaveTextContent(
         'The dashboards were not put in that order. the dashboards changed while they were being put in order',
       );
     });
 
-    it('does not move the Inbox, which is no dashboard of this workspace', async () => {
-      const { sent } = showBar(['Dashboard 1', 'Research', 'Admin']);
-      await screen.findByRole('link', { name: 'Admin' });
-
-      dragTab('Inbox', 3);
-
-      await act(async () => {});
-      expect(sent).not.toHaveBeenCalled();
-      expect(theBar()).toEqual(['Inbox', 'Dashboard 1', 'Research', 'Admin']);
-      // The two above pass on their own whether or not the Inbox carries the
-      // gesture, since it is in no order for a move to be computed against - so
-      // what says it is out is that the bar does not count it as one of its
-      // tabs, which is what `placeAt` (`tabDrag.ts`) measures.
-      expect(screen.getByRole('link', { name: 'Inbox' })).not.toHaveAttribute('data-tab-id');
-    });
-
-    it('puts a dashboard dropped over the Inbox first among the dashboards, behind it', async () => {
-      // The other half of the Inbox being fixed: it is not a place in the
-      // order either, so dropping past it lands first among the dashboards
-      // rather than in front of it.
+    it('puts a dashboard dropped over the first tab first among the dashboards', async () => {
       const { sent } = showBar(['Dashboard 1', 'Research', 'Admin']);
       await screen.findByRole('link', { name: 'Admin' });
 
@@ -441,37 +426,28 @@ describe('Dashboards', () => {
     });
   });
 
-  describe('the bar holds the Inbox and the workspace’s dashboards', () => {
-    it('shows the Inbox first, then each dashboard by name', async () => {
+  describe('the bar holds the workspace’s dashboards, and on a phone the open one alone', () => {
+    it('shows each dashboard by name at a desk, the Inbox being a column beside them', async () => {
       showBar(['Dashboard 1', 'Research']);
 
       const bar = await screen.findByRole('navigation', { name: 'Dashboards' });
-      // Waited for by name rather than by count: the Inbox is there from the
-      // first paint and the dashboards arrive with the snapshot, so asking for
-      // every link straight away finds the Inbox alone and passes.
+      // Waited for by name rather than by count: the dashboards arrive with
+      // the snapshot, so asking for every link straight away finds none and passes.
       await screen.findByRole('link', { name: 'Research' });
-      const entries = screen.getAllByRole('link');
-      // The Inbox first, then the dashboards in the order the workspace holds
-      // them. jsdom answers every media query with "no", so this is the narrow
-      // shape, where the Inbox is a tab in the bar rather than a column beside
-      // it ("Show the Inbox beside the dashboards instead of as a tab", issue
-      // 117); which shape a screen gets is in tests/unit/router.test.tsx.
-      //
-      // The way to manage them is a menu rather than a fourth entry, and is
+      // The way to manage them is a menu rather than another entry, and is
       // covered by the rule below.
-      expect(entries.map((entry) => entry.textContent)).toEqual([
-        'Inbox',
-        'Dashboard 1',
-        'Research',
-      ]);
+      expect(screen.getAllByRole('link').map((entry) => entry.textContent)).toEqual(['Dashboard 1', 'Research']);
       expect(bar).toBeVisible();
     });
 
-    it('shows the Inbox even in a workspace with no dashboards', () => {
-      showBar([]);
+    it('holds the open dashboard alone on a phone, whose header and Dashboards sheet are the way to the others, and no Inbox tab', async () => {
+      onAScreen(A_PHONE);
+      showBar(['Dashboard 1', 'Research'], { openDashboardId: 'ws-work-research' });
 
-      // It is a fixture, not a row of anything: nothing can take it away.
-      expect(screen.getByRole('link', { name: 'Inbox' })).toBeVisible();
+      await screen.findByRole('link', { name: 'Research' });
+
+      expect(screen.getAllByRole('link').map((entry) => entry.textContent)).toEqual(['Research']);
+      expect(screen.getByRole('button', { name: 'Add Panel' })).toBeVisible();
     });
   });
 
@@ -503,14 +479,6 @@ describe('Dashboards', () => {
           name: 'Delete: A workspace keeps its last dashboard',
         }),
       ).toBeVisible();
-    });
-
-    it('leaves the Inbox without one, it being no dashboard of this workspace', async () => {
-      showBar(['Dashboard 1']);
-
-      fireEvent.contextMenu(await screen.findByRole('link', { name: 'Inbox' }));
-
-      expect(screen.queryByRole('menu')).toBeNull();
     });
 
     it('opens the menu of the tab you are already on when it is pressed', async () => {
@@ -937,7 +905,6 @@ describe('Dashboards', () => {
       await screen.findByRole('link', { name: 'Research' });
       const tab = await screen.findByRole('link', { name: 'All items' });
       expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
-        'Inbox',
         'Dashboard 1',
         'Research',
         'All items',
@@ -1992,8 +1959,8 @@ describe('Panels', () => {
 
     it.each([
       {
-        situation: 'a screen from 480 px up',
-        width: 480,
+        situation: 'a screen from 768 px up',
+        width: 768,
         panelsHeld: panels,
         said: 'Collapse panels: Only on a phone, where panels are drawn one above the next',
       },

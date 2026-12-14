@@ -27,6 +27,7 @@ import {
   openDashboard,
   openPanelSettings,
   pastCapture,
+  phoneBar,
   press,
   pressFilingEntry,
   pressInPlace,
@@ -335,12 +336,12 @@ test.describe('Panels', () => {
       expect((await moved).status()).toBe(200);
 
       await expect(page.getByRole('region', { name: renamed })).toHaveCount(0);
-      await press(dashboardBar(page).getByRole('link', { name: elsewhere }), isMobile);
+      await openDashboard(page, elsewhere, isMobile);
       await expect(page.getByRole('region', { name: renamed })).toBeVisible();
     });
   });
 
-  test.describe('a dashboard is drawn with its one arrangement on every screen from 480px up, and one panel across below it', () => {
+  test.describe('a dashboard is drawn with its one arrangement on every screen from 768px up, and one panel across below it', () => {
     test('never scrolls sideways, keeps every change in that one arrangement across a reload, and offers no layout to choose', async ({
       page,
       isMobile,
@@ -364,7 +365,7 @@ test.describe('Panels', () => {
       // below, so the panels are in the same order on both.
       const arranged = await panelsOnScreen(page);
       const firstScreen = page.viewportSize()!.width;
-      await page.setViewportSize({ width: firstScreen > 700 ? 520 : 1100, height: 800 });
+      await page.setViewportSize({ width: firstScreen > 900 ? 800 : 1100, height: 800 });
       await expect.poll(() => panelsOnScreen(page)).toEqual(arranged);
       await expectNoSidewaysScroll(page);
       await expectTheDashboardFits(page);
@@ -392,7 +393,7 @@ test.describe('Panels', () => {
       const rearranged = await panelsOnScreen(page);
       const rows = (await rowsOnScreen(page)).map((row) => row.length);
 
-      // A phone is never arranged: under 480px the arrangement is read only for
+      // A phone is never arranged: under 768px the arrangement is read only for
       // its order, and the dashboard is one panel to a line with nothing to
       // rearrange it by. Nothing is deleted - it is drawn again below.
       await page.setViewportSize({ width: 420, height: 800 });
@@ -475,6 +476,7 @@ test.describe('Panels', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'it sets a desk width of its own, which a phone is not walked at');
       // Wide enough for three panels side by side, so the layout this records
       // is one the narrow screen below has to wrap.
       await page.setViewportSize({ width: 1600, height: 900 });
@@ -493,7 +495,7 @@ test.describe('Panels', () => {
 
       // A window at which three panels would each be under 240px: each is drawn
       // 240px or more, and the header still has its count.
-      await page.setViewportSize({ width: 500, height: 800 });
+      await page.setViewportSize({ width: 800, height: 800 });
       await expect
         .poll(async () => (await panel.boundingBox())!.width)
         .toBeGreaterThanOrEqual(239.9);
@@ -616,10 +618,10 @@ test.describe('Panels', () => {
       expect((await movedAway).status()).toBe(200);
 
       await expect(page.getByRole('region', { name: third })).toHaveCount(0);
-      await press(dashboardBar(page).getByRole('link', { name: elsewhere }), isMobile);
+      await openDashboard(page, elsewhere, isMobile);
       await expect(page.getByRole('region', { name: third })).toBeVisible();
 
-      await press(dashboardBar(page).getByRole('link', { name: here }), isMobile);
+      await openDashboard(page, here, isMobile);
       await expectNoSidewaysScroll(page);
       await expectTheDashboardFits(page);
     });
@@ -1647,9 +1649,9 @@ test.describe('Panels', () => {
       page,
       isMobile,
     }) => {
-      // Narrow enough that the Inbox has left the page and a row of three has
+      // Narrow enough (the Inbox column still beside the Dashboard) that a row of three has
       // room for two, with the third under them.
-      await page.setViewportSize({ width: 700, height: 900 });
+      await page.setViewportSize({ width: 1000, height: 900 });
       const [first, second, third, fourth] = [1, 2, 3, 4].map((at) => uniqueTitle(`Panel ${at}`)) as [
         string,
         string,
@@ -1747,7 +1749,7 @@ test.describe('Panels', () => {
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
       await pastCapture(page, isMobile);
       await switchTo(page, 'Personal', isMobile);
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(inbox(page).getByRole('listitem').filter({ hasText: row })).toContainText(suggestion);
 
       if (isMobile) await openDashboard(page, 'Day to day', isMobile);
@@ -1764,7 +1766,7 @@ test.describe('Panels', () => {
       expect((await answered).status()).toBe(200);
       await expect(page.getByRole('region', { name: renamed })).toBeVisible();
 
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       const stillThere = inbox(page).getByRole('listitem').filter({ hasText: row });
       await expect(stillThere).toBeVisible();
       await expect(stillThere).not.toContainText(suggestion);

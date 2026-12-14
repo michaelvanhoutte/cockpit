@@ -15,11 +15,14 @@ import { NAME_MAX_LENGTH, isSingleLine, prioritySchema, workspaceNameSchema } fr
 export const GRID_COLUMNS = 12;
 
 /**
- * Where a phone ends. A window narrower than this is drawn one Panel across,
- * whatever the Dashboard's Layout says, and offers no arranging at all. It is
- * the width the repo's own phone viewport sits under (`playwright.config.ts`).
+ * Where a phone ends: 768px, the width where the Inbox stops fitting beside the
+ * Dashboard (`ROOM_FOR_THE_INBOX_PX`, `apps/web/src/roomForTheInbox.ts`, which a
+ * web test holds equal to this). A window narrower than this is drawn one Panel
+ * across, whatever the Dashboard's Layout says, offers no arranging at all, and
+ * gets the phone shell ("Phone shell: the bottom bar, the Dashboards sheet and
+ * Find", issue 2328). It takes in the Galaxy A55, which is exactly 480px wide.
  */
-export const PHONE_WIDTH_BELOW = 480;
+export const PHONE_WIDTH_BELOW = 768;
 
 /** Whether a window is a phone's: too narrow for a Layout to be drawn or made on it; it is read only for its order. */
 export function isPhoneWidth(width: number): boolean {

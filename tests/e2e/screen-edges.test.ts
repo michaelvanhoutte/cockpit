@@ -4,12 +4,13 @@ import {
   chooseTabAction,
   dashboardBar,
   dashboardTab,
-  openDashboard,
   expect,
   holdRow,
   itemRow,
+  openDashboard,
   openFirstWorkspace,
   openInbox,
+  phoneBar,
   press,
   test,
   uniqueTitle,
@@ -76,9 +77,12 @@ async function screenWithEdges(page: Page, edges: Edges): Promise<void> {
   }, edges);
 }
 
-/** Where the workspace tabs are, which is the first thing a status bar covers. */
-function workspaceTabs(page: Page): Locator {
-  return page.getByRole('navigation', { name: 'Workspaces' });
+/**
+ * Where the workspace tabs are, which is the first thing a status bar covers; on a phone, which has no tabs, the header
+ * whose title names the screen ("Phone shell: the bottom bar, the Dashboards sheet and Find", issue 2328).
+ */
+function workspaceTabs(page: Page, isMobile: boolean): Locator {
+  return isMobile ? page.locator('header[data-shell-header] .truncate').first() : page.getByRole('navigation', { name: 'Workspaces' });
 }
 
 /**
@@ -151,7 +155,9 @@ test.describe('Screen edges', () => {
 
       // The tabs, which are what the header is for and the first thing a
       // status bar covers.
-      await expectClearOfTheEdges(page, workspaceTabs(page), 'the workspace tabs', UPRIGHT);
+      await expectClearOfTheEdges(page, workspaceTabs(page, isMobile), 'the workspace tabs', UPRIGHT);
+      // The phone's bar, at the foot where the home indicator is.
+      if (isMobile) await expectClearOfTheEdges(page, phoneBar(page).getByRole('link').first(), 'the phone bar’s Capture button', UPRIGHT);
 
       // The way back, laid over the window at the bottom of the screen, which
       // is exactly where a home indicator is. Pressed rather than left
@@ -190,7 +196,7 @@ test.describe('Screen edges', () => {
       // Turned on its side, where the notch takes an end of the screen instead
       // of the top of it. The tabs and the Inbox are what run to the edges.
       await screenWithEdges(page, SIDEWAYS);
-      await expectClearOfTheEdges(page, workspaceTabs(page), 'the workspace tabs', SIDEWAYS);
+      await expectClearOfTheEdges(page, workspaceTabs(page, isMobile), 'the workspace tabs', SIDEWAYS);
       // Two shapes, one Inbox: a column beside the dashboard where there is
       // room for one, a tab in the bar where there is not. Either way what
       // sits against the left edge under the tabs is the Inbox.
@@ -199,7 +205,7 @@ test.describe('Screen edges', () => {
       // enough to scroll is taller than the screen on purpose - measuring the
       // panel would ask a scroller to fit, which is a different and wrong
       // claim.
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       const heading = page.getByRole('heading', { name: 'Inbox' }).first();
       await heading.scrollIntoViewIfNeeded();
       await expectClearOfTheEdges(page, heading, 'the Inbox heading', SIDEWAYS);
@@ -334,9 +340,9 @@ test.describe('Screen edges', () => {
       // Before anything is declared, which is every desktop and every phone
       // Chromium can be told to be: `env()` is zero, so this is the layout the
       // app has always had.
-      const before = await workspaceTabs(page).boundingBox();
+      const before = await workspaceTabs(page, isMobile).boundingBox();
       await screenWithEdges(page, UPRIGHT);
-      const after = await workspaceTabs(page).boundingBox();
+      const after = await workspaceTabs(page, isMobile).boundingBox();
 
       expect(before, 'there are no workspace tabs to measure').not.toBeNull();
       // Exactly the inset: less leaves something under the status bar, more

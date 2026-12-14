@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { askToLand, forgetLanding } from '../../../src/landOnItem';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Layout } from '../../../src/pages/Layout';
+import { A_DESK, onAScreen } from '../onAScreen';
 import { creditLine } from '../../../src/credit';
 
 /**
@@ -93,6 +94,7 @@ vi.mock('../../../src/components/InboxPanel', () => ({
   InboxChip: () => null,
   InboxHeading: () => null,
   InboxPanel: () => null,
+  useInboxCount: () => null,
 }));
 
 vi.mock('../../../src/api/useServerEvents', () => ({ useServerEvents: () => undefined }));
@@ -151,6 +153,10 @@ vi.mock('../../../src/api/queries', () => ({
 }));
 
 describe('Workspace management', () => {
+  // The Workspace tabs are a desk's; a phone's header names the screen instead.
+  beforeEach(() => onAScreen(A_DESK));
+  afterEach(() => vi.unstubAllGlobals());
+
   describe('a workspace name is shown as text, never as markup', () => {
     it('puts the characters in the tab and builds nothing out of them', async () => {
       const { container } = render(
@@ -368,6 +374,7 @@ describe('Across the app', () => {
     // used to carry the account's settings and the signed-in person together,
     // which is not the same job twice.
     it('ends the open workspace’s menu with its own actions, and has no gear', async () => {
+      onADesk(true);
       openWorkspaceId = 'ws-markup';
       const user = userEvent.setup();
       shell();
@@ -379,6 +386,7 @@ describe('Across the app', () => {
     });
 
     it('offers the same on the open workspace’s own tab, and the account’s entries on no tab’s menu', async () => {
+      onADesk(true);
       openWorkspaceId = 'ws-markup';
       shell();
 
@@ -566,7 +574,9 @@ describe('Dashboards', () => {
       if (dashboard) openDashboardId = 'dash-1';
       pathname = path;
       shell();
-      await screen.findByText(A_NAME_THAT_LOOKS_LIKE_MARKUP);
+      // A desk names its Workspace in the tab; a phone draws the bar.
+      if (desk) await screen.findByText(A_NAME_THAT_LOOKS_LIKE_MARKUP);
+      else await screen.findByRole('navigation', { name: 'Phone' });
 
       expect(list()).toBeNull();
       expect(strip()).toBeNull();

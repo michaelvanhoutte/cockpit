@@ -10,6 +10,7 @@ import {
   switchTo,
   test,
   uniqueTitle,
+  phoneBar,
 } from "./support/app";
 import { giveAWorkspace } from "./support/arrange";
 
@@ -63,7 +64,7 @@ test.describe("Connector management", () => {
       );
 
       // A phone's Inbox is a screen of its own, which the bar's tab opens.
-      if (isMobile) await press(dashboardBar(page).getByRole("link", { name: "Inbox" }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await press(page.getByRole("button", { name: "Check connections now" }), isMobile);
 
       await expect(itemRow(page, subject)).toBeVisible();

@@ -3,15 +3,16 @@ import type { Page } from '@playwright/test';
 import { giveToTheInbox } from './support/arrange';
 import {
   capture,
+  closeSettings,
+  closeTheFilterSheet,
   dashboardBar,
   expect,
-  closeTheFilterSheet,
   expectNoSidewaysScroll,
   fileOnto,
   itemRow,
   openFirstWorkspace,
   openSettings,
-  closeSettings,
+  phoneBar,
   press,
   test,
   uniqueTitle,
@@ -35,10 +36,10 @@ async function chooseStatus(page: Page, state: string, isMobile: boolean): Promi
  * a phone's Inbox and dashboard are screens of their own.
  */
 async function anItemOnPanel1(page: Page, title: string, isMobile: boolean): Promise<void> {
-  if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+  if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
   await capture(page, title, isMobile);
   await fileOnto(page, title, 'Panel 1', isMobile, { on: 'Dashboard 1' });
-  if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Dashboard 1' }), isMobile);
+  if (isMobile) await press(phoneBar(page).getByRole('link', { name: /^Dashboard/ }), isMobile);
 }
 
 /**
@@ -158,7 +159,7 @@ test.describe('Agents', () => {
     }) => {
       await openFirstWorkspace(page, isMobile);
       // A phone's Inbox is a screen of its own, reached from this workspace.
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       const title = uniqueTitle('Pay the invoice');
       await capture(page, title, isMobile);
 

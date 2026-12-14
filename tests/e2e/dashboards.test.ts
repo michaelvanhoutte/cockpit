@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import {
-  openAddDashboard,
   capture,
   chooseTabAction,
   closeTheFilterSheet,
@@ -15,8 +14,10 @@ import {
   inbox,
   itemRow,
   makeWorkspace,
+  openAddDashboard,
   openDashboard,
   openFirstWorkspace,
+  phoneBar,
   press,
   saveTheItem,
   setFormStatus,
@@ -116,7 +117,7 @@ test.describe('Dashboards', () => {
       // 117). Which of the two, and that they fit, is tests/e2e/inbox.test.ts.
       const address = page.url();
       if (isMobile) {
-        await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+        await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       }
       await expect(inbox(page)).toBeVisible();
 
@@ -258,6 +259,7 @@ test.describe('Dashboards', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'a phone has no Workspace tab, and the All items tab is shown from that tab’s menu');
       // Its own workspace, for the reason the walks above give.
       const workspace = uniqueTitle('Bookkeeping');
       await openFirstWorkspace(page, isMobile);
@@ -266,7 +268,7 @@ test.describe('Dashboards', () => {
 
       // A finished item, which no list shows: finished from its form.
       const finished = uniqueTitle('Filed the return');
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await capture(page, finished, isMobile);
       await press(itemRow(page, finished).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
@@ -354,6 +356,7 @@ test.describe('Dashboards', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'a phone has no Workspace tab, and the All items tab is shown from that tab’s menu');
       await openFirstWorkspace(page, isMobile);
       const workspace = await giveAWorkspace(page, uniqueTitle('Household'));
       await page.reload();
@@ -396,6 +399,7 @@ test.describe('Dashboards', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'a phone has no Workspace tab, and the All items tab is shown from that tab’s menu');
       await openFirstWorkspace(page, isMobile);
       const workspace = await giveAWorkspace(page, uniqueTitle('Job search'));
       await page.reload();
@@ -473,6 +477,7 @@ test.describe('Dashboards', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'a phone has no Workspace tab, and the All items tab is shown from that tab’s menu');
       const workspace = uniqueTitle('Bookkeeping');
       await openFirstWorkspace(page, isMobile);
       await makeWorkspace(page, workspace, isMobile);

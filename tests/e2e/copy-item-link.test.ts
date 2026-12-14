@@ -1,12 +1,13 @@
 import type { Page } from '@playwright/test';
 import {
-  openAddDashboard,
   ADA,
   capture,
   dashboardBar,
   expect,
   fileOnto,
   itemRow,
+  openAddDashboard,
+  phoneBar,
   press,
   signIn,
   test,
@@ -47,10 +48,10 @@ test.describe('Item editing', () => {
       await expect(page.getByRole('region', { name: panel })).toBeVisible();
 
       // A phone shows the Inbox as a screen of its own, which capture waits on and filing starts from.
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await capture(page, title, isMobile);
       await fileOnto(page, title, panel, isMobile);
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: dashboard }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /^Dashboard/ }), isMobile);
       await expect(page.getByRole('region', { name: panel }).getByText(title)).toBeVisible();
 
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);

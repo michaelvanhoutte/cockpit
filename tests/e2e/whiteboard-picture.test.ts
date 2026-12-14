@@ -31,7 +31,8 @@ test.describe('Whiteboard', () => {
       await arrange(page, 'set_link_label', { linkId: labelled, label: 'Echoes' });
       await page.setViewportSize({ width: 700, height: 900 });
       await page.reload();
-      await openDashboard(page, board.name, isMobile);
+      // Below the line the shell is a phone's, so the Dashboard is opened from its sheet.
+      await openDashboard(page, board.name, true);
 
       const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
       await picture.scrollIntoViewIfNeeded();

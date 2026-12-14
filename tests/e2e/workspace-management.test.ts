@@ -55,6 +55,10 @@ function asRgb(hex: string): string {
  * and the server's in the integration tests above.
  */
 test.describe('Workspace management', () => {
+  // A phone has no Workspace tabs (its bar and Dashboards sheet switch Workspace), so there is no tab to make, rename, recolour or delete one from.
+  test.beforeEach(({ isMobile }) => {
+    test.skip(isMobile, 'a phone has no Workspace tabs');
+  });
   test.describe('a workspace you make is one you can switch to', () => {
     /**
      * The `+` at the end of the strip is the only way in, and the question it
@@ -392,6 +396,8 @@ test.describe('Workspace management', () => {
 
 test.describe('Workspace management', () => {
   test.describe('the tab strip stays inside the screen however many workspaces there are', () => {
+    test.skip(({ isMobile }) => !!isMobile, 'a phone has no Workspace tabs');
+
     test('keeps the page from scrolling sideways and the tab you are on from being cut off', async ({
       page,
       isMobile,

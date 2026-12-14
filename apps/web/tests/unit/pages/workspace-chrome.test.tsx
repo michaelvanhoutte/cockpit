@@ -82,6 +82,7 @@ vi.mock('../../../src/components/DashboardBar', () => ({
 // renders the id it is handed, which is the whole of the wiring under test.
 vi.mock('../../../src/components/InboxPanel', () => ({
   InboxPanel: () => null,
+  useInboxCount: () => null,
   InboxHeading: ({ id }: { id?: string }) => <h2 id={id}>Inbox</h2>,
 }));
 
@@ -148,14 +149,17 @@ vi.mock('../../../src/api/queries', () => ({
  * one case renders the shell twice to compare two workspaces and a document
  * with two shells in it makes every global query ambiguous.
  */
-async function theShell() {
+async function theShell(screenIs: 'desk' | 'phone' = 'desk') {
+  // The Workspace tabs are a desk's: a phone's header names the screen instead.
+  if (screenIs === 'desk') withRoomForTheInbox();
   const { container, unmount } = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <Layout />
     </QueryClientProvider>,
   );
   // Nothing paints the workspaces until the list has arrived.
-  await within(container).findByText('Blue workspace');
+  if (screenIs === 'desk') await within(container).findByText('Blue workspace');
+  else await within(container).findByRole('navigation', { name: 'Phone' });
   return { container, unmount, tab: (name: string) => within(container).getByText(name).closest('a') };
 }
 
@@ -382,7 +386,7 @@ describe('Workspace management', () => {
       // that screen carries its own name.
       params.workspaceId = 'ws-blue';
 
-      const { container } = await theShell();
+      const { container } = await theShell('phone');
 
       expect(within(container).queryByRole('heading', { name: 'Inbox' })).toBeNull();
       expect(within(container).queryByRole('complementary')).toBeNull();

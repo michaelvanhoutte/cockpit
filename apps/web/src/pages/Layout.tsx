@@ -43,6 +43,8 @@ import { MenuContent, menuItemClass, menuItemSplitClass, type MenuEntry } from '
 import { KEY_CAP } from '../components/keyCap';
 import { creditLine } from '../credit';
 import { WorkspaceTabs, stripTabClass } from '../components/WorkspaceTabs';
+import { PhoneTitle } from '../components/PhoneDashboards';
+import { PhoneShell } from '../components/PhoneShell';
 import { OpensItemForms } from '../itemForm';
 import { Logo } from '../components/Logo';
 import { opensCapture } from '../captureShortcut';
@@ -50,7 +52,7 @@ import { SHORTCUTS_KEY, opensTheShortcuts } from '../keyboardShortcuts';
 import { useShortcutTip } from '../shortcutTip';
 import { captureStateFor } from '../captureState';
 import { CaptureOpenerContext, type CaptureOpening } from '../captureOpener';
-import { browserStore } from '../lastVisited';
+import { browserStore, workspaceToCaptureFrom } from '../lastVisited';
 import { clampInboxWidth, readInboxWidth, writeInboxWidth } from '../inboxWidth';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
 import {
@@ -851,7 +853,7 @@ function TheShell() {
               **Filled only while you are on it**, which is every other tab's
               rule. What says it is not a workspace is the rule beside it and
               the dot it does not have. */}
-          {(data?.workspaces.length ?? 0) > 0 && !params.workspaceId && (
+          {roomForTheInbox && (data?.workspaces.length ?? 0) > 0 && !params.workspaceId && (
             <>
               <Link
                 to="/capture"
@@ -916,7 +918,17 @@ function TheShell() {
               own (components/WorkspaceTabs.tsx), *New Workspace…* and *Add
               Dashboard…* among them. The shell keeps what is about the shell:
               which workspace is open and what it is painted in. */}
-          <WorkspaceTabs bringIntoView={bringIntoView} />
+          {roomForTheInbox ? (
+            <WorkspaceTabs bringIntoView={bringIntoView} />
+          ) : (
+            // A phone's header names the screen; the bottom bar and the
+            // Dashboards sheet are how you move (components/PhoneShell.tsx).
+            <PhoneTitle
+              workspaceId={params.workspaceId}
+              dashboardId={params.dashboardId}
+              title={onCapture ? 'Capture' : onAllItems ? 'All items' : params.workspaceId ? 'Inbox' : null}
+            />
+          )}
 
           {/* At a desk the Dashboard tabs share the header's one row, and Add
               Panel ends it. On a phone they are the second row below. Outside a
@@ -931,9 +943,9 @@ function TheShell() {
                 allItemsOpen={onAllItems}
               />
             </>
-          ) : (
+          ) : roomForTheInbox ? (
             <div className="min-w-0 flex-1" />
-          )}
+          ) : null}
 
           <div className="flex shrink-0 items-end">
             <Suspense fallback={null}>
@@ -1009,36 +1021,19 @@ function TheShell() {
           </div>
         </div>
       </header>
-      {/* **A phone's second row**, under the header and only inside a Workspace:
-          Capture, then the Inbox, then the Dashboards, and Add Panel at the
-          end. The Dashboards scroll within themselves and Capture, in front of
-          them, stays where it is. At a desk the Dashboards are in the header's
-          own row, Capture is the button above the Inbox, and there is no band
-          at all - nor outside a Workspace (Capture's page has no Dashboards to
-          tab between and no Inbox to head). */}
-      {!roomForTheInbox && params.workspaceId && (
+      {/* **A phone's second row**, under the header and only on a Dashboard or
+          All items: the open one's own menu and filter, and Add Panel. Which
+          Dashboard is open is the header's, and moving between them the
+          Dashboards sheet's. At a desk the Dashboards are in the header's own
+          row, and there is no band. */}
+      {!roomForTheInbox && params.workspaceId && (params.dashboardId || onAllItems) && (
         <div
           className="flex min-h-11 w-full items-end border-b border-shade/10 bg-card"
           data-band=""
           // Inset the same way the header above it is, so the first tab does not
           // go under a sideways phone's notch.
-          style={{ paddingInline: 'var(--edge-left) calc(var(--edge-right) + 0.75rem)' }}
+          style={{ paddingInline: 'calc(var(--edge-left) + 0.5rem) calc(var(--edge-right) + 0.75rem)' }}
         >
-          <Link
-            to="/capture"
-            state={captureStateFor(params.workspaceId)}
-            title="Capture (C)"
-            data-shortcut-tip="capture"
-            className="mb-1.5 ml-3 mr-1 shrink-0 self-end rounded-md bg-accent px-2.5 py-1 text-sm font-medium text-on-accent hover:bg-accent-hover"
-          >
-            + Capture
-            {/* Only while something has not landed, a refusal included: it needs you. */}
-            {unsent > 0 && (
-              <span title={`${unsent} not sent yet`} className="ml-1.5 rounded-full bg-white/25 px-1.5 text-xs tabular-nums">
-                {unsent}
-              </span>
-            )}
-          </Link>
           <DashboardBar
             workspaceId={params.workspaceId}
             openDashboardId={params.dashboardId ?? null}
@@ -1224,6 +1219,16 @@ function TheShell() {
         )}
       </main>
 
+      {!roomForTheInbox && (data?.workspaces.length ?? 0) > 0 && (
+        <PhoneShell
+          workspaceId={params.workspaceId ?? workspaceToCaptureFrom(browserStore(), data?.workspaces ?? [])}
+          dashboardId={params.dashboardId}
+          onCapture={onCapture}
+          onAllItems={onAllItems}
+          unsent={unsent}
+          listing={panelListing}
+        />
+      )}
       {/* Settings - the account's connections and MCP apps - over the workspace rather than instead of it. Here rather than
           in a page, because there is no page: the shell is the one thing that
           is always drawn inside a workspace. Drawn only while open, so its code
