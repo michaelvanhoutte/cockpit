@@ -1385,7 +1385,8 @@ export function CaptureNote({
       <div
         role="group"
         aria-label="Files"
-        className={`order-1 mt-2 flex flex-wrap items-center gap-1.5 rounded-md border border-dashed px-3 py-2 sm:order-none ${
+        // POC (phone): after File on and Where, which a phone uses far more often than files.
+        className={`order-5 mt-3 flex flex-wrap items-center gap-1.5 rounded-md border border-dashed px-3 py-2 sm:order-none ${
           filesOver ? 'border-accent bg-accent-tint' : 'border-shade/10'
         }`}
       >
@@ -1593,6 +1594,8 @@ export function CaptureNote({
         <button
           type="submit"
           disabled={busy}
+          // POC (phone): in the header's right-hand slot, where every phone form keeps its answer, above any keyboard.
+          data-header-action=""
           className="milled min-h-13 w-full rounded-md bg-accent text-[17px] font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50 sm:min-h-0 sm:w-auto sm:flex-none sm:rounded-md sm:px-[22px] sm:py-[11px] sm:text-[15px]"
         >
           {adding && last ? 'Add to this Item' : 'Capture'}

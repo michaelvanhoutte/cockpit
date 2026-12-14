@@ -577,6 +577,20 @@ html[data-app-dark] .milled {
     pointer-events: none;
     color: var(--color-ink-faint);
   }
+  /* Capture's own button sits in the header bar, where the profile is on other screens. */
+  [data-capture] [data-header-action] {
+    position: fixed;
+    top: calc(var(--edge-top) + 0.6rem);
+    right: calc(var(--edge-right) + 0.75rem);
+    z-index: 30;
+    width: auto !important;
+    min-height: 2.5rem !important;
+    padding-inline: 1.25rem;
+    font-size: 1rem !important;
+  }
+  body:has([data-capture] [data-header-action]) [aria-label='Profile'] {
+    visibility: hidden;
+  }
   [data-sheet-close] {
     order: -1;
     margin-left: 0 !important;

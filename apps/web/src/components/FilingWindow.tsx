@@ -390,7 +390,8 @@ export default function FilingWindow({
                   <input
                     id="filing-search"
                     type="search"
-                    autoFocus
+                    // POC (phone): no keyboard until you tap the box - the suggestions above are what a phone picks from.
+                    autoFocus={typeof window === 'undefined' || window.matchMedia('(min-width: 768px)').matches}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={mode === 'panel' ? 'Find a panel or dashboard…' : 'Find an item…'}
