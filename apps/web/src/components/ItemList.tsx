@@ -88,7 +88,7 @@ import { sayWhatLettingGoDoes } from '../dragKeyLabel';
 import { andItsStatus, takesStatus } from '../takesStatus';
 import type { AlsoChanged, AndThen } from '../filingSeveral';
 import { addGreyedFor, andTheirStages, cannotAddOn, leavingWithOtherLists, lossesOf, otherListPanelIds, selectionLosses, stageLossLine } from '../stageLoss';
-import { putCardsBackAfter } from '../cardsPutBack';
+import { putCardsBackAfter, putCardsBackBefore } from '../cardsPutBack';
 import { ItemRow } from './ItemRow';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { SelectionBar } from './SelectionBar';
@@ -165,6 +165,7 @@ export function ItemList({
   panelId = null,
   gathered = false,
   onTakeOffTheWhiteboard,
+  itsCard,
   hidden = false,
   sorted = false,
   categoryHeaded = false,
@@ -241,6 +242,11 @@ export function ItemList({
   gathered?: boolean;
   /** Draws *Remove from this panel* on each row's menu: the list is a card's menu on a whiteboard (issue 1830). */
   onTakeOffTheWhiteboard?: (() => void) | undefined;
+  /**
+   * The card this list is the menu of, to take off and put back where it stood: *Move to…* ▸ *Child of an Item* takes it off, as a
+   * card dropped on another card does, since the parent's unfolded card draws the Item now.
+   */
+  itsCard?: { takeOff: () => Promise<unknown>; putBack: () => Promise<unknown> } | undefined;
   /**
    * That the list is mounted but not on screen - a Panel collapsed on a phone.
    * Its rows stay known to the selection, which keeps what was picked, but
@@ -449,8 +455,9 @@ export function ItemList({
   const coarse = useCoarsePointer();
   const capturePanel = onDashboard ? data?.panels.find((one) => one.id === panelId) : undefined;
   const capturesHere = openCaptureOn && capturePanel && panelTakesItems(capturePanel) ? openCaptureOn : null;
-  const addAChildTo = capturesHere
-    ? (parent: Item) => capturesHere({ workspaceId, dashboardId: openDashboardId!, parent: { id: parent.id, name: itemLabel(parent) } })
+  // A whiteboard card's menu is the menu of a row of its Panel, whose Items take a child as any Panel's do.
+  const addAChildTo = openCaptureOn && capturePanel && (panelTakesItems(capturePanel) || panelIsAWhiteboard(capturePanel))
+    ? (parent: Item) => openCaptureOn({ workspaceId, dashboardId: openDashboardId!, parent: { id: parent.id, name: itemLabel(parent) } })
     : undefined;
   const addUnder = capturesHere && capturePanel && !coarse
     ? (category: string) => capturesHere({ panelId: capturePanel.id, name: capturePanel.name, workspaceId, dashboardId: openDashboardId!, category })
@@ -467,8 +474,9 @@ export function ItemList({
     void (async () => {
       const snapshot = await latestSnapshot(workspaceId);
       const { addAsChildren } = await import('./addAsChildren');
+      const { offeredWithItsCard } = itsCard ? await import('../whiteboard/gestures') : { offeredWithItsCard: (offer: typeof offerToUndo) => offer };
       addAsChildren(
-        { workspaceId, send, latest: latestSnapshot, offerToUndo, data: snapshot, where: { panelId, heldBy: heldBy?.id ?? null, dashboardId: onDashboard ? openDashboardId : null, selection: false } },
+        { workspaceId, send, latest: latestSnapshot, offerToUndo: itsCard ? offeredWithItsCard(offerToUndo, itsCard) : offerToUndo, data: snapshot, where: { panelId, heldBy: heldBy?.id ?? null, dashboardId: onDashboard ? openDashboardId : null, selection: false } },
         chosen,
         target,
         'chosen',
@@ -686,6 +694,11 @@ export function ItemList({
     // Onto a whiteboard it files by a card the move wrote, named by the move's command, which Undo takes off again: one the Item
     // already had there is another card, so it stays (issue 2283).
     const onABoard = panelId !== null && (data?.panels ?? []).some((one) => one.id === panelId && panelIsAWhiteboard(one));
+    // A move that leaves a whiteboard takes its card off, which Undo puts back before anything else, so the Item is never in the Inbox between.
+    const leavesABoard = (leavingWithOtherLists(data, item.id, panelId, leaving ? [leaving] : undefined) ?? []).some((left) =>
+      (data?.panels ?? []).some((one) => one.id === left && panelIsAWhiteboard(one)),
+    );
+    const putTheCardsBack = leavesABoard ? putCardsBackBefore : putCardsBackAfter;
     const takeTheCardOff = () =>
       send({
         name: 'remove_item_from_panel',
@@ -713,8 +726,8 @@ export function ItemList({
       ...(decides
         ? {}
         : {
-            // And the cards the move to the Inbox took off, behind the move back (`putCardsBackAfter`).
-            undo: andItsStatus(andTheirStages(putCardsBackAfter(send, inWorkspace, [answer], () =>
+            // And the cards the move took off (to the Inbox, or off a whiteboard), behind the move back, or before it where a whiteboard was left (`putCardsBackBefore`).
+            undo: andItsStatus(andTheirStages(putTheCardsBack(send, inWorkspace, [answer], () =>
               wasInside.length > 0
                 ? // Inside its parents first, then off only the Panel it landed on: never through the Inbox.
                   fetchedChunk(() => import('../puttingBack')).then((loaded) =>
@@ -728,7 +741,15 @@ export function ItemList({
                     // Back where it was first, so it is never in the Inbox between, then the card it was filed by off.
                     await Promise.all([
                       // On no Panel before a move to the Inbox is on none now: only the parents to go back into.
-                      (before.length > 0 || leftParents.length === 0) && putItBackOn(item, before),
+                      (before.length > 0 || leftParents.length === 0) &&
+                        // Its card was its only place: the cards are back already, so it comes off the Panel it went to and is not sent to the Inbox.
+                        (leavesABoard && before.length === 0
+                          ? !onABoard &&
+                            send({
+                              name: 'remove_item_from_panel',
+                              payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId: inWorkspace, itemId: item.id, panelId: panelId! },
+                            })
+                          : putItBackOn(item, before)),
                       leftParents.length > 0 &&
                         fetchedChunk(() => import('../puttingBack')).then((loaded) =>
                           loaded.putBackInParents({ workspaceId, send, latest: latestSnapshot }, item.id, leftParents),
@@ -1638,7 +1659,8 @@ export function ItemList({
             // filed onto: what would take it off a Filter is the
             // Item ceasing to match, or leaving the panel it
             // really is filed on.
-            ...(gathered ? {} : { onRemoveFromHere: () => removeFromHere(item, panelId) }),
+            // A card's own menu takes the card off alone instead (`onTakeOffTheWhiteboard`), so the row's entry would be a second one.
+            ...(gathered || onTakeOffTheWhiteboard ? {} : { onRemoveFromHere: () => removeFromHere(item, panelId) }),
           }
         : {
             // A proposal is only ever drawn in the Inbox: it is what a

@@ -40,6 +40,24 @@ export function putCardsBackAfter(
   };
 }
 
+/**
+ * The Undo of a move off a whiteboard: the cards it took put back first, then its own inverse. In that order because the Item may
+ * have lived by those cards alone, and an inverse sent first would see it on no place and send it to the Inbox, where it would
+ * show until the cards came back. The cards are put back once the move has said which it took, behind it in the queue.
+ */
+export function putCardsBackBefore(
+  send: SendsCardsBack,
+  workspaceId: string,
+  answers: readonly Promise<unknown>[],
+  inverse: () => Promise<unknown>,
+): () => Promise<unknown> {
+  return async () => {
+    const taken = (await Promise.allSettled(answers)).flatMap((one) => (one.status === 'fulfilled' ? cardsTakenOffBy(one.value) : []));
+    if (taken.length > 0) await putCardsBack(send, workspaceId, taken);
+    return inverse();
+  };
+}
+
 /** Cards taken off brought back, a hundred to a change: `CARDS_PUT_BACK_AT_ONCE`, not imported so the initial bundle carries none of the board's module. */
 export function putCardsBack(send: SendsCardsBack, workspaceId: string, cardIds: readonly string[]): Promise<unknown> {
   const back = [];

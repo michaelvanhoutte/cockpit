@@ -1992,7 +1992,7 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
         )}
       </div>
 
-      {/* A card's menu is its row's own: drawn by its row kept out of sight, opened where the card was pressed. */}
+      {/* A card's menu is the menu of a row of this whiteboard Panel: drawn by that row kept out of sight, opened where the card was pressed. */}
       {cardMenu &&
         items.has(cardMenu.itemId) &&
         createPortal(
@@ -2019,13 +2019,21 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
               workspaceId={workspaceId}
               items={[items.get(cardMenu.itemId)!]}
               openDashboardId={dashboardId}
-              panelId={null}
-              gathered
+              panelId={panelId}
               emptyMessage=""
               onTakeOffTheWhiteboard={() => {
                 const card = board.cards.find((one) => one.itemId === cardMenu.itemId);
                 if (card) takeOff(card);
               }}
+              itsCard={(() => {
+                const card = board.cards.find((one) => one.itemId === cardMenu.itemId);
+                return card
+                  ? {
+                      takeOff: () => send({ name: 'take_card_off', payload: { ...envelope(), cardId: card.id } }),
+                      putBack: () => send({ name: 'put_cards_back', payload: { ...envelope(), cardIds: [card.id] } }),
+                    }
+                  : undefined;
+              })()}
             />
           </div>,
           document.body,
