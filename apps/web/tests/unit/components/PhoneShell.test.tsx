@@ -20,6 +20,7 @@ const held = vi.hoisted(() => ({
   opened: [] as string[],
   navigated: [] as unknown[],
   named: [] as string[],
+  chosen: [] as string[],
   snapshots: {} as Record<string, unknown>,
 }));
 
@@ -52,6 +53,20 @@ vi.mock('../../../src/components/AddDashboard', () => ({
         </button>
       </div>
     ) : null,
+}));
+
+// The desk tab's menu is `useWorkspaceActions`'s, tested through WorkspaceTabs; here only what the sheet does with it.
+vi.mock('../../../src/components/useWorkspaceActions', () => ({
+  useWorkspaceActions: () => ({
+    entriesFor: (ws: { id: string; name: string }) => [
+      { label: 'Edit…', indented: true, onSelect: () => held.chosen.push(`Edit ${ws.id}`) },
+      { label: 'Delete', indented: true, destructive: true, onSelect: () => held.chosen.push(`Delete ${ws.id}`) },
+      { label: 'Show All items tab', indented: true, keepsFocus: true, onSelect: () => held.chosen.push(`All items ${ws.id}`) },
+      { label: 'New Workspace…', separatorBefore: true, onSelect: () => held.chosen.push('New Workspace') },
+    ],
+    startMaking: (what: string) => held.chosen.push(`make ${what}`),
+    dialogs: null,
+  }),
 }));
 
 vi.mock('../../../src/components/InboxPanel', () => ({ useInboxCount: () => 3 }));
@@ -158,6 +173,7 @@ beforeEach(() => {
   held.opened = [];
   held.navigated = [];
   held.named = [];
+  held.chosen = [];
   theSnapshots();
 });
 
@@ -263,6 +279,45 @@ describe('Phone shell', () => {
 
       // The sheet is modal, so a dialog opened beside it is looked for past what it hides.
       expect(await screen.findByRole('dialog', { name: 'Name the new Dashboard', hidden: true })).toHaveTextContent('home');
+    });
+  });
+
+  describe('the sheet keeps what the Workspace tab’s menu did', () => {
+    it('carries the menu on the shown Workspace’s ⋯, acting on that Workspace, and closes for an entry that opens a window', async () => {
+      const user = userEvent.setup();
+      shell({ dashboardId: 'today' });
+      await user.click(await screen.findByRole('button', { name: /Today/ }));
+      await user.click(within(sheet()!).getByRole('tab', { name: 'Home' }));
+
+      await user.click(within(sheet()!).getByRole('button', { name: 'Actions for Home' }));
+      expect(await screen.findByRole('menuitem', { name: 'Show All items tab' })).toBeVisible();
+      await user.click(screen.getByRole('menuitem', { name: 'Edit…' }));
+
+      expect(held.chosen).toEqual(['Edit home']);
+      expect(sheet()).toBeNull();
+    });
+
+    it('leaves the sheet open for an entry that only switches something', async () => {
+      const user = userEvent.setup();
+      shell({ dashboardId: 'today' });
+      await user.click(await screen.findByRole('button', { name: /Today/ }));
+
+      await user.click(within(sheet()!).getByRole('button', { name: 'Actions for Work' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Show All items tab' }));
+
+      expect(held.chosen).toEqual(['All items work']);
+      expect(sheet()).not.toBeNull();
+    });
+
+    it('ends the chips with + New Workspace, which closes the sheet and asks for one', async () => {
+      const user = userEvent.setup();
+      shell({ dashboardId: 'today' });
+      await user.click(await screen.findByRole('button', { name: /Today/ }));
+
+      await user.click(within(sheet()!).getByRole('button', { name: '+ New Workspace' }));
+
+      expect(held.chosen).toEqual(['make workspace']);
+      expect(sheet()).toBeNull();
     });
   });
 

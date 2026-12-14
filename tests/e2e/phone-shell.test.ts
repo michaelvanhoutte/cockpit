@@ -164,6 +164,29 @@ test.describe('Phone shell', () => {
     });
   });
 
+  test.describe('a phone keeps everything the Workspace tab’s menu does, in the Dashboards sheet', () => {
+    test('carries the menu on the shown Workspace’s ⋯, and a + New Workspace chip that asks for a name', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a desk has the Workspace tabs, whose menu this is');
+      await openFirstWorkspace(page, isMobile);
+      const sheet = await openDashboardsSheet(page);
+
+      await sheet.getByRole('button', { name: /^Actions for / }).click();
+      for (const entry of ['Edit…', 'Delete', 'Show All items tab', 'Add Dashboard…', 'New Workspace…'])
+        await expect(page.getByRole('menuitem', { name: entry })).toBeVisible();
+      // An entry that opens a window closes the sheet and leaves the window over the screen.
+      await page.getByRole('menuitem', { name: 'Add Dashboard…' }).click();
+      await expect(sheet).toBeHidden();
+      await expect(page.getByLabel('Name of the new dashboard')).toBeVisible();
+      await page.keyboard.press('Escape');
+
+      // The chip at the end of the row runs the add the desk uses.
+      await openDashboardsSheet(page);
+      await dashboardsSheet(page).getByRole('button', { name: '+ New Workspace' }).click();
+      await expect(dashboardsSheet(page)).toBeHidden();
+      await expect(page.getByLabel('Name of the new workspace')).toBeVisible();
+    });
+  });
+
   test.describe('Find is a whole screen over everything but the bar', () => {
     test('finds an Item on this Dashboard first and opens it, goes to a Panel on another Dashboard, and gives way to Close and to the bar', async ({
       page,

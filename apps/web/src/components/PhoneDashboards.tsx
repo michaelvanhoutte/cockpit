@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Link } from '@tanstack/react-router';
-import { paintedWorkspace } from '@cockpit/shared';
+import { paintedWorkspace, type Workspace } from '@cockpit/shared';
 
 import { useSnapshot } from '../api/useSnapshot';
 import { keepingTheOpenItem } from '../itemForm';
 import { useWorkspaces } from '../api/useWorkspaces';
-import { setDashboardsSheet, useDashboardsSheet } from '../phoneSheet';
+import { setDashboardsSheet, useDashboardsSheet, useWorkspaceMenu } from '../phoneSheet';
 import { NewDashboardQuestion } from './AddDashboard';
+import { SurfaceMenu, SurfaceMenuButton, type MenuEntry } from './Menu';
 
 /**
  * The phone header's name for the screen, and on a Dashboard the sheet it
@@ -67,6 +68,20 @@ function DashboardsSheet({ workspaceId, dashboardId }: { workspaceId: string; da
   // This Workspace's is the copy already held; another's is read once, when its chip is pressed.
   const { data } = useSnapshot(shown);
   const workspace = workspaces.find((one) => one.id === shown);
+  const menu = useWorkspaceMenu();
+  /** The desk tab's menu for a Workspace, each entry that opens a window closing the sheet first: the window is drawn by the shell, over the screen. */
+  const entriesOf = (one: Workspace): MenuEntry[] =>
+    (menu?.entriesFor(one) ?? []).map((entry) =>
+      entry.keepsFocus
+        ? entry
+        : {
+            ...entry,
+            onSelect: (from: HTMLElement | null) => {
+              setDashboardsSheet(false);
+              entry.onSelect(from);
+            },
+          },
+    );
   return (
     <>
       <Dialog.Root
@@ -94,11 +109,10 @@ function DashboardsSheet({ workspaceId, dashboardId }: { workspaceId: string; da
               className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
               style={{ paddingInline: 'calc(1rem + var(--edge-left)) calc(1rem + var(--edge-right))' }}
             >
-              {workspaces.length > 1 && (
-                <div className="-mx-1 flex shrink-0 gap-2 overflow-x-auto px-1 [scrollbar-width:none]" role="tablist" aria-label="Workspaces">
-                  {workspaces.map((one) => (
+              <div className="-mx-1 flex shrink-0 items-center gap-2 overflow-x-auto px-1 [scrollbar-width:none]" role="tablist" aria-label="Workspaces">
+                {workspaces.map((one) => {
+                  const chip = (
                     <button
-                      key={one.id}
                       type="button"
                       role="tab"
                       aria-selected={one.id === shown}
@@ -110,9 +124,34 @@ function DashboardsSheet({ workspaceId, dashboardId }: { workspaceId: string; da
                       <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: paintedWorkspace(one).color }} />
                       {one.name}
                     </button>
-                  ))}
-                </div>
-              )}
+                  );
+                  // The one shown carries the Workspace menu, on a ⋯ and on a long press.
+                  return one.id === shown && menu ? (
+                    <SurfaceMenu key={one.id} label={`Actions for ${one.name}`} heading={one.name} entries={entriesOf(one)}>
+                      <div className="flex shrink-0 items-center">
+                        {chip}
+                        <SurfaceMenuButton label={`Actions for ${one.name}`} className="-ml-1" />
+                      </div>
+                    </SurfaceMenu>
+                  ) : (
+                    <div key={one.id} className="flex shrink-0 items-center">
+                      {chip}
+                    </div>
+                  );
+                })}
+                {menu && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDashboardsSheet(false);
+                      menu.makeWorkspace();
+                    }}
+                    className="flex min-h-10 shrink-0 items-center rounded-full border border-dashed border-shade/20 px-3 text-sm font-medium text-accent-deep"
+                  >
+                    + New Workspace
+                  </button>
+                )}
+              </div>
               <section className="flex shrink-0 flex-col gap-2">
                 <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-faint">
                   Dashboards in {workspace?.name ?? ''}

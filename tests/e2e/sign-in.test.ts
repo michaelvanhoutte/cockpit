@@ -11,6 +11,7 @@ import {
   itemRow,
   makeWorkspace,
   MICHAEL,
+  openDashboardsSheet,
   pastCapture,
   phoneBar,
   press,
@@ -196,16 +197,18 @@ test.describe('Sign-in', () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, 'the All items tab this walk switches on is shown from a Workspace tab, which a phone has not');
       await signInThroughGoogle(page, MICHAEL, isMobile);
       // The All items tab switched on, which is remembered in the browser and
       // is one of the keys `localKeys` below must find gone.
-      await chooseTabAction(
-        page,
-        page.locator('nav[aria-label="Workspaces"] a.active'),
-        'Show All items tab',
-        isMobile,
-      );
+      if (isMobile) {
+        // A phone's Workspace menu is on its chip in the Dashboards sheet.
+        const sheet = await openDashboardsSheet(page);
+        await sheet.getByRole('button', { name: /^Actions for / }).click();
+        await page.getByRole('menuitem', { name: 'Show All items tab' }).click();
+        await sheet.getByRole('button', { name: 'Close' }).click();
+      } else {
+        await chooseTabAction(page, page.locator('nav[aria-label="Workspaces"] a.active'), 'Show All items tab', isMobile);
+      }
       await expect(dashboardBar(page).getByRole('link', { name: 'All items' })).toBeVisible();
       // Somewhere with something in it, so there is genuinely something to be
       // left behind: opening a workspace is what fills the stored copy and what

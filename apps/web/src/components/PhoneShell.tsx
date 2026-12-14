@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 
 import { useSnapshot } from '../api/useSnapshot';
-import { phoneDashboardOf, rememberPhoneDashboard } from '../phoneSheet';
+import { phoneDashboardOf, publishWorkspaceMenu, rememberPhoneDashboard } from '../phoneSheet';
 import { clearDashboardFilter } from '../dashboardFilter';
 import { browserStore } from '../lastVisited';
 import { entriesIn, type PanelListing } from '../panelList';
 import { useInboxCount } from './InboxPanel';
 import { PhoneFind } from './PhoneFind';
 import { PhoneNav, type PhonePlace } from './PhoneNav';
+import { useWorkspaceActions } from './useWorkspaceActions';
 
 /**
  * What a phone draws at the foot of every screen: the bottom bar, and Find as a
@@ -35,6 +36,15 @@ export function PhoneShell({
   listing: PanelListing | null;
 }) {
   const [finding, setFinding] = useState(false);
+  // What the Dashboards sheet's Workspace menu does, and the windows it opens, which outlive the sheet.
+  const actions = useWorkspaceActions(null);
+  useEffect(() => {
+    publishWorkspaceMenu({
+      entriesFor: actions.entriesFor,
+      makeWorkspace: () => actions.startMaking('workspace', null),
+    });
+  });
+  useEffect(() => () => publishWorkspaceMenu(null), []);
   const navigate = useNavigate();
   const inboxCount = useInboxCount(workspaceId ?? '');
   const { data } = useSnapshot(workspaceId ?? '', { enabled: !!workspaceId });
@@ -94,6 +104,7 @@ export function PhoneShell({
         onLeaveFind={() => setFinding(false)}
         onFind={workspaceId ? () => setFinding((now) => !now) : null}
       />
+      {actions.dialogs}
     </>
   );
 }

@@ -1,4 +1,7 @@
 import { useSyncExternalStore } from 'react';
+import type { Workspace } from '@cockpit/shared';
+
+import type { MenuEntry } from './components/Menu';
 
 /**
  * Whether the phone's Dashboards sheet is open ("Phone shell: the bottom bar,
@@ -40,4 +43,29 @@ export function rememberPhoneDashboard(workspaceId: string, dashboardId: string)
 
 export function phoneDashboardOf(workspaceId: string): string | undefined {
   return lastDashboard.get(workspaceId);
+}
+
+/**
+ * What a Workspace's menu holds, published by the shell, which also draws the
+ * windows its entries open: the sheet closes with a delete of the Workspace on
+ * screen, and the windows must not (`useWorkspaceActions`).
+ */
+type WorkspaceMenu = {
+  entriesFor: (workspace: Workspace) => MenuEntry[];
+  /** Asks for a new Workspace, which the sheet's last chip does. */
+  makeWorkspace: () => void;
+};
+let workspaceMenu: WorkspaceMenu | null = null;
+
+export function publishWorkspaceMenu(next: WorkspaceMenu | null) {
+  workspaceMenu = next;
+  listeners.forEach((listener) => listener());
+}
+
+export function useWorkspaceMenu(): WorkspaceMenu | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => workspaceMenu,
+    () => null,
+  );
 }

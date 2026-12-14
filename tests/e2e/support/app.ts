@@ -459,12 +459,10 @@ export async function openFirstWorkspace(page: Page, isMobile: boolean): Promise
  * workspaces it does not need afterwards puts them back.
  */
 export async function deleteWorkspace(page: Page, name: string, isMobile: boolean): Promise<void> {
-  // A phone has no Workspace tab to delete from. What a walk gave from outside is put back by
-  // `workspacesPutBack`; deleting one from its tab is walked at a desk (workspace-management.test.ts).
-  if (isMobile) return;
-  await chooseTabAction(page, workspaceTab(page, name), 'Delete', isMobile);
+  await chooseWorkspaceAction(page, name, 'Delete', isMobile);
   await press(page.getByRole('button', { name: `Yes, delete ${name}` }), isMobile);
-  await expect(workspaceTab(page, name)).toHaveCount(0);
+  if (isMobile) await expect.poll(() => workspaceIsListed(page, name, true)).toBe(false);
+  else await expect(workspaceTab(page, name)).toHaveCount(0);
 }
 
 /**
@@ -767,9 +765,51 @@ export async function openInbox(page: Page, isMobile: boolean): Promise<void> {
   await expect(inbox(page)).toBeVisible();
 }
 
-/** Opens the question that makes a workspace, from *New Workspace…* on the menu of the workspace you are in. */
+/**
+ * Opens the question that makes a workspace: *New Workspace…* on the menu of the workspace you are in at a desk, the
+ * sheet's last chip on a phone.
+ */
 export async function openAddWorkspace(page: Page, isMobile: boolean): Promise<void> {
+  if (isMobile) {
+    await (await openDashboardsSheet(page)).getByRole('button', { name: '+ New Workspace' }).click();
+    return;
+  }
   await chooseTabAction(page, currentWorkspaceTab(page), 'New Workspace…', isMobile);
+}
+
+/**
+ * Chooses what to do to a workspace from its menu: its tab's at a desk, and on a phone the ⋯ on its chip in the
+ * Dashboards sheet ("Phone shell: the bottom bar, the Dashboards sheet and Find", issue 2328), which holds the same
+ * entries. A phone's sheet closes when the entry opens a window; an entry that only switches something leaves it open.
+ */
+export async function chooseWorkspaceAction(
+  page: Page,
+  name: string,
+  entry: string,
+  isMobile: boolean,
+): Promise<void> {
+  if (!isMobile) {
+    await chooseTabAction(page, workspaceTab(page, name), entry, isMobile);
+    return;
+  }
+  const sheet = await openDashboardsSheet(page);
+  await sheet.getByRole('tab', { name, exact: true }).click();
+  await sheet.getByRole('button', { name: `Actions for ${name}` }).click();
+  await page.getByRole('menuitem', { name: entry }).click();
+  // An entry that only switches something leaves the sheet open over the screen it changed.
+  if (/All items tab$/.test(entry)) await sheet.getByRole('button', { name: 'Close' }).click();
+}
+
+/** How many workspaces of this name are listed: tabs at a desk, chips in the Dashboards sheet on a phone. */
+export async function workspaceCount(page: Page, name: string, isMobile: boolean): Promise<number> {
+  if (!isMobile) return workspaceTab(page, name).count();
+  return (await workspaceTabs(page, true)).filter((one) => one === name).length;
+}
+
+/** Whether a workspace is listed: its tab at a desk, its chip in the Dashboards sheet on a phone (which is left as it was). */
+export async function workspaceIsListed(page: Page, name: string, isMobile: boolean): Promise<boolean> {
+  if (!isMobile) return (await workspaceTab(page, name).count()) > 0;
+  return (await workspaceTabs(page, true)).includes(name);
 }
 
 /**

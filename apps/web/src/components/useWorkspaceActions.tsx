@@ -1,0 +1,386 @@
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useNavigate, useParams } from '@tanstack/react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { WORKSPACE_THEMES, themeOf, uuidv7 } from '@cockpit/shared';
+import type { Workspace, WorkspaceTheme } from '@cockpit/shared';
+import { changes } from '../api/changes';
+import { snapshotQuery, useSendCommand, whyNotDone as whyNot } from '../api/queries';
+import { useWorkspaces } from '../api/useWorkspaces';
+import { setAllItemsTab, useAllItemsOnScreen, useAllItemsTabs } from '../allItemsTab';
+import { keepingTheOpenItem } from '../itemForm';
+import { survivingWorkspace } from '../landing';
+import { useUndo } from '../undo';
+import { DeleteQuestion } from './DeleteQuestion';
+import type { MenuEntry } from './Menu';
+import { NewDashboardQuestion } from './AddDashboard';
+import { NewWorkspaceQuestion } from './AddWorkspace';
+import { RowForm } from './RowForm';
+
+/**
+ * Everything that can be done to a Workspace, and the windows it asks in: the
+ * menu's entries and the form, the delete question and the new-Workspace and
+ * new-Dashboard questions. Said once for both places that offer it - a desk's
+ * Workspace tab (`WorkspaceTabs.tsx`) and a phone's Dashboards sheet
+ * (`PhoneDashboards.tsx`, "Phone shell: the bottom bar, the Dashboards sheet
+ * and Find", issue 2328) - so a phone keeps what the tab's menu holds rather
+ * than a copy of it.
+ *
+ * **The caller draws `dialogs` somewhere that outlives what opened them**: a
+ * delete of the Workspace on screen leaves the screen the menu was on.
+ */
+export function useWorkspaceActions(strip: RefObject<HTMLElement | null> | null): {
+  entriesFor: (ws: Workspace) => MenuEntry[];
+  startMaking: (what: 'workspace' | 'dashboard', openedFrom: HTMLElement | null) => void;
+  dialogs: React.ReactNode;
+} {
+  const { data } = useWorkspaces();
+  const workspaces = data?.workspaces ?? [];
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const params = useParams({ strict: false });
+  const send = useSendCommand();
+  const offerToUndo = useUndo();
+  const allItemsTabOn = useAllItemsTabs();
+
+  /**
+   * The workspace whose form is open, and the draft in it: the name typed so
+   * far and the theme picked so far. Nothing here has been sent - Save is what
+   * sends it, and Cancel discards both halves together.
+   */
+  const [editing, setEditing] = useState<{
+    id: string;
+    name: string;
+    /**
+     * The theme picked, or null for one nobody has touched - which is not the
+     * same as the theme the workspace is wearing. A workspace can wear a tint
+     * the palette does not have, so the swatch shown pressed is looked up
+     * (`themeOf` falls back to the first) and is *not* what the workspace
+     * stores: filling this in with that lookup would make every such
+     * workspace's name-only Save also repaint it, to a colour nobody chose.
+     */
+    theme: WorkspaceTheme | null;
+  } | null>(null);
+  /** The workspace whose delete is waiting to be confirmed. */
+  const [deleting, setDeleting] = useState<string | null>(null);
+  /** Which window a menu's *New Workspace…* or *Add Dashboard…* has open. */
+  const [making, setMaking] = useState<'workspace' | 'dashboard' | null>(null);
+  /**
+   * The tab the form or the question was opened from, so the focus can go back
+   * to it. A ref rather than state: nothing on screen depends on it, and it is
+   * read only as the thing it opened closes.
+   */
+  const askedFrom = useRef<HTMLElement | null>(null);
+  /**
+   * The workspace just deleted, while the focus is still owed to the strip.
+   * Null once it has been given somewhere.
+   *
+   * Which one it was is the whole of what this has to remember: the tab is
+   * still drawn for as long as the list in hand holds it, so "is there a tab
+   * to focus" would put the focus on the one about to be taken away.
+   */
+  const focusOwedAfterDeleting = useRef<string | null>(null);
+
+  /**
+   * What the form has to send: the halves that actually moved, and nothing
+   * else. An untouched box must send no change at all, or it would carry the
+   * value the form was opened with over an edit made somewhere else in the
+   * meantime - and a colour nobody touched would bump the theme on every
+   * rename.
+   *
+   * **The form closes at the click.** The tab shows the new name and colour at
+   * once, and each half is its own change, so a name the server refuses puts the
+   * old name back and says why in the undo bar without undoing the colour.
+   */
+  const saveForm = () => {
+    if (!editing) return;
+    const was = workspaces.find((w) => w.id === editing.id);
+    const named = editing.name.trim();
+    if (!was || !named) return;
+    const envelope = () => ({
+      commandId: uuidv7(),
+      issuedAt: new Date().toISOString(),
+      workspaceId: editing.id,
+    });
+
+    if (named !== was.name) {
+      send({ name: 'rename_workspace', payload: { ...envelope(), name: named } }).catch((failure: unknown) => {
+        offerToUndo({ what: `“${was.name}” was not renamed to “${named}”. ${whyNot(failure)}` });
+      });
+    }
+    if (editing.theme && editing.theme.tint !== was.color) {
+      send({
+        name: 'set_workspace_theme',
+        payload: {
+          // All four, because the command still carries them. The server
+          // checks only the tint is a palette accent, and stores its theme.
+          ...envelope(),
+          color: editing.theme.tint,
+          bar: editing.theme.bar,
+          ground: editing.theme.ground,
+          header: editing.theme.header,
+        },
+      }).catch((failure: unknown) => {
+        offerToUndo({ what: `“${was.name}” was not recoloured. ${whyNot(failure)}` });
+      });
+    }
+    setEditing(null);
+  };
+
+  /**
+   * What is in the workspace being deleted, so the question can say what goes
+   * with it. The snapshot is the app's own answer to "what is in this
+   * workspace" - the Items it carries, and how many finished ones it leaves out
+   * ("Open a Workspace without its finished Items", issue 1435), every one of
+   * which stops being visible - so this asks that rather than adding a count to
+   * the workspace list every page load would then pay for.
+   */
+  const contents = useQuery({ ...snapshotQuery(deleting ?? ''), enabled: deleting !== null });
+  const counted = contents.data && contents.data.items.length + (contents.data.finishedItemsLeftOut ?? 0);
+  /**
+   * The workspace each thing is about, read from the list rather than kept
+   * beside the id: one deleted in another tab is gone from the next list, and a
+   * question about a workspace nothing holds closes itself instead of asking
+   * about a name that is no longer there.
+   */
+  const beingDeleted = workspaces.find((w) => w.id === deleting);
+  const beingEdited = workspaces.find((w) => w.id === editing?.id);
+  /**
+   * The workspace you are in, which *Add Dashboard…* is offered on and makes
+   * its Dashboard in.
+   */
+  const openWorkspace = workspaces.find((w) => w.id === params.workspaceId);
+
+  /**
+   * Deletes at the click: the tab is gone at once, and deleting the one you are
+   * on lands on the next in the list as drawn, or on the screen that makes one
+   * when it was the last. A refusal brings the tab back and says why in the
+   * undo bar.
+   *
+   * Not `/`, which opens on Capture on a phone: you were deleting a workspace,
+   * not jotting something down (`landing.ts`). **Only where the screen behind
+   * the question stops working**, which is two cases: the one you are looking
+   * at, and the last one, which names no workspace at all (capture is under the
+   * shell in no workspace, so `params.workspaceId` is undefined there).
+   */
+  const confirmDelete = (workspaceId: string) => {
+    const was = workspaces.find((w) => w.id === workspaceId)?.name ?? 'The workspace';
+    // Before the question closes, which is what the focus effect below runs after.
+    focusOwedAfterDeleting.current = workspaceId;
+    send({
+      name: 'delete_workspace',
+      payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId },
+    }).catch((failure: unknown) => {
+      if (focusOwedAfterDeleting.current === workspaceId) focusOwedAfterDeleting.current = null;
+      offerToUndo({ what: `“${was}” was not deleted. ${whyNot(failure)}` });
+    });
+    setDeleting(null);
+    const left = workspaces.filter((w) => w.id !== workspaceId);
+    if (params.workspaceId !== workspaceId && left.length > 0) return;
+    const next = survivingWorkspace(left);
+    void navigate(
+      next.to === 'start' ? { to: '/start' } : { to: '/w/$workspaceId', params: { workspaceId: next.workspaceId } },
+    );
+  };
+
+  /**
+   * The focus, once a delete has taken the tab it was asked from.
+   *
+   * It goes to the tab you are on, which is the nearest thing to where you
+   * were: the question closes by ceasing to exist rather than by being
+   * dismissed, so nothing else puts the focus anywhere and it falls to the top
+   * of the page. A frame later, because the question's own focus scope is
+   * still restoring as it unmounts - onto a tab that is no longer there.
+   */
+  const here = params.workspaceId;
+  useEffect(() => {
+    const deleted = focusOwedAfterDeleting.current;
+    if (!deleted || beingDeleted) return;
+    // Nowhere to put it: capture is under the shell in no workspace, so there
+    // is no tab to land on. Forgotten rather than kept, or the next workspace
+    // opened by hand would have the focus taken to its tab by a delete made
+    // minutes ago.
+    if (!here) {
+      focusOwedAfterDeleting.current = null;
+      return;
+    }
+    if (here === deleted) return;
+    const tab = strip?.current?.querySelector<HTMLElement>(
+      `[data-tab-id="${CSS.escape(here)}"]`,
+    );
+    // Deleting the workspace you were looking at moves the app to another one,
+    // and until that lands the address still names the workspace that has just
+    // gone - whose tab is also still drawn, from the list in hand. So this
+    // waits for an address that is not the deleted one, and runs again on the
+    // workspace it lands on: what makes the focus survive rather than being
+    // put on a tab about to be taken away.
+    if (!tab) return;
+    focusOwedAfterDeleting.current = null;
+    // A frame later, because the question's own focus scope is still restoring
+    // as it unmounts - onto a tab that is no longer there.
+    const frame = requestAnimationFrame(() => tab.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [beingDeleted, strip, here]);
+
+  /** Starting one leaves the others, so at most one tab is ever asking something. */
+  const startEditing = (ws: Workspace, openedFrom: HTMLElement | null) => {
+    setDeleting(null);
+    askedFrom.current = openedFrom;
+    setEditing({ id: ws.id, name: ws.name, theme: null });
+  };
+  const startDeleting = (ws: Workspace, openedFrom: HTMLElement | null) => {
+    setEditing(null);
+    askedFrom.current = openedFrom;
+    setDeleting(ws.id);
+  };
+
+  /**
+   * Switches a workspace's *All items* tab on or off. Hiding it leaves for the
+   * workspace's first dashboard when that workspace's *All items* is the page on
+   * screen - a page that is not in the bar is not somewhere to stay - and never
+   * moves you for another workspace's tab. The first dashboard is read from the
+   * snapshot the page on screen already holds, since its route loaded it, as
+   * drawn: a Dashboard deleted or moved first a moment ago counts as done.
+   */
+  const onItemsOf = useAllItemsOnScreen();
+  const switchAllItemsTab = (workspaceId: string, on: boolean) => {
+    setAllItemsTab(workspaceId, on);
+    if (on || onItemsOf !== workspaceId) return;
+    const held = queryClient.getQueryData(snapshotQuery(workspaceId).queryKey);
+    const first = held ? changes.drawnOver(held).dashboards[0] : undefined;
+    if (first) {
+      void navigate({
+        to: '/w/$workspaceId/d/$dashboardId',
+        params: { workspaceId, dashboardId: first.id },
+        search: keepingTheOpenItem,
+      });
+    }
+  };
+
+  /** The window a menu entry asked for, opened from the tab it was chosen on. */
+  const startMaking = (what: 'workspace' | 'dashboard', openedFrom: HTMLElement | null) => {
+    askedFrom.current = openedFrom;
+    setMaking(what);
+  };
+
+  /**
+   * What can be done to this workspace, indented under its name in the menu,
+   * and what can be done beyond it: a new Workspace, below the one divider.
+   * *Add Dashboard…* is the open Workspace's, since the Dashboard it makes is
+   * shown at once and belongs to the Workspace you are looking at.
+   */
+  const entriesFor = (ws: Workspace): MenuEntry[] => [
+    // One entry for changing a workspace rather than a Rename beside it: the
+    // form is what renames, and two ways to reach the same box is one more
+    // thing to choose between.
+    { label: 'Edit…', indented: true, onSelect: (from) => startEditing(ws, from) },
+    { label: 'Delete', indented: true, destructive: true, onSelect: (from) => startDeleting(ws, from) },
+    // It switches a tab of the workspace, and is no edit to it.
+    {
+      label: allItemsTabOn(ws.id) ? 'Hide All items tab' : 'Show All items tab',
+      indented: true,
+      keepsFocus: true,
+      onSelect: () => switchAllItemsTab(ws.id, !allItemsTabOn(ws.id)),
+    },
+    ...(ws.id === params.workspaceId
+      ? [{ label: 'Add Dashboard…', indented: true, onSelect: (from: HTMLElement | null) => startMaking('dashboard', from) }]
+      : []),
+    { label: 'New Workspace…', separatorBefore: true, onSelect: (from) => startMaking('workspace', from) },
+  ];
+
+  const dialogs = (
+    <>
+      {/* Read from the list, so a form left open on a workspace deleted in
+          another tab closes rather than saving into nothing. */}
+      {beingEdited && editing && (
+        <RowForm
+          title={`Edit ${beingEdited.name}`}
+          name={editing.name}
+          nameLabel={`Name of ${beingEdited.name}`}
+          onName={(named) => setEditing({ ...editing, name: named })}
+          choicesHeading="Colour"
+          choicesLabel={`Colour of ${beingEdited.name}`}
+          choices={WORKSPACE_THEMES.map((theme) => {
+            /* Each swatch shows the whole theme rather than a dot, and shows it
+               stacked the way the screen stacks it: the header across the top,
+               the bar the dashboard tabs sit on under it, and the ground
+               filling the rest, with the tint on the ground. So what you are
+               choosing looks like what you will get, including which way up it
+               goes. */
+            const pressed = (editing.theme ?? themeOf(beingEdited.color)).tint === theme.tint;
+            return (
+              <button
+                key={theme.name}
+                type="button"
+                onClick={() => setEditing({ ...editing, theme })}
+                aria-label={`${theme.name} for ${beingEdited.name}`}
+                aria-pressed={pressed}
+                title={theme.name}
+                className={`flex size-8 flex-col justify-end overflow-hidden rounded-md border ${
+                  pressed ? 'border-ink ring-2 ring-ink/20' : 'border-shade/10 hover:border-shade/30'
+                }`}
+                style={{
+                  // What the theme changes on screen: the header's top stripe and the dot, on the page's ground.
+                  backgroundImage: `linear-gradient(${theme.tint} 0 3px, var(--color-card) 3px 40%, var(--color-ground) 40% 100%)`,
+                }}
+              >
+                <span
+                  className="mx-auto mb-1 block size-2.5 rounded-full"
+                  style={{ backgroundColor: theme.tint }}
+                />
+              </button>
+            );
+          })}
+          saving={false}
+          returnFocusTo={askedFrom.current}
+          onCancel={() => setEditing(null)}
+          onSave={saveForm}
+        />
+      )}
+
+      <NewWorkspaceQuestion
+        openWorkspaceId={params.workspaceId ?? null}
+        open={making === 'workspace'}
+        onClose={() => setMaking(null)}
+        returnFocusTo={askedFrom.current}
+      />
+      {openWorkspace && (
+        <NewDashboardQuestion
+          workspaceId={openWorkspace.id}
+          open={making === 'dashboard'}
+          onClose={() => setMaking(null)}
+          returnFocusTo={askedFrom.current}
+        />
+      )}
+
+      {beingDeleted && (
+        <DeleteQuestion
+          open
+          question={deleteQuestion(beingDeleted.name, counted)}
+          confirmLabel={`Yes, delete ${beingDeleted.name}`}
+          // Nothing is deleted before the question has an answer in it: an
+          // empty workspace reads as harmless and a full one does not, so "how
+          // many" is part of what is being asked. A count that could not be
+          // read is not a reason to trap someone in the dialog, so a failed
+          // read lets it through.
+          canConfirm={counted !== undefined || contents.isError}
+          returnFocusTo={askedFrom.current}
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => confirmDelete(beingDeleted.id)}
+        />
+      )}
+    </>
+  );
+
+  return { entriesFor, startMaking, dialogs };
+}
+
+/**
+ * What deleting this workspace takes with it, said before it happens. The items
+ * are hidden rather than erased, and the wording says so: they stay attached to
+ * the workspace that was deleted.
+ */
+function deleteQuestion(name: string, items: number | undefined): string {
+  if (items === undefined) return `Delete ${name}?`;
+  if (items === 0) return `Delete ${name}? There is nothing in it.`;
+  return `Delete ${name} and hide its ${items} item${items === 1 ? '' : 's'}?`;
+}

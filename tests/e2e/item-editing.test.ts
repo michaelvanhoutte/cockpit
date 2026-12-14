@@ -15,6 +15,7 @@ import {
   openAddDashboard,
   openCapture,
   openDashboard,
+  openDashboardsSheet,
   openFirstWorkspace,
   openPanelSettings,
   panelInPicker,
@@ -597,7 +598,7 @@ test.describe('Item editing', () => {
   });
 
   /**
-   * F3, because the Workspace menu is right-clicked on a desk and tapped on a phone, and the form's fields line and
+   * F3, because the Workspace menu is right-clicked on a desk and opened from its chip's ⋯ in the Dashboards sheet on a phone, and the form's fields line and
    * the row's ↻ are drawn differently at each width ("Recurring items: ones made in the Recurring items window do not
    * follow the new chip…", issue 2236). The carry-over itself, and the old link it leaves, are L2
    * (apps/api/tests/integration/accounts/aged-store.test.ts, item-repeats.test.ts): the browser cannot tell an Item the
@@ -605,7 +606,6 @@ test.describe('Item editing', () => {
    */
   test.describe('an Item carried over from a recurring item reads its schedule on its own chip, and the Workspace menu has no Recurring items', () => {
     test('the row wears ↻ saying how often, the form’s chip reads Weekly with no line naming a recurring item, and the menu offers none', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone has no Workspace tab, so no Workspace menu to read');
       await signIn(page, ADA, isMobile);
       const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every week')]);
       const panel = dashboard.panels[0]!;
@@ -628,8 +628,11 @@ test.describe('Item editing', () => {
       // The open Workspace's tab: right-clicked on a desk, tapped on a phone, where the first tap on it is its menu.
       const here = new URL(page.url()).pathname.split('/')[2]!;
       const tab = page.locator(`nav[aria-label="Workspaces"] a:is([href="/w/${here}"], [href^="/w/${here}/"])`);
-      if (isMobile) await tab.tap();
-      else await tab.click({ button: 'right' });
+      if (isMobile) {
+        // A phone's Workspace menu is the ⋯ on its chip in the Dashboards sheet.
+        await openDashboardsSheet(page);
+        await page.getByRole('button', { name: /^Actions for / }).click();
+      } else await tab.click({ button: 'right' });
       await expect(page.getByRole('menuitem', { name: 'Edit…' })).toBeVisible();
       await expect(page.getByRole('menuitem', { name: 'Recurring items' })).toHaveCount(0);
     });
