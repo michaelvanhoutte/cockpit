@@ -20,18 +20,24 @@ export function PhoneNav({
   inboxCount,
   unsent,
   onFind,
+  onLeaveFind,
 }: {
   workspaceId: string | undefined;
   on: On;
   inboxCount: number | null;
   unsent: number;
   onFind: (() => void) | null;
+  /** Any other place in the bar was chosen: Find gives way to it. */
+  onLeaveFind?: () => void;
 }) {
   const dashboardId = workspaceId ? lastDashboard.get(workspaceId) : undefined;
   return (
     <nav
       aria-label="Phone"
       data-phone-nav=""
+      onClickCapture={(event) => {
+        if (!(event.target as HTMLElement).closest('[data-phone-find]')) onLeaveFind?.();
+      }}
       className="flex shrink-0 border-t border-shade/10 bg-card"
       style={{ paddingBottom: 'var(--edge-bottom)', paddingInline: 'var(--edge-left) var(--edge-right)' }}
     >
@@ -89,6 +95,7 @@ export function PhoneNav({
       )}
       <button
         type="button"
+        data-phone-find=""
         disabled={!onFind}
         onClick={() => onFind?.()}
         className={`${cell} ${tone(on === 'find')} disabled:opacity-40`}

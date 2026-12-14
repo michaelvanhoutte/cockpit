@@ -561,6 +561,22 @@ html[data-app-dark] .milled {
     background: transparent !important;
     box-shadow: none !important;
   }
+  /* Bold, italic and the rest only while you are writing in the description, as on the canvas. */
+  [data-item-page] [role='toolbar'] {
+    display: none !important;
+  }
+  [data-item-page] :focus-within > [role='toolbar'],
+  [data-item-page] [role='toolbar']:focus-within {
+    display: flex !important;
+  }
+  /* An empty description still says it is there to be written in. */
+  [data-item-page] .description-prose > p:only-child:has(> br:only-child)::before {
+    content: 'Add a description';
+    float: left;
+    height: 0;
+    pointer-events: none;
+    color: var(--color-ink-faint);
+  }
   [data-sheet-close] {
     order: -1;
     margin-left: 0 !important;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Link } from '@tanstack/react-router';
+import { Link, useRouter } from '@tanstack/react-router';
 import { paintedWorkspace } from '@cockpit/shared';
 
 import { useSnapshot } from '../api/useSnapshot';
@@ -26,6 +26,7 @@ export function PhoneTitle({
   const dashboard = dashboardId ? data?.dashboards.find((one) => one.id === dashboardId) : undefined;
   const workspaces = useWorkspaces().data?.workspaces ?? [];
   const workspace = workspaces.find((one) => one.id === workspaceId);
+  const router = useRouter();
   if (dashboard && workspaceId) {
     return (
       <>
@@ -46,7 +47,17 @@ export function PhoneTitle({
     );
   }
   return (
-    <span className="flex min-h-11 min-w-0 flex-1 items-center pb-1 text-lg font-semibold text-ink-strong">
+    <span className="flex min-h-11 min-w-0 flex-1 items-center gap-1 pb-1 text-lg font-semibold text-ink-strong">
+      {title === 'Capture' && (
+        // The way out of Capture, left of its name, where every phone form keeps it.
+        <button
+          type="button"
+          onClick={() => (window.history.length > 1 ? router.history.back() : void router.navigate({ to: '/' }))}
+          className="-ml-2 min-h-11 px-2 text-base font-normal text-ink-soft"
+        >
+          Cancel
+        </button>
+      )}
       <span className="truncate">{title ?? workspace?.name ?? ''}</span>
     </span>
   );

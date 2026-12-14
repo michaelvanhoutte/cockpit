@@ -1347,6 +1347,7 @@ function PhoneShell({
         on={on}
         inboxCount={inboxCount}
         unsent={unsent}
+        onLeaveFind={() => setFinding(false)}
         onFind={
           workspaceId
             ? () => {
