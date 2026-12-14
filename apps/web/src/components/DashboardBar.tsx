@@ -691,14 +691,17 @@ function FilterFunnel({
  * the workspace and the dashboard - and the server puts the new panel into
  * every layout of that dashboard itself (command-service.ts).
  */
-function AddPanel({
+export function AddPanel({
   workspaceId,
   dashboardId,
   locked,
+  phone = false,
 }: {
   workspaceId: string;
   dashboardId: string;
   locked: boolean;
+  /** POC (phone): drawn as the last card of the Panel list rather than a button on the bar. */
+  phone?: boolean;
 }) {
   const [naming, setNaming] = useState<string | null>(null);
   /**
@@ -781,9 +784,13 @@ function AddPanel({
         }}
         // What the empty Dashboard's invitation presses (`EmptyDashboard.tsx`).
         data-add-panel=""
-        className="mb-2 ml-auto shrink-0 whitespace-nowrap rounded-md border border-shade/15 bg-card px-3 py-1.5 text-sm font-medium text-ink hover:bg-accent-tint hover:text-accent-deep focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
+        className={
+          phone
+            ? 'min-h-14 w-full rounded-lg border border-dashed border-shade/20 text-base font-medium text-accent-deep disabled:opacity-40'
+            : 'mb-2 ml-auto shrink-0 whitespace-nowrap rounded-md border border-shade/15 bg-card px-3 py-1.5 text-sm font-medium text-ink hover:bg-accent-tint hover:text-accent-deep focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40'
+        }
       >
-        Add Panel
+        {phone ? '+ Add a Panel' : 'Add Panel'}
       </button>
       <NameQuestion
         open={naming !== null}

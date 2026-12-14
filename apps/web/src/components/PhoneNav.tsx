@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 
 import { captureStateFor } from '../captureState';
-import { setPhoneFocus } from '../phoneFocus';
+import { phoneFocused, setDashboardsSheet, setPhoneFocus } from '../phoneFocus';
 
 // POC (phone): one bar at the foot of every screen - Capture, Inbox, Dashboard, Find - in the order work flows.
 const lastDashboard = new Map<string, string>();
@@ -64,7 +64,15 @@ export function PhoneNav({
           <Link
             to="/w/$workspaceId/d/$dashboardId"
             params={{ workspaceId, dashboardId }}
-            onClick={() => setPhoneFocus(null)}
+            onClick={(event) => {
+              // Already on the Dashboard's list: Dashboard again opens the sheet that switches it.
+              if (on === 'dashboard' && phoneFocused() === null) {
+                event.preventDefault();
+                setDashboardsSheet(true);
+                return;
+              }
+              setPhoneFocus(null);
+            }}
             className={`${cell} ${tone(on === 'dashboard')}`}
           >
             <span className="text-xl leading-7" aria-hidden="true">▦</span>

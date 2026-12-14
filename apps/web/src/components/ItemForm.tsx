@@ -10,6 +10,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { MenuContent, menuItemClass } from './Menu';
 import { useParams } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -1153,7 +1155,12 @@ function TheForm({
   /** The *On panels* field: written at once docked, held for Save otherwise (issue 1106). */
   const onPanels = useItemPanels({ item, workspaceId, data, docked });
   // POC (phone): Save shows only once something on the page has changed.
-  const pageChanged = (editing !== null && JSON.stringify(editing.was) !== JSON.stringify(editing.now) ) || onPanels.pending;
+  const changeCount = editing
+    ? (Object.keys(editing.now) as (keyof typeof editing.now)[]).filter(
+        (key) => JSON.stringify(editing.was[key]) !== JSON.stringify(editing.now[key]),
+      ).length + (onPanels.pending ? 1 : 0)
+    : 0;
+  const pageChanged = changeCount > 0;
   /**
    * Bumped every time a reading is chosen, and handed to `DescriptionBox` as
    * its `resetKey` below - the editor owns its document once it is made and
@@ -1949,6 +1956,7 @@ function TheForm({
           ref={setContentEl}
           // Marks the one window that leaves the list its keys (`inboxKeys.ts`).
           data-docked-form={docked ? '' : undefined}
+          data-item-page={onAPage ? '' : undefined}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             // A switch that keeps the keyboard where it is (`show`, `keepFocus`).
@@ -2090,57 +2098,52 @@ function TheForm({
               floated over a corner, which the title box below would
               otherwise run under - full width, like the row it sits above. */}
           {onAPage ? (
-            // ← is Cancel, by the same close; Save is the form's one Save.
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-shade/10 px-2 py-2">
-              {readView || !pageChanged ? (
-                <Dialog.Close
-                  aria-label="Cancel"
-                  title="Cancel"
-                  className="flex size-10 shrink-0 items-center justify-center rounded-md text-xl text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
-                >
-                  <span aria-hidden="true">←</span>
-                </Dialog.Close>
-              ) : (
-                // Editing: ← gives up the changes and goes back to reading.
-                <button
-                  type="button"
-                  disabled={saving}
-                  aria-label="Cancel"
-                  title="Cancel"
-                  onClick={stopEditing}
-                  className="flex h-10 shrink-0 items-center justify-center rounded-md px-3 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"
-                >
+            // POC (phone): the way out on the left (Close, or Cancel once something changed), how many changes in the
+            // middle, and Save on the right once there is something to save; the other tabs wait under ⋯.
+            <div className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-shade/10 px-2">
+              {tab !== 'item' ? (
+                <button type="button" onClick={() => setTab('item')} className="min-h-11 px-2 text-base text-ink-soft">
+                  ‹ Item
+                </button>
+              ) : pageChanged ? (
+                <button type="button" disabled={saving} onClick={stopEditing} className="min-h-11 px-2 text-base text-ink-soft disabled:opacity-50">
                   Cancel
                 </button>
+              ) : (
+                <Dialog.Close className="min-h-11 px-2 text-base text-ink-soft">Close</Dialog.Close>
               )}
-              <span className="text-base font-semibold text-ink">Item</span>
-              {/* Copy link sits left of whichever of Edit and Save holds the corner. */}
-              <div className="flex shrink-0 items-center gap-2">
-                {filedOnAPanel && (
-                  <button type="button" onClick={copyLink} className={headerButtonClass}>
-                    Copy link
-                  </button>
-                )}
-                {readView || !pageChanged ? (
-                  !readView ? null : <button
-                    type="button"
-                    disabled={!item}
-                    onClick={() => startEditing(null)}
-                    className="shrink-0 rounded-md border border-shade/10 px-4 py-2 text-sm font-medium text-ink hover:border-accent hover:bg-accent-tint disabled:opacity-50"
-                  >
-                    Edit
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!item || saving || tooLong}
-                    onClick={() => void save()}
-                    className="milled shrink-0 rounded-md bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
-                  >
-                    Save
-                  </button>
-                )}
-              </div>
+              <span className="min-w-0 truncate text-sm text-ink-faint">
+                {pageChanged ? (changeCount === 1 ? '1 change' : `${changeCount} changes`) : tab !== 'item' ? TAB_NAMES[tab] : ''}
+              </span>
+              {pageChanged ? (
+                <button
+                  type="button"
+                  disabled={!item || saving || tooLong}
+                  onClick={() => void save()}
+                  className="milled min-h-10 shrink-0 rounded-md bg-accent px-4 text-base font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
+                >
+                  Save
+                </button>
+              ) : (
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger aria-label="More" className="min-h-11 min-w-11 px-2 text-xl text-ink-soft">
+                    ⋯
+                  </DropdownMenu.Trigger>
+                  <MenuContent>
+                    {TABS.filter((which) => which !== 'item').map((which) => (
+                      <DropdownMenu.Item key={which} onSelect={() => setTab(which)} className={menuItemClass}>
+                        {TAB_NAMES[which]}
+                        {which === 'attachments' && anyFiles ? ` (${fileCount})` : ''}
+                      </DropdownMenu.Item>
+                    ))}
+                    {filedOnAPanel && (
+                      <DropdownMenu.Item onSelect={copyLink} className={menuItemClass}>
+                        Copy link
+                      </DropdownMenu.Item>
+                    )}
+                  </MenuContent>
+                </DropdownMenu.Root>
+              )}
             </div>
           ) : (
             <div className="flex shrink-0 items-center justify-end gap-2">
@@ -2227,9 +2230,11 @@ function TheForm({
                     onBlur={() => {
                       if (docked) void commitFields(['title']);
                     }}
-                    className={`w-full rounded-md border border-shade/10 bg-field px-3 py-2 normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40 ${
-                      onAPage ? 'text-xl font-semibold' : 'mt-1 text-sm font-normal'
-                    }`}
+                    className={
+                      onAPage
+                        ? 'w-full border-0 bg-transparent px-0 py-1 text-xl font-semibold normal-case tracking-normal text-ink outline-none'
+                        : 'mt-1 w-full rounded-md border border-shade/10 bg-field px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40'
+                    }
                   />
                 </label>
                 )}
@@ -2258,7 +2263,11 @@ function TheForm({
                       onBlur={() => {
                         if (docked) void commitFields(['nextAction']);
                       }}
-                      className="mt-1 w-full rounded-md border border-shade/10 bg-field px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
+                      className={
+                        onAPage
+                          ? 'w-full border-0 bg-transparent px-0 py-1 text-base font-normal normal-case tracking-normal text-ink outline-none placeholder:text-ink-faint'
+                          : 'mt-1 w-full rounded-md border border-shade/10 bg-field px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40'
+                      }
                     />
                   </label>
                 )}
@@ -2317,7 +2326,8 @@ function TheForm({
                   // rather than breaking a tab's name across two lines. A
                   // scrolling strip clips what hangs below it, so there a tab's
                   // line sits on the strip's rather than over it.
-                  className={`mt-3 flex shrink-0 border-b border-shade/10 ${onAPage ? 'gap-3 overflow-x-auto overflow-y-hidden' : 'gap-4'}`}
+                  // POC (phone): no strip of tabs on the page - the others are under ⋯ in the header.
+                  className={`mt-3 flex shrink-0 border-b border-shade/10 ${onAPage ? 'hidden' : 'gap-4'}`}
                   onKeyDown={(e) => {
                     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
                     e.preventDefault();

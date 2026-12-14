@@ -503,3 +503,67 @@ html[data-app-dark] .milled {
   font-size: 0.75rem;
   color: var(--color-ink-faint);
 }
+
+/*
+ * POC (phone): every form is one shape on a phone - the whole screen, with a
+ * bar across the top holding the way out on the left and the answer on the
+ * right, where the keyboard can never cover either. Short yes-or-no questions
+ * (delete, replace) stay small cards: they have no keyboard and nothing to scroll.
+ */
+@media (max-width: 767px) {
+  [data-sheet] {
+    inset: 0 !important;
+    transform: none !important;
+    translate: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: 100dvh !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: calc(3.5rem + var(--edge-top) + 0.75rem) 1rem calc(1rem + var(--edge-bottom)) !important;
+    overflow-y: auto !important;
+  }
+  [data-sheet] [data-sheet-actions] {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between !important;
+    gap: 0.25rem 0.5rem;
+    min-height: calc(3.5rem + var(--edge-top));
+    padding: var(--edge-top) 0.5rem 0 !important;
+    background: var(--color-surface);
+    border-bottom: 1px solid color-mix(in srgb, var(--color-shade) 10%, transparent);
+  }
+  /* The way out is text on the left, never a bordered button. */
+  [data-sheet] [data-sheet-actions] > button:first-of-type {
+    border: 0 !important;
+    font-size: 1rem;
+    padding-inline: 0.5rem;
+  }
+  /* Anything that is not a button (a line of problems) goes under the bar's buttons. */
+  [data-sheet] [data-sheet-actions] > :not(button) {
+    order: 2;
+    flex-basis: 100%;
+    margin: 0 0 0.25rem !important;
+    padding-inline: 0.5rem;
+  }
+  [data-sheet] [data-sheet-actions] > :not(button):empty {
+    display: none;
+  }
+  /* The Item page reads as a page: no boxes round the description or its toolbar's frame. */
+  [data-item-page] .bg-field.border {
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  [data-sheet-close] {
+    order: -1;
+    margin-left: 0 !important;
+    border: 0 !important;
+  }
+}

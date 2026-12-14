@@ -86,6 +86,8 @@ import type { DrawnRow } from '../panels/dragging';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { forgetPanelsCollapsed, usePanelsCollapsed } from '../panelsCollapsed';
 import { usePhoneFocus } from '../phoneFocus';
+import { PhoneDashboardList, type PhoneListRow } from './PhoneDashboardList';
+import { AddPanel } from './DashboardBar';
 import { useRoomForTheInbox } from '../roomForTheInbox';
 import { DashboardSelection } from './DashboardSelection';
 import { PANEL_GAP, PanelCard } from './PanelCard';
@@ -1400,7 +1402,33 @@ export function PanelBoard({
         </p>
       )}
 
-      {shown.length === 0 ? (
+      {phoneList ? (
+        <PhoneDashboardList
+          today={today}
+          onOpen={(panelId) => {
+            focus.open(panelId);
+            dashboardScroller()?.scrollTo({ top: 0 });
+          }}
+          addPanel={<AddPanel workspaceId={workspaceId} dashboardId={dashboard.id} locked={filteringOn} phone />}
+          rows={drawn.flatMap(({ row }): PhoneListRow[] =>
+            rowIsSection(row)
+              ? [{ section: row.title }]
+              : row.cells.flatMap((cell) => {
+                  const panel = panels.find((one) => one.id === cell.panelId);
+                  if (!panel) return [];
+                  const read = rowsByPanel.get(panel.id);
+                  return [
+                    {
+                      panel,
+                      rows: read?.rows ?? [],
+                      later: read?.later ?? 0,
+                      cards: panelIsAWhiteboard(panel) ? (boardCards ?? []).filter((card) => card.panelId === panel.id).length : null,
+                    },
+                  ];
+                }),
+          )}
+        />
+      ) : shown.length === 0 ? (
         // An invitation rather than an apology: it says the next step (issue 2239), and *+ Add a Panel* presses the bar's own *Add Panel*.
         <Suspense fallback={null}>
           <EmptyDashboard workspaceId={workspaceId} filtered={filteringOn} />

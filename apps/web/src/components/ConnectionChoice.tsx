@@ -361,6 +361,7 @@ export function ConnectWithChoice({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
+          data-sheet=""
           onCloseAutoFocus={(event) => {
             if (!returnFocusTo) return;
             event.preventDefault();
@@ -423,7 +424,7 @@ function Question({ connector, onConnect }: { connector: Asked; onConnect: (answ
         {pulled && <GivesADueDate {...dueDate} />}
         {modes && <p className="pt-3 text-sm text-ink-faint">You can change this, and add a due date, later.</p>}
       </div>
-      <div className="flex justify-end gap-2 pt-4">
+      <div data-sheet-actions="" className="flex justify-end gap-2 pt-4">
         <Dialog.Close className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">
           Cancel
         </Dialog.Close>
@@ -709,6 +710,7 @@ export function ChangeConnectionChoice({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-shade/30" />
         <Dialog.Content
+          data-sheet=""
           onCloseAutoFocus={(event) => {
             if (!returnFocusTo) return;
             event.preventDefault();
@@ -823,7 +825,7 @@ function Changing({
         {pulled && <GivesADueDate {...dueDate} />}
         {asksOwnAlias && <OwnAlias {...alias} />}
       </div>
-      <div className="flex justify-end gap-2 pt-4">
+      <div data-sheet-actions="" className="flex justify-end gap-2 pt-4">
         <Dialog.Close className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">
           Cancel
         </Dialog.Close>

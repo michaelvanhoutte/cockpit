@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { Link, useRouterState } from '@tanstack/react-router';
+import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { CaptureForms } from '../captureForm';
 import { captureStateFor, type CaptureState } from '../captureState';
 
@@ -37,6 +37,7 @@ export function CapturePage() {
   const inCar = useRouterState({ select: (state) => state.location.pathname === '/capture/car' });
   // Carried over the switch, so Where and File on still start as you came to them.
   const carried = captureStateFor(startsIn ?? undefined, startsOn ?? undefined);
+  const router = useRouter();
 
   return (
     /* The sheet's own hollow, the same one a panel's list sits in ("Cockpit
@@ -47,6 +48,14 @@ export function CapturePage() {
       className="well flex min-h-full flex-col px-4 pt-[18px] pb-[14px] sm:px-10 sm:pt-[30px] sm:pb-[22px]"
     >
       <div className="flex items-baseline gap-3">
+        {/* POC (phone): the way out, where every phone form keeps it - left of the title. */}
+        <button
+          type="button"
+          onClick={() => (window.history.length > 1 ? router.history.back() : void router.navigate({ to: '/' }))}
+          className="-ml-2 min-h-11 self-center px-2 text-base text-ink-soft md:hidden"
+        >
+          Cancel
+        </button>
         <h1 data-capture-heading="" className="text-xs font-semibold tracking-[0.11em] text-accent-deep uppercase sm:text-[15px]">
           Capture
         </h1>

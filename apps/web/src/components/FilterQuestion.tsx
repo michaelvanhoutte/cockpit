@@ -170,6 +170,7 @@ function FilterQuestion({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
+          data-sheet=""
           onCloseAutoFocus={(event) => {
             if (!returnFocusTo) return;
             event.preventDefault();
@@ -294,7 +295,7 @@ function FilterQuestion({
             <p className="pt-1.5 text-xs text-ink-faint">{GROUPING_HINTS[groupBy]}</p>
 
 
-            <div className="flex justify-end gap-2 pt-5">
+            <div data-sheet-actions="" className="flex justify-end gap-2 pt-5">
               <Dialog.Close
                 className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"
               >

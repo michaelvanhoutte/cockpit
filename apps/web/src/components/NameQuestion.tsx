@@ -113,6 +113,7 @@ export function NameQuestion({
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
           <Dialog.Content
+          data-sheet=""
             // Only where there is nothing to describe it with: the prop is how
             // Radix is told the omission is deliberate, and passing it beside a
             // Description would take that description back off the dialog.
@@ -172,7 +173,7 @@ export function NameQuestion({
               {/* Cancel first, then the answer, where the delete question puts
                   them: the way out is in the same place whatever is being
                   asked. */}
-              <div className="flex justify-end gap-2 pt-5">
+              <div data-sheet-actions="" className="flex justify-end gap-2 pt-5">
                 <Dialog.Close
                   disabled={busy}
                   className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"

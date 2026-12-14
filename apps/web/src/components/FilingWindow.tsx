@@ -290,6 +290,7 @@ export default function FilingWindow({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
+          data-sheet=""
           onKeyDown={onKeyDown}
           onCloseAutoFocus={(event) => {
             if (!returnFocusTo) return;
@@ -417,7 +418,7 @@ export default function FilingWindow({
               </div>
             </section>
           </div>
-          <div className="flex justify-end pt-4">
+          <div data-sheet-actions="" className="flex justify-end pt-4">
             <Dialog.Close className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">
               Cancel
             </Dialog.Close>

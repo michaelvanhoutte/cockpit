@@ -36,6 +36,8 @@ import { useEndingTheSelection } from '../selection';
 import { useIsOffline } from '../offline';
 import { InboxChip, InboxHeading, InboxPanel, useInboxCount } from '../components/InboxPanel';
 import { PhoneNav, rememberPhoneDashboard } from '../components/PhoneNav';
+import { PhoneTitle } from '../components/PhoneDashboards';
+import { PhoneFind } from '../components/PhoneFind';
 import { workspaceToCaptureFrom } from '../lastVisited';
 import { discardKeptCapture, peekKeptCapture } from '../keptCapture';
 import { tabMemory } from '../updating';
@@ -918,7 +920,15 @@ function TheShell() {
               own (components/WorkspaceTabs.tsx), *New Workspace…* and *Add
               Dashboard…* among them. The shell keeps what is about the shell:
               which workspace is open and what it is painted in. */}
-          <WorkspaceTabs bringIntoView={bringIntoView} />
+          {roomForTheInbox ? (
+            <WorkspaceTabs bringIntoView={bringIntoView} />
+          ) : (
+            <PhoneTitle
+              workspaceId={params.workspaceId}
+              dashboardId={params.dashboardId}
+              title={onCapture ? 'Capture' : onAllItems ? 'All items' : params.workspaceId ? 'Inbox' : null}
+            />
+          )}
 
           {/* At a desk the Dashboard tabs share the header's one row, and Add
               Panel ends it. On a phone they are the second row below. Outside a
@@ -1018,7 +1028,7 @@ function TheShell() {
           own row, Capture is the button above the Inbox, and there is no band
           at all - nor outside a Workspace (Capture's page has no Dashboards to
           tab between and no Inbox to head). */}
-      {!roomForTheInbox && params.workspaceId && (params.dashboardId || onAllItems) && (
+      {/* POC (phone): no band - the header names the Dashboard and switches it. */ false && !roomForTheInbox && params.workspaceId && (params.dashboardId || onAllItems) && (
         <div
           className="flex min-h-11 w-full items-end border-b border-shade/10 bg-card"
           data-band=""
@@ -1027,7 +1037,7 @@ function TheShell() {
           style={{ paddingInline: 'var(--edge-left) calc(var(--edge-right) + 0.75rem)' }}
         >
           <DashboardBar
-            workspaceId={params.workspaceId}
+            workspaceId={params.workspaceId!}
             openDashboardId={params.dashboardId ?? null}
             allItemsOpen={onAllItems}
           />
@@ -1329,15 +1339,8 @@ function PhoneShell({
   const on = finding ? 'find' : onCapture ? 'capture' : dashboardId || onAllItems ? 'dashboard' : workspaceId ? 'inbox' : null;
   return (
     <>
-      {finding && listing && (
-        <div
-          className="fixed inset-x-0 top-0 z-40 flex flex-col bg-card [&_aside]:!w-full [&_aside]:flex-1"
-          style={{ bottom: 'calc(3.5rem + var(--edge-bottom))', paddingTop: 'var(--edge-top)' }}
-        >
-          <Suspense fallback={null}>
-            <PanelList listing={listing} collapsed={false} onCollapse={(next) => next && setFinding(false)} rowWidth={rowWidth} />
-          </Suspense>
-        </div>
+      {finding && workspaceId && (
+        <PhoneFind workspaceId={workspaceId} dashboardId={dashboardId} onClose={() => setFinding(false)} />
       )}
       <PhoneNav
         workspaceId={workspaceId}
@@ -1347,9 +1350,7 @@ function PhoneShell({
         onFind={
           workspaceId
             ? () => {
-                if (finding) return setFinding(false);
-                if (!dashboardId) void navigate({ to: '/w/$workspaceId', params: { workspaceId } });
-                setFinding(true);
+                setFinding(!finding);
               }
             : null
         }
