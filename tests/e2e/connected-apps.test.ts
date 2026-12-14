@@ -298,7 +298,10 @@ test.describe('MCP connections', () => {
 
       await press(listed.getByRole('button', { name: `Actions for ${app}` }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Disconnect' }), isMobile);
+      // The row goes before the server has answered, so the token is tried only once the disconnect is applied.
+      const disconnected = page.waitForResponse((response) => response.request().method() === 'DELETE' && /\/v1\/connected-apps\//.test(response.url()));
       await press(page.getByRole('button', { name: `Yes, disconnect ${app}` }), isMobile);
+      expect((await disconnected).ok()).toBe(true);
       await expect(listed).toHaveCount(0);
       // An empty window would satisfy the count above, so check the section still draws.
       await expect(window.getByText('Only the ones you allowed are listed.')).toBeVisible();

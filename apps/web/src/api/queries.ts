@@ -340,6 +340,16 @@ function refuseUnlessCapture(args: CommandArgs): void {
   if (args.name !== 'capture_item') refuseWhileOffline();
 }
 
+/** The whiteboards whose cards of the Item a change takes off with it, or null where it takes none. */
+function cardsTakenBy(args: CommandArgs): { boards: 'every' | readonly string[] } | null {
+  if (args.name === 'remove_item_from_panel') return { boards: [args.payload.panelId] };
+  if (args.name !== 'move_item_to_panel') return null;
+  if (args.payload.panelId === null) return { boards: 'every' };
+  // The Panel it lands on is never one whose card comes off with it.
+  const left = (args.payload.fromPanelIds ?? []).filter((left) => left !== args.payload.panelId);
+  return left.length > 0 ? { boards: left } : null;
+}
+
 /**
  * Hands a change to the tab's queue (`changeQueue.ts`), which draws it at once
  * where it can and sends it when those made before it have been answered.
@@ -373,16 +383,15 @@ async function sendChange(args: CommandArgs, queryClient: QueryClient, behind?: 
     );
   // *Move to… Inbox* takes every card off, unasked, since a card files its Item (issue 2281): the cards it takes are named
   // on its answer from the copy held before the move, for its Undo to put back (`putCardsBackAfter`).
-  // *Remove from a whiteboard* takes that board's cards of it, named the same way.
-  const takesCards =
-    (args.name === 'move_item_to_panel' && args.payload.panelId === null) || args.name === 'remove_item_from_panel';
-  if (!takesCards) return enqueue(args);
+  // *Remove from a whiteboard* takes that board's cards of it, and a move onto a Panel takes those of the whiteboards it leaves
+  // (a card's *Move to…*), named the same way.
+  const takes = cardsTakenBy(args);
+  if (!takes) return enqueue(args);
   const itemId = (args.payload as { itemId: string }).itemId;
-  const onlyPanel = args.name === 'remove_item_from_panel' ? args.payload.panelId : null;
   const held = queryClient.getQueryData<WorkspaceSnapshot>(snapshotQuery(args.payload.workspaceId).queryKey);
   const cardsTaken =
     (held ? changes.drawnOver(held) : undefined)?.whiteboards?.cards
-      .filter((card) => card.itemId === itemId && (onlyPanel === null || card.panelId === onlyPanel))
+      .filter((card) => card.itemId === itemId && (takes.boards === 'every' || takes.boards.includes(card.panelId)))
       .map((card) => card.id) ?? [];
   const answer: CommandResult & { cardsTakenOff?: string[] } = { ...(await enqueue(args)) };
   if (cardsTaken.length > 0) answer.cardsTakenOff = cardsTaken;
