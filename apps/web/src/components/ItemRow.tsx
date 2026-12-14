@@ -1383,6 +1383,11 @@ export function ItemRow({
         if (plain && dock.openId !== null && dock.openId !== item.id && !(touch && selecting?.held)) {
           dock.show(item.id);
         }
+        // POC (phone): a plain tap opens the Item, as every phone app does; a long press still picks.
+        if (touch && plain && !selecting?.held) {
+          onOpen?.();
+          return;
+        }
         if (!selecting) return;
         if (event.shiftKey || event.ctrlKey || event.metaKey) {
           selecting.onPick(event.shiftKey);

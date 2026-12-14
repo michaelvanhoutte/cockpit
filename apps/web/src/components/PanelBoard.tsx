@@ -85,6 +85,8 @@ import {
 import type { DrawnRow } from '../panels/dragging';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { forgetPanelsCollapsed, usePanelsCollapsed } from '../panelsCollapsed';
+import { usePhoneFocus } from '../phoneFocus';
+import { useRoomForTheInbox } from '../roomForTheInbox';
 import { DashboardSelection } from './DashboardSelection';
 import { PANEL_GAP, PanelCard } from './PanelCard';
 import { drawnWidthOf } from '../panelColumns';
@@ -342,7 +344,10 @@ export function PanelBoard({
    * size is set against what is in the Panels, so a line being dragged
    * collapses nothing.
    */
-  const collapsed = dragging !== null || collapsedOnPhone;
+  const focus = usePhoneFocus(dashboard.id);
+  const phoneShell = !useRoomForTheInbox();
+  const phoneList = phoneShell && focus.panelId === null;
+  const collapsed = dragging !== null || collapsedOnPhone || phoneList;
   // Widening past the phone line opens every Panel, rather than leaving it
   // remembered for the next time the window narrows; leaving the board
   // forgets it, so coming back to this Dashboard opens every Panel too.
@@ -970,6 +975,14 @@ export function PanelBoard({
    * than collapsing it again.
    */
   const tappedHeader = (panelId: string, at: number) => {
+    // POC (phone): the Dashboard is a list of Panels, and a tap opens one full screen.
+    if (phoneShell) {
+      if (focus.panelId === null) {
+        focus.open(panelId);
+        dashboardScroller()?.scrollTo({ top: 0 });
+      }
+      return;
+    }
     const before = lastTap.current;
     const close = before !== null && at - before.at < DOUBLE_TAP_MS;
     // A double-tap is two taps on one header, close together.
@@ -1406,7 +1419,18 @@ export function PanelBoard({
           style={room !== 0 ? { marginTop: room } : undefined}
           className="flex min-w-0 flex-col"
         >
+          {phoneShell && focus.panelId !== null && (
+            <PhonePanelNav
+              order={drawn.flatMap(({ row }) => (rowIsSection(row) ? [] : row.cells.map((cell) => cell.panelId)))}
+              at={focus.panelId}
+              names={new Map(panels.map((one) => [one.id, one.name]))}
+              dashboardName={dashboard.name}
+              onGo={focus.open}
+              onBack={focus.back}
+            />
+          )}
           {drawn.map(({ row, place: rowIndex }) => {
+            if (phoneShell && focus.panelId !== null && (rowIsSection(row) || !row.cells.some((cell) => cell.panelId === focus.panelId))) return null;
             if (rowIsSection(row)) {
               const nth = sectionNth.get(rowIndex)!;
               const title = row.title;
@@ -1546,6 +1570,7 @@ export function PanelBoard({
                   {row.cells.map((cell, at) => {
                     const panel = panels.find((one) => one.id === cell.panelId);
                     if (!panel) return null;
+                    if (phoneShell && focus.panelId !== null && panel.id !== focus.panelId) return null;
                     return (
                       <Fragment key={panel.id}>
                         {at > 0 && !arrangeable && !wrapped && <div aria-hidden="true" />}
@@ -1642,7 +1667,7 @@ export function PanelBoard({
                               : dragging?.id === panel.id
                           }
                           collapsed={collapsed}
-                          onTap={phone ? (at) => tappedHeader(panel.id, at) : null}
+                          onTap={phone || phoneShell ? (at) => tappedHeader(panel.id, at) : null}
                           onPickUp={arrangeable ? (pointerId) => pickUp(panel.id, pointerId) : null}
                         />
                         </div>
@@ -1956,6 +1981,47 @@ function ColumnLine({
     >
       <div className="absolute inset-y-0 -left-[4px] -right-[4px]" />
       <div className="absolute inset-y-2 left-1/2 w-[2px] -translate-x-1/2 rounded-full bg-accent opacity-0 transition-opacity group-hover:opacity-60 group-active:opacity-100" />
+    </div>
+  );
+}
+
+/** POC (phone): the row above an opened Panel - back to the list, where it is among the Panels, and a swipe to the next. */
+function PhonePanelNav({
+  order,
+  at,
+  names,
+  dashboardName,
+  onGo,
+  onBack,
+}: {
+  order: string[];
+  at: string;
+  names: Map<string, string>;
+  dashboardName: string;
+  onGo: (panelId: string) => void;
+  onBack: () => void;
+}) {
+  const index = order.indexOf(at);
+  const go = (step: number) => {
+    const next = order[index + step];
+    if (next) onGo(next);
+  };
+  return (
+    <div className="flex items-center gap-1 px-1 pb-1">
+      <button type="button" onClick={onBack} className="flex min-h-11 items-center gap-1 px-2 text-sm text-ink-faint">
+        <span aria-hidden="true">‹</span> {dashboardName}
+      </button>
+      <span className="flex-1" />
+      {index > 0 && (
+        <button type="button" onClick={() => go(-1)} className="min-h-11 px-2 text-sm text-ink-faint">
+          ‹ {names.get(order[index - 1]!)}
+        </button>
+      )}
+      {index < order.length - 1 && (
+        <button type="button" onClick={() => go(1)} className="min-h-11 px-2 text-sm text-ink-faint">
+          {names.get(order[index + 1]!)} ›
+        </button>
+      )}
     </div>
   );
 }

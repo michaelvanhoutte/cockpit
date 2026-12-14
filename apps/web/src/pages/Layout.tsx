@@ -34,7 +34,9 @@ import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
 import { goOnline, workOffline } from '../opening';
 import { useEndingTheSelection } from '../selection';
 import { useIsOffline } from '../offline';
-import { InboxChip, InboxHeading, InboxPanel } from '../components/InboxPanel';
+import { InboxChip, InboxHeading, InboxPanel, useInboxCount } from '../components/InboxPanel';
+import { PhoneNav, rememberPhoneDashboard } from '../components/PhoneNav';
+import { workspaceToCaptureFrom } from '../lastVisited';
 import { discardKeptCapture, peekKeptCapture } from '../keptCapture';
 import { tabMemory } from '../updating';
 import { CaptureWindow } from '../components/CaptureWindow';
@@ -851,7 +853,7 @@ function TheShell() {
               **Filled only while you are on it**, which is every other tab's
               rule. What says it is not a workspace is the rule beside it and
               the dot it does not have. */}
-          {(data?.workspaces.length ?? 0) > 0 && !params.workspaceId && (
+          {roomForTheInbox && (data?.workspaces.length ?? 0) > 0 && !params.workspaceId && (
             <>
               <Link
                 to="/capture"
@@ -1016,7 +1018,7 @@ function TheShell() {
           own row, Capture is the button above the Inbox, and there is no band
           at all - nor outside a Workspace (Capture's page has no Dashboards to
           tab between and no Inbox to head). */}
-      {!roomForTheInbox && params.workspaceId && (
+      {!roomForTheInbox && params.workspaceId && (params.dashboardId || onAllItems) && (
         <div
           className="flex min-h-11 w-full items-end border-b border-shade/10 bg-card"
           data-band=""
@@ -1024,21 +1026,6 @@ function TheShell() {
           // go under a sideways phone's notch.
           style={{ paddingInline: 'var(--edge-left) calc(var(--edge-right) + 0.75rem)' }}
         >
-          <Link
-            to="/capture"
-            state={captureStateFor(params.workspaceId)}
-            title="Capture (C)"
-            data-shortcut-tip="capture"
-            className="mb-1.5 ml-3 mr-1 shrink-0 self-end rounded-md bg-accent px-2.5 py-1 text-sm font-medium text-on-accent hover:bg-accent-hover"
-          >
-            + Capture
-            {/* Only while something has not landed, a refusal included: it needs you. */}
-            {unsent > 0 && (
-              <span title={`${unsent} not sent yet`} className="ml-1.5 rounded-full bg-white/25 px-1.5 text-xs tabular-nums">
-                {unsent}
-              </span>
-            )}
-          </Link>
           <DashboardBar
             workspaceId={params.workspaceId}
             openDashboardId={params.dashboardId ?? null}
@@ -1224,6 +1211,17 @@ function TheShell() {
         )}
       </main>
 
+      {!roomForTheInbox && (data?.workspaces.length ?? 0) > 0 && (
+        <PhoneShell
+          workspaceId={params.workspaceId ?? workspaceToCaptureFrom(browserStore(), data?.workspaces ?? [])}
+          dashboardId={params.dashboardId}
+          onCapture={onCapture}
+          onAllItems={onAllItems}
+          unsent={unsent}
+          listing={published?.dashboardId === params.dashboardId ? published : null}
+          rowWidth={availableRowWidth}
+        />
+      )}
       {/* Settings - the account's connections and MCP apps - over the workspace rather than instead of it. Here rather than
           in a page, because there is no page: the shell is the one thing that
           is always drawn inside a workspace. Drawn only while open, so its code
@@ -1301,5 +1299,61 @@ function TheShell() {
     </div>
     </ConnectionHistoryOpener.Provider>
     </CaptureOpenerContext.Provider>
+  );
+}
+
+/** POC (phone): the bottom bar, and Find as a whole screen over the Dashboard. */
+function PhoneShell({
+  workspaceId,
+  dashboardId,
+  onCapture,
+  onAllItems,
+  unsent,
+  listing,
+  rowWidth,
+}: {
+  workspaceId: string | undefined;
+  dashboardId: string | undefined;
+  onCapture: boolean;
+  onAllItems: boolean;
+  unsent: number;
+  listing: ReturnType<typeof usePanelListing>;
+  rowWidth: number;
+}) {
+  const [finding, setFinding] = useState(false);
+  const navigate = useNavigate();
+  const inboxCount = useInboxCount(workspaceId ?? '');
+  useEffect(() => {
+    if (workspaceId && dashboardId) rememberPhoneDashboard(workspaceId, dashboardId);
+  }, [workspaceId, dashboardId]);
+  const on = finding ? 'find' : onCapture ? 'capture' : dashboardId || onAllItems ? 'dashboard' : workspaceId ? 'inbox' : null;
+  return (
+    <>
+      {finding && listing && (
+        <div
+          className="fixed inset-x-0 top-0 z-40 flex flex-col bg-card [&_aside]:!w-full [&_aside]:flex-1"
+          style={{ bottom: 'calc(3.5rem + var(--edge-bottom))', paddingTop: 'var(--edge-top)' }}
+        >
+          <Suspense fallback={null}>
+            <PanelList listing={listing} collapsed={false} onCollapse={(next) => next && setFinding(false)} rowWidth={rowWidth} />
+          </Suspense>
+        </div>
+      )}
+      <PhoneNav
+        workspaceId={workspaceId}
+        on={on}
+        inboxCount={inboxCount}
+        unsent={unsent}
+        onFind={
+          workspaceId
+            ? () => {
+                if (finding) return setFinding(false);
+                if (!dashboardId) void navigate({ to: '/w/$workspaceId', params: { workspaceId } });
+                setFinding(true);
+              }
+            : null
+        }
+      />
+    </>
   );
 }

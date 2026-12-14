@@ -372,7 +372,20 @@ export function DashboardBar({
    * so rather than disappearing, and rather than being offered and then
    * refused.
    */
+  // POC (phone): the bar names the open Dashboard alone, and its menu switches to the others.
+  const switchEntries = (dashboard: Dashboard): MenuEntry[] =>
+    roomForTheInbox
+      ? []
+      : [
+          ...dashboards
+            .filter((other) => other.id !== dashboard.id)
+            .map((other) => ({
+              label: `Go to ${other.name}`,
+              onSelect: () => void navigate({ to: '/w/$workspaceId/d/$dashboardId', params: { workspaceId, dashboardId: other.id } }),
+            })),
+        ];
   const entriesFor = (dashboard: Dashboard): MenuEntry[] => [
+    ...switchEntries(dashboard),
     {
       label: 'Edit…',
       indented: true,
@@ -447,7 +460,7 @@ export function DashboardBar({
           (`tabDrag.ts`) measures the tabs marked as this strip's, and this one
           is not among them - so a dashboard dropped to its left lands first
           among the dashboards rather than in front of the Inbox. */}
-      {!roomForTheInbox && (
+      {false && (
         <Link
           to="/w/$workspaceId/inbox"
           params={{ workspaceId }}
@@ -457,7 +470,7 @@ export function DashboardBar({
           Inbox
         </Link>
       )}
-      {shown.map((dashboard: Dashboard) => (
+      {shown.filter((dashboard) => roomForTheInbox || dashboard.id === openDashboardId).map((dashboard: Dashboard) => (
         <SurfaceMenu
           key={dashboard.id}
           label={`Actions for ${dashboard.name}`}

@@ -86,6 +86,8 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
     setDueOpen(false);
   };
   const [waitOpen, setWaitOpen] = useState(false);
+  // POC (phone): the chips used now and then wait behind More…
+  const [more, setMore] = useState(false);
   /** The pill the question opens beside, once the Item waits. */
   const pill = useRef<HTMLButtonElement>(null);
 
@@ -240,6 +242,12 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         </Popover.Root>
       )}
 
+      {!more && (
+        <button type="button" onClick={() => setMore(true)} className={OUTLINE_CHIP}>
+          More…
+        </button>
+      )}
+      {more && (<>
       {props.repeats && (
         <RepeatsChip
           disabled={disabled}
@@ -286,6 +294,7 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
       )}
 
       {props.split?.(OUTLINE_CHIP)}
+      </>)}
     </div>
   );
 }

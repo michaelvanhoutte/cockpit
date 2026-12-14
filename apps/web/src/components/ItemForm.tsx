@@ -1152,6 +1152,8 @@ function TheForm({
   const { data: workspaceList } = useWorkspaces();
   /** The *On panels* field: written at once docked, held for Save otherwise (issue 1106). */
   const onPanels = useItemPanels({ item, workspaceId, data, docked });
+  // POC (phone): Save shows only once something on the page has changed.
+  const pageChanged = (editing !== null && JSON.stringify(editing.was) !== JSON.stringify(editing.now) ) || onPanels.pending;
   /**
    * Bumped every time a reading is chosen, and handed to `DescriptionBox` as
    * its `resetKey` below - the editor owns its document once it is made and
@@ -1200,7 +1202,8 @@ function TheForm({
    * stays editing if the window narrows to a page, so what was typed is not
    * thrown away by the width changing.
    */
-  const [reading, setReading] = useState(onAPage);
+  // POC (phone): the page opens ready to edit, nothing focused, so no keyboard comes up.
+  const [reading, setReading] = useState(false);
   useEffect(() => {
     if (!onAPage) setReading(false);
   }, [onAPage]);
@@ -1236,7 +1239,6 @@ function TheForm({
     const from = item ? draftOf(item) : null;
     changeEditing((held) => (held ? { was: from ?? held.was, now: { ...(from ?? held.was) } } : held));
     setRefusal(null);
-    setReading(true);
   };
 
   /**
@@ -1407,7 +1409,8 @@ function TheForm({
       // After the fields, so a refusal here leaves them saved; the hook says which Panel failed.
       if ((await onPanels.save()) !== null) return;
       // A phone's page goes back to reading what it saved; a desk's form closes.
-      if (onAPage) setReading(true);
+      // POC (phone): stays on the page, now holding what was saved.
+      if (onAPage) changeEditing((held) => (held ? { was: { ...held.now }, now: held.now } : held));
       else onClose();
     } catch (failure) {
       // The form stays open and says why, so nothing typed is lost to a
@@ -2089,7 +2092,7 @@ function TheForm({
           {onAPage ? (
             // ← is Cancel, by the same close; Save is the form's one Save.
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-shade/10 px-2 py-2">
-              {readView ? (
+              {readView || !pageChanged ? (
                 <Dialog.Close
                   aria-label="Cancel"
                   title="Cancel"
@@ -2105,9 +2108,9 @@ function TheForm({
                   aria-label="Cancel"
                   title="Cancel"
                   onClick={stopEditing}
-                  className="flex size-10 shrink-0 items-center justify-center rounded-md text-xl text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"
+                  className="flex h-10 shrink-0 items-center justify-center rounded-md px-3 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"
                 >
-                  <span aria-hidden="true">←</span>
+                  Cancel
                 </button>
               )}
               <span className="text-base font-semibold text-ink">Item</span>
@@ -2118,8 +2121,8 @@ function TheForm({
                     Copy link
                   </button>
                 )}
-                {readView ? (
-                  <button
+                {readView || !pageChanged ? (
+                  !readView ? null : <button
                     type="button"
                     disabled={!item}
                     onClick={() => startEditing(null)}
