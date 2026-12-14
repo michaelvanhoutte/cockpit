@@ -48,6 +48,16 @@
 // are looking at, and what you are looking at can never make a test pass or
 // fail.
 //
+// **`pnpm dev --phone` opens it to a phone on the same Wi-Fi**, which cannot
+// reach `localhost`: the web server and the sign-in stub also listen on this
+// computer's network address (scripts/lib/phone-address.mjs), the web server
+// over https with a self-signed certificate, the API is told that address is
+// where the app is, and the line below prints it. Https because the API's
+// OAuth issuer refuses plain http anywhere but localhost, and a browser grants
+// the microphone and clipboard only over it; the phone warns about the
+// certificate once. The API itself stays on localhost, behind the web
+// server's proxy.
+//
 // Node rather than bash, unlike the other scripts here: those run in CI on
 // Ubuntu, this one runs on whatever the developer is using, and on Windows a
 // bash script invoked through a pnpm script depends on which shell pnpm picks.
@@ -56,10 +66,12 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 import { halvesToRun, paint, run, start, supervise } from './lib/processes.mjs';
 import { checkoutBranch, productionOrigin, recordingVars } from './lib/local-recording.mjs';
+import { phoneAddress, wantsPhone } from './lib/phone-address.mjs';
 import { howToFreeThePort, isLinkedWorktree, portsFor } from './lib/ports.mjs';
 import { assertPortFree } from './lib/stack.mjs';
 import { startStubIssuer } from './lib/stub-issuer.mjs';
@@ -77,9 +89,20 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
  */
 let running;
 let ports;
+/** Where a phone reaches this computer, under `--phone`; null keeps everything on localhost. */
+let phone = null;
 try {
   running = halvesToRun(process.argv);
   ports = portsFor(root, { linked: isLinkedWorktree(root), env: process.env });
+  if (wantsPhone(process.argv)) {
+    if (running.only !== null) throw new Error('--phone needs both halves: leave out --only.');
+    phone = phoneAddress(networkInterfaces(), process.env);
+    if (!phone) {
+      throw new Error(
+        'No Wi-Fi or network address was found for a phone to reach. Connect to a network, or name the address: COCKPIT_DEV_PHONE_HOST=192.168.1.23 pnpm dev --phone.',
+      );
+    }
+  }
 } catch (error) {
   console.error(paint('31', `\n${error.message}`));
   process.exit(1);
@@ -124,12 +147,15 @@ try {
  * fewer server to be left behind by an interrupted run.
  */
 const issuer = running.api
-  ? await startStubIssuer({ port: ports.devIssuer, seedPath: join(root, 'apps/api/seed.sql') })
+  ? await startStubIssuer({ port: ports.devIssuer, seedPath: join(root, 'apps/api/seed.sql'), reachedAt: phone })
   : null;
 
 const addresses = [
   running.api ? `${paint('36', 'api')} http://localhost:${ports.devApi}` : null,
-  running.web ? `${paint('35', 'web')} http://localhost:${ports.devWeb}` : null,
+  // Under --phone the web server answers https only, and signs in at the phone
+  // address alone, so that is the one address it has.
+  running.web && !phone ? `${paint('35', 'web')} http://localhost:${ports.devWeb}` : null,
+  running.web && phone ? `${paint('35', 'phone')} https://${phone}:${ports.devWeb}` : null,
   issuer ? `${paint('33', 'sign-in')} ${issuer.origin}` : null,
 ].filter(Boolean);
 console.log(`\n${addresses.join('   ')}   (Ctrl+C to stop)\n`);
@@ -222,7 +248,7 @@ if (running.api) {
         // is Vite's when both halves are running and this Worker's when it is
         // the only half there is (`pnpm dev:api`).
         '--var',
-        `APP_ORIGIN:http://localhost:${running.web ? ports.devWeb : ports.devApi}`,
+        phone ? `APP_ORIGIN:https://${phone}:${ports.devWeb}` : `APP_ORIGIN:http://localhost:${running.web ? ports.devWeb : ports.devApi}`,
         // Reads what a note means with a stand-in rather than with Workers AI,
         // which has no local simulator and would make this command refuse to
         // start on a machine that has never signed in to Cloudflare
@@ -286,11 +312,11 @@ if (running.web) {
   // running `vite` directly.
   halves.push(
     start(
-      ['--filter', '@cockpit/web', 'exec', 'vite', '--port', String(ports.devWeb), '--strictPort'],
+      ['--filter', '@cockpit/web', 'exec', 'vite', '--port', String(ports.devWeb), '--strictPort', ...(phone ? ['--host', '0.0.0.0'] : [])],
       'web',
       '35',
       root,
-      { COCKPIT_API_ORIGIN: `http://127.0.0.1:${ports.devApi}` },
+      { COCKPIT_API_ORIGIN: `http://127.0.0.1:${ports.devApi}`, ...(phone ? { COCKPIT_DEV_HTTPS: '1' } : {}) },
     ),
   );
 }

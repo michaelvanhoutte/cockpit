@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import basicSsl from '@vitejs/plugin-basic-ssl';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { manifest } from './manifest';
@@ -40,6 +41,11 @@ export default defineConfig({
   // several KB back.
   build: { minify: 'terser' },
   plugins: [
+    // `pnpm dev --phone` (scripts/dev.mjs): a self-signed certificate, since a
+    // phone reaches this computer by its address, where the browser grants the
+    // microphone and clipboard only over https and the API's OAuth issuer
+    // refuses plain http anywhere but localhost.
+    ...(process.env.COCKPIT_DEV_HTTPS === '1' ? [basicSsl()] : []),
     // Writes src/appearanceBoot.js into the document's head, inline, so a dark
     // device paints dark from the first frame (and the bundle stays as it was).
     {
