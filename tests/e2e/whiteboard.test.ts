@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type Page } from '@playwright/test';
-import { arrange, giveADashboard, giveAPanel, giveAThumbnail, giveToAPanel, type ArrangedDashboard, type ArrangedPanel } from './support/arrange';
+import { arrange, giveADashboard, giveAPanel, giveAThumbnail, giveToAPanel, giveToTheInbox, type ArrangedDashboard, type ArrangedPanel } from './support/arrange';
 import { ADA, expect, expectNoSidewaysScroll, openDashboard, pressInSubmenu, signIn, test, uniqueTitle } from './support/app';
 
 /**
@@ -484,6 +484,42 @@ test.describe('Whiteboard', () => {
       await arrange(page, 'delete_panel', { panelId: plan.id });
       await expect(page).not.toHaveURL(/\/whiteboard\//);
       await expect(page.getByRole('region', { name: board.panels[0]!.name })).toBeVisible();
+    });
+  });
+
+  // "Whiteboard card menu: Move to…, Also show on… and Add a child item…" (issue 2324): the menu's entries and what each sends are
+  // F1 (apps/web/tests/unit/components/ItemList.test.tsx, apps/web/tests/unit/cardsPutBack.test.tsx); only a drawn board has a card to press.
+  test.describe('a card’s menu moves its Item to another Panel, and Undo puts the card back where it stood', () => {
+    test('Move to… from a right-clicked card takes the card off and shows the row on the Panel, and Undo puts the same card back at its place, with Add a child item… in Children ▸', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone’s board is only to look at');
+      await signIn(page, ADA, isMobile);
+      const storm = uniqueTitle('Storm scene');
+      const { board, plan } = await aDashboardWith(page, []);
+      const [stormId] = await giveToTheInbox(page, [storm]);
+      // Its card is the Item's only place: it is on no Panel's rows.
+      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: stormId, boxId: null, x: 120, y: 80 });
+      await openPlan(page, board, plan);
+      await expect(topCard(page, storm)).toBeVisible();
+      const before = (await topCard(page, storm).boundingBox())!;
+
+      await topCard(page, storm).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: /^Children/ }).click();
+      await expect(page.getByRole('menuitem', { name: 'Add a child item…' })).toBeVisible();
+      await page.keyboard.press('ArrowLeft');
+      const moved = answerTo(page, 'move_item_to_panel');
+      await pressInSubmenu(page, /^Place/, 'Move to…', isMobile);
+      await page.getByRole('dialog').getByRole('button', { name: board.panels[0]!.name }).click();
+      expect((await moved).status()).toBe(200);
+      await expect(topCard(page, storm)).toHaveCount(0);
+      await expect(row(page, storm)).toBeVisible();
+
+      const back = answerTo(page, 'put_cards_back');
+      await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+      expect((await back).status()).toBe(200);
+      await expect(topCard(page, storm)).toBeVisible();
+      await expect(row(page, storm)).toHaveCount(0);
+      const after = (await topCard(page, storm).boundingBox())!;
+      expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeLessThan(2);
     });
   });
 
