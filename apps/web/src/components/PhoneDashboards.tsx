@@ -58,7 +58,8 @@ export function PhoneTitle({
           Cancel
         </button>
       )}
-      <span className="truncate">{title ?? workspace?.name ?? ''}</span>
+      {/* Capture's own button in the header already says what this screen is. */}
+      {title !== 'Capture' && <span className="truncate">{title ?? workspace?.name ?? ''}</span>}
     </span>
   );
 }
