@@ -136,6 +136,9 @@ export interface ArrangedDrops {
   scope: string;
 }
 
+/** What a card's menu list tells the selection it shows: nothing, since it is never on screen. */
+const NOTHING_SHOWN: readonly string[] = [];
+
 /**
  * A list of items, in the Inbox or on a panel, and the one way to move one out
  * of it ("Panels hold the items filed into them, and the Inbox holds the rest",
@@ -158,8 +161,6 @@ export interface ArrangedDrops {
  * at a chosen place is a later gesture, and it is the same command with a
  * different order in it.
  */
-const NOTHING_SHOWN: readonly string[] = [];
-
 export function ItemList({
   workspaceId,
   items,
