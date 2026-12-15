@@ -185,7 +185,9 @@ test.describe('Sign-in', () => {
       expect(await workspaceTabs(page, isMobile)).toEqual(['Halcyon Health', 'Personal']);
 
       await switchTo(page, 'Personal', isMobile);
-      await showPanel(page, 'Errands', isMobile);
+      // By the start of its name: the desk project's "Never propose" walk in
+      // panels.test.ts renames Errands on this same guest account.
+      await showPanel(page, /^Errands/, isMobile);
       await expect(itemRow(page, 'Reply to Mum about the weekend').getByText('Needs you ↗')).toBeVisible();
       await expect(page.getByRole('toolbar', { name: 'Agents' })).toHaveCount(0);
 

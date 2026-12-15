@@ -196,24 +196,28 @@ export function addPanelButton(page: Page, isMobile: boolean): Locator {
  * a phone opens the Panel from its card, or steps to it from the Panel open, or
  * goes back to the cards first where it is not next to it.
  */
-export async function showPanel(page: Page, name: string, isMobile: boolean): Promise<void> {
+export async function showPanel(page: Page, name: string | RegExp, isMobile: boolean): Promise<void> {
   if (!isMobile) return;
-  panelsShown.set(page, name);
+  if (typeof name === 'string') panelsShown.set(page, name);
   // Under a window the Panel cannot be steered to, and is what the window was opened on.
   if (await page.locator('[role="dialog"]').count()) return;
-  const region = page.getByRole('region', { name, exact: true });
-  for (let attempt = 0; attempt < 3 && !(await region.isVisible()); attempt += 1) {
+  const region = typeof name === 'string' ? page.getByRole('region', { name, exact: true }) : page.getByRole('region', { name });
+  const wanted = typeof name === 'string' ? { exact: name } : { source: name.source, flags: name.flags };
+  // Pressed again until the Panel shows, since just after a Workspace switch its
+  // snapshot may still be on its way and the card not drawn yet.
+  await expect(async () => {
+    if (await region.isVisible()) return;
     // In the page, so the press is not a locator action that the first card's handler would answer first.
     await page.evaluate((panel) => {
-      const card = [...document.querySelectorAll<HTMLElement>('[data-phone-panel]')].find((one) => one.dataset.phonePanel === panel);
+      const named = (text: string) => ('exact' in panel ? text === panel.exact : new RegExp(panel.source, panel.flags).test(text));
+      const card = [...document.querySelectorAll<HTMLElement>('[data-phone-panel]')].find((one) => named(one.dataset.phonePanel ?? ''));
       if (card) return card.click();
       const buttons = [...(document.querySelector('[data-phone-panel-nav]')?.querySelectorAll('button') ?? [])];
-      const step = buttons.slice(1).find((one) => (one.textContent ?? '').replace(/[‹›]/g, '').trim() === panel);
+      const step = buttons.slice(1).find((one) => named((one.textContent ?? '').replace(/[‹›]/g, '').trim()));
       (step ?? buttons[0])?.click();
-    }, name);
-    await region.waitFor({ state: 'visible', timeout: 1_500 }).catch(() => undefined);
-  }
-  await expect(region).toBeVisible();
+    }, wanted);
+    await region.waitFor({ state: 'visible', timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
 }
 
 /**
