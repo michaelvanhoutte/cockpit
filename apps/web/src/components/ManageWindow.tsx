@@ -115,6 +115,7 @@ export function ManageWindow({
           }}
         />
         <Dialog.Content
+          data-sheet=""
           ref={ref}
           // The title is the whole of what this is, so there is no separate
           // description to point at. Radix asks for the attribute to be
@@ -148,7 +149,7 @@ export function ManageWindow({
 export function CloseWindow({ disabled, label = 'Done' }: { disabled?: boolean; label?: string }) {
   if (useContext(InSettings)) return null;
   return (
-    <div className="flex justify-end pt-4">
+    <div data-sheet-actions="" className="flex justify-end pt-4">
       <Dialog.Close
         disabled={disabled}
         className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"

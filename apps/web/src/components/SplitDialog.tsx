@@ -336,6 +336,7 @@ export default function SplitDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
+          data-sheet=""
           aria-describedby={undefined}
           // The window itself, not the first paragraph: a focus ring on one paragraph of the note reads as it being chosen, and
           // Claude's cuts, when they land, draw the parts again and would drop the focus to the window with its ring anyway.
@@ -495,7 +496,7 @@ export default function SplitDialog({
                 Let Claude tidy each Item’s text
               </label>
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div data-sheet-actions="" className="flex shrink-0 gap-2">
               <Dialog.Close className="rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">
                 Cancel
               </Dialog.Close>

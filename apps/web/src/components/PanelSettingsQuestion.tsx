@@ -311,6 +311,7 @@ function PanelSettingsQuestion({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
+          data-sheet=""
           onCloseAutoFocus={(event) => {
             if (!returnFocusTo) return;
             event.preventDefault();
@@ -403,6 +404,7 @@ function PanelSettingsQuestion({
               })}
             </div>
 
+            {/* The problems stay in the form's own row, outside the phone's top bar, which has room for buttons only. */}
             <div className="flex min-h-9 items-center justify-end gap-2">
               <ul role="status" className="mr-auto flex flex-col text-xs text-over-ink">
                 {problems.map(({ tab, reason }) => (
@@ -411,16 +413,18 @@ function PanelSettingsQuestion({
                   </li>
                 ))}
               </ul>
-              <Dialog.Close className="shrink-0 rounded-md px-3 py-1.5 text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50">
-                Cancel
-              </Dialog.Close>
-              <button
-                type="submit"
-                disabled={!canSave}
-                className="milled shrink-0 rounded-md bg-accent px-3.5 py-1.5 font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
-              >
-                Save
-              </button>
+              <div data-sheet-actions="" className="flex shrink-0 items-center gap-2">
+                <Dialog.Close className="shrink-0 rounded-md px-3 py-1.5 text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50">
+                  Cancel
+                </Dialog.Close>
+                <button
+                  type="submit"
+                  disabled={!canSave}
+                  className="milled shrink-0 rounded-md bg-accent px-3.5 py-1.5 font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
+                >
+                  Save
+                </button>
+              </div>
             </div>
           </form>
         </Dialog.Content>

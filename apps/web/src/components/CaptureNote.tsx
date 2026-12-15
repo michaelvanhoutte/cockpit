@@ -1385,7 +1385,8 @@ export function CaptureNote({
       <div
         role="group"
         aria-label="Files"
-        className={`order-1 mt-2 flex flex-wrap items-center gap-1.5 rounded-md border border-dashed px-3 py-2 sm:order-none ${
+        // On a phone after File on and Where, which it uses far more often than files.
+        className={`order-5 mt-3 flex flex-wrap items-center gap-1.5 rounded-md border border-dashed px-3 py-2 sm:order-none ${
           filesOver ? 'border-accent bg-accent-tint' : 'border-shade/10'
         }`}
       >
@@ -1586,13 +1587,15 @@ export function CaptureNote({
         </Choice>
       )}
 
-      {/* Directly under the note on a phone, so it stays above the on-screen
-          keyboard and the browser's toolbars; below the Where row, beside the
-          note's own hint, at a desk. */}
+      {/* On a phone the button is fixed in the header's right-hand slot (styles.css, `data-header-action`), so no
+          keyboard or toolbar covers it, and this row holds only what is said beside it; below the Where row, beside
+          the note's own hint, at a desk. */}
       <div ref={sendRow} className="order-2 mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2 sm:order-none sm:mt-[22px]">
         <button
           type="submit"
           disabled={busy}
+          // On a phone this is the header's right-hand slot, where every phone form keeps its answer, above any keyboard.
+          data-header-action=""
           className="milled min-h-13 w-full rounded-md bg-accent text-[17px] font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50 sm:min-h-0 sm:w-auto sm:flex-none sm:rounded-md sm:px-[22px] sm:py-[11px] sm:text-[15px]"
         >
           {adding && last ? 'Add to this Item' : 'Capture'}

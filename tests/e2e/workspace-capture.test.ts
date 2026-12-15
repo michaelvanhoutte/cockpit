@@ -75,7 +75,7 @@ async function captureWithoutAWorkspace(
   await expect(box).toBeVisible();
 
   // Where the button sits ("Keep the Capture button in reach on a phone", issue
-  // 534): directly under the note on a phone, so the keyboard does not cover
+  // 534): in the header on a phone, so the keyboard does not cover
   // it, and below the Where row at a desk. Asserted here because this is the
   // walk already on that page, and the area's walk ceiling has no room for one
   // of its own.
@@ -87,8 +87,9 @@ async function captureWithoutAWorkspace(
     ].map((one) => one.boundingBox()),
   );
   if (isMobile) {
-    expect(buttonBox!.y).toBeGreaterThanOrEqual(noteBox!.y + noteBox!.height);
-    expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(whereBox!.y);
+    // In the header's right-hand slot ("Phone shell: every form has its way out in a different place and the keyboard hides its button",
+    // issue 2331), above the note, so no keyboard covers it.
+    expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(noteBox!.y);
   } else {
     // And the note stays first, above the chips: it once sorted last at a desk
     // because only the phone's ordering was undone for the other rows.

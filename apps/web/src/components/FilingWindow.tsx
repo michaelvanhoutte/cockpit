@@ -7,6 +7,7 @@ import {
   itemLabel,
   panelTakesFilings,
   filingsThatFile,
+  isPhoneWidth,
   parentIdsOf,
   stillOpen,
   workspaceIsDecided,
@@ -290,7 +291,14 @@ export default function FilingWindow({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
+          data-sheet=""
           onKeyDown={onKeyDown}
+          // A phone keeps focus on the window itself: neither the keyboard nor a first button takes it.
+          onOpenAutoFocus={(event) => {
+            if (typeof window === 'undefined' || !isPhoneWidth(window.innerWidth)) return;
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).focus();
+          }}
           onCloseAutoFocus={(event) => {
             if (!returnFocusTo) return;
             event.preventDefault();
@@ -389,7 +397,8 @@ export default function FilingWindow({
                   <input
                     id="filing-search"
                     type="search"
-                    autoFocus
+                    // A phone does not open the keyboard over the list it picks from: it comes up when the box is tapped.
+                    autoFocus={typeof window === 'undefined' || !isPhoneWidth(window.innerWidth)}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={mode === 'panel' ? 'Find a panel or dashboard…' : 'Find an item…'}
@@ -417,7 +426,7 @@ export default function FilingWindow({
               </div>
             </section>
           </div>
-          <div className="flex justify-end pt-4">
+          <div data-sheet-actions="" className="flex justify-end pt-4">
             <Dialog.Close className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">
               Cancel
             </Dialog.Close>

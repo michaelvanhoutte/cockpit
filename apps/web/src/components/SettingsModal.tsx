@@ -86,6 +86,7 @@ export function SettingsModal({
               );
             })}
             <Dialog.Close
+              data-sheet-close=""
               disabled={held}
               className="ml-auto shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint disabled:opacity-50 sm:ml-0 sm:mt-auto"
             >

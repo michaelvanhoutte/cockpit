@@ -120,8 +120,11 @@ test.describe('Panels', () => {
       const picker = page.getByRole('dialog');
       const find = picker.getByRole('searchbox');
 
-      // Opens with the search ready to type in, and the whole window on the screen: its Cancel is reachable however many panels there are.
-      await expect(find).toBeFocused();
+      // Opens with the search ready to type in at a desk, and not on a phone, where the keyboard would cover the list until the box is tapped
+      // ("Phone shell: every form has its way out in a different place and the keyboard hides its button", issue 2331); the whole window is on
+      // the screen: its Cancel is reachable however many panels there are.
+      if (isMobile) await expect(find).not.toBeFocused();
+      else await expect(find).toBeFocused();
       await expect(find).toBeInViewport({ ratio: 1 });
       await expect(picker.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
       await expect(picker.getByRole('heading', { name: dashboard, level: 3 })).toBeVisible();
@@ -721,7 +724,9 @@ test.describe('Triage', () => {
     const bottom = (box: { y: number; height: number } | null) => box!.y + box!.height;
     expect(bottom(listBox)).toBeLessThanOrEqual(bottom(wellBox) + 0.5);
     expect(bottom(wellBox)).toBeLessThanOrEqual(bottom(pageBox) + 0.5);
-    expect(bottom(pageBox)).toBeLessThanOrEqual(cancelBox!.y);
+    // Cancel is under the page at a desk, and in the bar over the top of the screen on a phone, which the page is padded below.
+    if (cancelBox!.y < pageBox!.y) expect(bottom(cancelBox)).toBeLessThanOrEqual(pageBox!.y);
+    else expect(bottom(pageBox)).toBeLessThanOrEqual(cancelBox!.y);
     return { list, listBox: listBox! };
   }
 

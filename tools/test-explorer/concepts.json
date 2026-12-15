@@ -669,7 +669,7 @@
     {
       "key": "Phone shell",
       "label": "Phone shell",
-      "browserWalks": 9,
+      "browserWalks": 12,
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/components/PhoneShell.tsx",

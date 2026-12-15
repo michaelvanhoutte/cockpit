@@ -184,7 +184,10 @@ test.describe('Screen edges', () => {
       await press(addPanelButton(page, isMobile), isMobile);
       const naming = page.getByRole('dialog', { name: 'What is the new panel called?' });
       await expect(naming).toBeVisible();
-      await expectClearOfTheEdges(page, naming, 'the question naming a new panel', UPRIGHT);
+      // A phone's form is the whole screen, padded for the status bar inside it: what it draws, its bar's buttons, is what is held clear.
+      for (const answer of isMobile ? ['Cancel', 'Add'] : [])
+        await expectClearOfTheEdges(page, naming.getByRole('button', { name: answer, exact: true }), `${answer} of the question naming a new panel`, UPRIGHT);
+      if (!isMobile) await expectClearOfTheEdges(page, naming, 'the question naming a new panel', UPRIGHT);
       await press(naming.getByRole('button', { name: 'Cancel' }), isMobile);
 
       // The form a dashboard is changed on, which is opened from its own tab
@@ -193,7 +196,7 @@ test.describe('Screen edges', () => {
       await chooseTabAction(page, dashboardTab(page, 'Dashboard 1'), 'Edit…', isMobile);
       const form = page.getByRole('dialog', { name: 'Edit Dashboard 1' });
       await expect(form).toBeVisible();
-      await expectClearOfTheEdges(page, form, 'the form a dashboard is changed on', UPRIGHT);
+      await expectClearOfTheEdges(page, isMobile ? form.getByRole('button', { name: 'Cancel' }) : form, 'the form a dashboard is changed on', UPRIGHT);
       await press(form.getByRole('button', { name: 'Cancel' }), isMobile);
 
       // Turned on its side, where the notch takes an end of the screen instead

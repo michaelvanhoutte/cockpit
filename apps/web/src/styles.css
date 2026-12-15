@@ -531,3 +531,74 @@ html[data-app-dark] .milled {
   pointer-events: none;
   color: var(--color-ink-faint);
 }
+
+/*
+ * Every form on a phone is one shape ("Phone shell: every form opens full
+ * screen with its way out on the left and its answer on the right", issue
+ * 2331): the whole screen, with a bar across the top holding the way out on the
+ * left and the answer on the right, where the keyboard can never cover either.
+ * A form marks its dialog `data-sheet` and its row of buttons `data-sheet-actions`;
+ * short yes-or-no questions (delete, replace) carry neither and stay small
+ * cards, since they have no keyboard and nothing to scroll. Below 768px, as
+ * `isPhoneWidth` says.
+ */
+@media (max-width: 767px) {
+  [data-sheet] {
+    inset: 0 !important;
+    transform: none !important;
+    translate: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: 100dvh !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: calc(3.5rem + var(--edge-top) + 0.75rem) 1rem calc(1rem + var(--edge-bottom)) !important;
+    overflow-y: auto !important;
+  }
+  [data-sheet] [data-sheet-actions] {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between !important;
+    gap: 0.25rem 0.5rem;
+    min-height: calc(3.5rem + var(--edge-top));
+    padding: var(--edge-top) 0.5rem 0 !important;
+    background: var(--color-surface);
+    border-bottom: 1px solid color-mix(in srgb, var(--color-shade) 10%, transparent);
+  }
+  /* The way out is text on the left, never a bordered button. */
+  [data-sheet] [data-sheet-actions] > button:first-of-type {
+    border: 0 !important;
+    font-size: 1rem;
+    padding-inline: 0.5rem;
+  }
+  /* Capture's own button sits in the header bar, where the profile is on other screens. */
+  [data-capture] [data-header-action] {
+    position: fixed;
+    top: calc(var(--edge-top) + 0.6rem);
+    right: calc(var(--edge-right) + 0.75rem);
+    z-index: 30;
+    width: auto !important;
+    min-height: 2.5rem !important;
+    padding-inline: 1.25rem;
+    font-size: 1rem !important;
+  }
+  /* Where the profile would be, so the saving and offline marks stay to the left of the button. */
+  body:has([data-capture] [data-header-action]) [aria-label='Profile'] {
+    visibility: hidden;
+    width: 6.5rem !important;
+  }
+}
+/* Settings is a full screen only below 640px (its own sections row), and there its Close is the way out at the left. */
+@media (max-width: 639px) {
+  [data-sheet-close] {
+    order: -1;
+    margin-left: 0 !important;
+    border: 0 !important;
+  }
+}

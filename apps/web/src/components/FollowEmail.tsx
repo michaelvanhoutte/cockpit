@@ -70,13 +70,16 @@ export function FollowEmail({
   return (
     <section aria-label="Follow an email" data-follow-email="" className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <button
-          type="button"
-          onClick={onBack}
-          className="min-h-9 shrink-0 rounded-md border border-shade/10 bg-field px-3 text-sm text-ink-soft hover:border-accent hover:bg-accent-tint hover:text-ink sm:min-h-0 sm:px-2.5 sm:py-1 sm:text-[13px]"
-        >
-          Cancel
-        </button>
+        {/* In the window on a phone this is the top bar's left (styles.css, `data-sheet-actions`); elsewhere it adds no box. */}
+        <div data-sheet-actions="" className="contents">
+          <button
+            type="button"
+            onClick={onBack}
+            className="min-h-9 shrink-0 rounded-md border border-shade/10 bg-field px-3 text-sm text-ink-soft hover:border-accent hover:bg-accent-tint hover:text-ink sm:min-h-0 sm:px-2.5 sm:py-1 sm:text-[13px]"
+          >
+            Cancel
+          </button>
+        </div>
         <h2 className="text-sm font-semibold text-ink">Follow an email</h2>
         {(mailboxes.length > 1 || mailbox !== null) && (
           <select

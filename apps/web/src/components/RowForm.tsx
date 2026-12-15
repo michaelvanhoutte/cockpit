@@ -105,6 +105,7 @@ export function RowForm({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
+          data-sheet=""
           // The heading is the whole of what is being said about this form.
           // Radix asks for the attribute to be undefined rather than absent.
           aria-describedby={undefined}
@@ -158,7 +159,7 @@ export function RowForm({
               </p>
             )}
 
-            <div className="flex justify-end gap-2 pt-5">
+            <div data-sheet-actions="" className="flex justify-end gap-2 pt-5">
               <Dialog.Close
                 type="button"
                 disabled={saving}
