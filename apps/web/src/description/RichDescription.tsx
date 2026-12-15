@@ -96,12 +96,6 @@ export interface RichDescriptionProps {
    * at its end, in one row.
    */
   endOfToolbar?: ReactNode;
-  /**
-   * Drawn to be read, as an Item's description is on a phone before anyone has
-   * asked to edit it: the formatted text and nothing around it - no toolbar, and
-   * no padding of its own, the page already having margins.
-   */
-  reading?: boolean;
   /** Puts the cursor in the text as soon as the editor is built, for a tap that asked to write there. */
   focusWhenReady?: boolean;
   /**
@@ -111,6 +105,8 @@ export interface RichDescriptionProps {
    * midnight dates it by the day it is pressed.
    */
   newSection?: { place: NewSectionPlace; heading: () => string } | undefined;
+  /** A plain tap on a link opens it, where there is no key to hold: a phone's page for an Item. */
+  tapOpensLinks?: boolean;
   /**
    * Lists the description's headings once there are two ("Description
    * notebook: a long description has no room to write and no way to jump
@@ -149,9 +145,9 @@ export default function RichDescription({
   fill = false,
   uploadImage,
   endOfToolbar,
-  reading = false,
   focusWhenReady = false,
   newSection,
+  tapOpensLinks = false,
   outline,
   onExpand,
   expandedAs,
@@ -186,8 +182,8 @@ export default function RichDescription({
    * The current handlers, reached from an editor that is built once. Rebuilding
    * it to pick up a new render's closures would throw away the document in it.
    */
-  const readingNow = useRef(reading);
-  readingNow.current = reading;
+  const tapOpens = useRef(tapOpensLinks);
+  tapOpens.current = tapOpensLinks;
   const changed = useRef(onChange);
   changed.current = onChange;
   const askForAnAddress = useRef(() => {});
@@ -274,7 +270,7 @@ export default function RichDescription({
       )
       .use($prose(() => imagesFromTheDevice))
       // Ctrl+click and middle-click open a link in a new tab; see openLinks.
-      .use($prose(() => openLinks({ modifier: modifierName, reading: () => readingNow.current })))
+      .use($prose(() => openLinks({ modifier: modifierName, tapOpens: () => tapOpens.current })))
       // A file pasted or dropped into the text, where this editor takes images
       // at all. A clipboard holding the file beside the HTML a browser copied
       // with it gets the file and not the HTML: the HTML's `<img>` points at
@@ -468,7 +464,7 @@ export default function RichDescription({
           : 'mt-1 rounded-md border border-shade/10 bg-field focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft/40'
       }
     >
-      {toolbar && !reading && (
+      {toolbar && (
         <div
           role="toolbar"
           // Unqualified, and it can be: a description's form is modal, and a
@@ -664,9 +660,7 @@ export default function RichDescription({
           <div
             ref={host}
             className={
-              reading
-                ? 'min-h-0 min-w-0 flex-1'
-                : fill
+              fill
                 ? 'min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3'
                 : 'max-h-96 min-w-0 flex-1 overflow-y-auto px-3 py-2'
             }

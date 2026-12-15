@@ -27,8 +27,8 @@ const OPENS = 'opens-on-click';
 export function openLinks(options: {
   /** The platform's name for the modifier, so the tooltip names the key that works. */
   modifier: () => string;
-  /** True in the read view, which opens links on a tap itself and shows no tooltip. */
-  reading: () => boolean;
+  /** True where a plain tap opens a link, as on a phone, which has no key to hold. */
+  tapOpens?: () => boolean;
   /** Replaceable so a test can see what was asked for. */
   open?: (href: string) => void;
 }): Plugin {
@@ -48,13 +48,14 @@ export function openLinks(options: {
   // Ctrl and Alt together on Windows.
   const holdsTheKey = (event: MouseEvent | KeyboardEvent) =>
     options.modifier() === 'Cmd' ? event.metaKey : event.ctrlKey && !event.altKey;
-  const asksToOpen = (event: MouseEvent) => event.button === 0 && holdsTheKey(event);
+  const asksToOpen = (event: MouseEvent) =>
+    event.button === 0 && (holdsTheKey(event) || (options.tapOpens?.() ?? false));
 
   return new Plugin({
     key: new PluginKey('cockpit-description-open-links'),
     view: (view) => {
       const show = (held: boolean) =>
-        view.dom.toggleAttribute(KEY_HELD, held && !options.reading());
+        view.dom.toggleAttribute(KEY_HELD, held);
       const onKey = (event: KeyboardEvent) => show(holdsTheKey(event));
       // The key let go in another window never says so here.
       const onBlur = () => show(false);
@@ -75,7 +76,6 @@ export function openLinks(options: {
     },
     props: {
       decorations(state: EditorState) {
-        if (options.reading()) return null;
         const found: Decoration[] = [];
         const type = state.schema.marks['link'];
         if (!type) return null;
@@ -86,7 +86,7 @@ export function openLinks(options: {
           if (!href) return;
           found.push(
             Decoration.inline(pos, pos + node.nodeSize, {
-              title: `${href}\n${options.modifier()}+click to open`,
+              title: options.tapOpens?.() ? href : `${href}\n${options.modifier()}+click to open`,
               class: OPENS,
             }),
           );
@@ -95,7 +95,6 @@ export function openLinks(options: {
       },
       handleDOMEvents: {
         mousedown: (_view, event) => {
-          if (options.reading()) return false;
           const middle = event.button === 1;
           if (!middle && !asksToOpen(event)) return false;
           if (!openable(event)) return false;
@@ -105,7 +104,6 @@ export function openLinks(options: {
           return true;
         },
         click: (view, event) => {
-          if (options.reading()) return false;
           if (!asksToOpen(event)) {
             // Text closed to typing is an ordinary page to the browser, which
             // would follow a plain click on a link and load it over Cockpit.
@@ -121,7 +119,7 @@ export function openLinks(options: {
         },
         // A middle-click arrives here and not as a click.
         auxclick: (_view, event) => {
-          if (options.reading() || event.button !== 1) return false;
+          if (event.button !== 1) return false;
           const href = openable(event);
           if (!href) return false;
           // Chromium would open it itself, and the new tab would then be two.

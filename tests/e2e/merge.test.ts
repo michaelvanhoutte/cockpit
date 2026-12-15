@@ -8,9 +8,9 @@ import {
   openFirstWorkspace,
   phoneBar,
   press,
-  startEditingTheItem,
   test,
   uniqueTitle,
+  openItemTab,
 } from './support/app';
 
 /**
@@ -95,14 +95,13 @@ test.describe('Triage', () => {
       await expect(inbox(page).getByText(gutter, { exact: true })).toHaveCount(0);
       await press(itemRow(page, hedge).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
-      await startEditingTheItem(page, isMobile);
       const form = page.getByRole('dialog');
       await expect(form.getByText('Natuur').first()).toBeVisible();
       const description = form.getByRole('textbox', { name: 'Description' });
       const said = gutterWords.replaceAll('.', '\\.').replaceAll(' ', '\\s*');
       await expect(description).toHaveText(new RegExp(`^(Rewritten by the stand-in, keeping every word:\\s*)?Beech, along the back fence\\.\\s*${gutter}\\s*${said}$`));
       await expect(description).toContainText('Rewritten by the stand-in, keeping every word:');
-      await press(form.getByRole('tab', { name: 'Details' }), isMobile);
+      await openItemTab(form, 'Details', isMobile);
       // Twice: what Fix gutter captured, and the description it had of its own.
       await expect(form.getByRole('tabpanel').getByText(`Added from ${gutter}`)).toHaveCount(2);
     });

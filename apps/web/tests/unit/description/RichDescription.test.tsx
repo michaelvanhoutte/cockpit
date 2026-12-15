@@ -405,6 +405,16 @@ describe('Item editing', () => {
       expect(open).not.toHaveBeenCalled();
     });
 
+    it('opens a link on a plain tap where asked to, as a phone has no key to hold', async () => {
+      const open = opened();
+      render(<RichDescription initial="See [the spec](https://example.com/spec)" onChange={() => {}} editable tapOpensLinks />);
+      const link = await screen.findByText('the spec');
+
+      fireEvent.click(link);
+
+      expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/spec', '_blank', 'noopener');
+    });
+
     it('opens an email address', async () => {
       const open = opened();
       const { link } = await withLink(true, 'Ask [Ana](mailto:ana@example.com)', 'Ana');
@@ -478,15 +488,6 @@ describe('Item editing', () => {
       expect(clickable()).toBe(false);
     });
 
-    it('never looks clickable in the read view, where a tap opens the link', async () => {
-      render(<RichDescription initial={doc} onChange={() => {}} editable={false} reading fill />);
-      await screen.findByText('the runbook');
-
-      fireEvent.keyDown(document.body, { key: 'Control', ctrlKey: true });
-
-      expect(document.querySelector('[data-opens-links]')).toBeNull();
-    });
-
     it('is not in the text that is stored once it is edited', async () => {
       const changes: string[] = [];
       render(<RichDescription initial={doc} onChange={(md) => changes.push(md)} editable />);
@@ -498,24 +499,6 @@ describe('Item editing', () => {
 
       expect(changes.length).toBeGreaterThan(0);
       expect(changes.at(-1)).not.toMatch(/click to open/);
-    });
-
-    it('is not drawn in the read view, where a tap opens the link', async () => {
-      render(<RichDescription initial={doc} onChange={() => {}} editable={false} reading fill />);
-      const link = await screen.findByText('the runbook');
-
-      expect(link.closest('[title]')).toBeNull();
-    });
-  });
-
-  describe('a description drawn to be read has no toolbar and takes no typing', () => {
-    it('draws the formatted text alone, closed to editing', async () => {
-      render(<RichDescription initial="Ring the **supplier**" onChange={() => {}} editable={false} reading fill />);
-
-      const text = await screen.findByLabelText('Description');
-      await waitFor(() => expect(text).toHaveAttribute('contenteditable', 'false'));
-      expect(within(text).getByText('supplier').tagName).toBe('STRONG');
-      expect(screen.queryByRole('toolbar')).toBeNull();
     });
   });
 

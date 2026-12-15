@@ -16,12 +16,12 @@ import {
   makeWorkspace,
   press,
   saveTheItem,
-  startEditingTheItem,
   STARTING_WORKSPACE,
   switchTo,
   test,
   uniqueTitle,
   workspaceTab,
+  openItemTab,
 } from './support/app';
 
 /** A minimal, valid 1x1 PNG. */
@@ -302,7 +302,7 @@ test.describe('Capture', () => {
       await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       const form = page.getByRole('dialog');
-      await press(form.getByRole('tab', { name: 'Details' }), isMobile);
+      await openItemTab(form, 'Details', isMobile);
       const details = form.getByRole('tabpanel', { name: 'Details' });
       await expect(details.getByText(thought, { exact: true })).toBeVisible();
       await expect(details.getByText(added, { exact: true })).toBeVisible();
@@ -611,7 +611,6 @@ test.describe('Capture', () => {
       await expect(form).toContainText(tail);
 
       // Edited like any Item: the edit is in the Workspace it was captured into.
-      await startEditingTheItem(page, isMobile);
       const edited = uniqueTitle('Offsite plan');
       await form.getByLabel('Title').fill(edited);
       await saveTheItem(page, isMobile);
@@ -670,9 +669,7 @@ test.describe('Capture', () => {
       await press(itemRow(page, bolded).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       const form = page.getByRole('dialog');
-      // A phone's page opens to be read, so its title is text rather than a box.
-      if (isMobile) await expect(form.locator('p.text-xl', { hasText: bolded })).toHaveText(bolded);
-      else await expect(form.getByRole('textbox', { name: 'Title' })).toHaveValue(bolded);
+      await expect(form.getByRole('textbox', { name: 'Title' })).toHaveValue(bolded);
       await expect(form.getByRole('textbox', { name: 'Description' }).locator('strong')).toHaveText(bolded);
     });
   });

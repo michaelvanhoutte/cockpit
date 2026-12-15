@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { useLayoutEffect, useRef } from 'react';
 
 import { captureStateFor } from '../captureState';
-import { keepingTheOpenItem } from '../itemForm';
+import { openItemPage } from '../phoneItemPage';
 import { phoneFocused, setPhoneFocus } from '../phoneFocus';
 import { setDashboardsSheet } from '../phoneSheet';
 
@@ -41,6 +41,8 @@ export function PhoneNav({
   onLeaveFind: () => void;
 }) {
   const bar = useRef<HTMLElement>(null);
+  /** Whether an Item page was open when the press now being handled began. */
+  const itemPageWasOpen = useRef(false);
   // The undo offer and the shortcut tip are drawn along the foot of the window, which is where this bar is:
   // publish its height so they lift above it rather than cover the middle of it.
   useLayoutEffect(() => {
@@ -63,6 +65,21 @@ export function PhoneNav({
       aria-label="Phone"
       data-phone-nav=""
       onClickCapture={(event) => {
+        // An Item page open over the screen is left by any press on the bar: asked first where it holds changes
+        // not yet saved ("Discard N changes?"), and the press replayed once the answer is Discard (issue 2330).
+        const page = openItemPage();
+        itemPageWasOpen.current = page !== null;
+        if (page) {
+          if (page.changes > 0) {
+            event.preventDefault();
+            event.stopPropagation();
+            const pressed = event.target as HTMLElement;
+            page.ask(() => pressed.click());
+            return;
+          }
+          // A link leaves the page by its own address, which carries no Item; the rest close it here.
+          if (!(event.target as HTMLElement).closest('a')) page.close();
+        }
         if (!(event.target as HTMLElement).closest('[data-phone-find]')) onLeaveFind();
       }}
       className="flex shrink-0 border-t border-shade/10 bg-card"
@@ -90,7 +107,7 @@ export function PhoneNav({
         Capture
       </Link>
       {workspaceId ? (
-        <Link to="/w/$workspaceId/inbox" params={{ workspaceId }} search={keepingTheOpenItem} className={`${cell} ${tone(on === 'inbox')}`}>
+        <Link to="/w/$workspaceId/inbox" params={{ workspaceId }} search={{}} className={`${cell} ${tone(on === 'inbox')}`}>
           <span className="relative text-xl leading-7" aria-hidden="true">
             ⌂
             {inboxCount !== null && inboxCount > 0 && (
@@ -108,10 +125,11 @@ export function PhoneNav({
         <Link
           to={dashboardId ? '/w/$workspaceId/d/$dashboardId' : '/w/$workspaceId'}
           params={dashboardId ? { workspaceId, dashboardId } : { workspaceId }}
-          search={keepingTheOpenItem}
+          search={{}}
           onClick={(event) => {
             // On a Panel opened from the cards: Dashboard goes back to the cards; on the cards, it opens the sheet that switches the Dashboard.
-            if (on === 'dashboard' && sheetOpens) {
+            // Over an Item page it only leaves the page, which the capture handler above has just closed.
+            if (on === 'dashboard' && sheetOpens && !itemPageWasOpen.current) {
               event.preventDefault();
               if (phoneFocused()) setPhoneFocus(null);
               else setDashboardsSheet(true);

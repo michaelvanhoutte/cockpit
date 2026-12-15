@@ -1355,6 +1355,7 @@ export function ItemRow({
       // *A plain tap on touch* extends a selection already held instead, and
       // picks nothing from none, since touch has no ctrl key of its own to pick
       // with and spends a long press on starting one - unchanged from issue 438.
+      // Below `ROOM_FOR_THE_INBOX` (a phone) it opens the Item when nothing is held.
       //
       // *Guarded exactly as the double-click below is*: a portal-rendered menu
       // entry reaches this through the React tree rather than the DOM one, and
@@ -1383,6 +1384,12 @@ export function ItemRow({
         if (plain && dock.openId !== null && dock.openId !== item.id && !(touch && selecting?.held)) {
           dock.show(item.id);
         }
+        // A plain tap on a phone opens the Item, as in every phone app; a long press picks it, and a tap while a
+        // selection is held extends that selection ("Phone shell: tap opens an Item, long press picks it", issue 2330).
+        if (touch && plain && !roomBesideTheMenu && !selecting?.held) {
+          onOpen?.();
+          return;
+        }
         if (!selecting) return;
         if (event.shiftKey || event.ctrlKey || event.metaKey) {
           selecting.onPick(event.shiftKey);
@@ -1395,7 +1402,7 @@ export function ItemRow({
         if (plain) selecting.onPickAlone();
       }}
       // A double-click also opens the form, alongside the menu's own Open,
-      // since a plain click only picks (issue 456).
+      // since a plain click only picks (issue 456); a phone's tap opens it too.
       //
       // **Only when the row itself was double-clicked**, which is two different
       // questions because a React event bubbles through the component tree

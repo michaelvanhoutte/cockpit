@@ -6,7 +6,7 @@ import { useSnapshot } from '../api/useSnapshot';
  * *Split…* on an Item's form ("Brainstorming: a note holding several ideas
  * can't be taken apart", issue 1828): on the fields line at a desk and among the
  * chips of a phone's page while editing, under the words it takes apart on a
- * read-only phone page or one whose chips could not load. In a chunk of its own fetched with the form, so none of
+ * phone page whose chips could not load. In a chunk of its own fetched with the form, so none of
  * it is in the initial bundle.
  *
  * Disabled while what is typed is not yet written: it is not what the window

@@ -7,9 +7,9 @@ import {
   openFirstWorkspace,
   phoneBar,
   press,
-  startEditingTheItem,
   test,
   uniqueTitle,
+  showAllTheChips,
 } from './support/app';
 
 /**
@@ -49,9 +49,9 @@ test.describe('Triage', () => {
       if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
-      await startEditingTheItem(page, isMobile);
       const form = page.getByRole('dialog');
       const description = form.getByRole('textbox', { name: 'Description' });
+      await showAllTheChips(page, isMobile);
       await expect(description).toContainText('Open with the 1962 shipyard photo.');
 
       // Reading Rewriting… at the press, before the Worker has answered.
@@ -77,7 +77,6 @@ test.describe('Triage', () => {
       if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
-      await startEditingTheItem(page, isMobile);
       await expect(form.getByRole('textbox', { name: 'Description' })).toContainText('The founder wants a warm tone.');
       await expect(form.getByRole('textbox', { name: 'Description' })).not.toContainText('Rewritten by the stand-in');
     });

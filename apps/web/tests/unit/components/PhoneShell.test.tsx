@@ -8,6 +8,7 @@ import { PhoneTitle } from '../../../src/components/PhoneDashboards';
 import type { PanelListing } from '../../../src/panelList';
 import { phoneFocused, setPhoneFocus } from '../../../src/phoneFocus';
 import { setDashboardsSheet } from '../../../src/phoneSheet';
+import { publishItemPage, type ItemPage } from '../../../src/phoneItemPage';
 
 /**
  * F1/C: what the phone's bar, header name, Dashboards sheet and Find draw from
@@ -179,6 +180,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => publishItemPage(null));
   act(() => setPhoneFocus(null));
   act(() => setDashboardsSheet(false));
   cleanup();
@@ -461,6 +463,79 @@ describe('Phone shell', () => {
       act(() => setPhoneFocus({ dashboardId: 'later', panelId: 'notes' }));
       redraw({});
       expect(phoneFocused()).toBeNull();
+    });
+  });
+  describe('an Item page open over the screen is left through the bar (issue 2330)', () => {
+    const aPage = (changes: number): ItemPage & { closed: number; asked: number; leave: () => void } => {
+      const page = {
+        changes,
+        closed: 0,
+        asked: 0,
+        leave: () => {},
+        close: () => {
+          page.closed += 1;
+        },
+        ask: (leave: () => void) => {
+          page.asked += 1;
+          page.leave = leave;
+        },
+      };
+      return page;
+    };
+
+    it('closes the page on a press of Find, with nothing unsaved, and goes on to Find', async () => {
+      const user = userEvent.setup();
+      const page = aPage(0);
+      shell({ dashboardId: 'today' });
+      act(() => publishItemPage(page));
+
+      await user.click(within(bar()).getByRole('button', { name: /Find/ }));
+
+      expect(page.closed).toBe(1);
+      expect(page.asked).toBe(0);
+      expect(find()).not.toBeNull();
+    });
+
+    it('leaves a link to carry its own address, rather than closing the page as well', async () => {
+      const user = userEvent.setup();
+      const page = aPage(0);
+      shell({ dashboardId: 'today' });
+      act(() => publishItemPage(page));
+
+      await user.click(within(bar()).getByRole('link', { name: /Inbox/ }));
+
+      expect(page.closed).toBe(0);
+      expect(page.asked).toBe(0);
+    });
+
+    it('asks first with changes unsaved, and presses nothing until the answer is Discard', async () => {
+      const user = userEvent.setup();
+      const page = aPage(2);
+      shell({ dashboardId: 'today' });
+      act(() => publishItemPage(page));
+
+      await user.click(within(bar()).getByRole('button', { name: /Find/ }));
+
+      expect(page.asked).toBe(1);
+      expect(page.closed).toBe(0);
+      expect(find()).toBeNull();
+
+      // Discard gives the changes up, then the press is made again and goes through.
+      page.changes = 0;
+      act(() => page.leave());
+      expect(page.closed).toBe(1);
+      expect(find()).not.toBeNull();
+    });
+
+    it('does not open the Dashboards sheet from Dashboard in the bar while the page is over the Dashboard, only leaves the page', async () => {
+      const user = userEvent.setup();
+      shell({ dashboardId: 'today' });
+      await screen.findByRole('button', { name: /Today/ });
+      act(() => publishItemPage(aPage(0)));
+
+      await user.click(within(bar()).getByRole('link', { name: /Dashboard/ }));
+
+      expect(sheet()).toBeNull();
     });
   });
 });

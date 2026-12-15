@@ -17,6 +17,7 @@ import {
   switchTo,
   test,
   uniqueTitle,
+  leaveTheItem,
 } from './support/app';
 
 /**
@@ -153,7 +154,7 @@ test.describe('Capture', () => {
       await expect(openedLast).toHaveURL(new RegExp(`^${MESSAGE_LINK}`));
       await openedLast.close();
       await expect(form).toBeVisible();
-      await press(form.getByRole('button', { name: 'Cancel' }), isMobile);
+      await leaveTheItem(page, isMobile);
 
       if (!isMobile) {
         await openSettings(page, 'Connections', isMobile);

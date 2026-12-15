@@ -7,7 +7,9 @@ import {
   dashboardsSheet,
   expect,
   filterSheet,
+  holdRow,
   inbox,
+  itemRow,
   openDashboardsSheet,
   openDashboard,
   openFirstWorkspace,
@@ -24,6 +26,7 @@ import {
   giveAWorkspace,
   giveAnEmptyDashboard,
   giveToAPanel,
+  giveToTheInbox,
 } from './support/arrange';
 
 /**
@@ -443,6 +446,138 @@ test.describe('Phone shell', () => {
       await expect(find).toBeHidden();
       await expect(region(third)).toBeVisible();
       await expect(page.getByRole('region')).toHaveCount(1);
+    });
+  });
+
+  /**
+   * "Phone shell: tap opens an Item, long press picks it, the Item page edits in place" (issue 2330). What the header
+   * counts is apps/web/tests/unit/components/ItemForm.test.tsx's, and what the bar asks is PhoneShell.test.tsx's; these
+   * walks are the gestures, the page's layout and the bar's question, which need a touch screen and a layout engine.
+   */
+  test.describe('a phone’s tap opens an Item, its long press picks it, and the Item page edits in place', () => {
+    /** The Inbox holding these Items, a screen of its own on a phone and a column at a desk. */
+    const theInboxHolding = async (page: Parameters<typeof phoneBar>[0], isMobile: boolean, titles: string[]) => {
+      await openFirstWorkspace(page, isMobile);
+      await giveToTheInbox(page, titles);
+      await page.reload();
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
+      await expect(inbox(page)).toBeVisible();
+    };
+
+    test('a tap opens the Item and a long press picks it; a desk clicks a row to pick it', async ({ page, isMobile }) => {
+      const tapped = uniqueTitle('Tapped');
+      const held = uniqueTitle('Held');
+      await theInboxHolding(page, isMobile, [tapped, held]);
+
+      if (!isMobile) {
+        await itemRow(page, tapped).click();
+        await expect(itemRow(page, tapped)).toHaveClass(/row-picked/);
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        return;
+      }
+
+      await itemRow(page, tapped).tap();
+      const form = page.getByRole('dialog');
+      await expect(form.getByRole('textbox', { name: 'Title' })).toHaveValue(tapped);
+      await form.getByRole('button', { name: 'Close' }).tap();
+      await expect(form).toHaveCount(0);
+
+      await holdRow(page, held);
+      await expect(inbox(page).getByText('1 selected')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    });
+
+    test('opens editable at once with Close, counts changes in Cancel · N changes · Save, and keeps the page open on Save', async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'the desk’s own form is item-editing.test.ts’s');
+      const title = uniqueTitle('Page');
+      await theInboxHolding(page, isMobile, [title]);
+
+      await itemRow(page, title).tap();
+      const form = page.getByRole('dialog');
+      const titleBox = form.getByRole('textbox', { name: 'Title' });
+      // Close at first, no Edit step, no tabs; the description says it can be written in and shows no box.
+      await expect(form.getByRole('button', { name: 'Close' })).toBeVisible();
+      await expect(form.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+      await expect(form.getByRole('tab')).toHaveCount(0);
+      const description = form.locator('.description-prose');
+      // Drawn by a rule, not as text, so it is read off the style.
+      await expect
+        .poll(() => description.locator('p').first().evaluate((el) => getComputedStyle(el, '::before').content))
+        .toBe('"Add a description"');
+      await expect(form.getByRole('toolbar', { name: 'Formatting' })).toBeHidden();
+      // Only four chips until More….
+      const chips = form.getByRole('group', { name: 'Fields' });
+      await expect(chips.getByRole('button')).toHaveText(['To do', 'Category', 'Priority', 'Due date', 'More…']);
+      await expect(chips.getByRole('button', { name: '+ Attach' })).toHaveCount(0);
+      await chips.getByRole('button', { name: 'More…' }).tap();
+      await expect(chips.getByRole('button', { name: '+ Attach' })).toBeVisible();
+
+      // The toolbar is there only while writing in the description.
+      await description.tap();
+      await expect(form.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
+
+      // Cancel · N changes · Save once something has changed, and Cancel puts it back.
+      await titleBox.fill(`${title} again`);
+      await expect(form.getByText('1 change', { exact: true })).toBeVisible();
+      await press(chips.getByRole('button', { name: 'Priority' }), isMobile);
+      await press(page.getByRole('menuitemradio', { name: 'High' }), isMobile);
+      await expect(form.getByText('2 changes', { exact: true })).toBeVisible();
+      await form.getByRole('button', { name: 'Cancel' }).tap();
+      await expect(titleBox).toHaveValue(title);
+      await expect(form.getByRole('button', { name: 'Close' })).toBeVisible();
+
+      // Save sends them and keeps the page open, back at Close.
+      await titleBox.fill(`${title} saved`);
+      await form.getByRole('button', { name: 'Save' }).tap();
+      await expect(form.getByRole('button', { name: 'Close' })).toBeVisible();
+      await expect(titleBox).toHaveValue(`${title} saved`);
+
+      // Files, details, relations and suggestions open from ⋯, with Copy link, and ‹ Item comes back.
+      await form.getByRole('button', { name: 'More', exact: true }).tap();
+      await expect(page.getByRole('menuitem')).toHaveText(['Attachments', 'Details', 'Relations', 'Suggestions']);
+      await page.getByRole('menuitem', { name: 'Details' }).tap();
+      await expect(form.getByRole('button', { name: '‹ Item' })).toBeVisible();
+      await form.getByRole('button', { name: '‹ Item' }).tap();
+      await expect(titleBox).toBeVisible();
+      await form.getByRole('button', { name: 'Close' }).tap();
+      await expect(itemRow(page, `${title} saved`)).toBeVisible();
+    });
+
+    test('leaving through the bar with unsaved changes asks "Discard N changes?", and Keep editing stays', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a desk has no bottom bar');
+      const title = uniqueTitle('Leaving');
+      await theInboxHolding(page, isMobile, [title]);
+      await itemRow(page, title).tap();
+      // The Item page itself: Find, drawn later, is a dialog too.
+      const form = page.locator('[data-item-page]');
+
+      // Nothing changed: the bar leaves at once, with no question.
+      await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
+      await expect(form).toHaveCount(0);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+
+      // One change: the bar asks, Keep editing keeps the page and the change.
+      await itemRow(page, title).tap();
+      await form.getByRole('textbox', { name: 'Title' }).fill(`${title} gone`);
+      await press(phoneBar(page).getByRole('link', { name: /Capture/ }), isMobile);
+      const question = page.getByRole('alertdialog');
+      await expect(question).toContainText('Discard 1 change?');
+      await question.getByRole('button', { name: 'Keep editing' }).tap();
+      await expect(question).toHaveCount(0);
+      await expect(form.getByText('1 change', { exact: true })).toBeVisible();
+      await expect(form.getByRole('textbox', { name: 'Title' })).toHaveValue(`${title} gone`);
+
+      // Discard goes where the bar was pressed, and nothing was sent.
+      await press(phoneBar(page).getByRole('button', { name: /Find/ }), isMobile);
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
+      await expect(form).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: 'Find', exact: true })).toBeVisible();
+      await page.getByRole('dialog', { name: 'Find', exact: true }).getByRole('button', { name: 'Close' }).tap();
+      await expect(itemRow(page, title)).toBeVisible();
+      await expect(itemRow(page, `${title} gone`)).toHaveCount(0);
     });
   });
 });

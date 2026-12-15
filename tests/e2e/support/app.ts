@@ -248,27 +248,39 @@ async function answering(request: APIRequestContext): Promise<boolean> {
 export { expect };
 
 /**
- * A phone's page for an Item opens to be read, with Edit in its header and its
- * fields not drawn; Edit is the step to them. A no-op where the page is
- * already editing, and at a desk, whose form is always editing.
- */
-export async function startEditingTheItem(page: Page, isMobile: boolean): Promise<void> {
-  if (!isMobile) return;
-  const header = page.getByRole('dialog').getByRole('button', { name: /^(Edit|Save)$/ });
-  await expect(header).toBeVisible();
-  if ((await header.innerText()) === 'Edit') await press(header, isMobile);
-}
-
-/**
- * Save on an open Item form. A phone's page then goes back to reading what it
- * saved, so ← closes it, as Save closes a desk's form.
+ * Save on an open Item form. A phone's page stays open at Close, holding what it saved, so Close leaves it as Save
+ * closes a desk's form.
  */
 export async function saveTheItem(page: Page, isMobile: boolean): Promise<void> {
   const form = page.getByRole('dialog');
-  await press(form.getByRole('button', { name: 'Save' }), isMobile);
-  if (!isMobile) return;
-  await expect(form.getByRole('button', { name: 'Edit' })).toBeVisible();
-  await press(form.getByRole('button', { name: 'Cancel' }), isMobile);
+  if (!isMobile) {
+    await press(form.getByRole('button', { name: 'Save' }), isMobile);
+    return;
+  }
+  // A phone's page draws Save once something has changed, and keeps the page open after it.
+  const save = form.getByRole('button', { name: 'Save' });
+  if (await save.isVisible()) await press(save, isMobile);
+  await press(form.getByRole('button', { name: 'Close' }), isMobile);
+}
+
+/**
+ * Leaves an open Item form without saving: Cancel at a desk. A page (a phone's) puts every change back with Cancel, and
+ * is left with Close - which is all there is to press where nothing had changed.
+ */
+export async function leaveTheItem(page: Page, isMobile: boolean): Promise<void> {
+  const form = page.getByRole('dialog');
+  // A page - a phone's, or a desk narrowed below the phone line - offers Cancel once something changed and Close until then.
+  const onAPage = (await form.getAttribute('data-item-page')) !== null;
+  if (!onAPage) {
+    await press(form.getByRole('button', { name: 'Cancel' }), isMobile);
+    return;
+  }
+  // On one of the tabs kept under ⋯, the way out is back to the Item first.
+  const back = form.getByRole('button', { name: '‹ Item' });
+  if (await back.isVisible()) await press(back, isMobile);
+  const cancel = form.getByRole('button', { name: 'Cancel' });
+  if (await cancel.isVisible()) await press(cancel, isMobile);
+  await press(form.getByRole('button', { name: 'Close' }), isMobile);
 }
 
 /**
@@ -288,7 +300,6 @@ export async function setFormStatus(
     await page.getByRole('menuitemradio', { name: { to_do: 'To do', in_progress: 'In progress', done: 'Done' }[status], exact: true }).click();
     return;
   }
-  await startEditingTheItem(page, isMobile);
   const name = { to_do: 'To do', in_progress: 'In progress', done: 'Done' }[status];
   // The Status chip leads the phone's row of chips (issue 1068 took Type off it).
   await press(form.getByRole('group', { name: 'Fields' }).getByRole('button').nth(0), isMobile);
@@ -298,7 +309,8 @@ export async function setFormStatus(
 /** An open Item form's *Wait for reply…* chip on its fields line, which opens the question of how long (waiting is no status, issue 1953). */
 export async function askFormToWait(page: Page, isMobile: boolean): Promise<void> {
   const form = page.getByRole('dialog');
-  await startEditingTheItem(page, isMobile);
+  // A phone's chips keep it behind More….
+  if (isMobile) await press(form.getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'More…' }), isMobile);
   await press(form.getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Wait for reply…' }), isMobile);
 }
 
@@ -308,7 +320,6 @@ export async function setFormDueDate(page: Page, day: string, isMobile: boolean)
     await page.getByRole('dialog').getByLabel('Due date', { exact: true }).fill(day);
     return;
   }
-  await startEditingTheItem(page, isMobile);
   await press(page.getByRole('dialog').getByRole('button', { name: /^Due/ }), isMobile);
   await page.getByLabel('Pick a date').fill(day);
 }
@@ -325,6 +336,34 @@ export async function setFormDueDate(page: Page, day: string, isMobile: boolean)
 export async function press(locator: Locator, isMobile: boolean): Promise<void> {
   if (isMobile) await locator.tap();
   else await locator.click();
+}
+
+/** A phone's Item page keeps all but four chips behind More…; a desk's line has no such button. */
+export async function showAllTheChips(page: Page, isMobile: boolean): Promise<void> {
+  if (!isMobile) return;
+  const form = page.getByRole('dialog');
+  // Once the chips are drawn the button is there, or has been pressed already.
+  await expect(form.getByRole('group', { name: 'Fields' })).toBeVisible();
+  const more = form.getByRole('button', { name: 'More…' });
+  if ((await more.count()) > 0) await press(more, isMobile);
+}
+
+/**
+ * Switch an Item form to one of its tabs (Attachments, Details, Relations,
+ * Suggestions): a desk shows them as tabs, a phone's page keeps them under ⋯.
+ */
+export async function openItemTab(form: Locator, name: string | RegExp, isMobile: boolean): Promise<void> {
+  if (!isMobile) {
+    await press(form.getByRole('tab', { name }), isMobile);
+    return;
+  }
+  await press(form.getByRole('button', { name: 'More', exact: true }), isMobile);
+  await press(form.page().getByRole('menuitem', { name }), isMobile);
+}
+
+/** Back to the Item tab: a desk's tab, a phone's ‹ Item. */
+export async function backToTheItem(form: Locator, isMobile: boolean): Promise<void> {
+  await press(isMobile ? form.getByRole('button', { name: '‹ Item' }) : form.getByRole('tab', { name: 'Item' }), isMobile);
 }
 
 /** A title no other run — or branch — will have produced. */

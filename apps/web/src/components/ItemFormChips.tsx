@@ -48,6 +48,8 @@ export interface ItemFormChipsProps {
   priority: Priority | null;
   dueDate: string | null;
   disabled: boolean;
+  /** A phone's Item page: only the four chips show, and the rest wait behind *More…* (issue 2330). */
+  foldTheRest?: boolean;
   onStatus: (status: StatusPick) => void;
   onPriority: (priority: Priority | null) => void;
   onDueDate: (dueDate: string | null) => void;
@@ -86,6 +88,8 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
     setDueOpen(false);
   };
   const [waitOpen, setWaitOpen] = useState(false);
+  /** Status, category, priority and due date are the chips; the rest wait behind *More…* (issue 2330). */
+  const [more, setMore] = useState(false);
   /** The pill the question opens beside, once the Item waits. */
   const pill = useRef<HTMLButtonElement>(null);
 
@@ -128,7 +132,7 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         />
       )}
 
-      {props.colour && (
+      {!props.foldTheRest && props.colour && (
         <ColourChip
           disabled={disabled}
           arrow={false}
@@ -240,52 +244,70 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         </Popover.Root>
       )}
 
-      {props.repeats && (
-        <RepeatsChip
-          disabled={disabled}
-          arrow={false}
-          className={(set) => `${CHIP} ${set ? `${SET} bg-accent-tint text-accent-deep` : UNSET}`}
-          {...props.repeats}
-        />
-      )}
-
-      {props.wait?.waitingSince && props.onStopWaiting ? (
-        // The pill takes the chip's place while the Item waits, and is the wait's control (issue 1953).
-        <>
-          <WaitingPill
-            ref={pill}
-            waitingSince={props.wait.waitingSince}
-            disabled={disabled}
-            className={`${CHIP} ${SET} bg-shade/5 text-ink`}
-            onWaitAgain={() => setWaitOpen(true)}
-            onStopWaiting={props.onStopWaiting}
-          />
-          {waitOpen && <WaitPopover anchor={pill} onClose={() => setWaitOpen(false)} {...props.wait} />}
-        </>
-      ) : (
-        props.wait && (
-        <WaitChip
-          open={waitOpen}
-          onOpenChange={setWaitOpen}
-          disabled={disabled}
-          className={`${CHIP} ${UNSET} hover:border-accent hover:text-ink`}
-          {...props.wait}
-        />
-        )
-      )}
-
-      {props.email?.(OUTLINE_CHIP)}
-
-      <button type="button" disabled={disabled} onClick={props.onAttach} className={OUTLINE_CHIP}>
-        + Attach
-      </button>
-      {props.onPhoto && (
-        <button type="button" disabled={disabled} onClick={props.onPhoto} className={OUTLINE_CHIP}>
-          + Photo
+      {props.foldTheRest && !more && (
+        <button type="button" onClick={() => setMore(true)} className={OUTLINE_CHIP}>
+          More…
         </button>
       )}
+      {(!props.foldTheRest || more) && (
+        <>
+          {props.colour && (
+            <ColourChip
+              disabled={disabled}
+              arrow={false}
+              className={(set) => `${CHIP} ${set ? `${SET} bg-accent-tint text-accent-deep` : UNSET}`}
+              {...props.colour}
+            />
+          )}
 
-      {props.split?.(OUTLINE_CHIP)}
+          {props.repeats && (
+            <RepeatsChip
+              disabled={disabled}
+              arrow={false}
+              className={(set) => `${CHIP} ${set ? `${SET} bg-accent-tint text-accent-deep` : UNSET}`}
+              {...props.repeats}
+            />
+          )}
+
+          {props.wait?.waitingSince && props.onStopWaiting ? (
+            // The pill takes the chip's place while the Item waits, and is the wait's control (issue 1953).
+            <>
+              <WaitingPill
+                ref={pill}
+                waitingSince={props.wait.waitingSince}
+                disabled={disabled}
+                className={`${CHIP} ${SET} bg-shade/5 text-ink`}
+                onWaitAgain={() => setWaitOpen(true)}
+                onStopWaiting={props.onStopWaiting}
+              />
+              {waitOpen && <WaitPopover anchor={pill} onClose={() => setWaitOpen(false)} {...props.wait} />}
+            </>
+          ) : (
+            props.wait && (
+            <WaitChip
+              open={waitOpen}
+              onOpenChange={setWaitOpen}
+              disabled={disabled}
+              className={`${CHIP} ${UNSET} hover:border-accent hover:text-ink`}
+              {...props.wait}
+            />
+            )
+          )}
+
+          {props.email?.(OUTLINE_CHIP)}
+
+          <button type="button" disabled={disabled} onClick={props.onAttach} className={OUTLINE_CHIP}>
+            + Attach
+          </button>
+          {props.onPhoto && (
+            <button type="button" disabled={disabled} onClick={props.onPhoto} className={OUTLINE_CHIP}>
+              + Photo
+            </button>
+          )}
+
+          {props.split?.(OUTLINE_CHIP)}
+        </>
+      )}
     </div>
   );
 }
