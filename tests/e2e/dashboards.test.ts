@@ -25,6 +25,7 @@ import {
   switchTo,
   test,
   uniqueTitle,
+  showPanel,
 } from './support/app';
 import { arrange, giveAWorkspace, giveAnEmptyDashboard, giveToAPanel } from './support/arrange';
 
@@ -594,7 +595,7 @@ test.describe('Dashboards', () => {
       // has nothing to scroll.
       const tall = [0, 1, 2].map(() => ({
         panelId: randomUUID(),
-        itemIds: Array.from({ length: 4 }, () => randomUUID()),
+        itemIds: Array.from({ length: isMobile ? 20 : 4 }, () => randomUUID()),
       }));
       await Promise.all([
         ...tall.map(({ panelId }, at) =>
@@ -628,6 +629,8 @@ test.describe('Dashboards', () => {
         }),
       );
       await page.reload();
+      // A phone's Dashboard is cards that fit the screen: what scrolls is a Panel opened from one, so it is given enough Items.
+      await showPanel(page, 'Extra 0', isMobile);
 
       // **A Dashboard.**
       await expect.poll(reach).toBeGreaterThan(150);
@@ -715,25 +718,22 @@ test.describe('Dashboards', () => {
 
       // **A switch to a filtered Dashboard.** The first is filtered again and
       // left; a second is scrolled down; the first's filled funnel comes back
-      // to it without taking it to the top.
-      await press(funnel('Filter this dashboard'), isMobile);
-      if (isMobile) {
-        await press(filterSheet(page).getByRole('group', { name: 'Priority' }).getByRole('button', { name: 'High' }), isMobile);
-        await closeTheFilterSheet(page);
-      } else {
+      // to it without taking it to the top. Not on a phone: the other Dashboard is
+      // cards that fit the screen, and leaving a Dashboard forgets the Panel opened
+      // on it, so no scroll is kept to be walked.
+      if (!isMobile) {
+        await press(funnel('Filter this dashboard'), isMobile);
         await press(bar.getByRole('button', { name: 'High' }), isMobile);
+        await openDashboard(page, other, isMobile);
+        await expect(page.getByRole('heading', { name: other, level: 2 })).toBeVisible();
+        await expect.poll(reach).toBeGreaterThan(100);
+        await scrollDown(100);
+        await press(dashboardTab(page, 'Dashboard 1').getByRole('img', { name: 'This dashboard is filtered' }), isMobile);
+        await expect(page.getByRole('heading', { name: 'Dashboard 1', level: 2 })).toBeVisible();
+        await expect(bar).toBeVisible();
+        expect(await scrollTop(), 'a switch does not scroll').toBeGreaterThan(0);
+        await press(funnel('Clear the filter and close it'), isMobile);
       }
-      await openDashboard(page, other, isMobile);
-      await expect(page.getByRole('heading', { name: other, level: 2 })).toBeVisible();
-      await expect.poll(reach).toBeGreaterThan(100);
-      await scrollDown(100);
-      // The funnel on its tab is how a desk switches back; a phone's bar holds the open Dashboard alone, so it uses the sheet.
-      if (isMobile) await openDashboard(page, 'Dashboard 1', isMobile);
-      else await press(dashboardTab(page, 'Dashboard 1').getByRole('img', { name: 'This dashboard is filtered' }), isMobile);
-      await expect(page.getByRole('heading', { name: 'Dashboard 1', level: 2 })).toBeVisible();
-      await expect(bar).toBeVisible();
-      expect(await scrollTop(), 'a switch does not scroll').toBeGreaterThan(0);
-      await press(funnel('Clear the filter and close it'), isMobile);
 
       // **All items.**
       const tab = dashboardBar(page).getByRole('link', { name: 'All items' });

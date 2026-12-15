@@ -16,6 +16,7 @@ import {
   uniqueTitle,
   closeSettings,
   openSettings,
+  showPanel,
 } from './support/app';
 import { arrange, giveADashboard, giveAPanel, giveAWorkspace, giveToAPanel, giveToTheInbox } from './support/arrange';
 
@@ -222,6 +223,7 @@ test.describe('MCP connections', () => {
       await giveToAPanel(page, panel, [already]);
       await page.reload();
       await openDashboard(page, board.name, isMobile);
+      await showPanel(page, panelName, isMobile);
       await expect.poll(() => itemsOn(page, panelName)).toEqual([already]);
       const created = uniqueTitle('Send Bart the quote');
       await callTool(page, token, 'create_item', {

@@ -14,6 +14,8 @@ import {
   press,
   test,
   uniqueTitle,
+  addPanelButton,
+  showTheCards,
 } from './support/app';
 
 /**
@@ -178,7 +180,8 @@ test.describe('Screen edges', () => {
       // takes the bottom half. Neither is answered - opening one is what puts
       // it on the screen, and this walk is about where it lands.
       await openDashboard(page, 'Dashboard 1', isMobile);
-      await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
+      await showTheCards(page, isMobile); // a walk about the new Panel's name, from the card that adds it
+      await press(addPanelButton(page, isMobile), isMobile);
       const naming = page.getByRole('dialog', { name: 'What is the new panel called?' });
       await expect(naming).toBeVisible();
       await expectClearOfTheEdges(page, naming, 'the question naming a new panel', UPRIGHT);

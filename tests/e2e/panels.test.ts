@@ -35,6 +35,9 @@ import {
   switchTo,
   test,
   uniqueTitle,
+  showTheCards,
+  addPanelButton,
+  showPanel,
 } from './support/app';
 
 /**
@@ -87,8 +90,11 @@ async function ownDashboard(
   await page.reload();
   await openDashboard(page, name, isMobile);
   await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible();
-  for (const panel of panels) {
-    await expect(page.getByRole('region', { name: typeof panel === 'string' ? panel : panel.name })).toBeVisible();
+  // A phone draws the Panel it has open: each is opened in turn, and the first is left open.
+  const names = panels.map((panel) => (typeof panel === 'string' ? panel : panel.name));
+  for (const panel of [...names].reverse()) {
+    await showPanel(page, panel, isMobile);
+    await expect(page.getByRole('region', { name: panel })).toBeVisible();
   }
   return name;
 }
@@ -100,14 +106,19 @@ async function ownDashboard(
  * adding one; every other walk is given its panels (`ownDashboard`).
  */
 async function addPanel(page: Page, name: string, isMobile: boolean): Promise<void> {
-  await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
+  await showTheCards(page, isMobile);
+  await press(addPanelButton(page, isMobile), isMobile);
   await page.getByLabel('Name of the new panel').fill(name);
   await page.getByLabel('Name of the new panel').press('Enter');
+  await showPanel(page, name, isMobile);
   await expect(page.getByRole('region', { name })).toBeVisible();
 }
 
 /** The panels as they are laid out, left to right and top to bottom. */
 async function panelsOnScreen(page: Page): Promise<string[]> {
+  // A phone draws a card for each Panel, or the one Panel it has open.
+  const cards = page.locator('[data-phone-panel]');
+  if (await cards.count()) return cards.evaluateAll((all) => all.map((card) => (card as HTMLElement).dataset.phonePanel ?? ''));
   return page.locator('main section[aria-label]').evaluateAll((boxes) =>
     boxes.map((box) => box.getAttribute('aria-label') ?? ''),
   );
@@ -303,9 +314,16 @@ test.describe('Panels', () => {
       const reading = uniqueTitle('To read');
       await addPanel(page, falcon, isMobile);
       await addPanel(page, reading, isMobile);
-      expect(await panelsOnScreen(page)).toEqual([falcon, reading]);
+      if (isMobile) {
+        // The cards, in the order added; the Panels themselves are opened one at a time below.
+        await showTheCards(page, isMobile);
+        await expect(page.locator('[data-phone-panel]')).toHaveText([new RegExp(falcon), new RegExp(reading)]);
+      } else {
+        expect(await panelsOnScreen(page)).toEqual([falcon, reading]);
+      }
       await expectNoSidewaysScroll(page);
       await expectTheDashboardFits(page);
+      await showPanel(page, falcon, isMobile);
 
       // Renaming happens in the Panel settings form, from the panel's own
       // menu, which is the same two gestures every row of a management window
@@ -317,6 +335,7 @@ test.describe('Panels', () => {
       await expect(form).toHaveCount(0);
       await expect(page.getByRole('region', { name: renamed })).toBeVisible();
 
+      await showPanel(page, reading, isMobile);
       await choosePanelAction(page, reading, 'Delete', isMobile);
       await expect(
         page.getByText(`Delete ${reading}? It goes from every layout of this dashboard.`),
@@ -337,6 +356,7 @@ test.describe('Panels', () => {
 
       await expect(page.getByRole('region', { name: renamed })).toHaveCount(0);
       await openDashboard(page, elsewhere, isMobile);
+      await showPanel(page, renamed, isMobile);
       await expect(page.getByRole('region', { name: renamed })).toBeVisible();
     });
   });
@@ -398,58 +418,21 @@ test.describe('Panels', () => {
       // rearrange it by. Nothing is deleted - it is drawn again below.
       await page.setViewportSize({ width: 420, height: 800 });
       await expect.poll(() => panelsOnScreen(page)).toEqual(rearranged);
-      await expect
-        .poll(async () => (await rowsOnScreen(page)).map((row) => row.length))
-        .toEqual([1, 1, 1]);
+      await expect(page.locator('[data-phone-panel]')).toHaveCount(rearranged.length);
       await expect(page.getByTestId('row-line')).toHaveCount(0);
       await expect(page.getByTestId('column-line')).toHaveCount(0);
       await expectNoSidewaysScroll(page);
 
-      // A phone's Panels collapse to their headers on a double-tap, and a tap on
-      // the last one opens them all with its header at the top of the screen.
-      // A window short enough that the opened board scrolls past it, because
-      // where a header lands only exists with real layout.
+      // A card opens its Panel alone, and ‹ Dashboard brings the cards back, on a screen too short for the opened board.
       await page.setViewportSize({ width: 420, height: 240 });
-      const lastPanel = (await panelsOnScreen(page)).at(-1)!;
-      const lastHeader = page.getByRole('region', { name: lastPanel }).locator('header');
-      const itemListOf = (name: string) =>
-        page.getByRole('region', { name }).locator('[data-drag-scroll="panel"]');
-      await page.getByRole('region', { name: first }).locator('header').dblclick();
-      await expect(itemListOf(first)).toBeHidden();
-      await expect(itemListOf(lastPanel)).toBeHidden();
-      await lastHeader.click();
-      await expect(itemListOf(first)).toBeVisible();
-      await expect(itemListOf(lastPanel)).toBeVisible();
-      const scroller = page.locator('[data-drag-scroll="dashboard"]');
-      await expect
-        .poll(async () => {
-          const [header, top] = await Promise.all([lastHeader.boundingBox(), scroller.boundingBox()]);
-          return Math.abs(header!.y - top!.y) < 2;
-        })
-        .toBe(true);
-
-      // The menu does the same without the gesture. Nothing is remembered across a reload.
-      const dashboardMenu = dashboardBar(page).getByRole('link', { name: here });
-      await dashboardMenu.click();
-      await page.getByRole('menuitem', { name: 'Collapse panels' }).click();
-      await expect(itemListOf(first)).toBeHidden();
-      // Opened from the menu, nothing is left over from the collapse: the first
-      // row sits right under the bar again, with no gap above it.
-      await dashboardMenu.click();
-      await page.getByRole('menuitem', { name: 'Open panels' }).click();
-      await expect(itemListOf(first)).toBeVisible();
-      const firstRow = page.locator('main [data-panel-row]').first();
-      await expect
-        .poll(async () => {
-          const [row, top] = await Promise.all([firstRow.boundingBox(), scroller.boundingBox()]);
-          return row!.y - top!.y - (await scroller.evaluate((box) => -box.scrollTop));
-        })
-        .toBeLessThan(40);
-      await dashboardMenu.click();
-      await page.getByRole('menuitem', { name: 'Collapse panels' }).click();
-      await expect(itemListOf(first)).toBeHidden();
+      const lastPanel = rearranged.at(-1)!;
+      await page.locator('[data-phone-panel]').last().click();
+      await expect(page.getByRole('region', { name: lastPanel })).toBeVisible();
+      await expect(page.getByRole('region', { name: rearranged[0]! })).toHaveCount(0);
+      await page.locator('[data-phone-panel-nav]').getByRole('button').first().click();
+      await expect(page.locator('[data-phone-panel]')).toHaveCount(rearranged.length);
       await page.reload();
-      await expect(itemListOf(first)).toBeVisible();
+      await expect(page.locator('[data-phone-panel]')).toHaveCount(rearranged.length);
 
       // Back on the first screen it is the arrangement just made, and it is
       // still there after a reload.
@@ -1753,6 +1736,7 @@ test.describe('Panels', () => {
       await expect(inbox(page).getByRole('listitem').filter({ hasText: row })).toContainText(suggestion);
 
       if (isMobile) await openDashboard(page, 'Day to day', isMobile);
+      await showPanel(page, panel, isMobile);
       // Renamed and unticked in one save: the header takes the new name and no
       // Inbox row names the Panel any more ("Change a Panel's name and
       // settings in one Panel settings form", issue 1206).
@@ -1797,7 +1781,9 @@ test.describe('Panels', () => {
 
       // Nothing chosen yet, so it says how to choose rather than drawing rows.
       const filter = page.getByRole('region', { name: gathering });
+      await showPanel(page, gathering, isMobile);
       await expect(filter.getByText('Choose what this shows from its menu.')).toBeVisible();
+      await showPanel(page, work, isMobile);
       await expect.poll(() => itemsOn(page, work)).toEqual([chase, idle]);
 
       // A Filter is never a place to file into, so it is not among the targets
@@ -1828,6 +1814,7 @@ test.describe('Panels', () => {
       // Still filed where it was filed: a Filter draws what it gathers and
       // takes nothing away from anywhere.
       await expect.poll(() => itemsOn(page, work)).toEqual([chase, idle]);
+      await showPanel(page, gathering, isMobile);
       // And the funnel says what it is gathering, without reopening the
       // question.
       await expect(filter.getByRole('img', { name: 'Shows due today or overdue' })).toBeVisible();
@@ -1929,11 +1916,14 @@ test.describe('Panels', () => {
       });
       await page.reload();
       await openDashboard(page, here, isMobile);
+      await showPanel(page, gathering, isMobile);
 
       const heading = () => page.getByRole('button', { name: `Go to ${tasks} · ${away}` });
       const landed = async () => {
         await expect(page.getByRole('heading', { name: away, level: 2 })).toBeVisible();
-        await expect(page.getByRole('region', { name: tasks })).toHaveAttribute('data-jumped-to', '');
+        // A phone opens the Panel alone, which is the finding of it; a desk outlines it among the others.
+        if (isMobile) await expect(page.getByRole('region', { name: tasks })).toBeVisible();
+        else await expect(page.getByRole('region', { name: tasks })).toHaveAttribute('data-jumped-to', '');
       };
 
       await press(heading(), isMobile);
@@ -1942,6 +1932,7 @@ test.describe('Panels', () => {
       // Back returns to the Filter panel, where the heading is again.
       await page.goBack();
       await expect(page.getByRole('heading', { name: here, level: 2 })).toBeVisible();
+      await showPanel(page, gathering, isMobile);
       await expect(heading()).toBeVisible();
 
       // A Dashboard filter hiding Tasks is cleared on the way in.
@@ -1973,6 +1964,7 @@ test.describe('Layouts', () => {
     }) => {
       const falcon = uniqueTitle('Project Falcon');
       await ownDashboard(page, isMobile, [falcon]);
+      test.skip(isMobile, 'a phone lists a Section as a heading among the Panel cards; renaming, dragging and deleting one are a desk\'s');
       const rows = page.locator('main [data-panel-row]');
 
       const week = uniqueTitle('This week');
@@ -2264,8 +2256,9 @@ test.describe('Panels', () => {
         await giveToAPanel(page, board.panels[0]!, [onColoured]);
         await giveToAPanel(page, board.panels[1]!, [onPlain]);
       });
-      const look = (panel: string, title: string) =>
-        page.evaluate(
+      const look = async (panel: string, title: string) => {
+        await showPanel(page, panel, isMobile);
+        return page.evaluate(
           ([region, rowTitle]) => {
             const found = document.querySelector(`section[aria-label="${region}"]`)!;
             const row = [...found.querySelectorAll('[data-item-row]')].find((one) => one.textContent?.includes(rowTitle!))!;
@@ -2279,6 +2272,7 @@ test.describe('Panels', () => {
           },
           [panel, title] as const,
         );
+      };
       await expect.poll(() => itemsOn(page, coloured)).toEqual([onColoured]);
       const before = await look(coloured, onColoured);
       const untouched = await look(plain, onPlain);
@@ -2630,6 +2624,7 @@ test.describe('Panels', () => {
       // Drawn as tabs where the Panel is too narrow for its columns, which a phone and this two-Panel row both are.
       const done = page.getByRole('region', { name: interviews }).locator('[data-item-row]', { hasText: title });
       const toDone = async () => {
+        await showPanel(page, interviews, isMobile);
         await press(page.getByRole('region', { name: interviews }).getByRole('tab', { name: /^Closed/ }), isMobile);
         const rejected = page.getByRole('region', { name: interviews }).getByRole('button', { name: /^Rejected/ });
         if ((await rejected.getAttribute('aria-expanded')) !== 'true') await press(rejected, isMobile);
@@ -3050,7 +3045,8 @@ test.describe('Panels', () => {
   test.describe('the + Panel window fits its four kinds', () => {
     test('puts them side by side on a desk and stacked on a phone, with the name box and Add on screen', async ({ page, isMobile }) => {
       await ownDashboard(page, isMobile);
-      await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
+      await showTheCards(page, isMobile);
+      await press(addPanelButton(page, isMobile), isMobile);
       const dialog = page.getByRole('dialog', { name: 'What is the new panel called?' });
       const cards = ['Items', 'Filter', 'Whiteboard', 'Section'].map((kind) =>
         dialog.locator('label').filter({ has: page.getByRole('radio', { name: new RegExp(kind) }) }),

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
@@ -26,7 +26,6 @@ import { CommandRefused } from '../../../src/api/client';
 import { useCommand, useSendCommand } from '../../../src/api/queries';
 import { A_DESK, A_PHONE, onAScreen } from '../onAScreen';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
-import { setPanelsCollapsed, usePanelsCollapsed } from '../../../src/panelsCollapsed';
 import { DWELL_MS } from '../../../src/switchWhileDragging';
 import { WHAT_A_PANEL_HOLDS, WHAT_A_SECTION_IS, WHEN_TO_MAKE_ONE } from '../../../src/whatThingsAre';
 import { UndoWhatJustHappened } from '../../../src/undo';
@@ -172,9 +171,6 @@ function AddADashboard() {
     </>
   );
 }
-
-/** What the unavailable *Collapse panels* says beside its name, as the menu's text reads it. */
-const NOT_A_PHONE = 'Only on a phone, where panels are drawn one above the next';
 
 /** The width the bar reads, which is what decides whether this is a phone. */
 function screenIs(width: number) {
@@ -447,7 +443,9 @@ describe('Dashboards', () => {
       await screen.findByRole('link', { name: 'Research' });
 
       expect(screen.getAllByRole('link').map((entry) => entry.textContent)).toEqual(['Research']);
-      expect(screen.getByRole('button', { name: 'Add Panel' })).toBeVisible();
+      // The Dashboard's name is the header's, and Add a Panel is the last card of the list of Panels, so the tab keeps neither.
+      expect(screen.getByRole('link', { name: 'Research' }).querySelector('.sr-only')).not.toBeNull();
+      expect(screen.queryByRole('button', { name: /Add (a )?Panel/ })).toBeNull();
     });
   });
 
@@ -510,7 +508,6 @@ describe('Dashboards', () => {
       expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual([
         'Edit…',
         'Delete',
-        `Collapse panels${NOT_A_PHONE}`,
         'Select all items',
       ]);
       expect(screen.queryAllByRole('separator')).toHaveLength(0);
@@ -1175,7 +1172,7 @@ describe('Layouts', () => {
       onAScreen(width);
       showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
-      expect(await screen.findByRole('button', { name: 'Add Panel' })).toBeVisible();
+      expect(await screen.findByRole('link', { name: /^Dashboard 1/ })).toBeVisible();
       expect(screen.queryByRole('radiogroup', { name: 'Dashboard layout' })).toBeNull();
       expect(screen.queryByRole('tablist', { name: 'Show' })).toBeNull();
       expect(screen.queryByRole('radio', { name: 'Side by side' })).toBeNull();
@@ -1264,16 +1261,17 @@ describe('Panels', () => {
       expect(screen.queryByRole('button', { name: /^\+/ })).toBeNull();
     });
 
-    it.each([
-      { situation: 'at a desk, beside the tabs so it stays in view', width: A_DESK, inside: false },
-      { situation: 'on a phone, at the end of the tabs’ own row', width: A_PHONE, inside: true },
-    ])('sits $situation', async ({ width, inside }) => {
-      onAScreen(width);
-      const { container } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
-
+    it('sits at a desk beside the tabs so it stays in view, and is not on a phone’s bar, where it is the last card of the list of Panels', async () => {
+      onAScreen(A_DESK);
+      const desk = showBar(['Dashboard 1'], { openDashboardId: OPEN });
       const button = await screen.findByRole('button', { name: 'Add Panel' });
-      const strip = container.querySelector('nav[aria-label="Dashboards"]') as HTMLElement;
-      expect(strip.contains(button)).toBe(inside);
+      expect(desk.container.querySelector('nav[aria-label="Dashboards"]')!.contains(button)).toBe(false);
+      cleanup();
+
+      onAScreen(A_PHONE);
+      showBar(['Dashboard 1'], { openDashboardId: OPEN });
+      await screen.findByRole('link', { name: /^Dashboard 1/ });
+      expect(screen.queryByRole('button', { name: 'Add Panel' })).toBeNull();
     });
 
   });
@@ -1916,79 +1914,6 @@ describe('Dashboards', () => {
       const add = await screen.findByRole('button', { name: 'Add Panel' });
       expect(add).toBeDisabled();
       expect(add).toHaveAttribute('title', expect.stringContaining('Clear the dashboard filter'));
-    });
-  });
-});
-
-describe('Panels', () => {
-  describe('the dashboard’s menu collapses every panel to its header, on a phone', () => {
-    const OPEN = 'ws-work-research';
-    const panels = [aPanel('Falcon', OPEN)];
-    const menu = async (extra: Parameters<typeof showBar>[1] = {}) => {
-      const shown = showBar(['Dashboard 1', 'Research'], {
-        openDashboardId: OPEN,
-        panels,
-        ...extra,
-      });
-      await shown.user.click(await screen.findByRole('link', { name: /^Research/ }));
-      return shown;
-    };
-    const collapsed = () => renderHook(() => usePanelsCollapsed(OPEN)).result.current.collapsed;
-    const phone = () => {
-      screenIs(390);
-    };
-
-    beforeEach(() => screenIs(1280));
-    afterEach(() => {
-      act(() => setPanelsCollapsed(null));
-      screenIs(1024);
-    });
-
-    it('offers Collapse panels while open, and Open panels while collapsed', async () => {
-      phone();
-      const { user } = await menu();
-      await user.click(await screen.findByRole('menuitem', { name: 'Collapse panels' }));
-      expect(collapsed()).toBe(true);
-
-      await user.click(screen.getByRole('link', { name: /^Research/ }));
-      expect(screen.queryByRole('menuitem', { name: 'Collapse panels' })).toBeNull();
-      await user.click(await screen.findByRole('menuitem', { name: 'Open panels' }));
-
-      expect(collapsed()).toBe(false);
-    });
-
-    it.each([
-      {
-        situation: 'a screen from 768 px up',
-        width: 768,
-        panelsHeld: panels,
-        said: 'Collapse panels: Only on a phone, where panels are drawn one above the next',
-      },
-      {
-        situation: 'a dashboard with no panels, on a phone',
-        width: 390,
-        panelsHeld: [] as Panel[],
-        said: 'Collapse panels: This dashboard has no panels',
-      },
-    ])('stays on the menu but unavailable, saying why, on $situation', async ({ width, panelsHeld, said }) => {
-      screenIs(width);
-      const { user } = await menu({ panels: panelsHeld });
-
-      const entry = await screen.findByRole('menuitem', { name: said });
-      expect(entry).toHaveAttribute('aria-disabled', 'true');
-      await user.click(entry);
-
-      expect(collapsed()).toBe(false);
-    });
-
-    it('is offered on the open dashboard alone, not on another dashboard’s tab', async () => {
-      phone();
-      showBar(['Dashboard 1', 'Research'], { openDashboardId: OPEN, panels });
-
-      fireEvent.contextMenu(await screen.findByRole('link', { name: 'Dashboard 1' }));
-
-      expect(await screen.findByRole('menuitem', { name: 'Edit…' })).toBeVisible();
-      expect(screen.queryByRole('menuitem', { name: /Collapse panels/ })).toBeNull();
     });
   });
 });

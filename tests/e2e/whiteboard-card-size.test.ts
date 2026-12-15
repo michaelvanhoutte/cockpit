@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Page } from '@playwright/test';
 import { arrange, giveADashboard, giveAPanel, giveToAPanel } from './support/arrange';
-import { ADA, choosePanelAction, expect, openDashboard, signIn, test, uniqueTitle } from './support/app';
+import { ADA, choosePanelAction, expect, openDashboard, signIn, test, uniqueTitle, showPanel } from './support/app';
 
 /**
  * F3: a whiteboard's card size ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302). What is sent, drawn
@@ -35,6 +35,7 @@ test.describe('Whiteboard', () => {
       await page.goto(`/w/${workspace}`);
       await openDashboard(page, board.name, isMobile);
       const saved = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/commands/set_panel_settings');
+      await showPanel(page, plan.name, isMobile);
       await choosePanelAction(page, plan.name, 'Card size: Wide', isMobile);
       expect((await saved).status()).toBe(200);
 

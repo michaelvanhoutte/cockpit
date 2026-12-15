@@ -669,13 +669,17 @@
     {
       "key": "Phone shell",
       "label": "Phone shell",
-      "browserWalks": 4,
+      "browserWalks": 6,
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/components/PhoneShell.tsx",
         "apps/web/src/components/PhoneNav.tsx",
         "apps/web/src/components/PhoneDashboards.tsx",
         "apps/web/src/components/PhoneFind.tsx",
+        "apps/web/src/components/PhoneDashboardList.tsx",
+        "apps/web/src/components/PhonePanelNav.tsx",
+        "apps/web/src/phoneDashboard.ts",
+        "apps/web/src/phoneFocus.ts",
         "apps/web/src/phoneFind.ts",
         "apps/web/src/phoneSheet.ts"
       ]

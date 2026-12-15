@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { arrange, giveADashboard, giveAPanel, giveToAPanel } from './support/arrange';
-import { ADA, expect, openDashboard, signIn, test, uniqueTitle } from './support/app';
+import { ADA, expect, openDashboard, signIn, test, uniqueTitle, showPanel } from './support/app';
 
 /**
  * F3: the still picture of a whiteboard on its Dashboard (in a window narrower
@@ -33,6 +33,7 @@ test.describe('Whiteboard', () => {
       await page.reload();
       // Below the line the shell is a phone's, so the Dashboard is opened from its sheet.
       await openDashboard(page, board.name, true);
+      await showPanel(page, plan.name, true);
 
       const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
       await picture.scrollIntoViewIfNeeded();

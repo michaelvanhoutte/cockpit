@@ -17,6 +17,7 @@ import {
   test,
   uniqueTitle,
   workspaceTab,
+  showPanel,
 } from './support/app';
 import type { Page } from '@playwright/test';
 import { giveAWorkspace, giveAnEmptyDashboard, giveToAPanel } from './support/arrange';
@@ -242,6 +243,7 @@ test.describe('Capture', () => {
       await closeCapture(page, isMobile);
 
       await switchTo(page, ELSEWHERE, isMobile);
+      await showPanel(page, fresh, isMobile);
       await expect(page.getByRole('region', { name: fresh }).getByText(onFresh)).toBeVisible();
     });
 

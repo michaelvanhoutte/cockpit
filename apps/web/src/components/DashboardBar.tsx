@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
-  isPhoneWidth,
   uuidv7,
   type Dashboard,
   type PanelKind,
@@ -15,8 +14,6 @@ import { useSendCommand, whyNotDone as whyNot } from '../api/queries';
 import { useSnapshot } from '../api/useSnapshot';
 import { lossesOf, onDashboard, stageLossLine } from '../stageLoss';
 import { useDashboardFilter, useFilterBarOpen, useFilteredDashboardIds } from '../dashboardFilter';
-import { usePanelsCollapsed } from '../panelsCollapsed';
-import { useScreenWidth } from '../panels/useScreenWidth';
 import { allItemsFilterId, setAllItemsTab, useAllItemsTab } from '../allItemsTab';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
 import { carryAcrossSwitch } from '../itemInTheAir';
@@ -336,35 +333,6 @@ export function DashboardBar({
   };
 
   /**
-   * Collapsing the open Dashboard's Panels to their headers, which is a phone's
-   * ("Collapse every Panel to its header on a phone", issue 784). Always on the
-   * menu, and says why it cannot be chosen instead of going away.
-   */
-  const phone = isPhoneWidth(useScreenWidth());
-  const asked = usePanelsCollapsed(openDashboardId);
-  const openDashboardHasPanels = (data?.panels ?? []).some(
-    (panel) => panel.dashboardId === openDashboardId,
-  );
-  const collapseEntry = (dashboard: Dashboard): MenuEntry[] =>
-    dashboard.id !== openDashboardId
-      ? []
-      : asked.collapsed && phone
-        ? [{ label: 'Open panels', indented: true, keepsFocus: true, onSelect: asked.open }]
-        : [
-            {
-              label: 'Collapse panels',
-              indented: true,
-              keepsFocus: true,
-              unavailable: !phone
-                ? 'Only on a phone, where panels are drawn one above the next'
-                : !openDashboardHasPanels
-                  ? 'This dashboard has no panels'
-                  : undefined,
-              onSelect: asked.collapse,
-            },
-          ];
-
-  /**
    * What can be done to this dashboard, all of it indented under the heading
    * that names it, with no divider among them. One entry for changing it
    * rather than a Rename beside it: the form is what renames, and it is where a
@@ -398,7 +366,6 @@ export function DashboardBar({
         setDeleting(dashboard.id);
       },
     },
-    ...collapseEntry(dashboard),
     // Every row the open Dashboard's Panels show, picked in one go ("Select
     // across every panel of a dashboard", issue 863). On the open Dashboard's
     // menu only, since its Panels are the ones on screen to be picked.
@@ -426,7 +393,7 @@ export function DashboardBar({
     'shrink-0 whitespace-nowrap px-2.5 pt-2 pb-3 text-sm text-ink-soft hover:text-ink-strong [&.active]:font-semibold [&.active]:text-ink-strong [&.active]:shadow-tab-underline';
 
   /** The way to put another panel on the open dashboard. Only where a dashboard is open, since the bar is drawn on the Inbox as well, where there is none to put a panel on. */
-  const addPanel = openDashboardId && (
+  const addPanel = openDashboardId && roomForTheInbox && (
     <AddPanel workspaceId={workspaceId} dashboardId={openDashboardId} locked={openIsFiltered} />
   );
 
@@ -434,11 +401,13 @@ export function DashboardBar({
     <div className={`flex flex-1 items-end gap-2 ${roomForTheInbox ? 'min-w-60' : 'min-w-0'}`}>
     {/* The tabs scroll within themselves once there are more than fit. At a desk
         Add Panel is beside them rather than in them, so it stays in view; on a
-        phone, whose row scrolls as one, it is the last thing in it. */}
+        phone it is a card at the foot of the list of Panels (`PhoneDashboardList`). */}
     <nav
       ref={drag.strip}
       aria-label="Dashboards"
-      className="flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className={`flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+        roomForTheInbox ? '' : 'flex-1'
+      }`}
     >
       {shown.map((dashboard: Dashboard) => (
         <SurfaceMenu
@@ -471,10 +440,12 @@ export function DashboardBar({
             onDrop={droppedOnIt}
             onClick={opensOnPress(dashboard.id === openDashboardId)}
             {...drag.tabProps(dashboard.id)}
-            className={`${tabClass}${drag.inTheAir === dashboard.id ? ' opacity-60' : ''}`}
+            className={`${tabClass}${roomForTheInbox ? '' : ' flex-1'}${drag.inTheAir === dashboard.id ? ' opacity-60' : ''}`}
           >
-            <span className="inline-flex items-center gap-1.5">
-              {dashboard.name}
+            {/* On a phone the funnel is at one end and the caret at the other, so a press between them is the tab's own: it opens the menu. */}
+            <span className={roomForTheInbox ? 'inline-flex items-center gap-1.5' : 'flex min-h-6 w-full items-center justify-between gap-1.5'}>
+              {/* On a phone the header already names the Dashboard, and the cards under it are its Panels: the tab is left holding its funnel and menu. */}
+              <span className={roomForTheInbox ? undefined : 'sr-only'}>{dashboard.name}</span>
               {(dashboard.id === openDashboardId || filteredIds.has(dashboard.id)) && (
                 <FilterFunnel
                   filtered={filteredIds.has(dashboard.id)}
@@ -541,9 +512,8 @@ export function DashboardBar({
           </Link>
         </SurfaceMenu>
       )}
-      {!roomForTheInbox && addPanel}
     </nav>
-      {roomForTheInbox && addPanel}
+      {addPanel}
 
       {beingEdited && editing && (
         <RowForm
@@ -661,14 +631,17 @@ function FilterFunnel({
  * the workspace and the dashboard - and the server puts the new panel into
  * every layout of that dashboard itself (command-service.ts).
  */
-function AddPanel({
+export function AddPanel({
   workspaceId,
   dashboardId,
   locked,
+  phone = false,
 }: {
   workspaceId: string;
   dashboardId: string;
   locked: boolean;
+  /** Drawn as the dashed last card of a phone's list of Panels (`PhoneDashboardList`) rather than a button on the bar. */
+  phone?: boolean;
 }) {
   const [naming, setNaming] = useState<string | null>(null);
   /**
@@ -751,9 +724,13 @@ function AddPanel({
         }}
         // What the empty Dashboard's invitation presses (`EmptyDashboard.tsx`).
         data-add-panel=""
-        className="mb-2 ml-auto shrink-0 whitespace-nowrap rounded-md border border-shade/15 bg-card px-3 py-1.5 text-sm font-medium text-ink hover:bg-accent-tint hover:text-accent-deep focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
+        className={
+          phone
+            ? 'min-h-14 w-full rounded-lg border border-dashed border-shade/20 text-base font-medium text-accent-deep disabled:opacity-40'
+            : 'mb-2 ml-auto shrink-0 whitespace-nowrap rounded-md border border-shade/15 bg-card px-3 py-1.5 text-sm font-medium text-ink hover:bg-accent-tint hover:text-accent-deep focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40'
+        }
       >
-        Add Panel
+        {phone ? '+ Add a Panel' : 'Add Panel'}
       </button>
       <NameQuestion
         open={naming !== null}
