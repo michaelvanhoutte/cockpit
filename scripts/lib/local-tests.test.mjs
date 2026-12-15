@@ -7,7 +7,6 @@ const PACKAGES = [
   { name: '@cockpit/api', dir: 'apps/api' },
   { name: '@cockpit/web', dir: 'apps/web' },
   { name: '@cockpit/shared', dir: 'packages/shared' },
-  { name: '@cockpit/gmail', dir: 'packages/connectors/gmail' },
 ];
 
 const FILES = [
@@ -28,8 +27,9 @@ const FILES = [
   'apps/web/tests/unit/sort.test.ts',
   'packages/shared/src/sort.ts',
   'packages/shared/tests/unit/sort.test.ts',
-  'packages/connectors/gmail/src/read.ts',
-  'packages/connectors/gmail/tests/unit/read.test.ts',
+  'poc/idea/main.ts',
+  'eslint.config.mjs',
+  'tools/selection/README.md',
   'scripts/lib/thing.mjs',
   'scripts/lib/thing.test.mjs',
   'scripts/lib/bare.mjs',
@@ -78,10 +78,6 @@ describe('which test files belong to a source file', () => {
     assert.deepEqual(run(['packages/shared/src/sort.ts']), ['pnpm --filter @cockpit/shared test tests/unit/sort.test.ts']);
   });
 
-  it('puts the deepest package first where packages nest in a folder', () => {
-    assert.deepEqual(run(['packages/connectors/gmail/src/read.ts']), ['pnpm --filter @cockpit/gmail test tests/unit/read.test.ts']);
-  });
-
   it('never matches a source file to a contract or browser test', () => {
     assert.match(run(['apps/api/src/domain/lonely.ts'])[0], /no test file has its name/);
     assert.match(run(['tests/e2e/lonely.ts'])[0], /browser test support/);
@@ -110,8 +106,8 @@ describe('what is not run by name', () => {
     assert.deepEqual(run(['apps/api/tests/contract/clean-up-a-note.v25.test.ts', 'apps/api/tests/contract/lonely.test.ts']), ['pnpm --filter @cockpit/api test:contract clean-up-a-note lonely']);
   });
 
-  it('prints nothing for styles, data and declarations, and for a file that was deleted', () => {
-    assert.deepEqual(run(['apps/api/src/domain/rules.json', 'apps/api/src/domain/types.d.ts', 'apps/web/src/a.css', 'apps/api/migrations/0001.sql', 'apps/api/src/domain/gone.ts']), []);
+  it('prints nothing for styles, data, declarations, root configs and a POC, and for a file that was deleted', () => {
+    assert.deepEqual(run(['apps/api/src/domain/rules.json', 'apps/api/src/domain/types.d.ts', 'apps/web/src/a.css', 'apps/api/migrations/0001.sql', 'apps/api/src/domain/gone.ts', 'poc/idea/main.ts', 'eslint.config.mjs']), []);
   });
 
   it('points at the Gradle command for the Android widget, once', () => {
@@ -130,6 +126,8 @@ describe('what a command names', () => {
   });
 
   it('adds the writing rules, in the same test:node command, when Markdown changed beside code', () => {
-    assert.deepEqual(run(['scripts/lib/thing.mjs', 'docs/architecture.md']), [`pnpm test:node scripts/lib/thing.test.mjs ${WRITING_RULES}`]);
+    for (const markdown of ['docs/architecture.md', 'tools/selection/README.md']) {
+      assert.deepEqual(run(['scripts/lib/thing.mjs', markdown]), [`pnpm test:node scripts/lib/thing.test.mjs ${WRITING_RULES}`], markdown);
+    }
   });
 });

@@ -50,14 +50,8 @@ function word(path) {
   return `'${text.replaceAll("'", "'\\''")}'`;
 }
 
-/** The package `path` lives in, the deepest one where they nest, or null. */
-function packageOf(path, packages) {
-  let found = null;
-  for (const pkg of packages) {
-    if (path.startsWith(`${pkg.dir}/`) && (found === null || pkg.dir.length > found.dir.length)) found = pkg;
-  }
-  return found;
-}
+/** The package `path` lives in, or null. No package holds another. */
+const packageOf = (path, packages) => packages.find((pkg) => path.startsWith(`${pkg.dir}/`)) ?? null;
 
 /** `name` less its last extension. */
 const stemOf = (file) => basename(file).replace(/\.[^.]+$/, '');
@@ -94,7 +88,7 @@ export function testsToRun({ paths, files, packages }) {
   let widget = false;
 
   // A documentation change, or any change to a Markdown file, is held to the writing rules.
-  if (changed.some((path) => isNonProduct(path))) node.add(WRITING_RULES);
+  if (changed.some((path) => isNonProduct(path) || (path.endsWith('.md') && !path.startsWith('poc/')))) node.add(WRITING_RULES);
 
   const product = changed.filter((path) => !isNonProduct(path));
   if (product.length > 0) {
@@ -121,10 +115,8 @@ export function testsToRun({ paths, files, packages }) {
       }
 
       const pkg = packageOf(path, known);
-      if (pkg === null && !inRootGroup(path)) {
-        if (!TEST_FILE.test(path)) missing.push(path);
-        continue;
-      }
+      // No test covers a root config or `poc/`.
+      if (pkg === null && !inRootGroup(path)) continue;
 
       if (TEST_FILE.test(path)) {
         if (isContract(path, pkg)) {
