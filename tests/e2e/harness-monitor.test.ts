@@ -2138,11 +2138,11 @@ test.describe('Harness Monitor', () => {
 
     await page.goto(`${monitor}/`);
 
-    // Three phases cost something in the seed: Building, After push and CI reviews, and the total.
+    // Three phases cost something in the seed: Building, Code review (CI reviews drawn inside it) and After push, and the total.
     const chart = page.getByRole('region', { name: 'Cost per day' });
     const line = (key: string) => chart.locator(`.lines > g[data-line="${key}"]`);
     const keyOf = (name: string) => chart.locator('.legend .key', { hasText: name });
-    const opacities = () => Promise.all(['building', 'after-push', 'ci-reviews', 'total'].map((key) => line(key).evaluate((g) => getComputedStyle(g).opacity)));
+    const opacities = () => Promise.all(['building', 'local-code-review', 'after-push', 'total'].map((key) => line(key).evaluate((g) => getComputedStyle(g).opacity)));
     const FADED = '0.15';
     // A desk points; a phone has no pointer to leave on a key, so it taps, which also focuses it.
     const pointAt = (target: ReturnType<typeof keyOf>) => (onAPhone ? target.tap() : target.hover());
@@ -2156,7 +2156,7 @@ test.describe('Harness Monitor', () => {
 
     // A key picks its line out: the others fade, and the total, drawn dashed, does not.
     await pointAt(keyOf('After push'));
-    await expect.poll(opacities).toEqual([FADED, '1', FADED, '1']);
+    await expect.poll(opacities).toEqual([FADED, FADED, '1', '1']);
 
     // Moving off the chart brings every line back.
     await moveOff();
@@ -2164,8 +2164,8 @@ test.describe('Harness Monitor', () => {
 
     // On a desk the line itself picks too, by its point on the day it cost something (every line sits on the baseline the days before).
     if (!onAPhone) {
-      await line('ci-reviews').locator('circle').last().hover();
-      await expect.poll(opacities).toEqual([FADED, FADED, '1', '1']);
+      await line('local-code-review').locator('circle').last().hover();
+      await expect.poll(opacities).toEqual([FADED, '1', FADED, '1']);
       await moveOff();
       await expect.poll(opacities).toEqual(['1', '1', '1', '1']);
     }
@@ -2173,8 +2173,11 @@ test.describe('Harness Monitor', () => {
     // The keyboard reaches the keys in turn, each picks its line out and shows its focus ring.
     await keyOf('Building').focus();
     await page.keyboard.press('Tab');
-    await expect(keyOf('After push')).toBeFocused();
+    await expect(keyOf('Code review')).toBeFocused();
     await expect.poll(opacities).toEqual([FADED, '1', FADED, '1']);
+    await page.keyboard.press('Tab');
+    await expect(keyOf('After push')).toBeFocused();
+    await expect.poll(opacities).toEqual([FADED, FADED, '1', '1']);
     expect(await keyOf('After push').evaluate((key) => getComputedStyle(key).outlineStyle)).not.toBe('none');
     await moveOff();
     await expect.poll(opacities).toEqual(['1', '1', '1', '1']);
