@@ -12,7 +12,7 @@ name: Nightly
 # failing costs no other. The cycle-time, selection and branch-attempt jobs
 # send their rows to the Harness Monitor, which draws their pages. The
 # architecture job draws the one page that stays on GitHub Pages;
-# `publish.yml`, shared with `ci.yml`'s own call to it, takes its newest
+# `publish.yml`, shared with `main-after-ci.yml`'s own call to it, takes its newest
 # artifact from a run on `main`, not the newest successful run, so a run where
 # another job failed still has it. Calling it here too, rather than only from
 # `ci.yml`, means a scheduled run goes live the same night, and a manual run is
@@ -130,7 +130,7 @@ jobs:
   # verdict, its branch and pull request and, where it failed, its failed jobs
   # and their tests ("Send feature branches' CI attempts to the Harness Monitor
   # nightly", issue 1582). `main`'s own arrive from the `Stability` job in
-  # `ci.yml` on each merge. Nightly because reading them is a listing of the
+  # `main-after-ci.yml` after each run of CI. Nightly because reading them is a listing of the
   # window's runs, a read of each failed attempt's jobs and of each failed
   # job's record: run on every merge it would spend the allowance every
   # workflow here shares.
