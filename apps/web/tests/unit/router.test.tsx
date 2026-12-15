@@ -249,7 +249,7 @@ describe('Workspace management', () => {
       await user.type(box, 'Bookkeeping');
       await user.click(screen.getByRole('button', { name: 'New workspace' }));
 
-      expect(await screen.findByRole('navigation', { name: 'Dashboards' })).toBeVisible();
+      expect(await screen.findByRole('navigation', { name: 'Phone' })).toBeVisible();
     });
   });
 
@@ -276,6 +276,7 @@ describe('Workspace management', () => {
     });
 
     it('moves on from a workspace deleted a moment ago, to the first that is left', async () => {
+      withRoomForTheInbox();
       deleted('ws-personal');
 
       await open('/w/ws-personal', [work, personal]);
@@ -286,6 +287,7 @@ describe('Workspace management', () => {
     });
 
     it('opens a workspace added a moment ago on its first dashboard, without reading it', async () => {
+      withRoomForTheInbox();
       sends.mockImplementation(
         () =>
           new Promise((resolve) => {
@@ -355,9 +357,9 @@ describe('Triage', () => {
     it('is a view of its own where there is no room to put it beside', async () => {
       await open('/w/ws-work/d/ws-work-research', [work, personal]);
 
-      const bar = await screen.findByRole('navigation', { name: 'Dashboards' });
+      const bar = await screen.findByRole('navigation', { name: 'Phone' });
       expect(inboxColumn()).toBeNull();
-      expect(within(bar).getByRole('link', { name: 'Inbox' })).toBeVisible();
+      expect(within(bar).getByRole('link', { name: /Inbox/ })).toBeVisible();
     });
 
     it('answers its own address with a dashboard where it is already on screen', async () => {
@@ -795,7 +797,7 @@ describe('Dashboards', () => {
     /** Being on a view is what remembers it, so this is how a case arranges one. */
     async function havingBeenOn(at: string) {
       await open(at, [work, personal]);
-      await screen.findByRole('navigation', { name: 'Dashboards' });
+      await screen.findAllByRole('navigation', { name: /^(Dashboards|Phone)$/ });
       cleanup();
     }
 
@@ -978,6 +980,7 @@ describe('Dashboards', () => {
     const tab = () => screen.findByRole('link', { name: 'All items' });
 
     it('shows the table with the All items tab selected and no dashboard selected', async () => {
+      withRoomForTheInbox();
       await open('/w/ws-work/items', [work, personal]);
 
       expect(await screen.findByRole('region', { name: 'All items' })).toBeVisible();
@@ -1093,7 +1096,9 @@ describe('Item editing', () => {
     const tab = (bar: 'Dashboards' | 'Workspaces', name: string) =>
       within(screen.getByRole('navigation', { name: bar })).getByRole('link', { name });
 
-    async function dockedOverTheFirstDashboard() {
+    async function dockedOverTheFirstDashboard(desk = true) {
+      // The Workspace and Dashboard tabs are a desk's; a phone has the bottom bar.
+      if (desk) withRoomForTheInbox();
       await open('/w/ws-work/d/ws-work-dashboard-1?item=item-1', [work, personal], dashboardsOf, {
         items: [anItem],
         presentation: 'docked',
@@ -1103,16 +1108,18 @@ describe('Item editing', () => {
     }
 
     it.each([
-      { situation: 'another dashboard', goingTo: 'Research' },
-      { situation: 'the Inbox, where it is a tab of its own', goingTo: 'Inbox' },
-    ])('stays open, showing the same item, going to $situation and back', async ({ goingTo }) => {
-      const user = await dockedOverTheFirstDashboard();
+      { situation: 'another dashboard', goingTo: 'Research', desk: true },
+      { situation: 'the Inbox, where it is a button of the phone’s bar', goingTo: 'Inbox', desk: false },
+    ])('stays open, showing the same item, going to $situation and back', async ({ goingTo, desk }) => {
+      const user = await dockedOverTheFirstDashboard(desk);
+      const bar = () => within(screen.getByRole('navigation', { name: 'Phone' }));
+      const go = (name: string) => (desk ? tab('Dashboards', name) : bar().getByRole('link', { name: new RegExp(name) }));
 
-      await user.click(tab('Dashboards', goingTo));
+      await user.click(go(goingTo));
       await screen.findByRole('dialog');
       expect(within(theForm()!).getByDisplayValue('Part 11')).toBeVisible();
 
-      await user.click(tab('Dashboards', 'Dashboard 1'));
+      await user.click(go(desk ? 'Dashboard 1' : 'Dashboard'));
       await screen.findByRole('dialog');
       expect(within(theForm()!).getByDisplayValue('Part 11')).toBeVisible();
     });

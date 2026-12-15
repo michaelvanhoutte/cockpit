@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   NO_CONDITIONS,
+  isPhoneWidth,
   panelFilterAsStored,
   panelFilterFrom,
   panelGathers,
@@ -25,6 +26,16 @@ import {
 const DUE_TODAY: FilterCondition = { field: 'dueDate', window: 'today', orOverdue: true };
 const PRIORITY_HIGH: FilterCondition = { field: 'priority', values: ['high'] };
 const PANEL_Q3: FilterCondition = { field: 'panel', values: ['panel-q3'] };
+
+describe('Phone shell', () => {
+  it.each([
+    { situation: 'a Galaxy A55, 480 px', width: 480, phone: true },
+    { situation: 'one pixel under the Inbox fitting beside the Dashboard', width: 767, phone: true },
+    { situation: 'the Inbox just fitting', width: 768, phone: false },
+  ])('$situation', ({ width, phone }) => {
+    expect(isPhoneWidth(width)).toBe(phone);
+  });
+});
 
 describe('Layouts', () => {
   /**

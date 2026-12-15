@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import {
-  openAddDashboard,
   capture,
   chooseTabAction,
+  chooseWorkspaceAction,
   closeTheFilterSheet,
   dashboardBar,
   dashboardTab,
@@ -15,15 +15,16 @@ import {
   inbox,
   itemRow,
   makeWorkspace,
+  openAddDashboard,
   openDashboard,
   openFirstWorkspace,
+  phoneBar,
   press,
   saveTheItem,
   setFormStatus,
   switchTo,
   test,
   uniqueTitle,
-  workspaceTab,
 } from './support/app';
 import { arrange, giveAWorkspace, giveAnEmptyDashboard, giveToAPanel } from './support/arrange';
 
@@ -116,7 +117,7 @@ test.describe('Dashboards', () => {
       // 117). Which of the two, and that they fit, is tests/e2e/inbox.test.ts.
       const address = page.url();
       if (isMobile) {
-        await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+        await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       }
       await expect(inbox(page)).toBeVisible();
 
@@ -266,7 +267,7 @@ test.describe('Dashboards', () => {
 
       // A finished item, which no list shows: finished from its form.
       const finished = uniqueTitle('Filed the return');
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await capture(page, finished, isMobile);
       await press(itemRow(page, finished).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
@@ -277,7 +278,7 @@ test.describe('Dashboards', () => {
 
       await openDashboard(page, 'Dashboard 1', isMobile);
       await expect(dashboardBar(page).getByRole('link', { name: 'All items' })).toHaveCount(0);
-      await chooseTabAction(page, workspaceTab(page, workspace), 'Show All items tab', isMobile);
+      await chooseWorkspaceAction(page, workspace, 'Show All items tab', isMobile);
 
       // After the dashboards, and open on it: the tab is the one marked, the
       // dashboard behind it is not.
@@ -286,7 +287,9 @@ test.describe('Dashboards', () => {
       await press(tab, isMobile);
       await expect(page).toHaveURL(/\/items$/);
       await expect(tab).toHaveClass(/(^|\s)active(\s|$)/);
-      await expect(dashboardTab(page, 'Dashboard 1')).not.toHaveClass(/(^|\s)active(\s|$)/);
+      // A phone's bar holds only the screen it is on, so the Dashboard is not in it at all.
+      if (isMobile) await expect(dashboardTab(page, 'Dashboard 1')).toHaveCount(0);
+      else await expect(dashboardTab(page, 'Dashboard 1')).not.toHaveClass(/(^|\s)active(\s|$)/);
       const row = page.getByRole('row').filter({ hasText: finished });
       await expect(row).toContainText('Done');
       await expect(row).toContainText('Inbox');
@@ -377,7 +380,7 @@ test.describe('Dashboards', () => {
       await expect(onThePanel.getByText(due)).toBeVisible();
       await expect(onThePanel.getByText(paid)).toHaveCount(0);
 
-      await chooseTabAction(page, workspaceTab(page, workspace.name), 'Show All items tab', isMobile);
+      await chooseWorkspaceAction(page, workspace.name, 'Show All items tab', isMobile);
       await press(dashboardBar(page).getByRole('link', { name: 'All items' }), isMobile);
       const row = page.getByRole('row').filter({ hasText: paid });
       await expect(row).toContainText('Done');
@@ -425,7 +428,7 @@ test.describe('Dashboards', () => {
       await arrange(page, 'set_done', { itemId: panel.itemIds[3], done: true });
       await page.reload();
 
-      await chooseTabAction(page, workspaceTab(page, workspace.name), 'Show All items tab', isMobile);
+      await chooseWorkspaceAction(page, workspace.name, 'Show All items tab', isMobile);
       const tab = dashboardBar(page).getByRole('link', { name: 'All items' });
       await press(tab, isMobile);
       const rowOf = (title: string) => page.getByRole('row').filter({ hasText: title });
@@ -575,7 +578,7 @@ test.describe('Dashboards', () => {
       // its own height back), a second Dashboard with its own, and enough items
       // that All items is taller than the window.
       await openDashboard(page, 'Dashboard 1', isMobile);
-      await chooseTabAction(page, workspaceTab(page, workspace), 'Show All items tab', isMobile);
+      await chooseWorkspaceAction(page, workspace, 'Show All items tab', isMobile);
       const [, , workspaceId, , dashboardId] = new URL(page.url()).pathname.split('/');
       const send = async (command: string, data: Record<string, unknown>) => {
         const sent = await page.request.post(`/v1/commands/${command}`, {
@@ -696,6 +699,8 @@ test.describe('Dashboards', () => {
       );
       expect(top.inTheBar, 'the bar is drawn over the dimming').toBe(false);
       await page.keyboard.press('Escape');
+      // A phone asked for the name from the Dashboards sheet, which Escape returns to.
+      if (isMobile) await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       // Filtered and scrolled: clearing closes the bar and goes nowhere. A phone
@@ -718,14 +723,13 @@ test.describe('Dashboards', () => {
       } else {
         await press(bar.getByRole('button', { name: 'High' }), isMobile);
       }
-      await press(dashboardTab(page, other), isMobile);
+      await openDashboard(page, other, isMobile);
       await expect(page.getByRole('heading', { name: other, level: 2 })).toBeVisible();
       await expect.poll(reach).toBeGreaterThan(100);
       await scrollDown(100);
-      await press(
-        dashboardTab(page, 'Dashboard 1').getByRole('img', { name: 'This dashboard is filtered' }),
-        isMobile,
-      );
+      // The funnel on its tab is how a desk switches back; a phone's bar holds the open Dashboard alone, so it uses the sheet.
+      if (isMobile) await openDashboard(page, 'Dashboard 1', isMobile);
+      else await press(dashboardTab(page, 'Dashboard 1').getByRole('img', { name: 'This dashboard is filtered' }), isMobile);
       await expect(page.getByRole('heading', { name: 'Dashboard 1', level: 2 })).toBeVisible();
       await expect(bar).toBeVisible();
       expect(await scrollTop(), 'a switch does not scroll').toBeGreaterThan(0);

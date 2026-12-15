@@ -9,10 +9,11 @@ import {
   fileOnto,
   inbox,
   itemRow,
-  openFirstWorkspace,
   openDashboard,
+  openFirstWorkspace,
   openInbox,
   pastCapture,
+  phoneBar,
   press,
   swipeRow,
   switchTo,
@@ -73,7 +74,7 @@ test.describe('Triage', () => {
       await switchTo(page, workspace.name, isMobile);
       const board = await giveAnEmptyDashboard(page, uniqueTitle('Proposals'), ['Drafts']);
       await page.reload();
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(inbox(page)).toBeVisible();
       const thought = uniqueTitle('Draft the proposal');
       await capture(page, thought, isMobile);
@@ -271,7 +272,7 @@ test.describe('Triage', () => {
       await openFirstWorkspace(page, isMobile);
       await giveToTheInbox(page, [thought]);
       await page.reload();
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(inbox(page)).toBeVisible();
 
       await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
@@ -402,7 +403,7 @@ test.describe('Triage', () => {
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
       await pastCapture(page, isMobile);
       await switchTo(page, 'Halcyon Health', isMobile);
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       const other = inbox(page).getByRole('heading', { level: 4, name: /^Other/ });
       await expect(other).toHaveText(/Other\s*·\s*1/);
       await expect(inbox(page).getByRole('button', { name: 'File all' })).toHaveCount(1);

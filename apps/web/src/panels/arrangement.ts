@@ -22,7 +22,7 @@ import type { Layout, LayoutCell, LayoutRow, Panel, RowInput } from '@cockpit/sh
  */
 
 /**
- * The layout a dashboard is drawn with: its one, from 480px up, whatever
+ * The layout a dashboard is drawn with: its one, from 768px up, whatever
  * screen it is looked at on ("Draw a Dashboard on its one Layout, with nothing
  * to choose it by", issue 712), so the same Dashboard is drawn the same way on
  * every device.

@@ -1,21 +1,22 @@
 import {
-  STARTING_WORKSPACE,
   capture,
   captureBox,
   capturedLine,
   closeCapture,
-  openCapture,
   expect,
   expectNoSidewaysScroll,
   inbox,
   itemRow,
-  openInbox,
   makeWorkspace,
+  openCapture,
+  openInbox,
+  phoneBar,
   press,
+  STARTING_WORKSPACE,
   switchTo,
-  workspaceTab,
   test,
   uniqueTitle,
+  workspaceTab,
 } from './support/app';
 import type { Page } from '@playwright/test';
 import { giveAWorkspace, giveAnEmptyDashboard, giveToAPanel } from './support/arrange';
@@ -203,8 +204,7 @@ test.describe('Capture', () => {
       // Panel, and that the capture is a row on it and none in the Inbox.
       const filed = uniqueTitle('Renew the venue contract');
       await switchTo(page, ELSEWHERE, isMobile);
-      // A phone opens a workspace on its Inbox, with the Dashboard a tab away.
-      if (isMobile) await press(page.getByRole('link', { name: 'Dashboard 1' }), isMobile);
+      // A phone lands on the Dashboard it chose in the sheet.
       const panel = page.getByRole('region', { name: 'Panel 1' });
       await expect(panel).toBeVisible();
       await press(panel.getByRole('button', { name: 'Add an item to Panel 1' }), isMobile);
@@ -242,7 +242,6 @@ test.describe('Capture', () => {
       await closeCapture(page, isMobile);
 
       await switchTo(page, ELSEWHERE, isMobile);
-      if (isMobile) await press(page.getByRole('link', { name: 'Dashboard 1' }), isMobile);
       await expect(page.getByRole('region', { name: fresh }).getByText(onFresh)).toBeVisible();
     });
 

@@ -1,6 +1,18 @@
 import { type Locator, type Page } from '@playwright/test';
 import { giveADashboard, giveToTheInbox } from './support/arrange';
-import { ADA, dashboardBar, expect, inbox, itemRow, openDashboard, press, signIn, test, uniqueTitle } from './support/app';
+import {
+  ADA,
+  dashboardBar,
+  expect,
+  inbox,
+  itemRow,
+  openDashboard,
+  phoneBar,
+  press,
+  signIn,
+  test,
+  uniqueTitle,
+} from './support/app';
 
 /**
  * F3: the walks that say taking one Item apart works for a person ("Brainstorming: a note holding several ideas can't
@@ -45,7 +57,7 @@ async function splitOpenOn(page: Page, isMobile: boolean, first: string): Promis
   await giveToTheInbox(page, [aLongNote(first)]);
   await page.reload();
   await openDashboard(page, board.name, isMobile);
-  if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+  if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
   await expect(inbox(page)).toBeVisible();
   await press(itemRow(page, first).getByRole('button', { name: 'Item actions' }), isMobile);
   await press(page.getByRole('menuitem', { name: 'Split…' }), isMobile);

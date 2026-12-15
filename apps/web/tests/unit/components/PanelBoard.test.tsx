@@ -1626,20 +1626,20 @@ describe('Panels', () => {
       expect(screen.queryAllByTestId('column-line')).toHaveLength(1);
 
       act(() => {
-        screenIs(479);
+        screenIs(767);
         window.dispatchEvent(new Event('resize'));
       });
       expect(rowsDrawn()).toBe(2);
       expect(screen.queryAllByTestId('column-line')).toHaveLength(0);
 
       act(() => {
-        screenIs(480);
+        screenIs(768);
         window.dispatchEvent(new Event('resize'));
       });
-      // The arrangement is back, and at 480 two Panels do not each have 240px
-      // side by side, so its row wraps and draws no divider.
+      // The arrangement is back: at 768 two Panels each have 384px side by
+      // side, so the row holds both with its divider.
       expect(rowsDrawn()).toBe(1);
-      expect(screen.queryAllByTestId('column-line')).toHaveLength(0);
+      expect(screen.queryAllByTestId('column-line')).toHaveLength(1);
     });
   });
 
@@ -4544,7 +4544,7 @@ describe('Panels', () => {
       everyPanelIsItsHeaderAlone();
 
       act(() => {
-        screenIs(480);
+        screenIs(768);
         window.dispatchEvent(new Event('resize'));
       });
 
@@ -4575,7 +4575,7 @@ describe('Panels', () => {
       everyPanelIsOpen();
     });
 
-    it('collapses nothing from 480 px up, on a double-click or on a double-tap', () => {
+    it('collapses nothing from 768 px up, on a double-click or on a double-tap', () => {
       screenIs(1280);
       board();
 

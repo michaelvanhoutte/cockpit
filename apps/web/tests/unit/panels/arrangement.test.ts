@@ -46,16 +46,16 @@ function aPanel(id: string): Panel {
 }
 
 describe('Layouts', () => {
-  describe('a dashboard is drawn with its one layout from 480px up, and fitted to the screen below it', () => {
+  describe('a dashboard is drawn with its one layout from 768px up, and fitted to the screen below it', () => {
     // The snapshot carries no list of screen sizes, only each dashboard's own
     // layout, with another dashboard's beside it.
     const layouts = [{ ...aLayout('elsewhere'), dashboardId: 'research' }, aLayout('mine')];
 
-    it.each([480, 1300, 2560])('draws its own on a screen %i px wide', (screenWidth) => {
+    it.each([768, 1300, 2560])('draws its own on a screen %i px wide', (screenWidth) => {
       expect(layoutToDraw(layouts, 'today', screenWidth)?.id).toBe('mine');
     });
 
-    it.each([375, 479])('draws no layout at all on a phone %i px wide', (screenWidth) => {
+    it.each([375, 480, 767])('draws no layout at all on a phone %i px wide', (screenWidth) => {
       expect(layoutToDraw(layouts, 'today', screenWidth)).toBeNull();
     });
 

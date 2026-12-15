@@ -27,11 +27,14 @@ export function NewDashboardQuestion({
   workspaceId,
   open,
   onClose,
+  onAdded,
   returnFocusTo,
 }: {
   workspaceId: string;
   open: boolean;
   onClose: () => void;
+  /** Called when a name was sent, before the question closes; the phone's sheet closes with it, where Cancel returns to the sheet. */
+  onAdded?: () => void;
   /** The control the menu was opened from, which the focus goes back to. */
   returnFocusTo: HTMLElement | null;
 }) {
@@ -40,7 +43,9 @@ export function NewDashboardQuestion({
   const offerToUndo = useUndo();
   const navigate = useNavigate();
   const params = useParams({ strict: false });
-  const openDashboardId = params.dashboardId ?? null;
+  // The place to go back to is only this Workspace's: the phone's sheet can name one that is not on screen.
+  const onThisWorkspace = params.workspaceId === workspaceId;
+  const openDashboardId = onThisWorkspace ? (params.dashboardId ?? null) : null;
   const allItemsOpen = useAllItemsOnScreen() === workspaceId;
   /**
    * The dashboard on screen as of the latest render, which a refusal that
@@ -93,6 +98,7 @@ export function NewDashboardQuestion({
         );
       }
     });
+    onAdded?.();
     close();
     // You are put on the dashboard you just made: adding one and then having
     // to find it in the bar is two gestures for what reads as one. Counted as

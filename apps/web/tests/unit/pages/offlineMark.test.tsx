@@ -35,6 +35,7 @@ vi.mock('../../../src/api/useServerEvents', () => ({ useServerEvents: () => unde
 vi.mock('../../../src/components/DashboardBar', () => ({ DashboardBar: () => null }));
 vi.mock('../../../src/components/InboxPanel', () => ({
   InboxPanel: () => null,
+  useInboxCount: () => null,
   InboxHeading: ({ id }: { id?: string }) => <h2 id={id}>Inbox</h2>,
 }));
 

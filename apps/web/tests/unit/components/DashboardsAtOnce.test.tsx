@@ -9,6 +9,7 @@ import { changes } from '../../../src/api/changes';
 import { CommandRefused, fetchSnapshot, fetchWorkspaces, sendCommand } from '../../../src/api/client';
 import { useSnapshot } from '../../../src/api/useSnapshot';
 import { DashboardBar } from '../../../src/components/DashboardBar';
+import { A_DESK, onAScreen } from '../onAScreen';
 import { NewDashboardQuestion } from '../../../src/components/AddDashboard';
 import { resetStanding, stand } from '../../../src/offline';
 import { UndoWhatJustHappened } from '../../../src/undo';
@@ -65,7 +66,7 @@ vi.mock('@tanstack/react-router', () => ({
   ),
   // Lands a step later, as the real router's does once the route has loaded.
   useNavigate: () => (to: unknown) => Promise.resolve().then(() => router.go(to)),
-  useParams: () => ({ dashboardId: router.open ?? undefined }),
+  useParams: () => ({ workspaceId: 'ws-work', dashboardId: router.open ?? undefined }),
   useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) =>
     select({ location: { pathname: '/w/ws-work' } }),
 }));
@@ -264,6 +265,7 @@ function dragTab(name: string, overSlot: number) {
 }
 
 beforeEach(() => {
+  onAScreen(A_DESK);
   localStorage.clear();
   resetStanding();
   waiting = [];
@@ -291,6 +293,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   cleanup();
   resetStanding();
   for (let round = 0; round < 6 && changes.unanswered() > 0; round += 1) {
@@ -307,7 +310,7 @@ describe('Dashboards', () => {
 
       await addADashboard(user, 'Research');
 
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Reading', 'Research']);
+      expect(theBar()).toEqual(['Today', 'Reading', 'Research']);
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(board().getByRole('heading', { name: 'Research' })).toBeVisible();
       expect(board().getByText('Panel 1')).toBeVisible();
@@ -319,7 +322,7 @@ describe('Dashboards', () => {
 
       await renameTo(user, 'Reading', 'Library');
 
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Library']);
+      expect(theBar()).toEqual(['Today', 'Library']);
       expect(screen.queryByRole('textbox', { name: /^Name of/ })).toBeNull();
       expect(waitingFor()).toEqual(['rename_dashboard']);
     });
@@ -330,7 +333,7 @@ describe('Dashboards', () => {
       await chooseOnTab(user, 'Reading', 'Delete');
       await user.click(await screen.findByRole('button', { name: 'Yes, delete Reading' }));
 
-      expect(theBar()).toEqual(['Inbox', 'Today']);
+      expect(theBar()).toEqual(['Today']);
       expect(board().getByRole('heading', { name: 'Today' })).toBeVisible();
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(waitingFor()).toEqual(['delete_dashboard']);
@@ -342,7 +345,7 @@ describe('Dashboards', () => {
       await chooseOnTab(user, 'Reading', 'Delete');
       await user.click(await screen.findByRole('button', { name: 'Yes, delete Reading' }));
 
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Admin']);
+      expect(theBar()).toEqual(['Today', 'Admin']);
       expect(board().getByRole('heading', { name: 'Today' })).toBeVisible();
       expect(waitingFor()).toEqual(['delete_dashboard']);
     });
@@ -351,9 +354,9 @@ describe('Dashboards', () => {
       const user = await show([TODAY, READING, ADMIN], TODAY.id);
       void user;
 
-      dragTab('Today', 2);
+      dragTab('Today', 1);
 
-      await waitFor(() => expect(theBar()).toEqual(['Inbox', 'Reading', 'Today', 'Admin']));
+      await waitFor(() => expect(theBar()).toEqual(['Reading', 'Today', 'Admin']));
       expect(waitingFor()).toEqual(['reorder_dashboards']);
     });
   });
@@ -372,7 +375,7 @@ describe('Dashboards', () => {
       expect(reads()).toBe(before + 1);
       // And the board is still on it once the server's copy has landed.
       expect(board().getByRole('heading', { name: 'Research' })).toBeVisible();
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Research']);
+      expect(theBar()).toEqual(['Today', 'Research']);
     });
   });
 
@@ -383,7 +386,7 @@ describe('Dashboards', () => {
 
       await renameTo(user, 'Research', 'Library');
 
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Library']);
+      expect(theBar()).toEqual(['Today', 'Library']);
       // Behind the add: the server is not asked about the rename yet.
       expect(waitingFor()).toEqual(['add_dashboard']);
       await answerNext();
@@ -391,7 +394,7 @@ describe('Dashboards', () => {
       await answerNext();
 
       expect(stored.dashboards.map((one) => one.name)).toEqual(['Today', 'Library']);
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Library']);
+      expect(theBar()).toEqual(['Today', 'Library']);
     });
 
     it('sends the rename back too when the add was refused', async () => {
@@ -415,11 +418,11 @@ describe('Dashboards', () => {
     it('brings the old name back, with the server’s words, when a rename takes a name already used', async () => {
       const user = await show([TODAY, READING], TODAY.id);
       await renameTo(user, 'Reading', 'Today');
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Today']);
+      expect(theBar()).toEqual(['Today', 'Today']);
 
       await answerNext();
 
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Reading']);
+      expect(theBar()).toEqual(['Today', 'Reading']);
       expect(await screen.findByRole('status')).toHaveTextContent('“Reading” was not renamed to “Today”. a dashboard called Today already exists in this workspace');
     });
 
@@ -432,7 +435,7 @@ describe('Dashboards', () => {
 
       await answerNext();
 
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Reading']);
+      expect(theBar()).toEqual(['Today', 'Reading']);
       expect(board().getByRole('heading', { name: 'Today' })).toBeVisible();
       expect(await screen.findByRole('status')).toHaveTextContent(
         '“Research” was not added. a dashboard called Research already exists in this workspace',
@@ -446,7 +449,7 @@ describe('Dashboards', () => {
       await addADashboard(user, 'Research');
       await settle();
 
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Reading']);
+      expect(theBar()).toEqual(['Today', 'Reading']);
       expect(board().getByRole('heading', { name: 'Reading' })).toBeVisible();
       expect(await screen.findByRole('status')).toHaveTextContent('“Research” was not added.');
     });
@@ -455,12 +458,12 @@ describe('Dashboards', () => {
       const user = await show([TODAY, READING], TODAY.id);
       await chooseOnTab(user, 'Reading', 'Delete');
       await user.click(await screen.findByRole('button', { name: 'Yes, delete Reading' }));
-      expect(theBar()).toEqual(['Inbox', 'Today']);
+      expect(theBar()).toEqual(['Today']);
 
       await act(async () => waiting.shift()!.refuse(new CommandRefused(409, 'That dashboard is locked.')));
       await settle();
 
-      expect(theBar()).toEqual(['Inbox', 'Today', 'Reading']);
+      expect(theBar()).toEqual(['Today', 'Reading']);
       expect(await screen.findByRole('status')).toHaveTextContent('“Reading” was not deleted. That dashboard is locked.');
     });
   });

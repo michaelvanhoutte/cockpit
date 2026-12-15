@@ -2,7 +2,6 @@ import { type Locator, type Page, type Response } from '@playwright/test';
 import { arrange, giveADashboard, giveAnEmptyDashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
   ADA,
-  openPanelSettings,
   dashboardBar,
   dragItemOnto,
   expect,
@@ -11,6 +10,8 @@ import {
   itemRow,
   itemsOn,
   openDashboard,
+  openPanelSettings,
+  phoneBar,
   press,
   pressFilingEntry,
   pressInPlace,
@@ -85,7 +86,7 @@ function answerTo(page: Page, change: string): Promise<Response> {
 
 /** Where the Inbox is: a column beside the dashboard, or a screen of its own. */
 async function goToTheInbox(page: Page, isMobile: boolean): Promise<void> {
-  if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+  if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
   await expect(inbox(page)).toBeVisible();
 }
 

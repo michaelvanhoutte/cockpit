@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { roomForTheInbox } from '../../src/roomForTheInbox';
+import { PHONE_WIDTH_BELOW } from '@cockpit/shared';
+import { ROOM_FOR_THE_INBOX_PX, roomForTheInbox } from '../../src/roomForTheInbox';
 
 /**
  * F1, and pure: whether there is room for the Inbox beside the dashboards is a
@@ -13,6 +14,10 @@ afterEach(() => {
 });
 
 describe('Triage', () => {
+  it('draws the phone shell exactly where there is no room for the Inbox: one line, 768 px', () => {
+    expect(PHONE_WIDTH_BELOW).toBe(ROOM_FOR_THE_INBOX_PX);
+  });
+
   describe('a browser that cannot answer how wide it is gets the shape that works everywhere', () => {
     it.each([
       {

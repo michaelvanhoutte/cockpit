@@ -112,7 +112,7 @@ export function useAnUndoIsOffered(): boolean {
  * there is said where the bar uses it, below.
  */
 export const BOTTOM_CENTRE_STRIP =
-  'pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center pt-4 pr-[calc(1rem_+_var(--edge-right)_+_var(--docked-form-w,0px))] pb-[calc(1rem_+_var(--edge-bottom)_+_var(--selection-bar-h,0px))] pl-[calc(1rem_+_var(--edge-left))]';
+  'pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center pt-4 pr-[calc(1rem_+_var(--edge-right)_+_var(--docked-form-w,0px))] pb-[calc(1rem_+_var(--edge-bottom)_+_max(var(--selection-bar-h,0px),_var(--phone-bar-h,0px)))] pl-[calc(1rem_+_var(--edge-left))]';
 
 /**
  * The mounted bar's way of emptying itself, so signing out can reach it.

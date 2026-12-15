@@ -144,7 +144,12 @@ export function DashboardBar({
   };
 
   const drag = useTabDrag({ order, onDrop: move });
-  const shown = drag.shown.flatMap((id) => dashboards.filter((d) => d.id === id));
+  // On a phone the header names the open Dashboard and the Dashboards sheet
+  // switches it (components/PhoneDashboards.tsx), so the bar holds only that
+  // one's own controls, and Add Panel.
+  const shown = drag.shown
+    .flatMap((id) => dashboards.filter((d) => d.id === id))
+    .filter((d) => roomForTheInbox || d.id === openDashboardId);
 
   /**
    * Which dashboard's name a drag is resting on, and since when.
@@ -435,28 +440,6 @@ export function DashboardBar({
       aria-label="Dashboards"
       className="flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
-      {/* Only where the Inbox is not already on screen. Where there is room it
-          is a column beside the dashboards rather than one of them ("Show the
-          Inbox beside the dashboards instead of as a tab", issue 117), and a
-          tab that switched to something already in front of you is not a
-          switch.
-
-          **It carries none of the drag**, which is what keeps it fixed beside
-          the dashboards: it is no dashboard of the workspace, so there is
-          nothing to move and nowhere in the order to move it to. `placeAt`
-          (`tabDrag.ts`) measures the tabs marked as this strip's, and this one
-          is not among them - so a dashboard dropped to its left lands first
-          among the dashboards rather than in front of the Inbox. */}
-      {!roomForTheInbox && (
-        <Link
-          to="/w/$workspaceId/inbox"
-          params={{ workspaceId }}
-          search={keepingTheOpenItem}
-          className={tabClass}
-        >
-          Inbox
-        </Link>
-      )}
       {shown.map((dashboard: Dashboard) => (
         <SurfaceMenu
           key={dashboard.id}

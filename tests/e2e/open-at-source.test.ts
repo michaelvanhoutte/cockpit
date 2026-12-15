@@ -4,19 +4,19 @@ import { isLinkedWorktree, portsFor } from '../../scripts/lib/ports.mjs';
 import {
   chooseRowAction,
   closeSettings,
-  openSettings,
-  inbox,
+  dashboardBar,
   deleteWorkspace,
   expect,
+  inbox,
   itemRow,
   makeWorkspace,
-  dashboardBar,
   openFirstWorkspace,
+  openSettings,
+  phoneBar,
   press,
   switchTo,
   test,
   uniqueTitle,
-  workspaceTab,
 } from './support/app';
 
 /**
@@ -99,7 +99,7 @@ test.describe('Capture', () => {
       if (isMobile) {
         // A phone starts the same trip the Connect button does, a whole-page navigation, and is brought back to Settings as a
         // desk is.
-        const workspaceId = (await workspaceTab(page, workspace).getAttribute('href'))!.split('/').at(-1)!;
+        const workspaceId = new URL(page.url()).pathname.split('/')[2]!;
         await page.goto(`/v1/workspaces/${workspaceId}/connections/teams/connect`);
         await press(page.getByRole('link', { name: 'michael@example.com', exact: true }), isMobile);
         await page.waitForURL((url) => url.pathname.startsWith(`/w/${workspaceId}/`));
@@ -116,7 +116,7 @@ test.describe('Capture', () => {
       // On a phone the Inbox is a tab of its own, reached from the workspace this
       // walk is already in - which is why this is not `openInbox`, that goes to
       // the first workspace.
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(inbox(page)).toBeVisible();
       const said = uniqueTitle('Review the plan');
       await saveFromTeams(page, said);

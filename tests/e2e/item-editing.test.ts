@@ -2,29 +2,31 @@ import type { Locator, Page } from '@playwright/test';
 import { ACCOUNT_WIDE, MAX_ATTACHMENT_SIZE, thumbnailAddress } from '@cockpit/shared';
 import { arrange, giveAnEmptyDashboard, giveAWorkspace, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
-  openAddDashboard,
   ADA,
-  STARTING_WORKSPACE,
   askFormToWait,
   captureBox,
   closeCapture,
-  openCapture,
   dashboardBar,
   dashboardTab,
   expect,
   inbox,
   itemRow,
   itemsOn,
+  openAddDashboard,
+  openCapture,
   openDashboard,
+  openDashboardsSheet,
   openFirstWorkspace,
   openPanelSettings,
   panelInPicker,
+  phoneBar,
   press,
   saveTheItem,
   setFormDueDate,
   setFormStatus,
   signIn,
   startEditingTheItem,
+  STARTING_WORKSPACE,
   switchTo,
   test,
   uniqueTitle,
@@ -40,7 +42,7 @@ async function openInboxHolding(page: Page, isMobile: boolean, titles: string[])
   await giveToTheInbox(page, titles);
   await page.reload();
   // The Inbox is a screen of its own on a phone, and a column beside the dashboards at a desk.
-  if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+  if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
   await expect(inbox(page)).toBeVisible();
 }
 
@@ -438,7 +440,7 @@ test.describe('Item editing', () => {
 
       await expect(itemRow(page, thought).locator('[data-item-colour="green"]')).toHaveCount(1);
       await page.reload();
-      if (isMobile) await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(itemRow(page, thought).locator('[data-item-colour="green"]')).toHaveCount(1);
     });
   });
@@ -489,7 +491,7 @@ test.describe('Item editing', () => {
       const [itemId] = await giveToTheInbox(page, [thought]);
       await arrange(page, 'wait_for_reply', { itemId, days: 3, timeZone: 'UTC' });
       await page.reload();
-      await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+      await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(itemRow(page, thought).getByText(/^Waiting since/)).toBeVisible();
 
       await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
@@ -596,7 +598,7 @@ test.describe('Item editing', () => {
   });
 
   /**
-   * F3, because the Workspace menu is right-clicked on a desk and tapped on a phone, and the form's fields line and
+   * F3, because the Workspace menu is right-clicked on a desk and opened from its chip's ⋯ in the Dashboards sheet on a phone, and the form's fields line and
    * the row's ↻ are drawn differently at each width ("Recurring items: ones made in the Recurring items window do not
    * follow the new chip…", issue 2236). The carry-over itself, and the old link it leaves, are L2
    * (apps/api/tests/integration/accounts/aged-store.test.ts, item-repeats.test.ts): the browser cannot tell an Item the
@@ -626,8 +628,11 @@ test.describe('Item editing', () => {
       // The open Workspace's tab: right-clicked on a desk, tapped on a phone, where the first tap on it is its menu.
       const here = new URL(page.url()).pathname.split('/')[2]!;
       const tab = page.locator(`nav[aria-label="Workspaces"] a:is([href="/w/${here}"], [href^="/w/${here}/"])`);
-      if (isMobile) await tab.tap();
-      else await tab.click({ button: 'right' });
+      if (isMobile) {
+        // A phone's Workspace menu is the ⋯ on its chip in the Dashboards sheet.
+        await openDashboardsSheet(page);
+        await page.getByRole('button', { name: /^Actions for / }).click();
+      } else await tab.click({ button: 'right' });
       await expect(page.getByRole('menuitem', { name: 'Edit…' })).toBeVisible();
       await expect(page.getByRole('menuitem', { name: 'Recurring items' })).toHaveCount(0);
     });

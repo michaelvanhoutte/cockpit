@@ -1,6 +1,5 @@
 import {
   ADA,
-  MICHAEL,
   addressOf,
   capture,
   captureBox,
@@ -11,7 +10,10 @@ import {
   inbox,
   itemRow,
   makeWorkspace,
+  MICHAEL,
+  openDashboardsSheet,
   pastCapture,
+  phoneBar,
   press,
   signInThroughGoogle,
   somebodyNew,
@@ -19,8 +21,8 @@ import {
   switchTo,
   test,
   uniqueTitle,
-  workspaceTab,
   whatTheBrowserStillHolds,
+  workspaceTab,
   workspaceTabs,
 } from './support/app';
 
@@ -120,7 +122,8 @@ test.describe('Sign-in', () => {
       // opens on an empty Panel 1 it did not make…", issue 2206). That it holds
       // nothing else, no written guide and an empty Inbox, is
       // apps/api/tests/integration/accounts/getting-started.test.ts's.
-      await expect(workspaceTab(page, STARTING_WORKSPACE)).toBeVisible();
+      if (isMobile) await expect(phoneBar(page)).toBeVisible();
+      else await expect(workspaceTab(page, STARTING_WORKSPACE)).toBeVisible();
       await expect(page.locator('[data-panel-cell]')).toHaveCount(0);
 
       // And nothing is laid over it, at either width: no welcome card, no ? button, and no Getting started in the profile menu
@@ -178,7 +181,7 @@ test.describe('Sign-in', () => {
         await expect(priorities.getByText('In review', { exact: true })).toBeVisible();
         await expect(priorities.getByText('Unsupported')).toHaveCount(0);
       }
-      expect(await workspaceTabs(page)).toEqual(['Halcyon Health', 'Personal']);
+      expect(await workspaceTabs(page, isMobile)).toEqual(['Halcyon Health', 'Personal']);
 
       await switchTo(page, 'Personal', isMobile);
       await expect(itemRow(page, 'Reply to Mum about the weekend').getByText('Needs you ↗')).toBeVisible();
@@ -197,12 +200,15 @@ test.describe('Sign-in', () => {
       await signInThroughGoogle(page, MICHAEL, isMobile);
       // The All items tab switched on, which is remembered in the browser and
       // is one of the keys `localKeys` below must find gone.
-      await chooseTabAction(
-        page,
-        page.locator('nav[aria-label="Workspaces"] a.active'),
-        'Show All items tab',
-        isMobile,
-      );
+      if (isMobile) {
+        // A phone's Workspace menu is on its chip in the Dashboards sheet.
+        const sheet = await openDashboardsSheet(page);
+        await sheet.getByRole('button', { name: /^Actions for / }).click();
+        await page.getByRole('menuitem', { name: 'Show All items tab' }).click();
+        await sheet.getByRole('button', { name: 'Close' }).click();
+      } else {
+        await chooseTabAction(page, page.locator('nav[aria-label="Workspaces"] a.active'), 'Show All items tab', isMobile);
+      }
       await expect(dashboardBar(page).getByRole('link', { name: 'All items' })).toBeVisible();
       // Somewhere with something in it, so there is genuinely something to be
       // left behind: opening a workspace is what fills the stored copy and what
@@ -213,7 +219,7 @@ test.describe('Sign-in', () => {
       // instead of as a tab", issue 117), so only the narrow one switches to
       // it; on the wide one it is already on screen.
       if (isMobile) {
-        await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+        await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       }
       await expect(inbox(page)).toBeVisible();
       await expect
@@ -267,7 +273,7 @@ test.describe('Accounts', () => {
       // Already beside the dashboards on the wide project; a tab to switch to
       // on the narrow one (issue 117, as above).
       if (isMobile) {
-        await press(dashboardBar(page).getByRole('link', { name: 'Inbox' }), isMobile);
+        await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       }
       // The note is drawn the moment it is captured and sent a moment later; signing out before the server has it asks
       // "1 capture hasn't been sent and will be lost" (Layout.tsx), which is right for a person and not what this walk is about.
