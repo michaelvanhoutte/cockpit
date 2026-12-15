@@ -17,7 +17,9 @@
     "test:contract": "vitest run --config vitest.contract.config.ts",
     "test:fast": "pnpm test:unit",
     "test:all": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "test:simulation": "vitest run --config vitest.simulation.config.ts",
+    "test:before-merge": "vitest run --config vitest.simulation.config.ts --mode before-merge",
+    "test:coverage": "vitest run --config vitest.simulation.config.ts --coverage",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply cockpit --local",
     "db:seed:local": "wrangler d1 execute cockpit --local --file=./seed.sql"
