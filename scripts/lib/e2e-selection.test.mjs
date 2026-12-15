@@ -1,9 +1,8 @@
 //
 // Unit tests for planE2eRun, run by `node --test` from the Scripts step. The
-// cases are the rows of "A pull request's round runs the areas it touches and
-// one basic test from each other area" (issue 2340), which replaced following
-// every import ("Run only the affected specs in CI's E2E (F3) job on a pull
-// request", issue 347, is the first of its tests).
+// cases are the rows of "Tests: two pull requests in three run every browser
+// test: run those of the areas touched, plus one from each other area" (issue
+// 2340).
 //
 // The package test files and the areas written in them are a hand-written map:
 // the real read needs a compiler package this step runs without.
@@ -111,6 +110,12 @@ describe('planE2eRun', () => {
       const result = plan(['apps/web/tests/unit/no-area.test.ts']);
       assert.deepEqual(result.areas, []);
       assert.deepEqual(result.unplaced, [{ path: 'apps/web/tests/unit/no-area.test.ts', reason: 'no area is written in this test file' }]);
+    });
+
+    it('a file whose area has no browser test adds none, and the plan names the area', () => {
+      const result = plan(['apps/api/src/ahead.ts'], { testPaths: ['apps/api/tests/unit/ahead.test.ts'], areasIn: () => new Map([['Ahead of its code', 2]]) });
+      assert.deepEqual(result.areas, []);
+      assert.deepEqual(result.unplaced, [{ path: 'apps/api/src/ahead.ts', reason: 'no browser test is written under Ahead of its code' }]);
     });
 
     it('a browser test file runs the areas written in it', () => {

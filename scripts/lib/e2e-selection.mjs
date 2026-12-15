@@ -151,10 +151,14 @@ export function planE2eRun({ event, mergeBase, changedFiles = [], concepts, walk
     if (rule) return full(rule, path, `${path} (${rule})`);
   }
 
+  const withWalks = new Set(walks.filter((walk) => walk.area !== null).map((walk) => walk.area));
   const changedBy = new Map();
   const unplaced = [];
-  const take = (area, path) => {
-    if (!changedBy.has(area)) changedBy.set(area, path);
+  /** Selects the areas a changed file touches, or names the file where none of them has a browser test. */
+  const take = (areas, path) => {
+    const tested = areas.filter((area) => withWalks.has(area));
+    for (const area of tested) if (!changedBy.has(area)) changedBy.set(area, path);
+    if (areas.length > 0 && tested.length === 0) unplaced.push({ path, reason: `no browser test is written under ${[...new Set(areas)].join(' or ')}` });
   };
   const testSet = new Set(testPaths);
   let byName = null;
@@ -162,7 +166,7 @@ export function planE2eRun({ event, mergeBase, changedFiles = [], concepts, walk
   for (const path of productFiles) {
     if (path === REGISTRY) {
       if (!previousAreas) return full('registry unreadable', path, `${path} at the merge-base could not be read, so no new area can be told`);
-      for (const { key } of concepts) if (!previousAreas.includes(key)) take(key, path);
+      take(concepts.map(({ key }) => key).filter((key) => !previousAreas.includes(key)), path);
       continue;
     }
 
@@ -177,14 +181,14 @@ export function planE2eRun({ event, mergeBase, changedFiles = [], concepts, walk
         unplaced.push({ path, reason: path.endsWith('.test.ts') ? 'the listing holds no test of this file' : 'not a test file or a source file' });
         continue;
       }
-      for (const walk of own) take(walk.area, path);
+      take(own.map((walk) => walk.area), path);
       continue;
     }
 
     if (testSet.has(path)) {
       const areas = mainAreas(areasIn(path));
       if (areas.length === 0) unplaced.push({ path, reason: 'no area is written in this test file' });
-      for (const area of areas) take(area, path);
+      take(areas, path);
       continue;
     }
 
@@ -200,11 +204,10 @@ export function planE2eRun({ event, mergeBase, changedFiles = [], concepts, walk
     const tests = byName.get(nameOf(path)) ?? [];
     const areas = tests.flatMap((test) => mainAreas(areasIn(test)));
     if (areas.length === 0) unplaced.push({ path, reason: tests.length === 0 ? 'no test file has its name' : 'the test file of its name has no area' });
-    for (const area of areas) take(area, path);
+    take(areas, path);
   }
 
-  const withWalks = new Set(walks.filter((walk) => walk.area !== null).map((walk) => walk.area));
-  const selected = new Set([...changedBy.keys()].filter((area) => withWalks.has(area)));
+  const selected = new Set(changedBy.keys());
 
   // An area whose basic test is not in the listing cannot be run as one, so it runs in full: the safe side.
   const basic = [];

@@ -58,6 +58,14 @@ describe('Test selection report', () => {
       expect(issue.body).toContain(`\`${MISSED_FILE}\` (unit), missed on #`);
     });
 
+    it('a miss the bar leaves out, on a pull request that changed only documents, is not listed', () => {
+      const model = modelOf(withMisses());
+      model.misses.unshift({ ...model.misses[0], path: 'apps/api/tests/unit/docs-only.test.ts', reason: 'docs only' });
+      const { body } = only(decideAlarms({ model, alarms: [] }));
+      expect(body).toContain(MISSED_FILE);
+      expect(body).not.toContain('docs-only.test.ts');
+    });
+
     it('a pull request title is shown as code, so a mention, a reference or an HTML comment in it does nothing in the issue', () => {
       const model = modelOf(withMisses());
       model.misses[0].pull.title = 'fix @someone `x` <!-- see #5';

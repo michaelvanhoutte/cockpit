@@ -77,12 +77,12 @@ function titleOf(bar) {
 /** Text from outside the repository's own files (a pull request's title) as a code span, so a mention, an issue reference or an HTML comment in it does nothing in the issue. */
 const literal = (text) => `\`${String(text).replace(/[`\s]+/g, ' ').trim()}\``;
 
-/** The misses inside the bar's window, one line per file and pull request, capped. */
+/** The misses the bar counts, so none on a pull request that changed only documents: one line per file and pull request, capped. */
 function missLines(model) {
   const since = Date.parse(model.generatedAt) - model.bars.windowDays * DAY_MS;
   const inWindow = model.misses.filter((miss) => {
     const merged = Date.parse(miss.pull.mergedAt);
-    return Number.isFinite(merged) && merged >= since;
+    return miss.reason !== 'docs only' && Number.isFinite(merged) && merged >= since;
   });
   const lines = inWindow.slice(0, MAX_LISTED).map((miss) => `  - \`${miss.path}\` (${miss.level}${miss.reason ? `, ${miss.reason}` : ''}), missed on #${miss.pull.number} ${literal(miss.pull.title)}`);
   if (inWindow.length > MAX_LISTED) lines.push(`  - ... ${inWindow.length - MAX_LISTED} more`);
