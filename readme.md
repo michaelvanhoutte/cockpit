@@ -157,14 +157,17 @@ It keys on the upstream being gone rather than on `git branch --merged`, because
 
 ## Tests
 
-Read the [testing skill](.claude/skills/testing/SKILL.md), the one place the test strategy is written down, before adding, moving or reviewing a test. The short version: pick the lowest level that can prove a behaviour, and never claim something works from green tests alone.
+Read the [testing skill](.claude/skills/testing/SKILL.md), the one place the test strategy is written down, before adding, moving or reviewing a test. The short version: pick the lowest level that can prove a behaviour, and never claim something works from green tests alone. While you work, run only the test files for what you change, by name; `node scripts/local-changes.mjs` prints the commands, and CI runs everything else on each push.
 
 ```bash
+# the test files you changed, by name, as local-changes.mjs prints them
+pnpm --filter @cockpit/web test tests/unit/components/Panel.test.tsx
+pnpm test:node scripts/lib/writing-rules.test.mjs
+
 # everything, as CI would: every fast tier, then the browser tier
 pnpm test:all
 
-# just the fast tiers — unit + frontend component tests, no browser, no servers;
-# run this constantly while you work
+# just the fast tiers — unit + frontend component tests, no browser, no servers
 pnpm test:fast
 
 # every package's own tests — unit, integration and frontend — but no browser

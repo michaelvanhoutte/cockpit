@@ -30,8 +30,8 @@
 //
 // `changeClass`, below, answers a second, related question this same
 // allowlist already had half the answer to: not just "does the mechanical
-// suite need to run", but which of the three rows CLAUDE.md's Tests table
-// scales a session's own checks to. `scripts/local-changes.mjs` asks it of a
+// suite need to run", but which of the three classes CLAUDE.md's Tests section
+// and Review findings' table scale a session's own checks to. `scripts/local-changes.mjs` asks it of a
 // working tree the same way `scripts/what-changed.mjs` asks `classify` of a
 // CI diff, so a session reads the answer instead of judging it by eye
 // ("Scale a session's own checks to what the change touches, as CI already
@@ -212,7 +212,7 @@ function isPackageTestPath(path, pkg) {
  * root `tests/e2e/` change among them, or any product source path.
  *
  * `packages` is `{ name, dir }[]`, what scripts/lib/workspace.mjs's
- * testablePackages discovers - the same list scripts/lib/test-selection.mjs
+ * testablePackages discovers - the same list scripts/lib/local-tests.mjs
  * already takes, so a package renamed or moved cannot make the two
  * classifiers disagree about where it lives.
  */
@@ -344,7 +344,7 @@ export function widgetChanged(paths) {
 }
 
 /**
- * The class of a change - CLAUDE.md's Tests table, in code: `'docs'` (only
+ * The class of a change - what CLAUDE.md's Tests section and Review findings' table name, in code: `'docs'` (only
  * `docs/`, `.claude/` or root Markdown), `'tests'` (every product path is a
  * package's own test, `packages` naming which), or `'product'` (anything
  * else, including nothing this could classify at all), carrying `security`
@@ -383,8 +383,8 @@ export function changeClass({ paths, packages } = {}) {
  *
  * `packages` is called at all only where `changeClass` would actually need
  * it: never for a non-empty, docs-only `paths`, which `productPaths` alone
- * already answers - so a docs-only push, the cheapest row in CLAUDE.md's
- * Tests table, never pays for what discovering the workspace costs. An empty
+ * already answers - so a docs-only push, the cheapest class in CLAUDE.md's
+ * Tests section, never pays for what discovering the workspace costs. An empty
  * `paths` still calls it, since `changeClass` answers that 'product', not
  * 'docs' (its own doc comment gives the reason), and this has to agree.
  * Thrown or not, `packages()` is asked the same question `changeClass`

@@ -35,7 +35,7 @@ import { relative, sep, posix } from 'node:path';
  * `readManifest(pkg.path)` returns that package's parsed package.json.
  * `dir` is given relative to `root`, in POSIX form regardless of the host
  * OS - the same shape `git diff --name-only` itself always emits, which is
- * what scripts/lib/test-selection.mjs compares it against.
+ * what scripts/lib/local-tests.mjs compares it against.
  *
  * Skips the workspace root, which `pnpm -r list` reports alongside every real
  * package: identified by `pkg.path` resolving to `root` itself (`version` is
