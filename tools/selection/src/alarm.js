@@ -62,24 +62,24 @@ export function openAlarmNumbers(alarms) {
 
 /** A bar's figure in one clause: what it was and what it is read against. */
 function figureText(bar) {
-  if (bar.id === 'misses') return `${plural(bar.count, 'miss', 'misses')}, bar: any miss`;
+  if (bar.id === 'misses') return `${bar.count} of ${bar.of} pull requests had a miss (${percent(bar.value)}), bar: more than 1 in 50 and at least ${bar.minOver}`;
   return `${bar.name}: ${bar.count} of ${bar.of} pull requests (${percent(bar.value)}), bar ${percent(bar.threshold)}`;
 }
 
 function titleOf(bar) {
-  if (bar.id === 'misses') return `Selection: ${plural(bar.count, 'miss', 'misses')} in the ${bar.windowDays}-day window`;
+  if (bar.id === 'misses') return `Selection: ${bar.count} of ${bar.of} pull requests had a miss in the ${bar.windowDays}-day window`;
   return `Selection: ${bar.name} on ${percent(bar.value)} of pull requests`;
 }
 
 /** Text from outside the repository's own files (a pull request's title) as a code span, so a mention, an issue reference or an HTML comment in it does nothing in the issue. */
 const literal = (text) => `\`${String(text).replace(/[`\s]+/g, ' ').trim()}\``;
 
-/** The misses inside the bar's window, one line per file and pull request, capped. */
+/** The misses the bar counts, so none on a pull request that changed only documents: one line per file and pull request, capped. */
 function missLines(model) {
   const since = Date.parse(model.generatedAt) - model.bars.windowDays * DAY_MS;
   const inWindow = model.misses.filter((miss) => {
     const merged = Date.parse(miss.pull.mergedAt);
-    return Number.isFinite(merged) && merged >= since;
+    return miss.reason !== 'docs only' && Number.isFinite(merged) && merged >= since;
   });
   const lines = inWindow.slice(0, MAX_LISTED).map((miss) => `  - \`${miss.path}\` (${miss.level}${miss.reason ? `, ${miss.reason}` : ''}), missed on #${miss.pull.number} ${literal(miss.pull.title)}`);
   if (inWindow.length > MAX_LISTED) lines.push(`  - ... ${inWindow.length - MAX_LISTED} more`);
@@ -87,7 +87,7 @@ function missLines(model) {
 }
 
 function causeLines(model, bar) {
-  if (bar.id === 'misses') return ['- **Missed files**', ...missLines(model)];
+  if (bar.id === 'misses') return ['- **Missed files**', ...missLines(model), '- **Which are real** a failure that was a flaky test is no miss, and nothing counts that for you: settle it for each with the Monitor’s prompt before scoping a fix.'];
 
   if (!bar.cause) return ['- **Cause** no single rule leads: the pull requests that ran everything were forced by different ones.'];
   const rule = model.forcedFullRules.find((row) => row.rule === bar.cause.rule);

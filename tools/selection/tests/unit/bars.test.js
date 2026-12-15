@@ -22,7 +22,7 @@ function aPull({ test = null, e2e = null, mainFailed = null, mergedAt = IN_WINDO
   return {
     pull: { number, title: `Pull ${number}`, url: `https://github.com/o/r/pull/${number}`, mergedAt },
     prRun: prRecord || e2eRecord ? { id: number * 10, testDurationMs: 60_000, record: prRecord, e2eRecord } : null,
-    mainRun: mainFailed ? { id: number * 10 + 1, testDurationMs: 400_000, record: record({ event: 'push', packages: [pkg({ mode: 'full', files: [file({ path: mainFailed, status: 'failed' })] })] }), e2eRecord: null } : null,
+    mainRun: mainFailed ? { id: number * 10 + 1, testDurationMs: 400_000, record: record({ event: 'push', packages: [pkg({ mode: 'full', files: [mainFailed].flat().map((path) => file({ path, status: 'failed' })) })] }), e2eRecord: null } : null,
     files: prRecord || e2eRecord ? null : (files ?? ['docs/notes.md']),
   };
 }
@@ -31,6 +31,9 @@ const e2eTier = (overrides) => pkg({ name: 'e2e', dir: 'tests/e2e', ...overrides
 const times = (count, make) => Array.from({ length: count }, (_, index) => make(index));
 /** Documentation-only pull requests: they pad a window to the 20 a bar needs without touching any figure but the count. */
 const padding = (count) => times(count, () => aPull());
+
+/** `count` pull requests whose Test run skipped a file that then failed on main. */
+const missed = (count) => times(count, () => aPull({ test: [pkg({ mode: 'changed', files: [file({ path: 'apps/pkg/tests/unit/a.test.ts', status: 'not run' })] })], mainFailed: 'apps/pkg/tests/unit/a.test.ts' }));
 
 const build = (pulls, options = {}) => buildModel({ pulls, now: NOW, requestedDays: 14, coveredSince: new Date('2026-01-01'), ...options });
 const bar = (model, id) => model.bars.items.find((each) => each.id === id);
@@ -52,8 +55,12 @@ describe('Test selection report', () => {
       { situation: 'E2E forced to run every spec on 20 of 145 pull requests', id: 'e2e-forced-full', pulls: () => forcedWindow({ total: 145, e2eForced: 20 }), verdict: 'within', count: 20, of: 145 },
       { situation: 'E2E forced to run every spec on exactly a quarter of the pull requests', id: 'e2e-forced-full', pulls: () => forcedWindow({ total: 100, e2eForced: 25 }), verdict: 'crossed', count: 25, of: 100 },
       { situation: 'E2E forced to run every spec on just under a quarter of the pull requests', id: 'e2e-forced-full', pulls: () => forcedWindow({ total: 100, e2eForced: 24 }), verdict: 'within', count: 24, of: 100 },
-      { situation: '3 misses', id: 'misses', pulls: () => [...times(3, () => aPull({ test: [pkg({ mode: 'changed', files: [file({ path: 'apps/pkg/tests/unit/a.test.ts', status: 'not run' })] })], mainFailed: 'apps/pkg/tests/unit/a.test.ts' })), ...padding(20)], verdict: 'crossed', count: 3, of: null },
-      { situation: 'no miss', id: 'misses', pulls: () => padding(20), verdict: 'within', count: 0, of: null },
+      { situation: 'misses on 3 of 23 pull requests', id: 'misses', pulls: () => [...missed(3), ...padding(20)], verdict: 'crossed', count: 3, of: 23 },
+      { situation: 'a miss on 1 of 21 pull requests, which is over 1 in 50 but under the least that crosses', id: 'misses', pulls: () => [...missed(1), ...padding(20)], verdict: 'within', count: 1, of: 21 },
+      { situation: 'misses on 2 of 100 pull requests, exactly 1 in 50 and not over it', id: 'misses', pulls: () => [...missed(2), ...padding(98)], verdict: 'within', count: 2, of: 100 },
+      { situation: 'misses on 2 of 99 pull requests, just over 1 in 50', id: 'misses', pulls: () => [...missed(2), ...padding(97)], verdict: 'crossed', count: 2, of: 99 },
+      { situation: 'two misses on one pull request count as one pull request', id: 'misses', pulls: () => [aPull({ test: [pkg({ mode: 'changed', files: [file({ path: 'apps/pkg/tests/unit/a.test.ts', status: 'not run' }), file({ path: 'apps/pkg/tests/unit/b.test.ts', status: 'not run' })] })], mainFailed: ['apps/pkg/tests/unit/a.test.ts', 'apps/pkg/tests/unit/b.test.ts'] }), ...padding(20)], verdict: 'within', count: 1, of: 21 },
+      { situation: 'no miss', id: 'misses', pulls: () => padding(20), verdict: 'within', count: 0, of: 20 },
     ])('$situation: $verdict', ({ id, pulls, verdict, count, of }) => {
       expect(bar(build(pulls()), id)).toMatchObject({ verdict, unread: null, count, of });
     });

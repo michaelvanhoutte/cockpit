@@ -47,7 +47,7 @@ test.describe('Panels', () => {
    * measures one against the ⋮ at a desk and on a phone.
    */
   test.describe('nothing on a card or row runs under its ⋮', () => {
-    /** One Item started at the *Researching* stage of a Panel drawn as a board. */
+    /** One Item started at the *Researching* stage of a Panel drawn as a list. */
     async function aStagedItem(page: Page, isMobile: boolean) {
       await signIn(page, ADA, isMobile);
       const title = uniqueTitle('Sofico');
@@ -57,12 +57,10 @@ test.describe('Panels', () => {
       await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages: [{ id: researching, name: 'Researching' }] } });
       await giveToAPanel(page, panel, [title]);
       await arrange(page, 'set_started', { itemId: panel.itemIds[0], started: true, stageId: researching });
-      await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'board' });
+      await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'list' });
       await page.reload();
       await openDashboard(page, board.name, isMobile);
       await showPanel(page, panel.name, isMobile);
-      // A board of a Panel this narrow is one column at a time, opened on To do: the card is under its stage's tab.
-      await press(page.getByRole('tab', { name: /^Researching/ }), isMobile);
       const row = page.locator('[data-item-row]', { hasText: title }).first();
       await expect(row).toBeVisible();
       return row;
@@ -76,11 +74,11 @@ test.describe('Panels', () => {
       });
     const squeeze = (row: Locator, width: number) => row.evaluate((one, wide) => void ((one as HTMLElement).style.width = `${wide}px`), width);
 
-    // A list row draws the same pill, so it is not walked again: one walk, on the card.
-    test('a card says only since when, whole where it fits, and cut off before the ⋮ with its text on hover where it does not', async ({ page, isMobile }) => {
+    // A card in a stage column draws no pill, so the walk is on a list row's: the stage name.
+    test('a row names its stage whole where it fits, and is cut off before the ⋮ with its text on hover where it does not', async ({ page, isMobile }) => {
       const row = await aStagedItem(page, isMobile);
       const pill = row.locator('[data-status-pill]').first();
-      await expect(pill).toHaveText(/^since \S/);
+      await expect(pill).toHaveText('Researching');
 
       // Room for the pill: whole, and no hover text.
       expect((await measured(row)).cutOff).toBe(false);
@@ -95,7 +93,7 @@ test.describe('Panels', () => {
       expect(narrow.pillEnds).toBeLessThanOrEqual(narrow.menuStarts + 0.5);
       if (!isMobile) {
         await pill.hover();
-        await expect(pill).toHaveAttribute('title', /^since \S/);
+        await expect(pill).toHaveAttribute('title', 'Researching');
       }
     });
   });

@@ -82,7 +82,10 @@ what it would have done.
   run. A pull request explains a miss by having run the file (whatever the
   outcome) or by having run its whole package in full; a `docs-only` pull
   request explains none of `main`'s failures, so every one is a miss for it,
-  tagged `docs only`.
+  tagged `docs only`. A browser file that ran only some of its areas, or only an
+  area's basic test, explains a failed test only where that test's area ran in
+  full or it is that basic test on a desktop; the failed test names in the record
+  say which, and without them a file that ran only basic tests is a miss.
 - **The Test job runs every test on every pull request**, so its record names no reason and a package of
   its own is always `full`. The `changed` packages below are of pull requests merged when it still selected.
 - **What forced a full run** counts a pull request once per distinct rule and
@@ -101,14 +104,16 @@ what it would have done.
   `e2e-selection-record-1` to `-4`, so this report meets one record per run). It has the Test record's shape — the whole browser tier as one package,
   each spec file one of its files — so misses, forced-full rows and the per-pull-request table read
   it with the functions they read the Test record with. A spec was selected because a changed file
-  belongs to the product area whose browser tests it holds, which is what its row says in place of an import
-  chain. A pull request whose run has no E2E record (merged before E2E recorded anything, or the
+  belongs to the product area whose browser tests it holds, or ran only the basic test of an area, which is what
+  its row says in place of an import chain. A pull request whose run has no E2E record (merged before E2E recorded anything, or the
   artifact expired) is `no record` for E2E and counted in neither direction there. An E2E miss sits in
   the misses table with level `e2e`.
 - **Bars** (`bars` in the model, numbers in `BARS` in `src/model.js`) give each headline figure a verdict
   on the 14-day window: `crossed`, `within`, or `unread` where the window holds fewer than 20 merged pull
   requests or cannot give the figure. The bars: E2E forced to run every spec on 25% or more of the pull
-  requests that ran it, and any miss. The 7-day column shows its figures uncoloured. Each bar has
+  requests that ran it, and misses: more than 1 pull request in 50 with a miss, and at
+  least 2 (`BARS.misses`), leaving out a miss on a pull request that changed only documents. Nothing counts
+  which misses are real breaks: settle that with the Monitor's prompt. The 7-day column shows its figures uncoloured. Each bar has
   an `alarmIssue`: the number of its open alarm issue, read before the model is built, so an alarm filed
   tonight is linked from tomorrow's page on the Monitor.
 - **The alarm** is the nightly job's last step (`src/alarm-cli.js`, after the send, so a refused write

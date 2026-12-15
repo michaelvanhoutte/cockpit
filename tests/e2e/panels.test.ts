@@ -2521,7 +2521,7 @@ test.describe('Panels', () => {
    * reaches the store and comes back on the row's pill.
    */
   test.describe('an Item filed on a Panel with stages is put in one from its row’s Status, and its pill names it', () => {
-    test('picks Interview, the pill says Interview since its start through a reload, and To do takes it off', async ({ page, isMobile }) => {
+    test('picks Interview, the pill says Interview through a reload, and To do takes it off', async ({ page, isMobile }) => {
       const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
       const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
         const panel = board.panels[0]!;
@@ -2543,16 +2543,16 @@ test.describe('Panels', () => {
       const started = answerTo(page, 'set_started');
       await chooseStatus('Interview');
       expect((await started).status()).toBe(200);
-      await expect(row.getByText(/^Interview since /)).toBeVisible();
+      await expect(row.getByText('Interview', { exact: true })).toBeVisible();
 
       await page.reload();
       await openDashboard(page, name, isMobile);
-      await expect(row.getByText(/^Interview since /)).toBeVisible();
+      await expect(row.getByText('Interview', { exact: true })).toBeVisible();
 
       const back = answerTo(page, 'set_started');
       await chooseStatus('To do');
       expect((await back).status()).toBe(200);
-      await expect(row.getByText(/since/)).toHaveCount(0);
+      await expect(row.getByText('Interview', { exact: true })).toHaveCount(0);
     });
   });
 

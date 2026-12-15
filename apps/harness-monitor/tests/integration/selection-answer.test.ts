@@ -114,6 +114,18 @@ describe('Harness Monitor', () => {
       expect(barOf(answer, 'misses')).toMatchObject({ count: 1, verdict: 'unread' });
     });
 
+    it('the misses bar counts pull requests with a miss, over 1 in 50 and at least 2, and leaves out a miss on a documentation-only one', async () => {
+      const missed = [{ job: 'test', path: 'a.test.ts', level: 'unit', reason: null }];
+      const docsOnly = [{ job: 'test', path: 'a.test.ts', level: 'unit', reason: 'docs only' }];
+      await sendSelection(times(30, (index) => selectionPull(index + 1, { mergedAt: MERGED, misses: index === 0 ? missed : index < 4 ? docsOnly : [] })));
+
+      expect(barOf(await theAnswer(), 'misses')).toMatchObject({ count: 1, of: 30, verdict: 'within' });
+
+      await sendSelection([selectionPull(2, { mergedAt: MERGED, misses: missed })]);
+
+      expect(barOf(await theAnswer(), 'misses')).toMatchObject({ count: 2, of: 30, verdict: 'crossed' });
+    });
+
     it('a job asked for alone is read alone: its own bars, rules and misses', async () => {
       await sendSelection(thirtyWithNineFull());
 

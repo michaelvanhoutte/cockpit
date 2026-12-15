@@ -92,7 +92,7 @@ describe('Test selection report', () => {
       expect(repository.state.labels.has('selection-alarm')).toBe(true);
       expect(repository.state.issues.map((issue) => [issue.labels, issue.title])).toEqual([
         [['selection-alarm'], 'Selection: E2E forced to run every spec on 100% of pull requests'],
-        [['selection-alarm'], 'Selection: 1 miss in the 14-day window'],
+        [['selection-alarm'], 'Selection: 2 of 20 pull requests had a miss in the 14-day window'],
       ]);
     });
 
@@ -144,7 +144,7 @@ describe('Test selection report', () => {
       expect(code).toBe(1);
       expect(stderr).toContain('alarm for e2e-forced-full failed');
       expect(stderr).toContain('403');
-      expect(repository.state.issues.map((issue) => issue.title)).toEqual(['Selection: 1 miss in the 14-day window']);
+      expect(repository.state.issues.map((issue) => issue.title)).toEqual(['Selection: 2 of 20 pull requests had a miss in the 14-day window']);
     });
 
     it('a label that cannot be made fails only the files that needed it: the other bars still get their edit', async () => {

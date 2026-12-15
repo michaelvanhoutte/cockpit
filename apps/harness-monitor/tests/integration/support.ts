@@ -377,7 +377,7 @@ export const selectionBars = (over: Record<string, unknown> = {}, items?: Record
   items: items ?? [
     { id: 'e2e-forced-full', name: 'E2E forced to run every spec', threshold: 0.25, minOver: null, alarmIssue: null },
     { id: 'test-forced-full', name: 'Test forced to run everything', threshold: 0.25, minOver: null, alarmIssue: null },
-    { id: 'misses', name: 'Misses', threshold: 1, minOver: null, alarmIssue: null },
+    { id: 'misses', name: 'Misses', threshold: 0.02, minOver: 2, alarmIssue: null },
     { id: 'most-selected', name: 'A test selected on nearly every pull request', threshold: 0.8, minOver: 10, alarmIssue: null },
   ],
   ...over,

@@ -1678,7 +1678,7 @@ describe('Triage', () => {
     const DAY = '(\\d{1,2} \\S+|\\S+ \\d{1,2})( \\d{4})?';
 
     const situations = [
-      { situation: 'In progress at a stage', item: researching, card: new RegExp(`^since ${DAY}$`), row: new RegExp(`^Researching since ${DAY}$`) },
+      { situation: 'In progress at a stage', item: researching, card: null, row: /^Researching$/ },
       { situation: 'In progress with no stage', item: inProgress, card: null, row: /^In progress$/ },
       { situation: 'closed, under its ending’s row in Closed', item: rejected, under: true, card: new RegExp(`^${DAY}$`), row: new RegExp(`^Rejected · ${DAY}$`) },
       // A plain Done column names no ending, so the card still says how it ended.
@@ -1710,12 +1710,12 @@ describe('Triage', () => {
     };
     const inInterview = anItem({ startedAt: '2026-11-03T10:00:00.000Z', stageId: INTERVIEW });
 
-    it('the row of an Item in a stage names the stage on its pill, with since when', () => {
+    it('the row of an Item in a stage names the stage on its pill, and no date', () => {
       aRow({ item: inInterview, extra: { stages: { ...JOBS, named: 'Interview' } } });
 
-      // The day as the device's region writes it (*3 Nov*, *Nov 3*), which `dateFormat.ts` owns.
-      expect(screen.getByText(/^Interview since \S+ \S+( \S+)?$/)).toBeInTheDocument();
+      expect(screen.getByText('Interview')).toBeInTheDocument();
       expect(screen.queryByText('In progress')).toBeNull();
+      expect(screen.queryByText(/since/)).toBeNull();
     });
 
     it('Status offers To do, the stages in order and Done in place of In progress, and reads and ticks the stage it is in', async () => {
@@ -1741,7 +1741,7 @@ describe('Triage', () => {
       const user = userEvent.setup();
       aRow({ item: { ...inInterview, waitingSince: '2026-11-10T10:00:00.000Z' }, extra: { stages: { ...JOBS, named: 'Interview' } } });
 
-      expect(screen.getByText(/^Interview since /)).toBeInTheDocument();
+      expect(screen.getByText('Interview')).toBeInTheDocument();
       expect(screen.getByText(/^Waiting since /)).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Item actions' }));
       (await screen.findByRole('menuitem', { name: /^Status/ })).focus();

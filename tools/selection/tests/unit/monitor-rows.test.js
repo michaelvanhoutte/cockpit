@@ -168,7 +168,7 @@ describe('Selection', () => {
       expect(bars).toMatchObject({ windowDays: BARS.windowDays, minPulls: BARS.minPulls });
       expect(bars.items.map((bar) => [bar.id, bar.threshold, bar.minOver])).toEqual([
         ['e2e-forced-full', 0.25, null],
-        ['misses', 1, null],
+        ['misses', 0.02, 2],
       ]);
     });
 

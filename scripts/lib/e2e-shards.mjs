@@ -54,19 +54,32 @@ function selects(line, walk) {
 }
 
 /**
- * The `--test-list` lines for `shard` (`{ index, total }`): every `total`th test
- * from the shard's own index on. `{ lines: null, reason }` where some test would
- * not be selected by exactly one line of all the shards': a title holding the
- * delimiter or a line break, or edged with spaces, matches none, and a title
- * that begins another test's path matches that test too. The caller then runs
- * Playwright's `--shard` rather than drop or repeat a test.
+ * The `--test-list` lines for the tests `include` keeps (all of them by
+ * default), or `{ lines: null, reason }` where some test of the whole listing
+ * would not be selected by exactly one line: a title holding the delimiter or a
+ * line break, or edged with spaces, matches none, and a title that begins
+ * another test's path matches that test too. Proved over every test, not only
+ * the kept ones, so a wrong title is never kept or left out by accident. The
+ * caller then runs every test rather than drop or repeat one.
+ *
+ * @param {(walk: { project: string, file: string, titles: string[] }) => boolean} [include]
  */
-export function dealShard(listing, shard) {
+export function listTests(listing, include = () => true) {
   const walks = projectWalksIn(listing);
   const lines = walks.map(lineOf);
   const misnamed = walks.find((walk) => lines.filter((line) => selects(line, walk)).length !== 1);
   if (misnamed) {
     return { lines: null, reason: `"${misnamed.titles.join(' / ')}" in ${misnamed.file} is not named by exactly one test-list line; keep "${TEST_LIST_DELIMITER}", line breaks and edge spaces out of its titles, and give it a title no other test's path starts with` };
   }
-  return { lines: lines.filter((_, at) => at % shard.total === shard.index - 1), reason: null };
+  return { lines: lines.filter((_, at) => include(walks[at])), reason: null };
+}
+
+/**
+ * The `--test-list` lines for `shard` (`{ index, total }`): every `total`th of
+ * the tests `include` keeps, from the shard's own index on, so a selection is
+ * dealt as evenly as a full run. `{ lines: null, reason }` as in `listTests`.
+ */
+export function dealShard(listing, shard, include = () => true) {
+  const { lines, reason } = listTests(listing, include);
+  return lines ? { lines: lines.filter((_, at) => at % shard.total === shard.index - 1), reason: null } : { lines: null, reason };
 }

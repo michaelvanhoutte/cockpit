@@ -1,327 +1,354 @@
 //
 // Unit tests for planE2eRun, run by `node --test` from the Scripts step. The
-// first cases are rows of the statement list from "Run only the affected specs
-// in CI's E2E (F3) job on a pull request" (issue 347); the placement cases are
-// rows of "Place a changed file by its importers in the E2E (F3) selection"
-// (issue 1282). Playwright's own `--grep` matching is its own tested behaviour
-// and is not re-proved here.
+// cases are the rows of "Tests: two pull requests in three run every browser
+// test: run those of the areas touched, plus one from each other area" (issue
+// 2340).
 //
-// The graph is a hand-written map of who imports what: the real one needs a
-// compiler package this step runs without, so it is tested under tests/lint/.
+// The package test files and the areas written in them are a hand-written map:
+// the real read needs a compiler package this step runs without.
 //
 
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
-import { grepFor, planE2eRun, ROOTS, STACK_INPUTS } from './e2e-selection.mjs';
+import { basicTestOf } from './e2e-ceilings.mjs';
+import { nameOf, planE2eRun, REGISTRY, STACK, STACK_RULE } from './e2e-selection.mjs';
 
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const MERGE_BASE = 'a1b2c3d';
 
-const CONCEPTS = [
-  { key: 'Capture', sourcePatterns: ['apps/api/src/domain/items.ts', 'apps/web/src/capture/**'] },
-  { key: 'Triage', sourcePatterns: ['apps/api/src/domain/items.ts'] },
-  { key: 'Sign-in', sourcePatterns: ['apps/web/src/pages/LogonPage.tsx'] },
-  { key: 'MCP connections', sourcePatterns: ['apps/api/src/mcp/server.ts'] },
-  { key: 'Panels', sourcePatterns: ['apps/web/src/panels/PanelA.tsx'] },
-  { key: 'Dashboards', sourcePatterns: ['apps/web/src/panels/PanelB.tsx'] },
-  { key: 'Ahead of its code', sourcePatterns: [] },
-];
+const AREAS = ['Capture', 'Triage', 'Sign-in', 'Whiteboard', 'Panels', 'Dashboards', 'Ahead of its code'];
 
+/** The browser tests: three under Capture, one under each other area, and a file two areas share. */
 const WALKS = [
-  { area: 'Capture', where: 'capture.test.ts' },
-  { area: 'Triage', where: 'triage.test.ts' },
-  { area: 'Sign-in', where: 'sign-in.test.ts' },
-  { area: 'MCP connections', where: 'connections.test.ts' },
-  { area: 'Panels', where: 'panels.test.ts' },
-  { area: 'Dashboards', where: 'dashboards.test.ts' },
+  { area: 'Capture', where: 'capture.test.ts', walk: 'Capture › a thought is kept › lists it' },
+  { area: 'Capture', where: 'capture.test.ts', walk: 'Capture › a thought is kept › undoes it' },
+  { area: 'Capture', where: 'capture.test.ts', walk: 'Capture › the box › grows' },
+  { area: 'Triage', where: 'triage.test.ts', walk: 'Triage › dismissing › leaves the inbox' },
+  { area: 'Triage', where: 'triage.test.ts', walk: 'Triage › waiting › puts a date on the row' },
+  { area: 'Sign-in', where: 'sign-in.test.ts', walk: 'Sign-in › you sign in › leaves for Google' },
+  { area: 'Whiteboard', where: 'whiteboard.test.ts', walk: 'Whiteboard › a board is added › draws it' },
+  { area: 'Whiteboard', where: 'whiteboard-delete.test.ts', walk: 'Whiteboard › Delete › removes the selection' },
+  { area: 'Panels', where: 'panels.test.ts', walk: 'Panels › a panel is added › keeps it' },
+  { area: 'Panels', where: 'filing.test.ts', walk: 'Panels › an item is filed › still there after a reload' },
+  { area: 'Dashboards', where: 'dashboards.test.ts', walk: 'Dashboards › one is added › opens empty' },
+  // The one file two areas are written in.
+  { area: 'Triage', where: 'filing.test.ts', walk: 'Triage › an item is put back › comes back out of the panel' },
 ];
 
-/** Who imports whom, importer to the files it imports. */
-const IMPORTS = {
-  'apps/api/src/mcp/server.ts': ['apps/api/src/mcp/newTool.ts', 'apps/api/src/mcp/relay.ts'],
-  'apps/api/src/mcp/relay.ts': ['apps/api/src/mcp/deepHelper.ts'],
-  'apps/web/src/panels/PanelA.tsx': ['apps/web/src/ui/Chip.tsx'],
-  'apps/web/src/panels/PanelB.tsx': ['apps/web/src/ui/Chip.tsx'],
-  'apps/web/src/capture/Box.tsx': ['apps/web/src/panels/PanelA.tsx'],
-  'apps/web/src/main.tsx': ['apps/web/src/lib/format.ts', 'apps/web/src/ui/Tied.tsx'],
-  'apps/web/src/capture/Tie.tsx': ['apps/web/src/ui/Tied.tsx'],
-  'scripts/ci-e2e.mjs': ['scripts/lib/helper.mjs'],
-  'apps/web/vite.config.ts': ['apps/web/manifest.ts'],
+const CONCEPTS = AREAS.map((key) => ({ key, basicBrowserTest: WALKS.find((walk) => walk.area === key) ? basicTestOf(WALKS.find((walk) => walk.area === key)) : undefined }));
+
+/** Package test files, each with the areas its tests are written under and how many each. */
+const TESTS = {
+  'apps/web/tests/unit/components/ItemForm.test.tsx': { Capture: 2 },
+  'apps/web/tests/unit/lib/board.test.ts': { Whiteboard: 5, Panels: 2 },
+  'apps/api/tests/unit/domain/items.test.ts': { Triage: 3, Capture: 1 },
+  'apps/api/tests/unit/domain/tied.test.ts': { Capture: 2, Dashboards: 2 },
+  'apps/web/tests/unit/lib/format.test.ts': { Panels: 1 },
+  'apps/api/tests/unit/lib/format.test.ts': { Dashboards: 1 },
+  'apps/api/tests/unit/lib/index.test.ts': { 'Sign-in': 1 },
+  'apps/web/tests/unit/no-area.test.ts': {},
 };
 
-/** The slice of the import graph planE2eRun reads. */
-function graphOf(imports) {
-  const importers = new Map();
-  for (const [importer, files] of Object.entries(imports)) {
-    for (const file of files) importers.set(file, [...(importers.get(file) ?? []), importer].sort());
-  }
-  return { importersOf: (path) => importers.get(path) ?? [] };
-}
+const testPaths = Object.keys(TESTS);
+const areasIn = (path) => new Map(Object.entries(TESTS[path]));
 
 function plan(changedFiles, overrides = {}) {
-  return planE2eRun({ event: 'pull_request', mergeBase: MERGE_BASE, changedFiles, concepts: CONCEPTS, walks: WALKS, graph: graphOf(IMPORTS), ...overrides });
+  return planE2eRun({ event: 'pull_request', mergeBase: MERGE_BASE, changedFiles, concepts: CONCEPTS, walks: WALKS, testPaths, areasIn, ...overrides });
 }
 
+const basicsOf = (result) => result.basic.map((each) => each.area);
+
 describe('planE2eRun', () => {
-  it('requires the registry, the listing and the import graph rather than guessing', () => {
+  it('requires the registry, the listing, the test files and their areas rather than guessing', () => {
     assert.throws(() => planE2eRun({ event: 'pull_request', mergeBase: MERGE_BASE, changedFiles: [] }), /needs the registry/);
   });
 
-  describe('a pull request', () => {
-    it('runs only the area that owns a file listed under one area', () => {
-      const result = plan(['apps/web/src/capture/Box.tsx']);
-      assert.deepEqual(result, { mode: 'selected', areas: ['Capture'], grep: grepFor(['Capture']), changedBy: { Capture: 'apps/web/src/capture/Box.tsx' }, via: {}, unplaced: [] });
+  describe('a pull request runs the areas it touches in full, and one basic test from each other area', () => {
+    it('a package test file whose tests are mostly Whiteboard runs Whiteboard', () => {
+      const result = plan(['apps/web/tests/unit/lib/board.test.ts']);
+      assert.deepEqual(result.areas, ['Whiteboard']);
+      assert.deepEqual(result.changedBy, { Whiteboard: 'apps/web/tests/unit/lib/board.test.ts' });
+      assert.deepEqual(basicsOf(result), ['Capture', 'Dashboards', 'Panels', 'Sign-in', 'Triage']);
     });
 
-    it('names, for each area, the first changed file it owns', () => {
-      const result = plan(['apps/api/src/domain/items.ts', 'apps/web/src/capture/Box.tsx']);
-      assert.deepEqual(result.changedBy, { Capture: 'apps/api/src/domain/items.ts', Triage: 'apps/api/src/domain/items.ts' });
+    it('a package test file whose tests are split evenly runs every tied area', () => {
+      assert.deepEqual(plan(['apps/api/tests/unit/domain/tied.test.ts']).areas, ['Capture', 'Dashboards']);
     });
 
-    it('names a changed spec file as what selected the areas it is written under', () => {
-      assert.deepEqual(plan(['tests/e2e/triage.test.ts']).changedBy, { Triage: 'tests/e2e/triage.test.ts' });
-    });
-
-    it('runs every area that owns a file listed under several', () => {
+    it('a source file takes the area of the test file of the same name', () => {
       const result = plan(['apps/api/src/domain/items.ts']);
-      assert.deepEqual(result.areas, ['Capture', 'Triage']);
-    });
-
-    it('runs the union of the areas of every changed file', () => {
-      const result = plan(['apps/web/src/capture/Box.tsx', 'apps/web/src/pages/LogonPage.tsx']);
-      assert.deepEqual(result.areas, ['Capture', 'Sign-in']);
-    });
-
-    it('runs nothing for areas that own no test yet', () => {
-      const result = plan(['apps/web/src/capture/Box.tsx'], { walks: [] });
-      assert.deepEqual(result, { mode: 'selected', areas: [], grep: null, changedBy: {}, via: {}, unplaced: [] });
-    });
-
-    it('runs the areas a changed spec file is written under', () => {
-      const result = plan(['tests/e2e/triage.test.ts']);
       assert.deepEqual(result.areas, ['Triage']);
+      assert.deepEqual(result.changedBy, { Triage: 'apps/api/src/domain/items.ts' });
     });
 
-    it('runs every test for a spec file the listing cannot place', () => {
-      assert.equal(plan(['tests/e2e/deleted.test.ts']).mode, 'full');
-      assert.equal(plan(['tests/e2e/fixtures/data.json']).mode, 'full');
+    it('compares names lowercased and without dashes, `.test` and the extension', () => {
+      assert.deepEqual(plan(['apps/web/src/components/item-form.tsx']).areas, ['Capture']);
+      assert.deepEqual(plan(['apps/web/src/components/ItemForm.tsx']).areas, ['Capture']);
+      assert.equal(nameOf('apps/web/tests/unit/components/ItemForm.test.tsx'), nameOf('apps/web/src/components/item-form.ts'));
     });
 
-    it('runs every test for a spec file holding a test under no area', () => {
-      const walks = [...WALKS, { area: null, where: 'loose.test.ts' }];
-      assert.equal(plan(['tests/e2e/loose.test.ts'], { walks }).mode, 'full');
+    it('the same name in two packages runs both areas', () => {
+      assert.deepEqual(plan(['apps/web/src/lib/format.ts']).areas, ['Dashboards', 'Panels']);
+    });
+
+    it('a source file with no test file of its name adds no area, and the plan names it', () => {
+      const result = plan(['apps/api/src/orphan.ts', 'apps/web/src/components/ItemForm.tsx']);
+      assert.deepEqual(result.areas, ['Capture']);
+      assert.deepEqual(result.unplaced, [{ path: 'apps/api/src/orphan.ts', reason: 'no test file has its name' }]);
+    });
+
+    it('a test file of the name with no area written in it adds none', () => {
+      const result = plan(['apps/web/src/no-area.ts', 'apps/web/src/components/ItemForm.tsx']);
+      assert.deepEqual(result.unplaced, [{ path: 'apps/web/src/no-area.ts', reason: 'the test file of its name has no area' }]);
+    });
+
+    it('a package test file with no area written in it is named', () => {
+      const result = plan(['apps/web/tests/unit/no-area.test.ts']);
+      assert.deepEqual(result.areas, []);
+      assert.deepEqual(result.unplaced, [{ path: 'apps/web/tests/unit/no-area.test.ts', reason: 'no area is written in this test file' }]);
+    });
+
+    it('a file whose area has no browser test adds none, and the plan names the area', () => {
+      const result = plan(['apps/api/src/ahead.ts'], { testPaths: ['apps/api/tests/unit/ahead.test.ts'], areasIn: () => new Map([['Ahead of its code', 2]]) });
+      assert.deepEqual(result.areas, []);
+      assert.deepEqual(result.unplaced, [{ path: 'apps/api/src/ahead.ts', reason: 'no browser test is written under Ahead of its code' }]);
+    });
+
+    it('a browser test file runs the areas written in it', () => {
+      const result = plan(['tests/e2e/filing.test.ts']);
+      assert.deepEqual(result.areas, ['Panels', 'Triage']);
+      assert.deepEqual(result.changedBy, { Panels: 'tests/e2e/filing.test.ts', Triage: 'tests/e2e/filing.test.ts' });
+    });
+
+    it('a browser test file the listing no longer holds adds no area, and the plan names it', () => {
+      const result = plan(['tests/e2e/deleted.test.ts', 'tests/e2e/capture.test.ts']);
+      assert.deepEqual(result.areas, ['Capture']);
+      assert.deepEqual(result.unplaced, [{ path: 'tests/e2e/deleted.test.ts', reason: 'the listing holds no test of this file' }]);
+    });
+
+    it('shared support code adds no area and is named', () => {
+      const result = plan(['tests/e2e/support/app.ts', 'tests/e2e/capture.test.ts']);
+      assert.deepEqual(result.areas, ['Capture']);
+      assert.equal(result.unplaced[0].path, 'tests/e2e/support/app.ts');
+    });
+
+    it('a browser test with no area is a full run naming the file', () => {
+      const walks = [...WALKS, { area: null, where: 'loose.test.ts', walk: 'a loose test' }];
+      const result = plan(['tests/e2e/loose.test.ts'], { walks });
+      assert.deepEqual(result.forced, { rule: 'spec with no area', path: 'tests/e2e/loose.test.ts' });
+    });
+
+    it('a file that is not a test file or a source file adds no area and is named', () => {
+      const result = plan(['docs/architecture.yml', 'scripts/cycle-time.mjs', 'apps/web/tests/unit/x.json']);
+      assert.deepEqual(result.areas, []);
+      assert.deepEqual(result.unplaced.map((each) => each.path), ['docs/architecture.yml', 'scripts/cycle-time.mjs', 'apps/web/tests/unit/x.json']);
     });
 
     it('ignores a documentation-only path beside a product change', () => {
-      const result = plan(['docs/architecture.md', 'apps/web/src/capture/Box.tsx']);
+      const result = plan(['docs/functional-definition.md', 'tests/e2e/capture.test.ts']);
       assert.deepEqual(result.areas, ['Capture']);
-    });
-  });
-
-  describe('a file the registry cannot place takes the areas of its nearest registered importers', () => {
-    it('a new MCP file imported by the MCP server runs MCP connections’ tests only', () => {
-      const result = plan(['apps/api/src/mcp/newTool.ts']);
-      assert.deepEqual(result.areas, ['MCP connections']);
-      assert.deepEqual(result.via, { 'MCP connections': 'apps/api/src/mcp/server.ts' });
-      assert.deepEqual(result.changedBy, { 'MCP connections': 'apps/api/src/mcp/newTool.ts' });
+      assert.deepEqual(result.unplaced, []);
     });
 
-    it('a new component imported by two registered components in different areas runs the union', () => {
-      const result = plan(['apps/web/src/ui/Chip.tsx']);
-      assert.deepEqual(result.areas, ['Dashboards', 'Panels']);
-      assert.deepEqual(result.via, { Panels: 'apps/web/src/panels/PanelA.tsx', Dashboards: 'apps/web/src/panels/PanelB.tsx' });
-    });
-
-    it('a registered file two hops up gives that file’s areas', () => {
-      const result = plan(['apps/api/src/mcp/deepHelper.ts']);
-      assert.deepEqual(result.areas, ['MCP connections']);
-      assert.deepEqual(result.via, { 'MCP connections': 'apps/api/src/mcp/server.ts' });
-    });
-
-    it('a registered file is placed by the registry alone, whatever imports it', () => {
-      // Box.tsx, owned by Capture, imports PanelA.tsx: PanelA keeps only Panels.
-      const result = plan(['apps/web/src/panels/PanelA.tsx']);
-      assert.deepEqual(result.areas, ['Panels']);
-      assert.deepEqual(result.via, {});
-    });
-
-    it('importers that reach a root with no registered file on the way run every test, naming the root and the rule', () => {
-      const result = plan(['apps/web/src/lib/format.ts']);
-      assert.equal(result.mode, 'full');
-      assert.deepEqual(result.forced, { rule: 'loaded by the job, owned by no area', path: 'apps/web/src/main.tsx' });
-    });
-
-    it('a root and a registered file at the same depth run every test, since neither is first', () => {
-      const result = plan(['apps/web/src/ui/Tied.tsx']);
-      assert.equal(result.mode, 'full');
-      assert.equal(result.forced.path, 'apps/web/src/main.tsx');
-    });
-
-    it('a file nothing imports selects no test, and the plan names it', () => {
+    it('carries the basic test of every area that has browser tests and is not run in full, never an empty round', () => {
       const result = plan(['apps/api/src/orphan.ts']);
-      assert.deepEqual(result, { mode: 'selected', areas: [], grep: null, changedBy: {}, via: {}, unplaced: ['apps/api/src/orphan.ts'] });
-    });
-
-    it('a unit test file of another tier selects no test', () => {
-      const result = plan(['apps/api/tests/unit/domain/items.test.ts']);
       assert.deepEqual(result.areas, []);
-      assert.equal(result.mode, 'selected');
+      assert.deepEqual(basicsOf(result), ['Capture', 'Dashboards', 'Panels', 'Sign-in', 'Triage', 'Whiteboard']);
+      assert.equal(result.basic.find((each) => each.area === 'Capture').test, 'capture.test.ts › Capture › a thought is kept › lists it');
     });
 
-    it('a README anywhere selects no test', () => {
-      for (const path of ['tools/cycle-time/README.md', 'apps/api/src/mcp/README.md']) {
-        const result = plan([path, 'apps/web/src/capture/Box.tsx']);
-        assert.deepEqual(result.areas, ['Capture']);
-        assert.deepEqual(result.unplaced, [path]);
-      }
+    it('carries no basic test for an area that is run in full, or one with no browser test', () => {
+      const result = plan(['tests/e2e/triage.test.ts']);
+      assert.ok(!basicsOf(result).includes('Triage'));
+      assert.ok(!basicsOf(result).includes('Ahead of its code'));
     });
 
-    it('a tooling script no root reaches selects no test', () => {
-      const result = plan(['scripts/cycle-time.mjs']);
-      assert.equal(result.mode, 'selected');
-      assert.deepEqual(result.areas, []);
-    });
-
-    it('a script the e2e runner imports runs every test', () => {
-      const result = plan(['scripts/lib/helper.mjs']);
-      assert.equal(result.mode, 'full');
-      assert.deepEqual(result.forced, { rule: 'loaded by the job, owned by no area', path: 'scripts/ci-e2e.mjs' });
-    });
-
-    it('a root changed itself runs every test', () => {
-      assert.deepEqual(plan(['scripts/ci-e2e.mjs']).forced, { rule: 'loaded by the job, owned by no area', path: 'scripts/ci-e2e.mjs' });
-    });
-
-    it('an unplaceable file beside a placeable one gives the union', () => {
-      const result = plan(['apps/api/src/orphan.ts', 'apps/api/src/mcp/newTool.ts']);
-      assert.deepEqual(result.areas, ['MCP connections']);
-      assert.deepEqual(result.unplaced, ['apps/api/src/orphan.ts']);
-    });
-
-    it('full wins where any changed file says so', () => {
-      assert.equal(plan(['apps/api/src/mcp/newTool.ts', 'apps/web/src/lib/format.ts']).mode, 'full');
-    });
-
-    it('a cycle among unregistered importers ends and selects nothing', () => {
-      const graph = graphOf({ 'a.ts': ['b.ts'], 'b.ts': ['a.ts'] });
-      assert.deepEqual(plan(['a.ts'], { graph }).unplaced, ['a.ts']);
+    it('runs an area in full when its basic test is not in the listing, the safe side', () => {
+      const concepts = CONCEPTS.map((concept) => (concept.key === 'Sign-in' ? { ...concept, basicBrowserTest: 'sign-in.test.ts › Sign-in › renamed' } : concept));
+      const missing = CONCEPTS.map((concept) => (concept.key === 'Dashboards' ? { key: 'Dashboards' } : concept));
+      assert.deepEqual(plan(['tests/e2e/capture.test.ts'], { concepts }).areas, ['Capture', 'Sign-in']);
+      assert.deepEqual(plan(['tests/e2e/capture.test.ts'], { concepts: missing }).areas, ['Capture', 'Dashboards']);
     });
   });
 
-  describe('the job’s roots and stack inputs', () => {
-    it('a stack input changed runs every test, naming it', () => {
-      for (const path of ['apps/api/migrations/0017_new.sql', 'apps/harness-monitor/migrations/0011_new.sql', 'apps/api/seed.sql', 'apps/api/wrangler.jsonc', 'apps/web/vite.config.ts', 'apps/web/index.html', 'apps/web/public/share-target-sw.js', 'apps/web/src/appearanceBoot.js']) {
-        assert.deepEqual(plan([path, 'apps/web/src/capture/Box.tsx']).forced, { rule: 'stack input', path }, path);
-      }
+  describe('the area registry', () => {
+    const changed = [REGISTRY];
+
+    it('a limit, a label, a comment or a basic test changed selects nothing', () => {
+      const result = plan(changed, { previousAreas: AREAS });
+      assert.deepEqual(result.areas, []);
+      assert.deepEqual(result.unplaced, []);
     });
 
-    it('a file only a stack input imports runs every test, naming the stack input', () => {
-      assert.deepEqual(plan(['apps/web/manifest.ts']).forced, { rule: 'loaded by the job, owned by no area', path: 'apps/web/vite.config.ts' });
+    it('an area added runs that area', () => {
+      const result = plan(changed, { previousAreas: AREAS.filter((key) => key !== 'Triage') });
+      assert.deepEqual(result.areas, ['Triage']);
+      assert.deepEqual(result.changedBy, { Triage: REGISTRY });
     });
 
-    it('a file outside every package that nothing imports selects no test, where it forced every test before', () => {
-      const result = plan(['tools/cycle-time/src/model.js', 'apps/web/src/capture/Box.tsx']);
-      assert.equal(result.mode, 'selected');
-      assert.deepEqual(result.areas, ['Capture']);
+    it('an area renamed runs the new name, which the old registry did not hold', () => {
+      const result = plan(changed, { previousAreas: AREAS.map((key) => (key === 'Panels' ? 'Panel' : key)) });
+      assert.deepEqual(result.areas, ['Panels']);
     });
 
-    const root = fileURLToPath(new URL('../../', import.meta.url));
-    for (const [list, entries] of [['root', ROOTS], ['stack input', STACK_INPUTS]]) {
-      for (const entry of entries) {
-        it(`the ${list} ${entry} exists`, () => {
-          const path = `${root}${entry}`;
-          assert.ok(existsSync(path), `${entry} is declared as a ${list} and no longer exists: rename it in scripts/lib/e2e-selection.mjs too`);
-          assert.equal(statSync(path).isDirectory(), entry.endsWith('/'), `${entry} is ${entry.endsWith('/') ? 'a folder in the list and a file on disk' : 'a file in the list and a folder on disk'}`);
-        });
-      }
-    }
+    it('an area added that has no browser test runs nothing', () => {
+      assert.deepEqual(plan(changed, { previousAreas: AREAS.filter((key) => key !== 'Ahead of its code') }).areas, []);
+    });
+
+    it('a registry the merge-base cannot give is a full run', () => {
+      assert.deepEqual(plan(changed, { previousAreas: null }).forced, { rule: 'registry unreadable', path: REGISTRY });
+    });
   });
 
   describe('what forces every test', () => {
     const forcing = [
-      'tests/e2e/support/app.ts',
-      'tools/test-explorer/concepts.json',
-      'playwright.config.ts',
-      '.github/workflows/ci.yml',
-      '.github/actions/setup/action.yml',
-      'package.json',
-      'pnpm-lock.yaml',
-      'apps/web/package.json',
-      'tsconfig.base.json',
-      'apps/api/tsconfig.json',
-      'scripts/e2e-stack.mjs',
+      ['.github/workflows/ci.yml', 'workflow or action'],
+      ['.github/actions/setup/action.yml', 'workflow or action'],
+      ['pnpm-lock.yaml', 'lockfile'],
+      ['package.json', 'any package.json'],
+      ['apps/web/package.json', 'any package.json'],
+      ['tsconfig.base.json', 'any tsconfig'],
+      ['apps/api/tsconfig.json', 'any tsconfig'],
+      ['playwright.config.ts', STACK_RULE],
+      ['scripts/ci-e2e.mjs', STACK_RULE],
+      ['scripts/e2e-stack.mjs', STACK_RULE],
+      ['scripts/lib/stack.mjs', STACK_RULE],
+      ['apps/api/tests/e2e-worker.ts', STACK_RULE],
+      ['apps/api/migrations/0017_new.sql', STACK_RULE],
+      ['apps/harness-monitor/migrations/0011_new.sql', STACK_RULE],
+      ['apps/api/seed.sql', STACK_RULE],
+      ['apps/web/vite.config.ts', STACK_RULE],
+      ['apps/web/public/share-target-sw.js', STACK_RULE],
+      ['apps/web/src/appearanceBoot.js', STACK_RULE],
     ];
-    for (const path of forcing) {
-      it(`${path} beside a file with an owner`, () => {
-        assert.equal(plan(['apps/web/src/capture/Box.tsx', path]).mode, 'full');
+    for (const [path, rule] of forcing) {
+      it(`${path} beside a file with an owner, naming the rule and the path`, () => {
+        const result = plan(['tests/e2e/capture.test.ts', path]);
+        assert.equal(result.mode, 'full');
+        assert.deepEqual(result.forced, { rule, path });
       });
     }
 
+    it('another workflow is no part of the job, so it adds no area and forces nothing', () => {
+      const result = plan(['.github/workflows/deploy-production.yml', 'tests/e2e/capture.test.ts']);
+      assert.deepEqual(result.areas, ['Capture']);
+      assert.deepEqual(result.unplaced, [{ path: '.github/workflows/deploy-production.yml', reason: 'not a test file or a source file' }]);
+    });
+
+    it('the web entry is an ordinary source file, so it forces nothing', () => {
+      const result = plan(['apps/web/src/main.tsx']);
+      assert.equal(result.mode, 'selected');
+      assert.deepEqual(result.unplaced, [{ path: 'apps/web/src/main.tsx', reason: 'no test file has its name' }]);
+    });
+
     it('a push to main, whatever the merged diff was', () => {
-      assert.equal(plan(['apps/web/src/capture/Box.tsx'], { event: 'push' }).mode, 'full');
+      assert.deepEqual(plan(['tests/e2e/capture.test.ts'], { event: 'push' }).forced, { rule: 'push to main', path: null });
     });
 
-    it('a merge-base that could not be placed', () => {
-      assert.equal(plan(['apps/web/src/capture/Box.tsx'], { mergeBase: null }).mode, 'full');
+    it('an event that is neither', () => {
+      assert.deepEqual(plan(['tests/e2e/capture.test.ts'], { event: 'schedule' }).forced, { rule: 'not a pull request', path: null });
     });
 
-    it('a diff with no product file in it', () => {
-      assert.equal(plan(['docs/architecture.md']).mode, 'full');
+    it('a merge-base that could not be placed, so the changed files cannot be read', () => {
+      assert.deepEqual(plan(['tests/e2e/capture.test.ts'], { mergeBase: null }).forced, { rule: 'diff unreadable', path: null });
+    });
+
+    it('an empty diff, or one with no product file in it', () => {
+      assert.deepEqual(plan([]).forced, { rule: 'no product file in the diff', path: null });
+      assert.deepEqual(plan(['docs/architecture.md']).forced, { rule: 'no product file in the diff', path: null });
     });
   });
 
-  // The `{ rule, path }` the record keeps (scripts/lib/e2e-record.mjs) and the
-  // report's forced-full rows group on.
+  describe('the stack', () => {
+    for (const entry of STACK) {
+      it(`${entry} exists`, () => {
+        const path = `${root}${entry}`;
+        assert.ok(existsSync(path), `${entry} is part of the stack and no longer exists: rename it in scripts/lib/e2e-selection.mjs too`);
+        assert.equal(statSync(path).isDirectory(), entry.endsWith('/'), `${entry} is ${entry.endsWith('/') ? 'a folder in the list and a file on disk' : 'a file in the list and a folder on disk'}`);
+      });
+    }
+
+    /** The files inside scripts/ that `file` imports, repo-relative. */
+    const importsWithinScripts = (file) =>
+      [...readFileSync(`${root}${file}`, 'utf8').matchAll(/^(?:import\s[^;]*?\sfrom|import|\}\s*from)\s+'(\.[^']+)'/gm)]
+        .map((match) => posix.join(dirname(file), match[1]))
+        .filter((path) => path.startsWith('scripts/') && existsSync(`${root}${path}`));
+
+    it('lists every script scripts/e2e-stack.mjs and playwright.config.ts import, and those import in turn', () => {
+      const seen = new Set();
+      const walk = (file) => {
+        for (const path of importsWithinScripts(file)) {
+          if (seen.has(path)) continue;
+          seen.add(path);
+          walk(path);
+        }
+      };
+      walk('scripts/e2e-stack.mjs');
+      walk('playwright.config.ts');
+      assert.ok(seen.size >= 4, 'the import lines were not read');
+      const missing = [...seen].filter((path) => !STACK.includes(path));
+      assert.deepEqual(missing, [], `imported by the stack and not listed in STACK in scripts/lib/e2e-selection.mjs`);
+    });
+
+    it('lists the scripts the job’s own step runs', () => {
+      for (const path of ['scripts/ci-e2e.mjs', 'scripts/lib/e2e-selection.mjs', 'scripts/lib/e2e-shards.mjs']) assert.ok(STACK.includes(path), path);
+    });
+  });
+
   describe('the rule that forced every test', () => {
-    it('is "push to main", with no path, for a push', () => {
-      assert.deepEqual(plan(['apps/web/src/capture/Box.tsx'], { event: 'push' }).forced, { rule: 'push to main', path: null });
-    });
-
-    it('is "diff unreadable", with no path, for a merge-base that could not be placed', () => {
-      assert.deepEqual(plan(['apps/web/src/capture/Box.tsx'], { mergeBase: null }).forced, { rule: 'diff unreadable', path: null });
-    });
-
-    it('names the rule and the path for support code, a workflow, the lockfile, a package.json or a tsconfig', () => {
-      assert.deepEqual(plan(['tests/e2e/support/app.ts']).forced, { rule: 'e2e support, registry or config', path: 'tests/e2e/support/app.ts' });
-      assert.deepEqual(plan(['.github/workflows/ci.yml']).forced, { rule: 'workflow or action', path: '.github/workflows/ci.yml' });
-      assert.deepEqual(plan(['pnpm-lock.yaml']).forced, { rule: 'lockfile', path: 'pnpm-lock.yaml' });
-      assert.deepEqual(plan(['apps/web/package.json']).forced, { rule: 'any package.json', path: 'apps/web/package.json' });
-      assert.deepEqual(plan(['apps/api/tsconfig.json']).forced, { rule: 'any tsconfig', path: 'apps/api/tsconfig.json' });
-    });
-
-    it('is "spec with no area" for a spec file the listing cannot place', () => {
-      assert.deepEqual(plan(['tests/e2e/deleted.test.ts']).forced, { rule: 'spec with no area', path: 'tests/e2e/deleted.test.ts' });
+    it('names a spec with no place by the file, and a stack file by the rule and the path', () => {
+      assert.deepEqual(plan(['playwright.config.ts']).forced, { rule: STACK_RULE, path: 'playwright.config.ts' });
     });
   });
 });
 
-describe('grepFor', () => {
-  // What Playwright greps is the title path joined with spaces, not the `›` listing.
-  it('matches an area as the outer describe that follows the file', () => {
-    const grep = new RegExp(grepFor(['Capture', 'Sign-in']));
-    assert.ok(grep.test('desktop capture.test.ts Capture a thought lists it'));
-    assert.ok(grep.test('phone x.test.ts Sign-in a title'));
-    assert.ok(!grep.test('desktop item-editing.test.ts Item editing the form follows the Capture you make'));
-    assert.ok(!grep.test('desktop x.test.ts Capture-ish a title'));
+describe('the repository’s own registry', () => {
+  const { concepts } = JSON.parse(readFileSync(`${root}${REGISTRY}`, 'utf8'));
+  const withTests = concepts.filter((concept) => typeof concept.browserWalks === 'number');
+
+  it('has areas with browser tests', () => {
+    assert.ok(withTests.length >= 20);
   });
 
-  it('escapes a title that holds a regular-expression character', () => {
-    const grep = new RegExp(grepFor(['Panels (grid)']));
-    assert.ok(grep.test('desktop x.test.ts Panels (grid) a title'));
-  });
-});
+  for (const concept of withTests) {
+    it(`${concept.key} names a basic browser test written in a test file under its own describe`, () => {
+      const [file, area, ...titles] = String(concept.basicBrowserTest).split(' › ');
+      assert.ok(titles.length >= 1, `${concept.key} names no basicBrowserTest in ${REGISTRY}`);
+      assert.equal(area, concept.key);
+      const path = `${root}tests/e2e/${file}`;
+      assert.ok(existsSync(path), `${file} does not exist`);
+      assert.ok(readFileSync(path, 'utf8').includes(titles.at(-1).slice(0, 40)), `${titles.at(-1)} is not written in ${file}`);
+    });
+  }
 
-describe('the tests/e2e/ prefix', () => {
-  it('shares its constant with test-selection.mjs rather than redefining it', () => {
-    // Asserted against the source rather than by behaviour alone, mirroring
-    // test-selection.test.mjs's own isNonProduct-sharing test - importing
-    // SPECS here and using it inline would pass even if e2e-selection.mjs
-    // carried its own separate copy of the same literal.
-    const path = fileURLToPath(new URL('./e2e-selection.mjs', import.meta.url));
-    const source = readFileSync(path, 'utf8');
-    assert.match(source, /import\s*\{[^}]*\bSPECS\b[^}]*\}\s*from\s*'\.\/test-selection\.mjs';/, 'e2e-selection.mjs should import SPECS rather than duplicate it');
-    assert.doesNotMatch(source, /const SPECS = /, 'e2e-selection.mjs should not redefine SPECS itself');
+  it('a pull request that adds one test and raises its limit runs fewer tests than there are', () => {
+    // Every area holds its basic test and two more, each area's two in a file of its own; the pull request changes the first area's file, as adding a test does, and the registry, as raising its limit does.
+    const extra = (concept) => `${concept.key.replace(/\W+/g, '-').toLowerCase()}-more.test.ts`;
+    const walks = withTests.flatMap((concept) => {
+      const [where, area, ...titles] = concept.basicBrowserTest.split(' › ');
+      return [
+        { area, where, walk: [area, ...titles].join(' › ') },
+        { area, where: extra(concept), walk: `${area} › one › two` },
+        { area, where: extra(concept), walk: `${area} › one › three` },
+      ];
+    });
+    const result = planE2eRun({
+      event: 'pull_request',
+      mergeBase: MERGE_BASE,
+      changedFiles: [`tests/e2e/${extra(withTests[0])}`, REGISTRY],
+      concepts,
+      walks,
+      testPaths: [],
+      areasIn: () => new Map(),
+      previousAreas: concepts.map((concept) => concept.key),
+    });
+    const run = walks.filter((walk) => result.areas.includes(walk.area)).length + result.basic.length;
+    assert.deepEqual(result.areas, [withTests[0].key]);
+    assert.equal(result.basic.length, withTests.length - 1);
+    assert.ok(run < walks.length, `${run} of ${walks.length}`);
   });
 });
