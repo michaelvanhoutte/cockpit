@@ -35,14 +35,16 @@ export const BARS = Object.freeze({
   minPulls: 20,
   /** E2E forced to run every spec on this share of the pull requests that ran it. */
   forcedFull: 0.25,
-  /** Misses: any one crosses. */
-  misses: 1,
+  /**
+   * Misses: crossed when the pull requests in the window with a miss are strictly more than `threshold` of them (1 in 50) and at least `minOver`, so one late break among a few pull requests does not. A miss on a pull request that changed only documents is left out. Which misses are real breaks, rather than a flaky test, is settled by a person with the Monitor's prompt, not counted here.
+   */
+  misses: Object.freeze({ threshold: 0.02, minOver: 2 }),
 });
 
 /** Each bar with its name and the numbers it is read against: what the page draws, and what the Harness Monitor is sent so its verdicts are judged against the same ones. */
 export const BAR_DEFS = Object.freeze([
   { id: 'e2e-forced-full', name: 'E2E forced to run every spec', threshold: BARS.forcedFull, minOver: null },
-  { id: 'misses', name: 'Misses', threshold: BARS.misses, minOver: null },
+  { id: 'misses', name: 'Misses', threshold: BARS.misses.threshold, minOver: BARS.misses.minOver },
 ]);
 
 const barName = (id) => BAR_DEFS.find((def) => def.id === id).name;
@@ -86,6 +88,26 @@ function owningPackage(record, path) {
 }
 
 /**
+ * Whether the pull request's browser round ran every test that failed in a
+ * file on `main`. The file may have run only some of its areas, or only the
+ * basic test of one, so a failed test is explained when its area was run in
+ * full, or it is that area's basic test on a desktop. Without the names of the
+ * failed tests, a file that ran only basic tests is not explained. A record
+ * from before basic tests ran has none, and a file that ran explains it.
+ */
+function ranWhatFailed(prRecord, entry, mainRecord, path) {
+  const owners = entry.selectedBy?.owners ?? [];
+  const basicRound = prRecord.packages.some((pkg) => pkg.files.some((file) => file.selectedBy?.owners?.some((owner) => owner.basic)));
+  if (!basicRound) return true;
+  const failed = (mainRecord.failedTests ?? []).filter((test) => test.file === path);
+  if (failed.length === 0) return owners.some((owner) => !owner.basic);
+  return failed.every((test) => {
+    const area = test.name.split(' > ')[0];
+    return owners.some((owner) => owner.concept === area && (!owner.basic || (test.project === 'desktop' && test.name === `${area} > ${owner.basic.replaceAll(' › ', ' > ')}`)));
+  });
+}
+
+/**
  * The misses a pull request accounts for: `main`'s failures its own run
  * either explains (ran the file, or ran its package in full) or does not.
  *
@@ -113,7 +135,7 @@ function missesOf(status, prRecord, mainRecord) {
     }
     if (owner.mode === 'full') continue;
     const entry = owner.files.find((file) => file.path === failure.path);
-    if (!entry || entry.status === 'not run') misses.push({ ...failure, reason: null });
+    if (!entry || entry.status === 'not run' || (failure.level === 'e2e' && !ranWhatFailed(prRecord, entry, mainRecord, failure.path))) misses.push({ ...failure, reason: null });
   }
   return misses;
 }
@@ -228,6 +250,8 @@ function windowSummary(pulls, { days, now, coveredSince }) {
   const e2eRan = inWindow.filter((pull) => pull.e2e.status === 'ran');
   const e2eSelecting = e2eRan.filter((pull) => pull.e2e.selecting);
   const missCount = inWindow.reduce((total, pull) => total + pull.misses.length, 0);
+  // A miss on a pull request that changed only documents is not one the selection could have caught.
+  const missPulls = inWindow.filter((pull) => pull.misses.some((miss) => miss.reason !== 'docs only')).length;
 
   return {
     days,
@@ -236,6 +260,8 @@ function windowSummary(pulls, { days, now, coveredSince }) {
     actualDays: partial ? (now.getTime() - coveredSince.getTime()) / DAY_MS : days,
     pulls: inWindow.length,
     misses: inWindow.length === 0 ? null : missCount,
+    // The pull requests with a miss, which the misses bar counts.
+    missPulls: inWindow.length === 0 ? null : missPulls,
     // Of the pull requests that ran a Test job at all — a documentation-only or
     // no-record one never had the chance to be forced full or to select, so
     // counting it in the denominator would understate how often the ones that
@@ -271,9 +297,10 @@ function forcedFullTable(pulls, forcedOf = (pull) => pull.forcedFull) {
   return [...rows.values()].map((row) => ({ ...row, count: row.pulls.length })).sort((a, b) => b.count - a.count);
 }
 
-/** A share against its bar. Unread wherever the window is too small or the figure cannot be given, never within. The tolerance keeps 29 of 116 (exactly a quarter) on the right side of a float. */
-function verdictOf({ read, value, threshold }) {
+/** A share against its bar. Unread wherever the window is too small or the figure cannot be given, never within. The tolerance keeps 29 of 116 (exactly a quarter) on the right side of a float. With `strictly` (the misses bar) the share must be over the threshold, and `count` at least `minOver`. */
+function verdictOf({ read, value, threshold, strictly = false, count = null, minOver = null }) {
   if (!read || value === null) return 'unread';
+  if (strictly) return value > threshold + 1e-9 && (count ?? 0) >= (minOver ?? 0) ? 'crossed' : 'within';
   return value + 1e-9 >= threshold ? 'crossed' : 'within';
 }
 
@@ -341,8 +368,8 @@ function leadingRule(pulls) {
  */
 function barsOf(windowPulls, summary, alarmNumbers) {
   const read = summary.pulls >= BARS.minPulls;
-  const bar = ({ id, name, count, of, value, threshold, ...extra }) => {
-    const verdict = verdictOf({ read, value, threshold });
+  const bar = ({ id, name, count, of, value, threshold, strictly, ...extra }) => {
+    const verdict = verdictOf({ read, value, threshold, strictly, count, minOver: extra.minOver });
     return { id, name, count, of, value, threshold, cause: null, ...extra, verdict, unread: verdict !== 'unread' ? null : read ? 'figure' : 'window', alarmIssue: alarmNumbers.get(id) ?? null };
   };
   const forced = summary.e2e.forcedFull;
@@ -364,7 +391,16 @@ function barsOf(windowPulls, summary, alarmNumbers) {
         threshold: BARS.forcedFull,
         cause: leadingRule(windowPulls.filter((pull) => pull.e2e.status === 'ran' && pull.e2e.ranEverything)),
       }),
-      bar({ id: 'misses', name: barName('misses'), count: summary.misses, of: null, value: summary.misses, threshold: BARS.misses }),
+      bar({
+        id: 'misses',
+        name: barName('misses'),
+        count: summary.missPulls,
+        of: summary.pulls === 0 ? null : summary.pulls,
+        value: summary.missPulls === null ? null : share(summary.missPulls, summary.pulls),
+        threshold: BARS.misses.threshold,
+        minOver: BARS.misses.minOver,
+        strictly: true,
+      }),
     ],
   };
 }

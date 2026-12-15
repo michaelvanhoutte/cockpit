@@ -30,6 +30,14 @@ describe('Harness Monitor', () => {
       expect(verdictOf(true, value, 0.25)).toBe(verdict);
     });
 
+    it.each([
+      { situation: 'exactly 1 in 50', count: 2, value: 0.02, verdict: 'within' },
+      { situation: 'over 1 in 50 but one pull request', count: 1, value: 0.04, verdict: 'within' },
+      { situation: 'over 1 in 50 and two pull requests', count: 2, value: 0.0202, verdict: 'crossed' },
+    ])('the misses bar reads $verdict for $situation, being strictly over its share and at least its minimum', ({ count, value, verdict }) => {
+      expect(verdictOf(true, value, 0.02, { count, minOver: 2 })).toBe(verdict);
+    });
+
     it('a period too small to read leaves every bar unread, whatever the share', () => {
       expect(verdictOf(false, 1, 0.25)).toBe('unread');
     });

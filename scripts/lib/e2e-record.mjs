@@ -8,11 +8,11 @@
 // package (`e2e`) and each spec file as one of its files, so tools/selection
 // reads either with the same functions. What differs is why a file ran: not an
 // import chain but `{ kind: 'concept', owners }`, the product area that owns its
-// tests and the changed file that area owns (planE2eRun's `changedBy`), with the
-// registered file that placed it (`via`) where the changed file was placed by its
-// importers. A changed file that selected no test is named in the tier's
-// `unplaced` with the rule, so a miss is readable. A `full` run carries the
-// plan's own `{ rule, path }` and no per-file reason.
+// tests and the changed file that selected the area (planE2eRun's `changedBy`).
+// A file that ran only a basic test has an owner with `path: null` and `basic`,
+// the titles of that test below its area. A changed file that selected no area
+// is named in the tier's `unplaced` with why, so a miss is readable. A `full`
+// run carries the plan's own `{ rule, path }` and no per-file reason.
 //
 // Pure: no git, no filesystem, no process.env, so each rule is asserted by
 // `node --test` without a browser.
@@ -21,9 +21,6 @@
 import { mergeFailedTests, playwrightFailedTests } from './failed-tests.mjs';
 import { isNonProduct } from './what-changed.mjs';
 import { SPECS } from './test-selection.mjs';
-
-/** Why a changed file selected no test, as the record keeps it. */
-export const NOTHING_IMPORTS_IT = 'nothing imports it';
 
 /** Every spec file the Playwright JSON report (`--reporter=json`) records a failed test in, as the path the listing gives: relative to tests/e2e. */
 export function failedSpecFiles(report) {
@@ -65,9 +62,10 @@ function walksDealt(report) {
  * (walksIn), `report` what Playwright's JSON reporter wrote - null where the
  * process died before writing one - and `changedFiles` what the diff named.
  *
- * A spec file ran where the plan is `full`, or where any test in it sits under a
- * selected area, which is what `--grep` matches. A run that started and left no
- * report says so (`report: 'none'`) rather than guessing which files failed.
+ * A spec file ran where the plan is `full`, where any test in it sits under an
+ * area run in full, or where it holds the basic test of another area. A run that
+ * started and left no report says so (`report: 'none'`) rather than guessing
+ * which files failed.
  *
  * A `shard` (parseShard) ran only the tests Playwright dealt it, so there a file
  * ran where the report holds a test of it, and the record carries the shard and
@@ -76,7 +74,8 @@ function walksDealt(report) {
 export function buildE2eRecord({ event, baseCommit, changedFiles, plan, walks, report, shard = null }) {
   const selecting = plan.mode === 'selected';
   const areas = new Set(selecting ? plan.areas : []);
-  const started = !selecting || areas.size > 0;
+  const basics = selecting ? plan.basic ?? [] : [];
+  const started = !selecting || areas.size + basics.length > 0;
   const failed = failedSpecFiles(report);
   const dealt = shard ? filesIn(report) : null;
 
@@ -89,16 +88,16 @@ export function buildE2eRecord({ event, baseCommit, changedFiles, plan, walks, r
   const files = started && !report ? [] : [...areasByFile.keys()].sort().map((where) => {
     const own = [...areasByFile.get(where)];
     const selectedAreas = own.filter((area) => areas.has(area)).sort();
-    const ran = (!selecting || selectedAreas.length > 0) && (!dealt || dealt.has(where));
+    const basicOwners = basics.filter(({ area, test }) => own.includes(area) && test.startsWith(`${where} › ${area} › `));
+    const ran = (!selecting || selectedAreas.length + basicOwners.length > 0) && (!dealt || dealt.has(where));
     const entry = { path: `${SPECS}${where}`, level: 'e2e', status: !ran ? 'not run' : failed.has(where) ? 'failed' : 'passed' };
     if (selecting && ran) {
       entry.selectedBy = {
         kind: 'concept',
-        owners: selectedAreas.map((concept) => {
-          const owner = { concept, path: plan.changedBy?.[concept] ?? null };
-          if (plan.via?.[concept]) owner.via = plan.via[concept];
-          return owner;
-        }),
+        owners: [
+          ...selectedAreas.map((concept) => ({ concept, path: plan.changedBy?.[concept] ?? null })),
+          ...basicOwners.map(({ area, test }) => ({ concept: area, path: null, basic: test.slice(`${where} › ${area} › `.length) })),
+        ],
       };
     }
     return entry;
@@ -115,7 +114,7 @@ export function buildE2eRecord({ event, baseCommit, changedFiles, plan, walks, r
         mode: selecting ? 'changed' : 'full',
         reason: selecting ? null : plan.forced,
         report: started && !report ? 'none' : 'written',
-        unplaced: selecting ? (plan.unplaced ?? []).map((path) => ({ path, rule: NOTHING_IMPORTS_IT })) : [],
+        unplaced: selecting ? (plan.unplaced ?? []).map(({ path, reason }) => ({ path, rule: reason })) : [],
         files,
       },
     ],
@@ -247,17 +246,18 @@ export function e2eVerdict({ results, aggregate = null, total = E2E_SHARDS }) {
   return problems.length === 0 ? { ok: true, message: `All ${total} shards passed.` } : { ok: false, message: `${problems.join('; ')}.`.replace(/^./, (letter) => letter.toUpperCase()) };
 }
 
-/** A reason in words: `owned by Capture (path)`, joined where a file's tests sit under several selected areas. A changed file placed by its importers names the registered file that owns the area. */
+/** A reason in words: `owned by Capture, which path changed`, joined where a file's tests sit under several areas; a basic test says it ran as its area's. A record from before basic tests may name the file (`via`) that placed an area through its importers. */
 export function ownersText(selectedBy) {
   return selectedBy.owners
-    .map(({ concept, path, via }) => {
+    .map(({ concept, path, via, basic }) => {
+      if (basic) return `ran the basic test of ${concept}`;
       if (!path) return `owned by ${concept}`;
       return via ? `owned by ${concept}, through \`${via}\`, which depends on \`${path}\`, changed` : `owned by ${concept}, which \`${path}\` changed`;
     })
     .join('; ');
 }
 
-/** The files a changed file placed nothing from, in words: `` `path` selected no test: nothing imports it``. */
+/** The files a changed file placed nothing from, in words: `` `path` selected no test: no test file has its name``. */
 export function unplacedText(unplaced) {
   return unplaced.map(({ path, rule }) => `\`${path}\` selected no test: ${rule}`);
 }

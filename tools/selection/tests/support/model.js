@@ -37,18 +37,30 @@ export const quiet = () =>
     }),
   );
 
-/** Twenty pull requests on which E2E ran every spec because no area owns what changed; Test selected throughout. */
+/** Twenty pull requests on which E2E ran every spec because the browser tests' stack changed; Test selected throughout. */
 export const e2eForcedFull = () =>
-  times(20, (index) => aPull({ test: [pkg({ mode: 'changed' })], e2e: [e2eTier(forced('owned by no concept', `apps/api/src/f${index % 2}.ts`))] }));
+  times(20, (index) => aPull({ test: [pkg({ mode: 'changed' })], e2e: [e2eTier(forced("the browser tests' stack", `apps/api/src/f${index % 2}.ts`))] }));
 
-/** The same, and a test file the last of them skipped failed on main's run of its merge: two bars crossed. */
+/** The same, and a test file the last two of them skipped failed on main's run of their merges: two bars crossed. */
 export const bothCrossed = () => [
-  ...e2eForcedFull().slice(1),
-  aPull({ test: [pkg({ files: [file({ path: MISSED_FILE, status: 'not run' })] })], e2e: [e2eTier(forced('owned by no concept', 'apps/api/src/f0.ts'))], mainFailed: MISSED_FILE }),
+  ...e2eForcedFull().slice(2),
+  ...times(2, () =>
+    aPull({
+      test: [pkg({ files: [file({ path: MISSED_FILE, status: 'not run' })] })],
+      e2e: [e2eTier(forced("the browser tests' stack", 'apps/api/src/f0.ts'))],
+      mainFailed: MISSED_FILE,
+    }),
+  ),
 ];
 
-/** A quiet window in which the last pull request merged a test file its own run skipped and main's run of the merge failed. */
-export const withAMiss = () => [...quiet().slice(1), aPull({ test: [pkg({ files: [file({ path: MISSED_FILE, status: 'not run' })] })], e2e: [e2eTier({ mode: 'changed' })], mainFailed: MISSED_FILE })];
+/** A quiet window in which the last two pull requests each merged a test file their own run skipped and main's run of the merge failed: 2 of 20, over 1 in 50 and the least that crosses. */
+export const withMisses = () => [
+  ...quiet().slice(2),
+  ...times(2, () => aPull({ test: [pkg({ files: [file({ path: MISSED_FILE, status: 'not run' })] })], e2e: [e2eTier({ mode: 'changed' })], mainFailed: MISSED_FILE })),
+];
+
+/** The same with a single miss, which is under the least that crosses. */
+export const withOneMiss = () => [...quiet().slice(1), aPull({ test: [pkg({ files: [file({ path: MISSED_FILE, status: 'not run' })] })], e2e: [e2eTier({ mode: 'changed' })], mainFailed: MISSED_FILE })];
 
 /** Too few pull requests for any bar to be read, however bad they look. */
 export const tooFew = () => times(5, (index) => aPull({ test: [pkg({ mode: 'changed' })], e2e: [e2eTier(forced('owned by no concept', `apps/api/src/f${index}.ts`))] }));

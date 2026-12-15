@@ -20,7 +20,7 @@ const WALKS = [
   { area: 'Sign-in', where: 'shared.test.ts' },
 ];
 
-const selected = (changedBy, { via = {}, unplaced = [] } = {}) => ({ mode: 'selected', areas: Object.keys(changedBy).sort(), grep: 'x', changedBy, via, unplaced });
+const selected = (changedBy, { basic = [], unplaced = [] } = {}) => ({ mode: 'selected', areas: Object.keys(changedBy).sort(), basic, changedBy, unplaced });
 const full = (rule, path = null) => ({ mode: 'full', reason: rule, forced: { rule, path } });
 
 function record(plan, { changedFiles = [], report = { suites: [] }, walks = WALKS } = {}) {
@@ -56,23 +56,59 @@ describe('the E2E record', () => {
   });
 
   describe('what placed each changed file', () => {
-    it('names the area, the registered file that placed a file placed by its importers, and the changed file', () => {
-      const built = record(selected({ Capture: 'apps/web/src/capture/New.tsx' }, { via: { Capture: 'apps/web/src/capture/Box.tsx' } }));
-      assert.deepEqual(fileNamed(built, 'capture.test.ts').selectedBy, {
-        kind: 'concept',
-        owners: [{ concept: 'Capture', path: 'apps/web/src/capture/New.tsx', via: 'apps/web/src/capture/Box.tsx' }],
-      });
-      assert.ok(renderE2eSummary(built).includes('owned by Capture, through `apps/web/src/capture/Box.tsx`, which depends on `apps/web/src/capture/New.tsx`, changed'));
+    it('names the area and the changed file that selected it', () => {
+      const built = record(selected({ Capture: 'apps/web/src/capture/New.tsx' }));
+      assert.deepEqual(fileNamed(built, 'capture.test.ts').selectedBy, { kind: 'concept', owners: [{ concept: 'Capture', path: 'apps/web/src/capture/New.tsx' }] });
+      assert.ok(renderE2eSummary(built).includes('owned by Capture, which `apps/web/src/capture/New.tsx` changed'));
     });
 
-    it('says nothing imports a file that selected no test, so a miss through a computed import is readable', () => {
-      const built = record(selected({}, { unplaced: ['apps/api/src/loaded-by-computed-import.ts'] }), { report: null });
-      assert.deepEqual(tier(built).unplaced, [{ path: 'apps/api/src/loaded-by-computed-import.ts', rule: 'nothing imports it' }]);
-      assert.ok(renderE2eSummary(built).includes('`apps/api/src/loaded-by-computed-import.ts` selected no test: nothing imports it'));
+    it('names a file that selected no area with why, so a miss is readable', () => {
+      const built = record(selected({}, { unplaced: [{ path: 'apps/api/src/orphan.ts', reason: 'no test file has its name' }] }), { report: null });
+      assert.deepEqual(tier(built).unplaced, [{ path: 'apps/api/src/orphan.ts', rule: 'no test file has its name' }]);
+      assert.ok(renderE2eSummary(built).includes('`apps/api/src/orphan.ts` selected no test: no test file has its name'));
     });
 
     it('names no file as unplaced in a full run', () => {
       assert.deepEqual(tier(record(full('push to main'))).unplaced, []);
+    });
+
+    it('still reads a record from before basic tests, which named the file that placed an area through its importers', () => {
+      assert.equal(ownersText({ owners: [{ concept: 'Capture', path: 'a.ts', via: 'b.ts' }] }), 'owned by Capture, through `b.ts`, which depends on `a.ts`, changed');
+    });
+  });
+
+  describe('a spec that ran only the basic test of an area', () => {
+    const basic = [{ area: 'Triage', test: 'triage.test.ts › Triage › dismissing › leaves the inbox' }];
+    const built = record(selected({ Capture: 'apps/web/src/capture/Box.tsx' }, { basic }));
+
+    it('runs, owned by the area with no changed file, and the titles of its basic test below the area', () => {
+      assert.deepEqual(fileNamed(built, 'triage.test.ts'), {
+        path: 'tests/e2e/triage.test.ts',
+        level: 'e2e',
+        status: 'passed',
+        selectedBy: { kind: 'concept', owners: [{ concept: 'Triage', path: null, basic: 'dismissing › leaves the inbox' }] },
+      });
+    });
+
+    it('says in words that it ran that area’s basic test', () => {
+      assert.ok(renderE2eSummary(built).includes('| `tests/e2e/triage.test.ts` | passed | ran the basic test of Triage |'));
+    });
+
+    it('leaves a spec holding neither an area run in full nor a basic test not run', () => {
+      assert.equal(fileNamed(built, 'sign-in.test.ts').status, 'not run');
+    });
+
+    it('names both owners where a spec holds an area run in full and the basic test of another', () => {
+      const both = record(selected({ Capture: 'a.ts' }, { basic: [{ area: 'Sign-in', test: 'shared.test.ts › Sign-in › one › two' }] }));
+      assert.deepEqual(fileNamed(both, 'shared.test.ts').selectedBy.owners, [
+        { concept: 'Capture', path: 'a.ts' },
+        { concept: 'Sign-in', path: null, basic: 'one › two' },
+      ]);
+    });
+
+    it('is a started run where only basic tests were chosen', () => {
+      const only = record(selected({}, { basic }), { report: null });
+      assert.equal(tier(only).report, 'none');
     });
   });
 
@@ -134,7 +170,7 @@ describe('the E2E record', () => {
     });
 
     it('still lists every spec as not run where the areas own no test, so nothing started', () => {
-      const built = record({ mode: 'selected', areas: [], grep: null, changedBy: {}, via: {}, unplaced: [] }, { report: null });
+      const built = record(selected({}), { report: null });
       assert.equal(tier(built).report, 'written');
       assert.ok(tier(built).files.every((file) => file.status === 'not run'));
     });
@@ -334,12 +370,12 @@ describe('a shard of the E2E run', () => {
       assert.equal(merged.packages.length, 1);
     });
 
-    it('carries the registered file that placed an area, and the changed files nothing placed, through the merge', () => {
-      const plan = selected({ Capture: 'apps/web/src/capture/New.tsx' }, { via: { Capture: 'apps/web/src/capture/Box.tsx' }, unplaced: ['apps/api/src/orphan.ts'] });
+    it('carries the basic tests, and the changed files nothing placed, through the merge', () => {
+      const plan = selected({ Capture: 'apps/web/src/capture/New.tsx' }, { basic: [{ area: 'Triage', test: 'triage.test.ts › Triage › a › b' }], unplaced: [{ path: 'apps/api/src/orphan.ts', reason: 'no test file has its name' }] });
       const merged = mergeE2eRecords([1, 2, 3, 4].map((index) => shardRecord(index, index === 2 ? ['capture.test.ts'] : [], { plan })));
-      assert.deepEqual(fileNamed(merged, 'capture.test.ts').selectedBy.owners, [{ concept: 'Capture', path: 'apps/web/src/capture/New.tsx', via: 'apps/web/src/capture/Box.tsx' }]);
-      assert.deepEqual(tier(merged).unplaced, [{ path: 'apps/api/src/orphan.ts', rule: 'nothing imports it' }]);
-      assert.match(renderE2eSummary(merged), /`apps\/api\/src\/orphan\.ts` selected no test: nothing imports it/);
+      assert.deepEqual(fileNamed(merged, 'capture.test.ts').selectedBy.owners, [{ concept: 'Capture', path: 'apps/web/src/capture/New.tsx' }]);
+      assert.deepEqual(tier(merged).unplaced, [{ path: 'apps/api/src/orphan.ts', rule: 'no test file has its name' }]);
+      assert.match(renderE2eSummary(merged), /`apps\/api\/src\/orphan\.ts` selected no test: no test file has its name/);
     });
 
     it('carries the area that selected a spec from the shard that ran it', () => {
