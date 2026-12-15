@@ -656,7 +656,7 @@
       "key": "Settings",
       "label": "Settings",
       "browserWalks": 1,
-      "basicBrowserTest": "settings.test.ts › Settings › the sections are listed in order and each name fits inside its highlight › lists Appearance, Connections, MCP connections and Follow-ups, and every name stays inside its highlight",
+      "basicBrowserTest": "settings.test.ts › Settings › the sections are listed in order and each name fits inside its highlight › lists the sections this device has, every name inside its highlight, and all of them on a phone’s screen under Close",
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/components/SettingsModal.tsx",
