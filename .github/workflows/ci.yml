@@ -69,7 +69,8 @@ jobs:
   # green. The decision is
   # scripts/lib/what-changed.mjs, asserted by the Scripts step itself:
   # `docs/`, `.claude/` and root-level `*.md` are the only paths that skip,
-  # and anything else runs the lot.
+  # and anything else runs the lot. A push to `main` skips nothing: its run
+  # also carries the merges of the waiting runs it replaced.
   #
   # `Test` and `E2E (F3)` stay their own jobs — their cost is the work itself,
   # not the start-up (issue 378's own "Out of scope") — each as a matrix of

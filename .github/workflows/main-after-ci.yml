@@ -48,8 +48,8 @@ jobs:
   # Sends `main`'s model, which CI's `Test Explorer` built, to the Harness
   # Monitor as its tests: the tree, each area's source lines, then the switch
   # that shows them, which deletes the ones before. It runs no package code:
-  # it reads the model and sends it. A run whose tests failed, or that changed
-  # no product file, built no model, which is normal and sends nothing.
+  # it reads the model and sends it. A run whose tests failed built no
+  # model, which is normal and sends nothing.
   tests-snapshot:
     name: Tests snapshot
     if: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'cancelled' }}
@@ -76,7 +76,7 @@ jobs:
           artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=test-explorer-model" \
             --jq '[.artifacts[] | select(.name == "test-explorer-model" and .expired == false)] | .[0].id // empty')
           if [ -z "$artifact" ]; then
-            echo "::notice title=Tests not sent::CI's run $RUN_ID built no test explorer model (its tests failed, or it changed no product file, or the model expired), so nothing was sent."
+            echo "::notice title=Tests not sent::CI's run $RUN_ID built no test explorer model (its tests failed, or the model expired), so nothing was sent."
           else
             echo "found=true" >> "$GITHUB_OUTPUT"
           fi

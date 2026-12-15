@@ -459,18 +459,12 @@ describe('diffRange', () => {
     assert.equal(range, `${sha('a')}...${sha('b')}`);
   });
 
-  it('asks a push to main for the commits that merge brought in', () => {
-    const range = diffRange({ eventName: 'push', event: { before: sha('c'), after: sha('d') } });
-    assert.equal(range, `${sha('c')}..${sha('d')}`);
-  });
-
-  it('gives up on a push with no earlier commit to diff against', () => {
-    assert.equal(diffRange({ eventName: 'push', event: { before: sha('0'), after: sha('d') } }), null);
+  it('places no range for a push to main, whose run also carries the merges of the waiting runs it replaced', () => {
+    assert.equal(diffRange({ eventName: 'push', event: { before: sha('c'), after: sha('d') } }), null);
   });
 
   it('gives up on anything that is not a pair of commits, rather than guessing a range', () => {
     assert.equal(diffRange({ eventName: 'workflow_dispatch', event: { after: sha('d') } }), null);
-    assert.equal(diffRange({ eventName: 'push', event: {} }), null);
     assert.equal(diffRange({ eventName: 'pull_request', event: { pull_request: { base: { sha: 'main' }, head: { sha: sha('b') } } } }), null);
     assert.equal(diffRange({ eventName: 'pull_request', event: {} }), null);
     assert.equal(diffRange(), null);
