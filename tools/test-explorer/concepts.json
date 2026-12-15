@@ -74,6 +74,7 @@
       "browserWalks": 5,
       "parent": "Accounts",
       "sourcePatterns": [
+        "apps/web/src/visitCount.js",
         "apps/api/src/auth/admin.ts",
         "apps/api/src/accounts/register.ts",
         "apps/api/src/accounts/new-user.ts",

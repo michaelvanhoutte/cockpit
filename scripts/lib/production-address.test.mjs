@@ -46,6 +46,11 @@ describe('Production address', () => {
     it('attaches exactly one domain, cockpit.conselit.be, as a custom domain', () => {
       assert.deepEqual(wrangler.routes, [{ pattern: 'cockpit.conselit.be', custom_domain: true }]);
     });
+
+    it('is the address the page counts its visits on', () => {
+      const lines = readFileSync(new URL('../../apps/web/src/visitCount.js', import.meta.url), 'utf8');
+      assert.ok(lines.includes(`hostname !== '${new URL(wrangler.vars.APP_ORIGIN).hostname}'`), 'visitCount.js names production\'s host');
+    });
   });
 
   describe('staging and the local stack keep their own addresses and take no domain', () => {

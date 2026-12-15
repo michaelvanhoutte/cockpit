@@ -85,6 +85,7 @@ export const STACK_INPUTS = [
   'apps/web/public/', // served as it is: the service worker's imported script, the icon, the privacy page
   // Inlined into the page by vite.config.ts through `new URL(...)`, which the graph does not read as an import.
   'apps/web/src/appearanceBoot.js',
+  'apps/web/src/visitCount.js',
 ];
 
 const within = (path, list) => list.some((entry) => (entry.endsWith('/') ? path.startsWith(entry) : path === entry));
