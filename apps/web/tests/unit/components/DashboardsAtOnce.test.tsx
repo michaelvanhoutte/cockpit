@@ -66,7 +66,7 @@ vi.mock('@tanstack/react-router', () => ({
   ),
   // Lands a step later, as the real router's does once the route has loaded.
   useNavigate: () => (to: unknown) => Promise.resolve().then(() => router.go(to)),
-  useParams: () => ({ dashboardId: router.open ?? undefined }),
+  useParams: () => ({ workspaceId: 'ws-work', dashboardId: router.open ?? undefined }),
   useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) =>
     select({ location: { pathname: '/w/ws-work' } }),
 }));

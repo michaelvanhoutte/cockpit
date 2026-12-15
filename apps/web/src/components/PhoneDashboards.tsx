@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Link } from '@tanstack/react-router';
 import { paintedWorkspace, type Workspace } from '@cockpit/shared';
@@ -64,6 +64,12 @@ function DashboardsSheet({ workspaceId, dashboardId }: { workspaceId: string; da
   /** The Workspace whose Dashboards are listed: this one until a chip says otherwise. */
   const [shown, setShown] = useState(workspaceId);
   const [naming, setNaming] = useState(false);
+  // Each time the sheet opens, and when the Workspace on screen changes, it starts on this Workspace again.
+  useLayoutEffect(() => {
+    if (open) setShown(workspaceId);
+  }, [open, workspaceId]);
+  // The sheet leaves with its Dashboard (Back, a resize to a desk, a deleted Dashboard): the flag must not outlive it.
+  useEffect(() => () => setDashboardsSheet(false), []);
   const workspaces = useWorkspaces().data?.workspaces ?? [];
   // This Workspace's is the copy already held; another's is read once, when its chip is pressed.
   const { data } = useSnapshot(shown);
@@ -87,7 +93,6 @@ function DashboardsSheet({ workspaceId, dashboardId }: { workspaceId: string; da
       <Dialog.Root
         open={open}
         onOpenChange={(now) => {
-          if (now) setShown(workspaceId);
           setDashboardsSheet(now);
         }}
       >
@@ -198,10 +203,8 @@ function DashboardsSheet({ workspaceId, dashboardId }: { workspaceId: string; da
       <NewDashboardQuestion
         workspaceId={shown}
         open={naming}
-        onClose={() => {
-          setNaming(false);
-          setDashboardsSheet(false);
-        }}
+        onClose={() => setNaming(false)}
+        onAdded={() => setDashboardsSheet(false)}
         returnFocusTo={null}
       />
     </>

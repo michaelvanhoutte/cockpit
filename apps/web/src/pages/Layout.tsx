@@ -863,10 +863,9 @@ function TheShell() {
                 title="Capture (C)"
                 data-shortcut-tip="capture"
                 onClick={(event) => {
-                  // A plain press opens the window at a desk; a modified one
-                  // (a new tab, a new window) and a phone keep the link.
+                  // A plain press opens the window; a modified one
+                  // (a new tab, a new window) keeps the link.
                   if (
-                    !roomForTheInbox ||
                     onCapture ||
                     event.metaKey ||
                     event.ctrlKey ||
@@ -926,7 +925,7 @@ function TheShell() {
             <PhoneTitle
               workspaceId={params.workspaceId}
               dashboardId={params.dashboardId}
-              title={onCapture ? 'Capture' : onAllItems ? 'All items' : params.workspaceId ? 'Inbox' : null}
+              title={onCapture ? 'Capture' : onAllItems ? 'All items' : params.dashboardId ? null : params.workspaceId ? 'Inbox' : null}
             />
           )}
 

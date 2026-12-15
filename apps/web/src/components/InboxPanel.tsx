@@ -25,8 +25,8 @@ const ConnectLine = lazy(() => import('./InboxEmpty').then((module) => ({ defaul
 const NONE_TO_CHECK: readonly { sourceAccountId: string; name: string }[] = [];
 
 /** How many items the Inbox holds, or null until the snapshot has arrived. */
-export function useInboxCount(workspaceId: string): number | null {
-  const { data } = useSnapshot(workspaceId);
+export function useInboxCount(workspaceId: string, options: { enabled?: boolean } = {}): number | null {
+  const { data } = useSnapshot(workspaceId, options);
   return data
     ? itemsInTheInbox(data.items, filingsThatFile(data.filings, data.panels, data.whiteboards?.cards), data.children).length
     : null;

@@ -21,6 +21,7 @@ export function PhoneNav({
   workspaceId,
   dashboardId,
   on,
+  sheetOpens,
   inboxCount,
   unsent,
   onFind,
@@ -30,6 +31,8 @@ export function PhoneNav({
   /** The Dashboard the bar's Dashboard button goes to; none while the Workspace has not been read. */
   dashboardId: string | undefined;
   on: PhonePlace;
+  /** A Dashboard is on screen, so the sheet is drawn: All items has none, and Dashboard there just goes to a Dashboard. */
+  sheetOpens: boolean;
   inboxCount: number | null;
   unsent: number;
   onFind: (() => void) | null;
@@ -43,8 +46,13 @@ export function PhoneNav({
     const el = bar.current;
     if (!el) return;
     const root = document.documentElement;
-    root.style.setProperty('--phone-bar-h', `calc(${el.offsetHeight}px - var(--edge-bottom))`);
+    const publish = () => root.style.setProperty('--phone-bar-h', `calc(${el.offsetHeight}px - var(--edge-bottom))`);
+    publish();
+    // Turning the phone changes the edge the bar stands clear of, and with it the bar's height.
+    const watching = typeof ResizeObserver === 'function' ? new ResizeObserver(publish) : null;
+    watching?.observe(el);
     return () => {
+      watching?.disconnect();
       root.style.removeProperty('--phone-bar-h');
     };
   }, []);
@@ -102,7 +110,7 @@ export function PhoneNav({
           search={keepingTheOpenItem}
           onClick={(event) => {
             // Already on a Dashboard: Dashboard again opens the sheet that switches it.
-            if (on === 'dashboard') {
+            if (on === 'dashboard' && sheetOpens) {
               event.preventDefault();
               setDashboardsSheet(true);
             }

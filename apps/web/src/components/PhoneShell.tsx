@@ -46,7 +46,7 @@ export function PhoneShell({
   });
   useEffect(() => () => publishWorkspaceMenu(null), []);
   const navigate = useNavigate();
-  const inboxCount = useInboxCount(workspaceId ?? '');
+  const inboxCount = useInboxCount(workspaceId ?? '', { enabled: !!workspaceId });
   const { data } = useSnapshot(workspaceId ?? '', { enabled: !!workspaceId });
   useEffect(() => {
     if (workspaceId && dashboardId) rememberPhoneDashboard(workspaceId, dashboardId);
@@ -69,6 +69,10 @@ export function PhoneShell({
   useEffect(() => {
     if (listing) settle(listing);
   }, [listing]);
+  // A Panel asked for but not yet reached is forgotten once the screen goes anywhere but its Dashboard.
+  useEffect(() => {
+    if (going.current && going.current.dashboardId !== dashboardId) going.current = null;
+  }, [dashboardId]);
   const goToPanel = (to: { dashboardId: string; panelId: string }) => {
     if (!workspaceId) return;
     going.current = to;
@@ -76,6 +80,7 @@ export function PhoneShell({
     else void navigate({ to: '/w/$workspaceId/d/$dashboardId', params: { workspaceId, dashboardId: to.dashboardId } });
   };
 
+  const remembered = workspaceId ? phoneDashboardOf(workspaceId) : undefined;
   const on: PhonePlace = finding
     ? 'find'
     : onCapture
@@ -97,7 +102,10 @@ export function PhoneShell({
       )}
       <PhoneNav
         workspaceId={workspaceId}
-        dashboardId={(workspaceId && phoneDashboardOf(workspaceId)) || data?.dashboards[0]?.id}
+        dashboardId={
+          remembered && (!data || data.dashboards.some((one) => one.id === remembered)) ? remembered : data?.dashboards[0]?.id
+        }
+        sheetOpens={!!dashboardId}
         on={on}
         inboxCount={inboxCount}
         unsent={unsent}
