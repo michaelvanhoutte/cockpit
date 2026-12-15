@@ -55,13 +55,14 @@ export function accountsIn(seedPath) {
 }
 
 /**
- * Starts the issuer and answers its origin.
+ * Starts the issuer and answers its origin: on this computer alone, or at
+ * `reachedAt` too, the address a phone on the same Wi-Fi reaches it by.
  *
  * The signing key is generated per run and never written down: it exists for as
  * long as the stack does, which is exactly as long as any token it signs is
  * worth anything.
  */
-export async function startStubIssuer({ port, seedPath }) {
+export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const kid = 'stub-issuer';
   // Not `const`, because a port of 0 means "any free one" and which one that
@@ -893,9 +894,11 @@ export async function startStubIssuer({ port, seedPath }) {
     return `${signing}.${base64url(sign('sha256', Buffer.from(signing), privateKey))}`;
   }
 
-  server.listen(port, '127.0.0.1');
+  // Under `pnpm dev --phone` a phone is sent here to sign in, so it listens on
+  // every network card and names itself by the address the phone reaches.
+  server.listen(port, reachedAt ? '0.0.0.0' : '127.0.0.1');
   await once(server, 'listening');
-  issuer = `http://127.0.0.1:${server.address().port}`;
+  issuer = `http://${reachedAt ?? '127.0.0.1'}:${server.address().port}`;
   return { origin: issuer, close: () => server.close() };
 }
 

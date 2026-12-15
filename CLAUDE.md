@@ -9,7 +9,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` applies the local D1 migrations, seeds the database, builds the SPA if it has never been built, then runs the API, the web app and the stub issuer you sign in against together, printing each address. Every step is idempotent, so re-running is safe; Ctrl+C stops all of them. `pnpm dev:api` and `pnpm dev:web` run one alone. `pnpm build`, `pnpm typecheck` and `pnpm test` run across every package.
+`pnpm dev` applies the local D1 migrations, seeds the database, builds the SPA if it has never been built, then runs the API, the web app and the stub issuer you sign in against together, printing each address. Every step is idempotent, so re-running is safe; Ctrl+C stops all of them. `pnpm dev:api` and `pnpm dev:web` run one alone; `pnpm dev --phone` also serves it over https at this computer's network address, for a phone on the same Wi-Fi. `pnpm build`, `pnpm typecheck` and `pnpm test` run across every package.
 
 **Read the ports off what `pnpm dev` prints.** Each worktree derives its own set from its path, so several can run the app at once. Never write a port into a document or a test — ask `portsFor` (`scripts/lib/ports.mjs`), as `playwright.config.ts` does.
 
