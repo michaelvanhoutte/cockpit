@@ -13,8 +13,8 @@ const STEP = 'pl-1';
 const NAMED = 'font-medium text-ink-strong';
 
 /**
- * Settings › Android widget ("Settings: an Android widget section with
- * Download", issue 2367): what the widget is for, a picture of it, and where to
+ * Settings › Android widget ("Settings: nothing says the Android
+ * widget exists…", issue 2367): what the widget is for, a picture of it, and where to
  * get it. An Android phone is offered Download and the steps to put it on the
  * home screen; a computer is told to open Cockpit on the phone. Nothing is read
  * from the account, and the section is not drawn for an iPhone.
@@ -141,7 +141,7 @@ function WidgetPicture() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ width: 10, height: 10, borderRadius: 99, background: 'var(--color-cat-teal)' }} />
+                <span style={{ width: 10, height: 10, borderRadius: 99, background: w('dot') }} />
                 <span style={{ fontSize: 18, lineHeight: '24px', fontWeight: 500, color: w('ink') }}>This week</span>
                 <span style={{ fontSize: 18, lineHeight: '24px', color: w('muted') }}>3</span>
               </div>

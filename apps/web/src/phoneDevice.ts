@@ -25,8 +25,8 @@ export type KindOfDevice = 'android-phone' | 'other-phone' | 'computer';
 
 /**
  * What the device is, from the same reading as `onAPhoneDevice`, so the two
- * never disagree on whether it is a phone ("Settings: an Android widget section
- * with Download", issue 2367). A phone is Android where its user agent says so.
+ * never disagree on whether it is a phone ("Settings: nothing says the Android
+ * widget exists…", issue 2367). A phone is Android where its user agent says so.
  */
 export function kindOfDevice(device: DeviceReading = typeof navigator === 'undefined' ? {} : navigator): KindOfDevice {
   if (!onAPhoneDevice(device)) return 'computer';

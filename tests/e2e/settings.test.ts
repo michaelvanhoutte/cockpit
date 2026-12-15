@@ -58,11 +58,12 @@ test.describe('Settings', () => {
         expect(box.x + box.width, await button.innerText()).toBeLessThanOrEqual(width);
       }
       expect(await nav.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-      // The title and Close share the first row; the sections are the second.
+      // Close, at the left as on every phone form, and the title share the first row; the sections are the second.
       const titleBox = (await nav.getByText('Settings', { exact: true }).boundingBox())!;
       const closeBox = (await nav.getByRole('button', { name: 'Close' }).boundingBox())!;
       const sectionBox = (await nav.getByRole('button', { name: 'Appearance' }).boundingBox())!;
       expect(Math.abs(titleBox.y - closeBox.y)).toBeLessThan(20);
+      expect(closeBox.x + closeBox.width).toBeLessThanOrEqual(titleBox.x);
       expect(sectionBox.y).toBeGreaterThan(closeBox.y + closeBox.height - 1);
 
       await press(nav.getByRole('button', { name: 'Android widget' }), isMobile);

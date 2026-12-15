@@ -81,6 +81,7 @@
   --color-widget-card: #f7f7f5;
   --color-widget-ink: #16181d;
   --color-widget-muted: #5a5f6d;
+  --color-widget-dot: #0e7490;
   --color-widget-rule: rgba(22, 24, 29, 0.1);
   --color-widget-button: rgba(22, 24, 29, 0.06);
   --color-widget-white: #fff;
@@ -616,5 +617,12 @@ html[data-app-dark] .milled {
   body:has([data-capture] [data-header-action]) [aria-label='Profile'] {
     visibility: hidden;
     width: 6.5rem !important;
+  }
+}
+/* Settings is a full screen only below 640px (its own sections row), and there its Close is the way out at the left. */
+@media (max-width: 639px) {
+  [data-sheet-close] {
+    order: -1;
+    border: 0 !important;
   }
 }

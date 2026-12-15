@@ -225,7 +225,7 @@ describe('Across the app', () => {
       expect(await screen.findByRole('menuitem', { name: 'Settings…' })).toBeVisible();
     });
 
-    it('opens on Appearance with Connections beside it on a phone-width screen, and on Connections with Appearance first and two more sections at a desk', async () => {
+    it('opens on Appearance with Connections beside it on a phone-width screen, and on Connections with Appearance first and the sections for a desk as well', async () => {
       const user = userEvent.setup();
       const sections = async (desk: boolean) => {
         onADesk(desk);
@@ -242,9 +242,9 @@ describe('Across the app', () => {
         return { listed, current };
       };
 
-      expect(await sections(false)).toEqual({ listed: ['Appearance', 'Connections'], current: 'Appearance' });
+      expect(await sections(false)).toEqual({ listed: ['Appearance', 'Connections', 'Android widget'], current: 'Appearance' });
       expect(await sections(true)).toEqual({
-        listed: ['Appearance', 'Connections', 'MCP connections', 'Follow-ups'],
+        listed: ['Appearance', 'Connections', 'MCP connections', 'Follow-ups', 'Android widget'],
         current: 'Connections',
       });
     });

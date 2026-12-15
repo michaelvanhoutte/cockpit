@@ -67,13 +67,13 @@ export function SettingsModal({
           className="fixed inset-0 z-floating flex flex-col overflow-hidden bg-surface pb-[var(--edge-bottom)] pt-[var(--edge-top)] sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[min(40rem,calc(100dvh-4rem))] sm:w-[min(56rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:flex-row sm:rounded-lg sm:border sm:border-shade/10 sm:p-0 sm:shadow-lg"
         >
           {/*
-            On a phone the top is two rows, the title and Close and then the sections, so a third section
-            never pushes Close off the screen; at a desk it is the column down the left. One Close, placed by
-            `order` on a phone: after the sections in the page, as at a desk.
+            On a phone the top is two rows, Close and the title and then the sections, so every section's
+            name is on the screen; at a desk it is the column down the left. One Close, moved to the left on
+            a phone by `data-sheet-close` (styles.css), where every phone form has its way out.
           */}
           <nav aria-label={title} className="flex shrink-0 flex-wrap items-center border-b border-shade/10 p-3 sm:w-56 sm:flex-col sm:flex-nowrap sm:items-stretch sm:gap-1 sm:border-b-0 sm:border-r">
-            <Dialog.Title className="order-1 px-2 text-base font-semibold sm:order-none sm:pb-2">{title}</Dialog.Title>
-            <div className="order-3 mt-2 flex w-full gap-1 overflow-x-auto sm:order-none sm:mt-0 sm:contents">
+            <Dialog.Title className="px-2 text-base font-semibold sm:pb-2">{title}</Dialog.Title>
+            <div className="mt-2 flex w-full gap-1 overflow-x-auto sm:mt-0 sm:contents">
               {sections.map((section) => {
                 const here = section.key === current?.key;
                 return (
@@ -93,8 +93,9 @@ export function SettingsModal({
               })}
             </div>
             <Dialog.Close
+              data-sheet-close=""
               disabled={held}
-              className="order-2 ml-auto shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint disabled:opacity-50 sm:order-none sm:ml-0 sm:mt-auto"
+              className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint disabled:opacity-50 sm:mt-auto"
             >
               Close
             </Dialog.Close>

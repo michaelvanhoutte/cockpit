@@ -94,7 +94,7 @@ The whole app, logon page included, when the device is set to dark or the choice
 
 **The Workspace's accent is computed against that page** (`shellColours`, `packages/shared`), not stated per theme. The header's top stripe and the logo's dot are the Workspace's tint in both appearances. Accent as text (`accent-deep`) is the tint mixed 45% towards white, and the selected fill (`accent-tint`) is the tint at 22% over the page; the mix holds 4.5:1 on the page, a dialog, both wells and the fill in all eight themes, so none has a hand-set value. The fill of the tint, its ink (`onAccent`) and the hover are as in light.
 
-**Settings on a phone is a full screen, not a window**: below 640px the modal fills the screen inside the safe areas, its sections a scrolling row across the top beginning with Close at the left, and its content below; from 640px it is the centred window with the sections down the left. On a phone it holds *Appearance* and *Connections*, since a phone can be someone's first and only device.
+**Settings on a phone is a full screen, not a window**: below 640px the modal fills the screen inside the safe areas, Close and its title in a row across the top with Close at the left, its sections in a row under them, and its content below; from 640px it is the centred window with the sections down the left. On a phone it holds *Appearance* and *Connections*, since a phone can be someone's first and only device, and on an Android phone *Android widget*.
 
 ## The dark Car view
 
