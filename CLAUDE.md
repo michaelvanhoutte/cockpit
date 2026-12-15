@@ -25,7 +25,7 @@ pnpm dev
 - **Say what to do, not how the tool behaves.** Reach the mechanism only if the reason needs it.
 - **No history.** The incident, the sampling, the costs and what was weighed stay in the issue or pull request that decided it. A document says what is true now and what to do about it.
 - **Say it in one place.** A rule stated in a skill is referenced from here, not restated — except one that has to hold in a session that never loads that skill, and a restatement claiming that exception says so where it stands.
-- **Parallel cases are a table or a list**, not prose walking through each one.
+- **Parallel items are a table or a list**, not prose walking through each one.
 - **Start at the point, and cut what the reader can see.** No "it is worth noting that"; no describing the code, diff or table that follows.
 
 **Put a design or architecture choice you stop to ask the engineer about in what they would see in the product, before any internal term.** Use a small concrete case ("your Rent Panel holds A, B and C, and you reopen B"), say what they would see under each option and why in a clause, then say which you would pick. Terms such as read, series, filing, position or snapshot come after, if at all, since the engineer decides from the product rather than the code: two choices behind "Open a Workspace without its finished Items" (pull request 1635) were agreed only once retold that way.
@@ -76,12 +76,13 @@ The desktop-app tools named here are missing from a terminal, scheduled or remot
 
 **Follow the `testing` skill before writing, moving or reviewing any test.** It is the test strategy, with no other copy: change a rule there.
 
-Two of its rules are restated here because this file is in context always and the skill only once something triggers it:
+Three of its rules are restated here because this file is in context always and the skill only once something triggers it:
 
 - **Test at the lowest level that can prove the behaviour**, and escalate only for what that level physically cannot verify. Never re-prove lower-level coverage higher up the pyramid.
+- **Add an assertion to a test that already reaches the state before writing a new test**, since an assertion costs almost nothing and a test costs every later run. Browser tests are one per feature, the normal way you use it.
 - **Nothing is "working" until the app has been started and the changed behaviour driven in the browser.** Green unit and integration tests are not evidence that the app runs. The exception is a change the table below drops the browser pass for.
 
-**Write that walk down in the pull request** — what to open, what to click, what should happen. You have already driven it, and recording it saves the next person rediscovering it. Keep it to what a reader would not guess, and where a change has no product surface to drive, say that instead. **A check the issue or pull request says must be done on a real device gets its own line, `Real device: <device> - <what happened>`**, because `/build` refuses to mark the pull request ready while such a line has no result.
+**Write those steps down in the pull request** — what to open, what to click, what should happen. You have already driven them, and recording them saves the next person rediscovering it. Keep it to what a reader would not guess, and where a change has no product surface to drive, say that instead. **A check the issue or pull request says must be done on a real device gets its own line, `Real device: <device> - <what happened>`**, because `/build` refuses to mark the pull request ready while such a line has no result.
 
 **When you point the engineer at the running app, say in product terms what changed, then give the address, the sign-in and the clicks that show it**, since an app handed over without them reads as nothing built ("Open a captured Item's form from Capture's Captured line", pull request 1660). **First check that what they will run holds the change**: the branch they start it from, merged with every branch the change needs, built fresh, since an app missing it reads as nothing built too (the phone shell's POC, tried from the `pnpm dev --phone` branch without it).
 

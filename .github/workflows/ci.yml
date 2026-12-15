@@ -114,7 +114,7 @@ jobs:
       # scripts/lib/writing-rules.mjs) and the scripts that decide whether a
       # test run gets a fresh database, whether it is allowed to start at all,
       # whether either Claude review reached a verdict, and whether a browser
-      # walk changes workspace the way that waits — worth asserting rather
+      # test changes workspace the way that waits — worth asserting rather
       # than trusting, and this job's own classifier is asserted here too, so
       # a mistake in it cannot skip its own test. Ungated, deliberately: it is
       # the only step with anything to say about the very paths the gate
@@ -421,7 +421,7 @@ jobs:
   # **Four shards, and a fan-in that is the required check** ("Run the E2E (F3)
   # job as four shards under one required check, starting alongside Checks",
   # issue 1279). This job is the matrix: each shard is a runner with its own
-  # stack, and each is dealt every fourth walk, so each runs the same mix of
+  # stack, and each is dealt every fourth test, so each runs the same mix of
   # desktop and phone (scripts/ci-e2e.mjs, E2E_SHARD). Their names, `E2E (F3) (1)` to `(4)`, are
   # what the cycle-time and stability reports read as one family with the
   # fan-in below, which is named for the family and is what branch protection
@@ -430,7 +430,7 @@ jobs:
   # The matrix lists the same shards as `E2E_SHARDS` in
   # scripts/lib/e2e-record.mjs, which a test holds together. `fail-fast` is off
   # so one red shard does not cancel the other three: each still reports its
-  # own walks.
+  # own tests.
   #
   # Each shard classifies the diff itself, like `Test`, so it starts with the
   # run, and skips its steps on a documentation-only diff: no install, no
@@ -453,13 +453,13 @@ jobs:
         continue-on-error: true
       - uses: ./.github/actions/setup
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
-      # The walks-per-area budget, ahead of the browser download and the tier itself
+      # The tests-per-area budget, ahead of the browser download and the tier itself
       # ("Bring the browser tier back inside a budget", issue 509): `--list`
       # loads the specs and reports what would run, which needs no browser and
       # no stack. A breach is a decision to take rather than a failure to
       # diagnose, so half a minute here beats thirteen. Every shard runs it, in
       # about four seconds, rather than one job upstream of them.
-      - name: Walks per area
+      - name: Tests per area
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
         run: pnpm test:e2e:ceilings
       # Only Chromium: both Playwright projects (desktop and phone) are
@@ -470,31 +470,31 @@ jobs:
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
         run: pnpm exec playwright install --with-deps chromium
       # On a pull request this runs only the areas that own a changed file
-      # (scripts/lib/e2e-selection.mjs); a push to `main` runs every walk, as
+      # (scripts/lib/e2e-selection.mjs); a push to `main` runs every test, as
       # the `Test` job does. `fetch-depth: 0` is what places the merge-base.
-      # Either way this shard runs its share of the walks, and a shard dealt
+      # Either way this shard runs its share of the tests, and a shard dealt
       # none passes.
-      - name: Run this shard's walks
+      - name: Run this shard's tests
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
         env:
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: node scripts/ci-e2e.mjs
       # The tier's time budget for one shard ("Hold each E2E shard's walks under
       # a tier-wide time budget", issue 1280): fails with the number, the shard
-      # and the duration when this shard's walks ran past
+      # and the duration when this shard's tests ran past
       # `e2eShardBudget` in tools/test-explorer/concepts.json. It reads
       # Playwright's own reported duration from the report the step above wrote,
       # never this job's wall clock, which carries the Chromium install and the
       # runner's start-up. `success()` is the default, stated because the steps
-      # around it are `!cancelled()`: a shard whose walks failed shows that one
+      # around it are `!cancelled()`: a shard whose tests failed shows that one
       # red and not a second one from here.
-      - name: Hold this shard's walks to the time budget
+      - name: Hold this shard's tests to the time budget
         if: ${{ success() && steps.classify.outputs.product_changed != 'false' }}
         env:
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: pnpm test:e2e:budget
       # What this shard selected and ran (scripts/lib/e2e-record.mjs), on every
-      # run and whatever the walks did, and it can only add: the same rule as
+      # run and whatever the tests did, and it can only add: the same rule as
       # the `Test` job's record ("Show E2E in the test selection report", issue
       # 541). Under a name of its own, because `e2e-selection-record` is the
       # fan-in's merged record alone: the reports match that name to the job

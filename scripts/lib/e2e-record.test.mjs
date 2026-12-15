@@ -65,10 +65,10 @@ describe('the E2E record', () => {
       assert.ok(renderE2eSummary(built).includes('owned by Capture, through `apps/web/src/capture/Box.tsx`, which depends on `apps/web/src/capture/New.tsx`, changed'));
     });
 
-    it('says nothing imports a file that selected no walk, so a miss through a computed import is readable', () => {
+    it('says nothing imports a file that selected no test, so a miss through a computed import is readable', () => {
       const built = record(selected({}, { unplaced: ['apps/api/src/loaded-by-computed-import.ts'] }), { report: null });
       assert.deepEqual(tier(built).unplaced, [{ path: 'apps/api/src/loaded-by-computed-import.ts', rule: 'nothing imports it' }]);
-      assert.ok(renderE2eSummary(built).includes('`apps/api/src/loaded-by-computed-import.ts` selected no walk: nothing imports it'));
+      assert.ok(renderE2eSummary(built).includes('`apps/api/src/loaded-by-computed-import.ts` selected no test: nothing imports it'));
     });
 
     it('names no file as unplaced in a full run', () => {
@@ -76,7 +76,7 @@ describe('the E2E record', () => {
     });
   });
 
-  it('names both areas on a spec whose walks sit under two selected areas', () => {
+  it('names both areas on a spec whose tests sit under two selected areas', () => {
     const built = record(selected({ Capture: 'a.ts', 'Sign-in': 'b.ts' }));
     assert.deepEqual(fileNamed(built, 'shared.test.ts').selectedBy.owners, [
       { concept: 'Capture', path: 'a.ts' },
@@ -104,7 +104,7 @@ describe('the E2E record', () => {
     });
   });
 
-  it('lists every spec file once, however many walks it holds', () => {
+  it('lists every spec file once, however many tests it holds', () => {
     assert.deepEqual(
       tier(record(full('push to main'))).files.map((file) => file.path),
       ['tests/e2e/capture.test.ts', 'tests/e2e/shared.test.ts', 'tests/e2e/sign-in.test.ts', 'tests/e2e/triage.test.ts'],
@@ -114,7 +114,7 @@ describe('the E2E record', () => {
   describe('results', () => {
     const report = { suites: [{ file: 'triage.test.ts', specs: [{ ok: true }], suites: [{ title: 'Triage', specs: [{ ok: false }] }] }, { file: 'capture.test.ts', specs: [{ ok: true }] }] };
 
-    it('marks a spec file failed where any of its walks failed, at any depth', () => {
+    it('marks a spec file failed where any of its tests failed, at any depth', () => {
       const built = record(full('push to main'), { report });
       assert.equal(fileNamed(built, 'triage.test.ts').status, 'failed');
       assert.equal(fileNamed(built, 'capture.test.ts').status, 'passed');
@@ -127,13 +127,13 @@ describe('the E2E record', () => {
   });
 
   describe('a run with nothing to record from', () => {
-    it('says there is no report where walks started and Playwright left none', () => {
+    it('says there is no report where tests started and Playwright left none', () => {
       const built = record(full('push to main'), { report: null });
       assert.equal(tier(built).report, 'none');
       assert.deepEqual(tier(built).files, []);
     });
 
-    it('still lists every spec as not run where the areas own no walk, so nothing started', () => {
+    it('still lists every spec as not run where the areas own no test, so nothing started', () => {
       const built = record({ mode: 'selected', areas: [], grep: null, changedBy: {}, via: {}, unplaced: [] }, { report: null });
       assert.equal(tier(built).report, 'written');
       assert.ok(tier(built).files.every((file) => file.status === 'not run'));
@@ -169,8 +169,8 @@ describe('the E2E summary', () => {
   });
 });
 
-describe('the failed walks in the E2E record', () => {
-  /** A Playwright JSON report holding one walk of `file`'s `Capture` area on each of `projects`, `[name, status]`, every failure's line in a helper. */
+describe('the failed tests in the E2E record', () => {
+  /** A Playwright JSON report holding one test of `file`'s `Capture` area on each of `projects`, `[name, status]`, every failure's line in a helper. */
   const reportOf = (file, projects) => ({
     suites: [
       {
@@ -199,25 +199,25 @@ describe('the failed walks in the E2E record', () => {
 
   const recordFor = (report, shard) => buildE2eRecord({ event: 'pull_request', baseCommit: 'a1b2c3d', changedFiles: [], plan: full('push to main'), walks: WALKS, report, shard });
 
-  it('files a walk that failed on the phone under its spec, never the helper its failing line is in', () => {
+  it('files a test that failed on the phone under its spec, never the helper its failing line is in', () => {
     const built = recordFor(reportOf('capture.test.ts', [['phone', 'unexpected'], ['desktop', 'expected']]));
     assert.deepEqual(built.failedTests, [{ file: 'tests/e2e/capture.test.ts', name: 'Capture > a thought is kept', project: 'phone', error: 'Error: expect(locator).toBeVisible() failed' }]);
     assert.equal(built.failedTestsMore, 0);
   });
 
-  it('records the same walk once for each project it failed on', () => {
+  it('records the same test once for each project it failed on', () => {
     const built = recordFor(reportOf('capture.test.ts', [['phone', 'unexpected'], ['desktop', 'unexpected']]));
     assert.deepEqual(built.failedTests.map((test) => [test.file, test.project]), [['tests/e2e/capture.test.ts', 'phone'], ['tests/e2e/capture.test.ts', 'desktop']]);
   });
 
-  it('names no failed walk where every walk passed, or the run left no report', () => {
+  it('names no failed test where every test passed, or the run left no report', () => {
     for (const report of [reportOf('capture.test.ts', [['phone', 'expected']]), null]) {
       const built = recordFor(report);
       assert.deepEqual([built.failedTests, built.failedTestsMore], [[], 0]);
     }
   });
 
-  it('gathers every shard’s failed walks into the merged record, in shard order, whatever order the records come in', () => {
+  it('gathers every shard’s failed tests into the merged record, in shard order, whatever order the records come in', () => {
     const shards = [
       recordFor(reportOf('triage.test.ts', [['desktop', 'unexpected']]), { index: 2, total: 4 }),
       recordFor(reportOf('capture.test.ts', [['phone', 'unexpected']]), { index: 1, total: 4 }),
@@ -227,10 +227,10 @@ describe('the failed walks in the E2E record', () => {
     const merged = mergeE2eRecords(shards);
     assert.deepEqual(merged.failedTests.map((test) => test.file), ['tests/e2e/capture.test.ts', 'tests/e2e/triage.test.ts']);
     assert.deepEqual(mergeE2eRecords([...shards].reverse()).failedTests, merged.failedTests);
-    assert.equal(tier(merged).report, 'none', 'the failed walks are named though one shard left no report');
+    assert.equal(tier(merged).report, 'none', 'the failed tests are named though one shard left no report');
   });
 
-  it('caps the merged record and counts the walks past the cap', () => {
+  it('caps the merged record and counts the tests past the cap', () => {
     const projects = Array.from({ length: FAILED_TESTS_CAP }, () => ['phone', 'unexpected']);
     const merged = mergeE2eRecords([1, 2, 3, 4].map((index) => recordFor(reportOf(`s${index}.test.ts`, projects), { index, total: 4 })));
     assert.equal(merged.failedTests.length, FAILED_TESTS_CAP);
@@ -239,7 +239,7 @@ describe('the failed walks in the E2E record', () => {
 });
 
 describe('a shard of the E2E run', () => {
-  /** What shard `index` of four wrote after Playwright dealt it walks in `files`, those in `failing` having failed. */
+  /** What shard `index` of four wrote after Playwright dealt it tests in `files`, those in `failing` having failed. */
   function shardRecord(index, files, { failing = [], plan = full('push to main'), changedFiles = [], report } = {}) {
     const written = report === undefined ? { stats: { expected: files.length - failing.length, unexpected: failing.length, flaky: 0 }, suites: files.map((file) => ({ file, specs: [{ ok: !failing.includes(file) }] })) } : report;
     return buildE2eRecord({ event: 'pull_request', baseCommit: 'a1b2c3d', changedFiles, plan, walks: WALKS, report: written, shard: { index, total: 4 } });
@@ -258,11 +258,11 @@ describe('a shard of the E2E run', () => {
     }
 
     for (const value of ['5/4', '0/4', 'two/four', '2', '2/4/1']) {
-      it(`refuses ${JSON.stringify(value)} rather than run every walk on every shard`, () => assert.throws(() => parseShard(value), /E2E_SHARD/));
+      it(`refuses ${JSON.stringify(value)} rather than run every test on every shard`, () => assert.throws(() => parseShard(value), /E2E_SHARD/));
     }
   });
 
-  describe('records only the specs it was dealt a walk in', () => {
+  describe('records only the specs it was dealt a test in', () => {
     const built = shardRecord(1, ['capture.test.ts', 'shared.test.ts'], { failing: ['shared.test.ts'] });
 
     it('marks the specs it ran passed or failed, and every other spec as not run', () => {
@@ -272,29 +272,29 @@ describe('a shard of the E2E run', () => {
       assert.equal(statusOf(built, 'sign-in.test.ts'), 'not run');
     });
 
-    it('says which shard it is and how many walks it was dealt', () => {
+    it('says which shard it is and how many tests it was dealt', () => {
       assert.deepEqual(built.shard, { index: 1, total: 4, walks: 2 });
     });
 
-    it('counts the walks a phone skips itself among those it was dealt, so the shards add up to the suite', () => {
+    it('counts the tests a phone skips itself among those it was dealt, so the shards add up to the suite', () => {
       const report = { stats: { expected: 40, unexpected: 1, flaky: 0, skipped: 27 }, suites: [{ file: 'capture.test.ts', specs: [{ ok: true }] }] };
       assert.equal(shardRecord(3, ['capture.test.ts'], { report }).shard.walks, 68);
     });
 
-    it('marks a spec not run when the shard was dealt a walk in it but the selection did not reach it', () => {
+    it('marks a spec not run when the shard was dealt a test in it but the selection did not reach it', () => {
       const selection = selected({ Capture: 'apps/web/src/capture/Box.tsx' });
       const narrowed = shardRecord(2, ['triage.test.ts'], { plan: selection });
       assert.equal(statusOf(narrowed, 'triage.test.ts'), 'not run');
     });
 
-    it('lists every spec as not run, with a report written, where it was dealt no walk at all', () => {
+    it('lists every spec as not run, with a report written, where it was dealt no test at all', () => {
       const empty = shardRecord(3, []);
       assert.equal(tier(empty).report, 'written');
       assert.ok(tier(empty).files.every((file) => file.status === 'not run'));
       assert.equal(empty.shard.walks, 0);
     });
 
-    it('was dealt no walks where the selection starts none, with no report to count them from', () => {
+    it('was dealt no tests where the selection starts none, with no report to count them from', () => {
       const idle = shardRecord(2, [], { plan: selected({}), report: null });
       assert.equal(idle.shard.walks, 0);
       assert.equal(tier(idle).report, 'written');
@@ -316,7 +316,7 @@ describe('a shard of the E2E run', () => {
     ];
     const merged = mergeE2eRecords(records);
 
-    it('marks a spec ran where any shard ran it, however many shards held its walks', () => {
+    it('marks a spec ran where any shard ran it, however many shards held its tests', () => {
       for (const name of ['capture.test.ts', 'triage.test.ts', 'shared.test.ts', 'sign-in.test.ts']) assert.equal(statusOf(merged, name), 'passed');
     });
 
@@ -339,7 +339,7 @@ describe('a shard of the E2E run', () => {
       const merged = mergeE2eRecords([1, 2, 3, 4].map((index) => shardRecord(index, index === 2 ? ['capture.test.ts'] : [], { plan })));
       assert.deepEqual(fileNamed(merged, 'capture.test.ts').selectedBy.owners, [{ concept: 'Capture', path: 'apps/web/src/capture/New.tsx', via: 'apps/web/src/capture/Box.tsx' }]);
       assert.deepEqual(tier(merged).unplaced, [{ path: 'apps/api/src/orphan.ts', rule: 'nothing imports it' }]);
-      assert.match(renderE2eSummary(merged), /`apps\/api\/src\/orphan\.ts` selected no walk: nothing imports it/);
+      assert.match(renderE2eSummary(merged), /`apps\/api\/src\/orphan\.ts` selected no test: nothing imports it/);
     });
 
     it('carries the area that selected a spec from the shard that ran it', () => {
@@ -349,19 +349,19 @@ describe('a shard of the E2E run', () => {
       assert.equal(statusOf(some, 'triage.test.ts'), 'not run');
     });
 
-    it('says how many walks each shard was dealt, which add up to the suite', () => {
+    it('says how many tests each shard was dealt, which add up to the suite', () => {
       assert.deepEqual(merged.shards, [
         { index: 1, report: 'written', walks: 2 },
         { index: 2, report: 'written', walks: 1 },
         { index: 3, report: 'written', walks: 1 },
         { index: 4, report: 'written', walks: 1 },
       ]);
-      assert.match(renderE2eSummary(merged), /5 walks over 4 shards \(2, 1, 1, 1\)/);
+      assert.match(renderE2eSummary(merged), /5 tests over 4 shards \(2, 1, 1, 1\)/);
     });
 
-    it('says "unknown" rather than null for a shard whose walks could not be counted', () => {
+    it('says "unknown" rather than null for a shard whose tests could not be counted', () => {
       const uncounted = shardRecord(4, ['triage.test.ts'], { report: { suites: [{ file: 'triage.test.ts', specs: [{ ok: true }] }] } });
-      assert.match(renderE2eSummary(mergeE2eRecords([records[0], records[1], records[2], uncounted])), /walks over 4 shards \(2, 1, 1, unknown\)/);
+      assert.match(renderE2eSummary(mergeE2eRecords([records[0], records[1], records[2], uncounted])), /tests over 4 shards \(2, 1, 1, unknown\)/);
     });
 
     it('takes the records in any order', () => {

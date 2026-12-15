@@ -8,9 +8,9 @@
 // package (`e2e`) and each spec file as one of its files, so tools/selection
 // reads either with the same functions. What differs is why a file ran: not an
 // import chain but `{ kind: 'concept', owners }`, the product area that owns its
-// walks and the changed file that area owns (planE2eRun's `changedBy`), with the
+// tests and the changed file that area owns (planE2eRun's `changedBy`), with the
 // registered file that placed it (`via`) where the changed file was placed by its
-// importers. A changed file that selected no walk is named in the tier's
+// importers. A changed file that selected no test is named in the tier's
 // `unplaced` with the rule, so a miss is readable. A `full` run carries the
 // plan's own `{ rule, path }` and no per-file reason.
 //
@@ -22,10 +22,10 @@ import { mergeFailedTests, playwrightFailedTests } from './failed-tests.mjs';
 import { isNonProduct } from './what-changed.mjs';
 import { SPECS } from './test-selection.mjs';
 
-/** Why a changed file selected no walk, as the record keeps it. */
+/** Why a changed file selected no test, as the record keeps it. */
 export const NOTHING_IMPORTS_IT = 'nothing imports it';
 
-/** Every spec file the Playwright JSON report (`--reporter=json`) records a failed walk in, as the path the listing gives: relative to tests/e2e. */
+/** Every spec file the Playwright JSON report (`--reporter=json`) records a failed test in, as the path the listing gives: relative to tests/e2e. */
 export function failedSpecFiles(report) {
   const failed = new Set();
   const visit = (suite, file) => {
@@ -49,12 +49,12 @@ export function parseShard(value) {
   return { index, total };
 }
 
-/** The spec files a Playwright JSON report holds a walk in: for a shard's report, the files it was dealt. */
+/** The spec files a Playwright JSON report holds a test in: for a shard's report, the files it was dealt. */
 function filesIn(report) {
   return new Set((report?.suites ?? []).map((file) => file.file ?? file.title ?? ''));
 }
 
-/** How many walks the report holds, those a walk skips itself (a walk only one device has) included, so the shards' counts add up to the suite's; `null` where the process left no report. */
+/** How many tests the report holds, those a test skips itself (a test only one device has) included, so the shards' counts add up to the suite's; `null` where the process left no report. */
 function walksDealt(report) {
   const stats = report?.stats;
   return stats ? stats.expected + stats.unexpected + stats.flaky + (stats.skipped ?? 0) : null;
@@ -65,13 +65,13 @@ function walksDealt(report) {
  * (walksIn), `report` what Playwright's JSON reporter wrote - null where the
  * process died before writing one - and `changedFiles` what the diff named.
  *
- * A spec file ran where the plan is `full`, or where any walk in it sits under a
+ * A spec file ran where the plan is `full`, or where any test in it sits under a
  * selected area, which is what `--grep` matches. A run that started and left no
  * report says so (`report: 'none'`) rather than guessing which files failed.
  *
- * A `shard` (parseShard) ran only the walks Playwright dealt it, so there a file
- * ran where the report holds a walk of it, and the record carries the shard and
- * how many walks it was dealt for mergeE2eRecords.
+ * A `shard` (parseShard) ran only the tests Playwright dealt it, so there a file
+ * ran where the report holds a test of it, and the record carries the shard and
+ * how many tests it was dealt for mergeE2eRecords.
  */
 export function buildE2eRecord({ event, baseCommit, changedFiles, plan, walks, report, shard = null }) {
   const selecting = plan.mode === 'selected';
@@ -119,7 +119,7 @@ export function buildE2eRecord({ event, baseCommit, changedFiles, plan, walks, r
         files,
       },
     ],
-    // The walks that failed, by name and project, filed under their spec (failed-tests.mjs).
+    // The tests that failed, by name and project, filed under their spec (failed-tests.mjs).
     ...playwrightFailedTests(report, (file) => `${SPECS}${file}`),
     // A selection that starts nothing deals nothing; only a run that started and left no report leaves the count unknown.
     ...(shard ? { shard: { ...shard, walks: started ? walksDealt(report) : 0 } } : {}),
@@ -137,7 +137,7 @@ const RANK = { 'not run': 0, passed: 1, failed: 2 };
  *
  * A shard that left no record, or whose run left no report, makes the whole say
  * so (`report: 'none'`, as a run with no report does) rather than say its specs
- * did not run: a spec's walks are dealt across shards, so what the others
+ * did not run: a spec's tests are dealt across shards, so what the others
  * reported cannot say how it ended. `shards` names each one's own state.
  *
  * `null` where no shard left a record, for a diff that ran none.
@@ -169,7 +169,7 @@ export function mergeE2eRecords(records, total = E2E_SHARDS) {
   }
 
   const { shard: _shard, ...rest } = first;
-  // The failed walks of every shard, whether or not the whole is complete: a shard that did write one names what failed in it.
+  // The failed tests of every shard, whether or not the whole is complete: a shard that did write one names what failed in it.
   const failed = mergeFailedTests([...byIndex.entries()].sort(([a], [b]) => a - b).map(([, record]) => record));
   return { ...rest, ...failed, packages: [{ ...first.packages[0], report: complete ? 'written' : 'none', files: [...merged.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) }], shards };
 }
@@ -247,7 +247,7 @@ export function e2eVerdict({ results, aggregate = null, total = E2E_SHARDS }) {
   return problems.length === 0 ? { ok: true, message: `All ${total} shards passed.` } : { ok: false, message: `${problems.join('; ')}.`.replace(/^./, (letter) => letter.toUpperCase()) };
 }
 
-/** A reason in words: `owned by Capture (path)`, joined where a file's walks sit under several selected areas. A changed file placed by its importers names the registered file that owns the area. */
+/** A reason in words: `owned by Capture (path)`, joined where a file's tests sit under several selected areas. A changed file placed by its importers names the registered file that owns the area. */
 export function ownersText(selectedBy) {
   return selectedBy.owners
     .map(({ concept, path, via }) => {
@@ -257,9 +257,9 @@ export function ownersText(selectedBy) {
     .join('; ');
 }
 
-/** The files a changed file placed nothing from, in words: `` `path` selected no walk: nothing imports it``. */
+/** The files a changed file placed nothing from, in words: `` `path` selected no test: nothing imports it``. */
 export function unplacedText(unplaced) {
-  return unplaced.map(({ path, rule }) => `\`${path}\` selected no walk: ${rule}`);
+  return unplaced.map(({ path, rule }) => `\`${path}\` selected no test: ${rule}`);
 }
 
 function reasonText(reason) {
@@ -280,7 +280,7 @@ export function renderE2eSummary(record) {
     lines.push(`Mode ${tier.mode}${tier.reason ? ` (${reasonText(tier.reason)})` : ''}. ${why}, so which specs ran and how they ended is not recorded.`);
     return lines.join('\n');
   }
-  if (shards.length > 0) lines.push(`${shards.reduce((sum, shard) => sum + (shard.walks ?? 0), 0)} walks over ${shards.length} shards (${shards.map((shard) => shard.walks ?? 'unknown').join(', ')}).`, '');
+  if (shards.length > 0) lines.push(`${shards.reduce((sum, shard) => sum + (shard.walks ?? 0), 0)} tests over ${shards.length} shards (${shards.map((shard) => shard.walks ?? 'unknown').join(', ')}).`, '');
 
   const count = (status) => tier.files.filter((file) => file.status === status).length;
   lines.push('| Mode | Reason | Ran | Not run | Failed |', '|---|---|---|---|---|');

@@ -132,7 +132,7 @@ export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: vo
       if (await answering(request)) return;
 
       const gone =
-        'the test stack exited during this run, so this walk was not run against a live server ' +
+        'the test stack exited during this run, so this test was not run against a live server ' +
         '— read the [test api] and [test web] output above for why it went';
       mkdirSync(dirname(note), { recursive: true });
       writeFileSync(note, gone);

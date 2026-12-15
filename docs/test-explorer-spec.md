@@ -86,7 +86,7 @@ the reason:
   then removed, because an invented row in a registry whose whole point is deriving
   structure from what exists cuts against the tool. What nests now is derived: the
   functional definition's own container hierarchy (see "Rows: a tree of feature areas").
-- **Per-node applicability is not guessed.** Rendering "leaves never get F3" as n/a
+- **Per-node applicability is not guessed.** Rendering "leaves never get a browser test" as n/a
   would be a return to the state-inference model §2 dropped. Real counts ship, honestly
   zero, with the tree supplying the context.
 - **Seven columns, not three.** The table was collapsing L1+L2 and F1+F2 and dropping
@@ -198,10 +198,10 @@ the reason:
   leaked a stray sub-label.
 - Each test file was parsed into a fresh AST several times per run, multiplying the
   tool's dominant cost. Parsed once.
-- The package shipped with **zero tests**, a real violation of "new logic ships with L1
+- The package shipped with **zero tests**, a real violation of "new logic ships with backend or screen
   tests in the same change", which is why §9 step 9 exists. A later review moved
   `index.test.js` to `tests/integration/` — it builds a real file tree, so the fix was
-  to admit it is an L2 test, not to fake the filesystem — and added unit tests for
+  to admit it is a backend test with storage, not to fake the filesystem — and added unit tests for
   `parseArgs` and for `render/html.js`'s `esc`/`jsonScript`, which are pure and directly
   security-relevant.
 
@@ -310,14 +310,14 @@ encode, so a reorganisation is a line here rather than a rename across test code
 `Workspaces`, `Inbox` and `Across the app` exist only to hold other rows and own no
 patterns of their own.
 
-An entry also carries `"browserWalks": <n>` where the area has F3 walks: its ceiling on
+An entry also carries `"browserWalks": <n>` where the area has browser tests: its ceiling on
 them, held by `pnpm test:e2e:ceilings` rather than by anything the explorer does
 (`.claude/skills/testing/references/browser-tests.md`, "Time and size limits"). Here rather than in a list of its own so
-there is one list of areas rather than two that drift. An area with no F3 walk carries no
+there is one list of areas rather than two that drift. An area with no browser test carries no
 ceiling at all — 0 is a number nothing can satisfy, since the check fails both on a
-ceiling no walk declares and on a walk under an area with no ceiling.
+ceiling no browser test declares and on a browser test under an area with no ceiling.
 
-The file also holds one number outside the entries, `e2eShardBudget`: the most one CI shard's walks may take, with the slowest shard's typical it was set above and the reason in words. `pnpm test:e2e:budget` holds it (`.claude/skills/testing/references/browser-tests.md`, "Time and size limits"); the explorer reads only `concepts`.
+The file also holds one number outside the entries, `e2eShardBudget`: the most one CI shard's tests may take, with the slowest shard's typical it was set above and the reason in words. `pnpm test:e2e:budget` holds it (`.claude/skills/testing/references/browser-tests.md`, "Time and size limits"); the explorer reads only `concepts`.
 
 A describe's outer text resolves to an area by exact match on `key`. A source file
 resolves to **every** area whose patterns it matches, which is expected rather than an
@@ -390,7 +390,7 @@ bodies are read too, and a rule counts once it has at least one non-todo case.
 **Two dialects, one structure.** Vitest writes `describe(...)`; Playwright hangs it off
 the test object as `test.describe(...)` with `.serial`/`.parallel`/`.skip` modifiers.
 Both are recognized, because the alternative was worse than not counting: `test.describe`
-matched no describe form *and* matched the case form, so an F3 file reported its areas as
+matched no describe form *and* matched the case form, so a browser test file reported its areas as
 absent and each statement as a case label — a wrong answer that looks like an answer. The
 same fix excludes Playwright's hooks and configuration members (`test.beforeEach`,
 `test.use`, `test.step`), which have no title and would be counted as cases labelled with
@@ -428,7 +428,7 @@ exists and renders the column as **unknown**, never a false zero. Verified end t
 does not exercise — the column's first real finding.
 
 End-to-end coverage stays out of the merge: collecting v8 coverage from a real browser
-hitting a Worker is awkward and F3 is deliberately thin.
+hitting a Worker is awkward and browser tests are deliberately thin.
 
 ## 7. The concepts.json CI check
 
