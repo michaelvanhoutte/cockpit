@@ -154,7 +154,8 @@ jobs:
         run: |
           url="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/cockpit-widget.apk"
           for attempt in 1 2 3 4 5 6; do
-            location="$(curl -sS -o /dev/null -w '%{redirect_url}' "$url")"
+            # A request that fails is one attempt spent, not the end of the step.
+            location="$(curl -sS --max-time 30 -o /dev/null -w '%{redirect_url}' "$url")" || true
             echo "Attempt $attempt: $url leads to ${location:-nowhere}"
             case "$location" in
               */releases/download/"$TAG"/cockpit-widget.apk) exit 0 ;;

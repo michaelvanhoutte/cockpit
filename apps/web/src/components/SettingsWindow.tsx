@@ -57,7 +57,7 @@ export default function SettingsWindow({
   connection?: { workspaceId: string; sourceAccountId: string } | undefined;
   /** Told once that connection's history is drawn, which uses the request up. */
   onConnectionShown?: (() => void) | undefined;
-  /** On a phone, which holds Appearance and Connections (a phone can be the only device someone has): the rest of Settings is for a desk. */
+  /** On a phone, which holds Appearance and Connections (a phone can be the only device someone has): the rest of Settings is for a desk, except the Android widget, which the device decides. */
   onAPhone?: boolean | undefined;
   /** What the browser says of the device, which decides who is offered the Android widget; this device's own where absent. */
   device?: DeviceReading | undefined;
