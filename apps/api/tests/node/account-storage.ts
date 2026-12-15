@@ -255,7 +255,7 @@ class Cursor implements SqlStorageCursor<Row> {
   /**
    * The rows handed over, not the rows looked at: Node does not count those. A
    * case about what a read costs is only proved on the simulation
-   * (`on-cloudflare.ts`).
+   * after a merge.
    */
   rowsRead = 0;
   readonly rowsWritten: number;

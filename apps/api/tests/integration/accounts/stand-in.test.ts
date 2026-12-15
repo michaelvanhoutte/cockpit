@@ -117,6 +117,7 @@ describe('Accounts', () => {
 
     it('bytes come back as bytes', async () => {
       const [row] = await asked('SELECT ? AS held', new Uint8Array([1, 2, 3]).subarray(1));
+      expect(row!.held).toBeInstanceOf(ArrayBuffer);
       expect([...new Uint8Array(row!.held as ArrayBuffer)]).toEqual([2, 3]);
     });
 
@@ -460,6 +461,17 @@ describe('Accounts', () => {
 
   describe('a test starts with nothing the last one left', () => {
     eachOnAFreshAccount();
+
+    it('an account emptied holds no table, no setting and no time to wake', async () => {
+      const left = await inStorage(async (storage) => {
+        storage.sql.exec('CREATE TABLE notes (name text)');
+        storage.kv.put('setting', 1);
+        await storage.setAlarm(Date.now() + 3_600_000); // clock-ok: an alarm is set by the real clock, and this one is never reached
+        await storage.deleteAll();
+        return { tables: storage.sql.exec("SELECT name FROM sqlite_master WHERE name = 'notes'").toArray(), setting: storage.kv.get('setting'), alarm: await storage.getAlarm() };
+      });
+      expect(left).toEqual({ tables: [], setting: undefined, alarm: null });
+    });
 
     it('no Item, no account it added and no time to wake', async () => {
       const captured = await asUser('http://cockpit.test/v1/commands/capture_item', {
