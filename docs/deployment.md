@@ -84,8 +84,10 @@ no commitlint hook to install and nothing for an agent to get wrong.
 
 | | Deployed by | Worker | Database | Cron/Queues | URL |
 |---|---|---|---|---|---|
-| **production** | manual promotion | `cockpit` | `cockpit` | yes | `cockpit.vanhoutte-michael.workers.dev` |
+| **production** | manual promotion | `cockpit` | `cockpit` | yes | `cockpit.conselit.be` and `cockpit.vanhoutte-michael.workers.dev` |
 | **staging** | every commit on `main` | `cockpit-staging` | `cockpit-staging` | yes | `cockpit-staging.vanhoutte-michael.workers.dev` |
+
+Production's origin, and so every sign-in, stays on `cockpit.vanhoutte-michael.workers.dev` until the address moves ("Production address, step 2"). Staging and `local` take no domain, so each states `routes: []` in its own block, since Wrangler inherits `routes` and `workers_dev`.
 
 There is no third environment for the application; branches are deployed nowhere,
 per "No branch environments" (§4). A Wrangler environment named `local` does
@@ -1085,9 +1087,13 @@ store holds no workspace already.
 Then, by hand (no API, or deliberately not automated):
 
 1. **A scoped API token** for CI (Workers Scripts: Edit, D1: Edit, Account
-   Settings: Read, Workers AI: Read), stored as the `CLOUDFLARE_API_TOKEN`
-   GitHub secret. The last scope is the contract run's, not a deploy's:
-   it calls the model that reads what a note means by its own address, a tier
+   Settings: Read, Workers AI: Read, and on the `conselit.be` zone Zone:
+   Read, Workers Routes: Edit and DNS: Edit), stored as the
+   `CLOUDFLARE_API_TOKEN` GitHub secret. The zone scopes let a production
+   deploy attach `cockpit.conselit.be`. Without them the deploy goes red at
+   the domain after the new version is already live, with its health check
+   skipped: fix the token and re-run the promotion. Workers AI: Read is the
+   contract run's, not a deploy's: it calls the model that reads what a note means by its own address, a tier
    with no Worker having no binding to reach it through ("Flag a captured note
    that says what another one already said", issue 407).
 2. **Branch protection** on `main`. The payload lives in

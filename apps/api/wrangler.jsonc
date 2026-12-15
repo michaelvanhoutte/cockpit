@@ -95,6 +95,14 @@
   // staging repeats it below for the same reason, inheritable or not.
   "preview_urls": false,
 
+  // Production answers on both addresses: the custom domain on the `conselit.be`
+  // zone and its workers.dev address, which stays on so nothing signed in there
+  // breaks. `APP_ORIGIN` below stays on workers.dev until "Production address,
+  // step 2" moves it (issue 2349). `routes` and `workers_dev` are inheritable, so
+  // staging and `env.local` state their own below rather than carry the domain.
+  "routes": [{ "pattern": "cockpit.conselit.be", "custom_domain": true }],
+  "workers_dev": true,
+
   // One Durable Object per account, holding that account's workspaces, items,
   // associations and change log (docs/account-storage-options.md). The binding
   // names a *namespace*, never one account: an account is reached by name at
@@ -277,6 +285,10 @@
     "staging": {
       "name": "cockpit-staging",
       "preview_urls": false,
+      // No domain, and workers.dev on: both are inherited from the top level, so
+      // the domain would otherwise be reassigned to staging on its deploy.
+      "routes": [],
+      "workers_dev": true,
       // Repeated because `ai` is not inheritable, for the reason the block
       // above gives, and `remote: true` with it for the reason given there.
       "ai": {
@@ -377,6 +389,9 @@
     // as `--var`, and a copy here would be a second place for them to drift.
     "local": {
       "name": "cockpit-local",
+      // Inherited from the top level otherwise, which would carry the domain
+      // into `wrangler dev`.
+      "routes": [],
       "vars": {},
       "durable_objects": {
         "bindings": [
