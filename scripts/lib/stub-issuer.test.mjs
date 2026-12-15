@@ -299,7 +299,7 @@ describe('the stub issuer stands in for a Gmail mailbox the way Gmail answers', 
 
   // What Email… makes, and what a person then does with it ("Email… makes a
   // Gmail draft the Item then follows", issue 1708).
-  it('makes a draft from its raw message, then sends one where it stands and deletes another unsent, as a walk asks', async () => {
+  it('makes a draft from its raw message, then sends one where it stands and deletes another unsent, as a test asks', async () => {
     const token = await accessTokenFor('drafts@example.com');
     const act = (what, query) =>
       fetch(`${issuer.origin}/gmail-stub/${what}?email=drafts%40example.com&${query}`, { method: 'POST' }).then((answer) => answer.json());
@@ -324,7 +324,7 @@ describe('the stub issuer stands in for a Gmail mailbox the way Gmail answers', 
     assert.equal((await read(token, `threads/${deleting.message.threadId}?format=minimal`)).status, 404);
   });
 
-  // What Claude wrote into a draft, which a walk reads back (issue 1730).
+  // What Claude wrote into a draft, which a test reads back (issue 1730).
   it('lists a draft with the body it was made with, decoded from the encoding it was sent in', async () => {
     const token = await accessTokenFor('drafts-with-a-body@example.com');
     const body = 'Dag Steven,\r\n\r\nDonderdag past ✓ [hoe laat?]';
@@ -341,7 +341,7 @@ describe('the stub issuer stands in for a Gmail mailbox the way Gmail answers', 
   });
 
   // Claude's draft read back and written again in place, and a person editing it (issue 1732).
-  it('reads a draft back whole or raw, replaces its message under the same id, and lets a walk edit it', async () => {
+  it('reads a draft back whole or raw, replaces its message under the same id, and lets a test edit it', async () => {
     const token = await accessTokenFor('rewriting@example.com');
     const make = (text) => ['Subject: Plan', 'Content-Transfer-Encoding: base64', '', Buffer.from(text).toString('base64')].join('\r\n');
     const made = await fetch(`${issuer.origin}/gmail/v1/users/me/drafts`, {
@@ -392,7 +392,7 @@ describe('the stub issuer stands in for a Gmail mailbox the way Gmail answers', 
     assert.equal(all.includes(reply.message), true);
   });
 
-  it('sends an email a walk asks for, which the Sent listing then names first, with its recipient and snippet', async () => {
+  it('sends an email a test asks for, which the Sent listing then names first, with its recipient and snippet', async () => {
     const token = await accessTokenFor('sending-now@example.com');
     const sent = await fetch(
       `${issuer.origin}/gmail-stub/send?email=sending-now%40example.com&subject=Just%20sent&to=${encodeURIComponent('Steven Noels <steven@example.com>')}&text=Friday%3F`,
@@ -518,7 +518,7 @@ describe('the stub issuer stands in for a Gmail mailbox the way Gmail answers', 
     assert.deepEqual(listed.messages, [{ id: second, threadId: thread }]);
   });
 
-  // A LinkedIn message notification, for a walk to deliver ("Follow the
+  // A LinkedIn message notification, for a test to deliver ("Follow the
   // LinkedIn conversation instead of the notification", issue 1711).
   it('delivers a LinkedIn message notification in a conversation of its own, found by its sender', async () => {
     const email = 'linkedin@example.com';
@@ -684,7 +684,7 @@ describe('the stub issuer stands in for an Outlook mailbox the way Microsoft Gra
     assert.deepEqual((await read()).categories, []);
   });
 
-  it('answers every call with a status a walk asks for, until it asks for none', async () => {
+  it('answers every call with a status a test asks for, until it asks for none', async () => {
     const token = await accessTokenFor('graph-refusing@example.com');
     const refuse = (status) =>
       fetch(`${issuer.origin}/graph-stub/refuse?email=graph-refusing%40example.com&status=${status}`, { method: 'POST' });
@@ -695,7 +695,7 @@ describe('the stub issuer stands in for an Outlook mailbox the way Microsoft Gra
     assert.equal((await graph(token, flagged)).status, 200);
   });
 
-  it('flags a new message for a walk, and records the calls it was asked', async () => {
+  it('flags a new message for a test, and records the calls it was asked', async () => {
     const token = await accessTokenFor('graph-flagging@example.com');
     const { id } = await fetch(`${issuer.origin}/graph-stub/flag?email=graph-flagging%40example.com&subject=Just%20flagged`, {
       method: 'POST',
@@ -725,7 +725,7 @@ describe('the stub issuer stands in for an Outlook mailbox the way Microsoft Gra
     assert.equal(whole.value.find((one) => one.id === mine.id).parentFolderId, sentItems);
     assert.equal(whole.value.find((one) => one.id === theirs.id).bodyPreview, 'Friday?');
 
-    const since = new Date(Date.now() - 60_000).toISOString(); // clock-ok: the stub stamps what a walk adds on the real clock
+    const since = new Date(Date.now() - 60_000).toISOString(); // clock-ok: the stub stamps what a test adds on the real clock
     const recent = await (
       await graph(token, `messages?$filter=${encodeURIComponent(`receivedDateTime ge ${since}`)}&$orderby=receivedDateTime&$select=id,conversationId`)
     ).json();
@@ -734,7 +734,7 @@ describe('the stub issuer stands in for an Outlook mailbox the way Microsoft Gra
 
   // What Email… makes, and what a person then does with it ("Email… makes an
   // Outlook draft the Item then follows", issue 1709).
-  it('makes a draft, new or a reply, then sends one where it stands and deletes another unsent, as a walk asks', async () => {
+  it('makes a draft, new or a reply, then sends one where it stands and deletes another unsent, as a test asks', async () => {
     const token = await accessTokenFor('graph-drafting@example.com');
     const at = (path) => `${issuer.origin}/graph-stub/${path}`;
     const act = (path) => fetch(at(path), { method: 'POST' });
@@ -797,7 +797,7 @@ describe('the stub issuer stands in for an Outlook mailbox the way Microsoft Gra
     assert.deepEqual(listed.value[1].toRecipients, [{ emailAddress: { name: 'Marc Lambrecht', address: 'marc@example.com' } }]);
   });
 
-  it('flags a new message with the categories a walk names, and adds one to it later', async () => {
+  it('flags a new message with the categories a test names, and adds one to it later', async () => {
     const at = (path) => `${issuer.origin}/graph-stub/${path}`;
     const { id } = await fetch(at('flag?email=graph-tagging%40example.com&category=Customer%20Atlas'), {
       method: 'POST',

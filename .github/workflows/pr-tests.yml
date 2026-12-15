@@ -54,7 +54,7 @@ jobs:
       actions: read
       # Which pull request the run is of, whether it is open, and at which push.
       pull-requests: read
-    # Advisory, as `Tests snapshot` is: a model the Monitor refuses is a missing snapshot, not a red `main`.
+    # A model the Monitor refuses is a missing snapshot, never a red `main`: this job is no part of CI's run.
     continue-on-error: true
     # A Monitor that accepts and never answers would otherwise hold the job for six hours.
     timeout-minutes: 10

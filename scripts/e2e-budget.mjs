@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 //
-// The browser tier's time budget, run after a shard's walks (the `E2E (F3)` job
+// The browser tier's time budget, run after a shard's tests (the `E2E (F3)` job
 // in .github/workflows/ci.yml): reads the duration Playwright reported for this
 // shard, from the JSON report scripts/ci-e2e.mjs writes beside the selection
 // record, and fails when it is past the number in tools/test-explorer/concepts.json.
@@ -37,7 +37,7 @@ function readJsonIfPresent(file) {
 try {
   const { seconds } = budgetIn(JSON.parse(readFileSync(join(root, THE_REGISTRY), 'utf8')));
   const report = readJsonIfPresent(join(recordDir, 'playwright.json'));
-  // The selection record says whether the walks step started Playwright, so a report that is missing then is told apart from a selection that owns no walk.
+  // The selection record says whether the tests step started Playwright, so a report that is missing then is told apart from a selection that owns no test.
   let record = null;
   try {
     record = readJsonIfPresent(join(recordDir, 'record.json'));

@@ -89,21 +89,21 @@ describe('the failed tests of a Vitest run', () => {
 
 describe('the failed tests of a Playwright run', () => {
   describe('a failed test is recorded under its spec file and the project it failed on', () => {
-    it('files a walk that fails on the phone under its spec, though its failing line is in a helper', () => {
+    it('files a test that fails on the phone under its spec, though its failing line is in a helper', () => {
       const built = playwrightFailedTests(report('capture.test.ts', 'Capture', 'a thought is kept', [['phone', 'unexpected', 'Error: expect(locator).toBeVisible() failed\nLocator: …'], ['desktop', 'expected']]), (file) => `tests/e2e/${file}`);
       assert.deepEqual(built.failedTests, [{ file: 'tests/e2e/capture.test.ts', name: 'Capture > a thought is kept', project: 'phone', error: 'Error: expect(locator).toBeVisible() failed' }]);
     });
 
-    it('records the same walk once for each project it failed on', () => {
+    it('records the same test once for each project it failed on', () => {
       const built = playwrightFailedTests(report('capture.test.ts', 'Capture', 'a thought is kept', [['phone', 'unexpected', 'boom'], ['desktop', 'unexpected', 'boom']]));
       assert.deepEqual(built.failedTests.map((test) => test.project), ['phone', 'desktop']);
     });
 
-    it('names no failed test where every walk passes', () => {
+    it('names no failed test where every test passes', () => {
       assert.deepEqual(playwrightFailedTests(report('capture.test.ts', 'Capture', 'a thought is kept', [['phone', 'expected'], ['desktop', 'expected']])), { failedTests: [], failedTestsMore: 0 });
     });
 
-    it('records a walk that timed out with the timeout message', () => {
+    it('records a test that timed out with the timeout message', () => {
       const built = playwrightFailedTests(report('capture.test.ts', 'Capture', 'a thought is kept', [['phone', 'unexpected', 'Test timeout of 30000ms exceeded.']]));
       assert.equal(built.failedTests[0].error, 'Test timeout of 30000ms exceeded.');
     });
@@ -151,7 +151,7 @@ describe('a job where very many tests fail records a capped number and how many 
   it('caps a Vitest run and a Playwright run alike', () => {
     const vitest = vitestFailedTests([testModule('/repo/a.test.ts', tests(FAILED_TESTS_CAP + 1).map((test) => [test.name, failed('red')]))], rel);
     const projects = Array.from({ length: FAILED_TESTS_CAP + 1 }, () => ['phone', 'unexpected', 'red']);
-    const playwright = playwrightFailedTests(report('a.test.ts', 'Area', 'a walk', projects));
+    const playwright = playwrightFailedTests(report('a.test.ts', 'Area', 'a test', projects));
     for (const built of [vitest, playwright]) assert.deepEqual([built.failedTests.length, built.failedTestsMore], [FAILED_TESTS_CAP, 1]);
   });
 

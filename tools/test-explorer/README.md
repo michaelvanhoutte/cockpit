@@ -13,7 +13,7 @@ practical "how do I run it and what does it read" version.
 On the Harness Monitor, at `/tests`. [deployment.md](../../docs/deployment.md), "The environments", says where
 the Monitor is and what became of the old address, the root of the GitHub Pages site.
 
-The Monitor holds `main`'s latest model and keeps no history: the `Tests snapshot` job sends the model
+The Monitor holds `main`'s latest model and keeps no history: the `Tests snapshot` job of `.github/workflows/main-after-ci.yml` sends the model
 `Test Explorer` wrote with `--model`, as the tree without source lines, then each area's source lines,
 then the switch that shows them. An open pull request's latest model goes there too, sent with
 `--pull-request` by `.github/workflows/pr-tests.yml` from its run's `test-explorer-model` artifact. Both

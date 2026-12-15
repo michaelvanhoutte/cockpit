@@ -459,7 +459,7 @@ test.describe('Panels', () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, 'it sets a desk width of its own, which a phone is not walked at');
+      test.skip(isMobile, 'it sets a desk width of its own, which a phone is not tested at');
       // Wide enough for three panels side by side, so the layout this records
       // is one the narrow screen below has to wrap.
       await page.setViewportSize({ width: 1600, height: 900 });
@@ -2361,7 +2361,7 @@ test.describe('Panels', () => {
     const hidden = (form: Locator) => form.evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight);
 
     test('keeps Cancel and Save where they are across every tab, with no scrolling of the form or its tab bar on a desk', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone may scroll the form, which the walk below proves');
+      test.skip(isMobile, 'a phone may scroll the form, which the test below proves');
       const panel = uniqueTitle('Falcon');
       await ownDashboard(page, isMobile, [panel]);
 
@@ -2391,7 +2391,7 @@ test.describe('Panels', () => {
     });
 
     test('scrolls a list of twenty stages inside its own box, the form still, and the last stage can be reached', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone may scroll the form, which the walk below proves');
+      test.skip(isMobile, 'a phone may scroll the form, which the test below proves');
       const panel = uniqueTitle('Job search');
       await ownDashboard(page, isMobile, [panel], async (board) => {
         const stages = Array.from({ length: 20 }, (_, at) => ({ id: randomUUID(), name: `Stage number ${at + 1}` }));
@@ -2992,7 +2992,7 @@ test.describe('Panels', () => {
    * enough draws every column, walked above.
    */
   test.describe('on a phone a board shows one column at a time, and a card is moved from its row’s menu', () => {
-    test.skip(({ isMobile }) => !isMobile, 'one column at a time is what a phone draws; at a desk the columns are walked above');
+    test.skip(({ isMobile }) => !isMobile, 'one column at a time is what a phone draws; at a desk the columns are tested above');
 
     test('moves a card to Interview from its row’s menu, and reopens on the Interview tab after a reload', async ({ page, isMobile }) => {
       const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];

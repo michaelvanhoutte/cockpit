@@ -99,7 +99,7 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
   }
 
   /**
-   * What a person does in Gmail, for a walk to do it from outside:
+   * What a person does in Gmail, for a test to do it from outside:
    * `POST /gmail-stub/label?email=&subject=&text=` labels a new conversation
    * Cockpit (`name=` another label, made in the mailbox if it has none), and `POST /gmail-stub/reply?email=&thread=` adds a reply to one -
    * each leaving the history record Gmail would, and moving the mailbox's
@@ -247,7 +247,7 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
         id,
         ['INBOX', mark],
         url.searchParams.get('subject') ?? (action === 'star' ? 'Starred just now' : 'Labelled just now'),
-        // `from=` names who sent it, so a walk can bring in mail from somebody at a company (issue 2168).
+        // `from=` names who sent it, so a test can bring in mail from somebody at a company (issue 2168).
         url.searchParams.get('from') ?? 'Anna Peeters <anna@example.com>',
         url.searchParams.get('text') ?? (action === 'star' ? 'Starred a moment ago.' : 'Labelled Cockpit a moment ago.'),
       );
@@ -302,7 +302,7 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
 
     // Handing a Gmail connection's sign-in back on disconnecting ("Connect a
     // Gmail account to a workspace, and disconnect it", issue 724): answered as
-    // Google answers, and listed at `/revoked` for a walk to read back.
+    // Google answers, and listed at `/revoked` for a test to read back.
     if (url.pathname === '/revoke' && request.method === 'POST') {
       let body = '';
       request.on('data', (chunk) => (body += chunk));
@@ -371,9 +371,9 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
     const onDraft = url.pathname.match(/^\/gmail-stub\/(send-draft|delete-draft)$/);
     if (onDraft && request.method === 'POST') return actOnDraft(onDraft[1], url, response);
     if (url.pathname === '/gmail-stub/edit-draft' && request.method === 'POST') return editDraft(url, response);
-    // Every draft Cockpit had the mailbox make, oldest first, for a walk to send or delete one (issue 1708).
+    // Every draft Cockpit had the mailbox make, oldest first, for a test to send or delete one (issue 1708).
     if (url.pathname === '/gmail-stub/drafts') return json(response, heldMailbox(url.searchParams.get('email') ?? '').drafts);
-    // What a walk reads back of a conversation Cockpit changed (issue 728):
+    // What a test reads back of a conversation Cockpit changed (issue 728):
     // whether it is labelled Cockpit now, or starred (issue 823), and every
     // change Cockpit asked for.
     if (url.pathname === '/gmail-stub/thread') {
@@ -387,7 +387,7 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
         starred: thread.messages.some((message) => message.labelIds.includes('STARRED')),
       });
     }
-    // One email, for a walk to read back whether it is starred (issue 1398).
+    // One email, for a test to read back whether it is starred (issue 1398).
     if (url.pathname === '/gmail-stub/message') {
       const mailbox = heldMailbox(url.searchParams.get('email') ?? '');
       const found = findMessage(mailbox, url.searchParams.get('message'));
@@ -403,7 +403,7 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
       const email = url.searchParams.get('email');
       return json(response, email === null ? modifications : modifications.filter((one) => one.email === email));
     }
-    // Every call Gmail was asked of one mailbox, oldest first - so a walk can
+    // Every call Gmail was asked of one mailbox, oldest first - so a test can
     // wait for a check to have read the mailbox's position before acting.
     if (url.pathname === '/gmail-stub/asked') {
       return json(response, heldMailbox(url.searchParams.get('email') ?? '').asked);
@@ -420,7 +420,7 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
    * The consent screen: who do you want to be.
    *
    * A page rather than an immediate redirect, because that is what the real one
-   * is - a browser walk that presses a button here presses a button there, and
+   * is - a browser test that presses a button here presses a button there, and
    * a redirect that happened by itself would prove a flow nobody drives.
    */
   function authorize(url, response) {
@@ -700,7 +700,7 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
       const threadId = asked.message?.threadId ?? id;
       const thread = mailbox.threads.find((one) => one.id === threadId);
       if (asked.message?.threadId && !thread) return json(response, { error: { code: 404, message: 'Requested entity was not found.' } }, 404);
-      // What the draft says, as a walk reads it back: the body after the headers, decoded as its encoding says (issue 1730).
+      // What the draft says, as a test reads it back: the body after the headers, decoded as its encoding says (issue 1730).
       const draftText = bodyOfRaw(raw);
       const message = {
         id,

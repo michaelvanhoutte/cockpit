@@ -45,12 +45,10 @@ import { signInProjectOf } from './tests/e2e/support/projects';
  *    (issue 64), which has to provision that account and sign in as it. Until
  *    then E2E_BASE_URL starts no server and points the specs at a URL, which is
  *    enough to try it by hand but is deliberately not wired into CI.
- * 2. WHICH SCREENS. Every spec runs under both projects, because "the actions
- *    work on that device" is a claim about each device, not about the code.
- *    Both are Chromium — this is a viewport and input matrix, not a browser
- *    matrix. A test that only makes sense on one device (a swipe, a
- *    hover-revealed control) belongs in its own spec guarded by `isMobile`,
- *    not in a third project.
+ * 2. WHICH SCREENS. Two projects, a desk and a phone. A test skips the phone
+ *    (`test.skip(isMobile, …)`) unless the phone looks or behaves differently
+ *    ("Writing a browser test", references/browser-tests.md). Both are Chromium:
+ *    this is a viewport and input matrix, not a browser matrix.
  */
 
 // Asked of the same function scripts/e2e-stack.mjs asks, rather than holding a

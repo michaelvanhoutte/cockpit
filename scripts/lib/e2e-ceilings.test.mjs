@@ -16,7 +16,7 @@ const PROJECTS = ['desktop', 'phone'];
  *
  * Each spec is emitted once per project, as the runner lists it: the copies
  * share a file, a line and a title and differ only by id, which is what makes
- * them one walk.
+ * them one test.
  */
 function listing(file, areas) {
   let line = 0;
@@ -62,7 +62,7 @@ describe('the size of the browser tier is held per product area', () => {
     assert.equal(review.walks, 2);
   });
 
-  it('fails a walk added past the ceiling of its area, naming the area, its ceiling and its count', () => {
+  it('fails a test added past the ceiling of its area, naming the area, its ceiling and its count', () => {
     const review = reviewTheTier(
       listing('item-editing.test.ts', {
         'Item editing': { 'a form keeps what is written in it': ['keeps it', 'throws it away', 'one too many'] },
@@ -75,7 +75,7 @@ describe('the size of the browser tier is held per product area', () => {
     const [problem] = asReport(review).problems;
     assert.match(problem, /Item editing/);
     assert.match(problem, /ceiling of 2/);
-    assert.match(problem, /3 walks/);
+    assert.match(problem, /3 tests/);
   });
 
   it('passes an area left under its ceiling, and reports the slack', () => {
@@ -94,7 +94,7 @@ describe('the size of the browser tier is held per product area', () => {
     );
   });
 
-  it('fails a ceiling no walk declares, rather than passing vacuously', () => {
+  it('fails a ceiling no test declares, rather than passing vacuously', () => {
     const review = reviewTheTier(
       listing('item-editing.test.ts', {
         'Item editing': { 'a form keeps what is written in it': ['keeps it'] },
@@ -104,10 +104,10 @@ describe('the size of the browser tier is held per product area', () => {
 
     assert.equal(review.held, false);
     assert.deepEqual(review.empty, [{ area: 'Focus', ceiling: 2 }]);
-    assert.match(asReport(review).problems.join('\n'), /Focus has a ceiling of 2 .* and no walk declares it/);
+    assert.match(asReport(review).problems.join('\n'), /Focus has a ceiling of 2 .* and no test declares it/);
   });
 
-  it('fails a walk whose outer describe is in no area, naming the walk', () => {
+  it('fails a test whose outer describe is in no area, naming the test', () => {
     const review = reviewTheTier(
       listing('item-editing.test.ts', {
         'Item forms': { 'a form keeps what is written in it': ['keeps it'] },
@@ -122,7 +122,7 @@ describe('the size of the browser tier is held per product area', () => {
     assert.match(problems, /"Item forms", which is not an area with a ceiling/);
   });
 
-  it('counts a walk once however many projects the runner runs it under', () => {
+  it('counts a test once however many projects the runner runs it under', () => {
     const review = reviewTheTier(
       listing('item-editing.test.ts', {
         'Item editing': { 'a form keeps what is written in it': ['keeps it'] },
@@ -136,7 +136,7 @@ describe('the size of the browser tier is held per product area', () => {
 
   it('counts a rule whose cases come from a table as the runner counts them, not as the source reads', () => {
     // `tests/e2e/triage.test.ts` writes one `test()` inside a `for`, and the
-    // runner lists a walk per row - at the same line and column, since the
+    // runner lists a test per row - at the same line and column, since the
     // call is written once. A count that read the source would say one.
     const file = 'triage.test.ts';
     const fromATable = ['swiping right, towards the picker', 'swiping left, towards dismissing'].flatMap(
@@ -168,7 +168,7 @@ describe('the size of the browser tier is held per product area', () => {
     );
   });
 
-  it('counts no walk from a setup file, which the runner lists beside the walks', () => {
+  it('counts no test from a setup file, which the runner lists beside the tests', () => {
     const file = 'support/sign-in.setup.ts';
     const setup = ['desktop sign-in', 'phone sign-in'].map((projectName) => ({
       title: 'sign in Michael',
@@ -178,7 +178,7 @@ describe('the size of the browser tier is held per product area', () => {
       tests: [{ projectName }],
     }));
     const review = reviewTheTier(
-      { suites: [{ title: file, file, specs: setup }, ...listing('triage.test.ts', { Triage: { 'a rule': ['a walk'] } }).suites] },
+      { suites: [{ title: file, file, specs: setup }, ...listing('triage.test.ts', { Triage: { 'a rule': ['a test'] } }).suites] },
       { Triage: 1 },
     );
 

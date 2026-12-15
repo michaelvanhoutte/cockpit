@@ -445,7 +445,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
+      test.skip(isMobile, "the connection tests are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Followed");
       await makeWorkspace(page, workspace, isMobile);
@@ -528,7 +528,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
+      test.skip(isMobile, "the connection tests are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Emailed");
       await makeWorkspace(page, workspace, isMobile);
@@ -654,7 +654,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
+      test.skip(isMobile, "the connection tests are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Rewritten");
       await makeWorkspace(page, workspace, isMobile);
@@ -727,7 +727,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
+      test.skip(isMobile, "the connection tests are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("LinkedIn");
       await makeWorkspace(page, workspace, isMobile);
@@ -838,7 +838,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
+      test.skip(isMobile, "the connection tests are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Followed in Outlook");
       await makeWorkspace(page, workspace, isMobile);
@@ -937,7 +937,7 @@ test.describe("Triage", () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, "the connection walks are the desk's, and a phone's sections are Layout.test.tsx's");
+      test.skip(isMobile, "the connection tests are the desk's, and a phone's sections are Layout.test.tsx's");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Emailed in Outlook");
       await makeWorkspace(page, workspace, isMobile);

@@ -49,7 +49,7 @@ if (process.env.GITHUB_STEP_SUMMARY) {
   // `checks` job, which runs no security-specific work, so a line about it
   // would claim something about a job that never runs there.
   const summary = changed
-    ? 'This diff touches the product, so every mechanical check runs.'
+    ? 'Every mechanical check runs.'
     : 'This diff touches only `docs/`, `.claude/` and root-level Markdown, so the mechanical checks skip. Each still reports, as skipped.';
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## What changed\n\n${summary}\n`);
 }

@@ -84,10 +84,10 @@ no commitlint hook to install and nothing for an agent to get wrong.
 
 | | Deployed by | Worker | Database | Cron/Queues | URL |
 |---|---|---|---|---|---|
-| **production** | manual promotion | `cockpit` | `cockpit` | yes | `cockpit.conselit.be` and `cockpit.vanhoutte-michael.workers.dev` |
+| **production** | manual promotion | `cockpit` | `cockpit` | yes | `cockpit.conselit.be` |
 | **staging** | every commit on `main` | `cockpit-staging` | `cockpit-staging` | yes | `cockpit-staging.vanhoutte-michael.workers.dev` |
 
-Production's origin, and so every sign-in, stays on `cockpit.vanhoutte-michael.workers.dev` until the address moves ("Production address, step 2"). Staging and `local` take no domain, so each states `routes: []` in its own block, since Wrangler inherits `routes` and `workers_dev`.
+Production's origin is `https://cockpit.conselit.be`, its one custom domain, and its workers.dev address is off (`workers_dev: false`). Staging answers on workers.dev and takes no domain, and `local` takes none, so each states `routes: []` in its own block, since Wrangler inherits `routes` and `workers_dev`.
 
 There is no third environment for the application; branches are deployed nowhere,
 per "No branch environments" (§4). A Wrangler environment named `local` does
@@ -106,8 +106,8 @@ format, *22 Oct 2026*, whoever reads it, written by one module
 (`scripts/lib/belgian-time.mjs`), except its cron schedules, which stay UTC as
 Cloudflare runs them; the model file beside it stays ISO UTC.
 
-**Publishing.** `publish.yml`, called from `ci.yml`'s `Publish` job on every merge and from
-`nightly.yml`'s own after the architecture page is drawn, deploys the newest
+**Publishing.** `publish.yml`, called from `main-after-ci.yml`'s `Publish` job after each finished run of CI
+on `main` and from `nightly.yml`'s own after the architecture page is drawn, deploys the newest
 architecture page and writes each redirect, built from the repository variable
 `HARNESS_MONITOR_URL` with the query and hash kept:
 
@@ -141,7 +141,7 @@ Staging needs no backup before an update (a merge, a store change, a command tha
 rewrites rows), since a lost staging row costs a test fixture, not anyone's work;
 nothing may still delete, wipe or restore over it. This is about the
 work: three things may still remove *that*, and each is named where it is
-argued — a recovery, in "Migrations and rollback", the F3 suite deleting its
+argued — a recovery, in "Migrations and rollback", the browser tests deleting its
 own, under "Deferred, with reasons", and an admin deleting somebody, which takes
 that person's account with them by design (the functional definition's "Admin
 pages"; "Delete a user, and the account they owned with them", issue 234).
@@ -225,10 +225,10 @@ The hook never sends conversation text, and a request it could not send goes aga
 
 | Job | Sends |
 |---|---|
-| `Stability` in `ci.yml`, on every merge to `main` | each run, job and step from the newest run the Monitor holds less two days, and each attempt of those runs with its failed jobs' tests from the newest attempt it holds less two days, or the last 30 days of either when it holds none |
+| `Stability` in `main-after-ci.yml`, after every run of CI on `main` that was not cancelled | each run, job and step from the newest run the Monitor holds less two days, and each attempt of those runs with its failed jobs' tests from the newest attempt it holds less two days, or the last 30 days of either when it holds none |
 | *Stability backfill* (`stability-backfill.yml`), by hand | the runs and attempts of the window it is given |
 | `Branch attempts` in `nightly.yml`, every night | each attempt of every run on a branch other than `main`'s (a pull request's run, or a push to another branch), from the newest of those the Monitor holds less two days, or the last 30 days when it holds none: its verdict, branch and pull request, and for a failed one its failed jobs and their tests. It fails, naming where it stopped, when the run budget (800 runs) or a refused request stops it |
-| `Tests snapshot` in `ci.yml`, on every merge to `main` that `Test Explorer` runs on | the model `Test Explorer` built, as the tree, each area's source lines and the switch that shows them, or nothing when the Monitor already shows this commit's or a newer one's |
+| `Tests snapshot` in `main-after-ci.yml`, after every run of CI on `main` that was not cancelled and built a model | the model `Test Explorer` built, as the tree, each area's source lines and the switch that shows them, or nothing when the Monitor already shows this commit's or a newer one's |
 | *Pull request tests* (`pr-tests.yml`), when CI finishes on a pull request from a branch of this repository | the model that run's `Test Explorer` built, as `Tests snapshot` sends it, filed under the pull request number GitHub gives the run; nothing for a fork, a run that is not the pull request's latest push, or one with no model. It alone holds the key for a pull request's tests, and reads the artifact as data, never running the pull request's code |
 | `Cycle time` in `nightly.yml`, every night | each pull request merged since the newest merge the Monitor holds less two days, or the last 14 days when it holds none, with its rounds, their checks and its timeline |
 | *Cycle time backfill* (`cycle-time-backfill.yml`), by hand | the pull requests merged in the window it is given, or with `timelines-only` their timelines alone |
@@ -249,7 +249,7 @@ The hook never sends conversation text, and a request it could not send goes aga
 
 `apps/android-widget` is the one part of Cockpit that is **released, not deployed**. The Worker and the web app update from the origin: a deploy reaches every open tab. An installed Android app cannot, so the widget is **the one versioned artefact**, an APK on a GitHub Release, cut by pushing a tag `widget-v1.2.3` (`widget-release.yml`), installed by hand and replaced only by installing the next. A release carries the production build alone; the staging build (separate application ID, its own origin and its own return address) is made by an engineer with `./gradlew assembleStagingDebug` in `apps/android-widget`.
 
-- **What a release may change.** The reads under `/apps` only gain fields and the widget ignores the ones it does not know, so a new Cockpit never needs a new widget. A change that cannot be additive gets a `v2` address, and retiring `v1` answers `410` with "the app needs a newer version", which the widget shows as *Update Cockpit widget*, opening the release page. Nothing else checks for an update, so **release a widget that reads `v2` and let the owner's phone have it before `v1` is retired.**
+- **What a release may change.** The reads under `/apps` only gain fields and the widget ignores the ones it does not know, so a new Cockpit never needs a new widget, except when production's origin moves: the release carries the origin, so a moved origin needs a new release and a new sign-in. A change that cannot be additive gets a `v2` address, and retiring `v1` answers `410` with "the app needs a newer version", which the widget shows as *Update Cockpit widget*, opening the release page. Nothing else checks for an update, so **release a widget that reads `v2` and let the owner's phone have it before `v1` is retired.**
 - **`OAUTH_KV` is the limit if many phones install it.** Every widget on a phone shares one sign-in whose access token lasts an hour, so a phone renews about 24 times a day, and each renewal writes to `OAUTH_KV` where Claude's connection already spends the monthly allowance in "The environments". Noting that an app last read a Panel adds at most 144 writes a day (one in ten minutes). A phone therefore costs the order of 200 writes a day, some 6,000 a month: fine for a handful of phones, and a couple of hundred would spend the million. Past it the writes are billed, not refused.
 - **The signing key is the owner's, made once, and cannot be replaced.** Android installs an update only over an app signed with the same key, so **a lost key means every phone uninstalls the widget, and signs in again, before a differently signed one will install.** The workflow only reads it, from four repository secrets.
 
@@ -261,7 +261,7 @@ The hook never sends conversation text, and a request it could not send goes aga
 4. Encode it: in PowerShell `[Convert]::ToBase64String([IO.File]::ReadAllBytes("cockpit-widget-release.jks")) | Set-Clipboard`, elsewhere `base64 -w0 cockpit-widget-release.jks`.
 5. Store the four repository secrets (Settings › Secrets and variables › Actions, or `gh secret set <name>`): `WIDGET_KEYSTORE_BASE64` (the text from step 4), `WIDGET_KEYSTORE_PASSWORD`, `WIDGET_KEY_ALIAS` (`cockpit-widget`) and `WIDGET_KEY_PASSWORD`.
 6. Cut the first release: `git tag widget-v1.0.0` then `git push origin widget-v1.0.0`. The run's summary prints the fingerprint of the key that signed the APK: **it must equal the one noted in step 2.** The release appears on the repository's Releases page; the tests run first, so a release that fails them is not cut.
-7. On the phone, open that page, download the APK and install it (Android asks once to allow installs from the browser). A later release installs over this one and keeps the sign-in.
+7. On the phone, open that page, download the APK and install it (Android asks once to allow installs from the browser). A later release installs over this one and keeps the sign-in, unless it carries a new origin.
 
 ## 3. One Worker serves the whole application
 
@@ -524,7 +524,7 @@ pnpm backup:export --env production --out ./backups/latest --force
 
 `--out` has to be new or empty. `--dated` writes into a new `<env>-<UTC time>` folder inside it (`<env>-<user>-<UTC time>` with `--user`), so one folder holds every environment's backups, sorted by environment and then date. `--force` replaces an earlier backup there, and refuses a folder holding anything else; the earlier one is set aside as `<out>.replaced` and removed only once the new one is in place. A leftover `<out>.partial` or `<out>.replaced` is a run that did not finish, and refuses the next run until it is looked at.
 
-Each reads that environment's own `BACKUP_TOKEN` from `backup-tokens.json`, along with the subdomain the address is built from — see "Secrets and access" below.
+Each reads that environment's own `BACKUP_TOKEN` from `backup-tokens.json`, and for staging the subdomain its address is built from; production's is its `APP_ORIGIN` — see "Secrets and access" below.
 
 And `pnpm backup:restore` puts one back, an environment or one user at a time:
 
@@ -585,13 +585,13 @@ wrangler secret put <NAME> --env staging
 | `USAGE_TOKEN_STAGING`, `USAGE_TOKEN_CI`, `USAGE_TOKEN_LOCAL` | **Production alone.** What each other environment sends the record of its Claude calls to production under ("Record staging's and local Claude calls in production, under a token per environment", issue 1458): staging's Worker, a contract run in CI and a laptop's `pnpm dev`. **Which token arrived is what says which environment the record is**, and each opens `/v1/usage-records` and nothing else, so a leaked one can only add records of its own environment until it is rotated, and rotating one revokes that environment alone. **Invent three, distinct from each other and from `BACKUP_TOKEN`** (`openssl rand -base64 32`); one left unset refuses that environment's records. Staging's and the local one are what those environments hold as `USAGE_RECORDING_TOKEN` below; CI's is the `USAGE_TOKEN_CI` secret in GitHub (CI's secrets, below). **A contract run by hand sends under the local token**, as a laptop's `pnpm dev` does, so its rows read as local with the branch. |
 | `USAGE_READ_TOKEN` | What the Harness Monitor reads Cockpit's Claude calls under ("Let the Harness Monitor read Cockpit's Claude calls, without users, under a token of its own", issue 1481): `GET /v1/usage-records?after=<row number>` answers a page of calls paid by Cockpit's Anthropic key, oldest first, with only the columns the Monitor's page shows. **It opens that route and nothing else**: `BACKUP_TOKEN` and the recording tokens are refused there, and unset, the route answers `503` to everyone. **Set it as a Worker secret on Cockpit's production and staging** (`wrangler secret put USAGE_READ_TOKEN`, and again with `--env staging`) **and on the Harness Monitor** under the same name, whose 12-hourly import reads the route with it ("Copy Cockpit's Claude calls into the Harness Monitor every 12 hours, and drop them after 12 months", issue 1482). The Monitor reads production's, so staging's value can differ. **Invent it, distinct from every token above** (`openssl rand -base64 32`). **Rotating it means updating both sides**: until the Monitor holds the new value its imports are refused, and the next run after catches up. A leaked one shows only what the public page shows. |
 | `USAGE_RECORDING_TOKEN` | **Staging, and a local `.dev.vars`; never production**, which writes its own records. The same string as production's `USAGE_TOKEN_STAGING` (staging, `wrangler secret put USAGE_RECORDING_TOKEN --env staging`) or `USAGE_TOKEN_LOCAL` (a laptop, in `apps/api/.dev.vars`; the owner hands it over). **Without it a Claude key counts as no key** outside production: a captured note stays as typed and `/health` reports `ai: false`, so nothing is spent that leaves no record, and a contract run is red before its first call. The contract run reads it from the environment or `apps/api/.dev.vars`, and sends over HTTPS to production's address unless `USAGE_RECORDING_URL` is set in the environment. **Staging sends through its `PRODUCTION` binding**, not over that address. |
-| `MS_CLIENT_ID`, `MS_CLIENT_SECRET` | the Entra application a Workspace connects its Teams account and its Outlook mailbox through ("Connect a Microsoft Teams source account", issue 485; "Connect Outlook from Settings, wherever the Microsoft client is set", issue 1048) — see "An Entra application" below for what to register. **The client id is a secret here only for want of a registration**: nothing has been registered yet, so a placeholder in `wrangler.jsonc` would be configuration nobody chose; it moves beside `GOOGLE_CLIENT_ID` the day one exists. An environment with neither refuses Connect and works in every other way. **Connecting Teams also needs `MS_BOT_APP_ID`**: the connector is only registered where it is set, and an unregistered source is not found by the connect route. |
+| `MS_CLIENT_ID`, `MS_CLIENT_SECRET` | the Entra application a Workspace connects its Teams account and its Outlook mailbox through ("Connect a Microsoft Teams source account", issue 485; "Connect Outlook from Settings, wherever the Microsoft client is set", issue 1048) — see "An Entra application" below for what to register. **The client id is a secret here only because it was never moved**: production has an application registered and `MS_CLIENT_ID` set, and the id stays in the secret store beside the secret until it moves beside `GOOGLE_CLIENT_ID` in `wrangler.jsonc`. An environment with neither refuses Connect and works in every other way. **Connecting Teams also needs `MS_BOT_APP_ID`**: the connector is only registered where it is set, and an unregistered source is not found by the connect route. |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | the Google OAuth client a Workspace connects a Gmail account through ("Connect a Gmail account to a workspace, and disconnect it", issue 724) — see "A Google Cloud project for Gmail" below. **Its own client, never the sign-in one**, because it asks to change mail and is published unverified. An environment with neither does not offer Gmail at all and works in every other way. |
 | `MS_BOT_APP_ID` | the Azure Bot resource whose calls this Cockpit believes — the audience of every Bot Framework token a saved Teams message arrives with ("Save a Teams message to Cockpit", issue 486), and see "An Azure Bot" below. An environment without it has no `/ingress/teams/` address at all, which is a 404 rather than a route that refuses everything. |
 | `CONNECTOR_CREDENTIAL_KEY` | what a connected source account's credential is sealed with — 32 random bytes, base64 (`openssl rand -base64 32`), one per environment, invented the way `BACKUP_TOKEN` is. An environment without one stores no credential at all rather than storing one in the clear, which is the point of it. **Losing or rotating it makes every stored credential unreadable**: nobody loses work, and everybody holding a connection disconnects and connects again. The links to an Item's files an agent is sent are sealed under a key derived from it, so rotating it also stops those, which last an hour anyway. |
 | `ANTHROPIC_WORKSPACE_ID` | which Anthropic workspace the key belongs to, sent as the `anthropic-workspace-id` header. **Needed when the key is scoped to the organisation rather than to one workspace**, which answers `400 invalid_request_error` without it — a failure that surfaces as a broken integration rather than as a credential's scope, and cost a round trip to diagnose once. Not a secret, and it is put in the secret store anyway rather than in `wrangler.jsonc`: it is half of a credential and means nothing without the other half, so the two are set by one command and read from one place. Leave it unset for a workspace-scoped key; the header is only sent when there is one. Beware the word collision — Anthropic's *workspace* is a billing grouping and has nothing to do with Cockpit's Workspaces. |
 
-**The backup commands need that same value to send, and they read it from `backup-tokens.json` in the checkout** — gitignored, in the shape `backup-tokens.example.json` shows, holding one token per environment and the workers.dev subdomain a deployed address is built from. So `pnpm backup:export --env production` is the whole command: naming the environment picks its token, and staging and production can be backed up one after the other with nothing set in between.
+**The backup commands need that same value to send, and they read it from `backup-tokens.json` in the checkout** — gitignored, in the shape `backup-tokens.example.json` shows, holding one token per environment and the workers.dev subdomain staging's address is built from (production is reached at `https://cockpit.conselit.be`). So `pnpm backup:export --env production` is the whole command: naming the environment picks its token, and staging and production can be backed up one after the other with nothing set in between.
 
 **A file rather than a variable, because the variable is the wrong shape for the job.** There are three environments and one `COCKPIT_BACKUP_TOKEN`, so every run would either set it or inherit whatever the last run left — and the failure that produces is the worst one available: the right command against the wrong environment's token. The arrangement is the one `.dev.vars` already uses for the Worker's own secrets, a local file git never sees beside an example that git does.
 
@@ -712,9 +712,8 @@ production" (pull request 139). Read it there rather than rediscovering it.
 
 ### An Entra application
 
-**Not yet registered anywhere**, which is why `MS_CLIENT_ID` is in the secret
-table above rather than in `wrangler.jsonc`: until one exists, a deployed
-environment connects nothing and says so in the window ("Connect a Microsoft
+**Registered for production**, whose `MS_CLIENT_ID` is in the secret
+table above rather than in `wrangler.jsonc`; an environment without one connects nothing and says so in the window ("Connect a Microsoft
 Teams source account", issue 485), and offers no Outlook either. What registering one takes, per environment,
 in the Microsoft Entra admin centre:
 
@@ -814,7 +813,8 @@ console:
    Gmail offers nothing narrower that can take a label off, so touching only the
    `Cockpit` label is Cockpit's own rule. Under *Branding*, the home page
    `<APP_ORIGIN>`, the privacy policy `<APP_ORIGIN>/privacy`, and the authorised
-   domain `vanhoutte-michael.workers.dev`, because *Publish app* stays disabled
+   domain `<APP_ORIGIN>`'s own (`conselit.be` for production,
+   `vanhoutte-michael.workers.dev` for staging), because *Publish app* stays disabled
    without a privacy policy. That page is `apps/web/public/privacy.html`, served
    before the sign-in gate; change it whenever what Cockpit does with Gmail
    changes.
@@ -1114,7 +1114,7 @@ Then, by hand (no API, or deliberately not automated):
      merging. It would force an "Update branch" click every time `main` moves, and
      the semantic conflict it guards against is exactly what staging catches; a
      bad merge reaches staging, never production.
-   - **`contexts`** — five names: three of `ci.yml`'s seven checks (`Checks`, which
+   - **`contexts`** — five names: three of `ci.yml`'s checks (`Checks`, which
      carries the classifier and the fast mechanical checks as steps since "Run
      the six small CI jobs as one, so a push stops paying six runner
      start-ups" (issue 378), `Test` and `E2E (F3)`, each a fan-in job over its four
@@ -1134,12 +1134,11 @@ Then, by hand (no API, or deliberately not automated):
      surfaces within a week of merging rather than before a pull request can
      merge.
 
-     The four CI jobs left out of the five work out what the Harness Monitor draws,
-     send it, or publish the architecture page: Test Explorer and Stability
-     deliberately do not gate; Tests snapshot, which sends `main`'s tests to the
-     Monitor, and Publish *could not*
-     gate anything if they were listed — their `if:` skips them on every pull
-     request, and a skipped job reports as passing.
+     The other CI jobs are left out of the five: Test Explorer works out what the
+     Harness Monitor draws and deliberately does not gate, Widget is not required
+     until the owner adds it, and Red run summary only reports. Tests snapshot,
+     Stability and Publish are no part of the CI run: `main-after-ci.yml` runs them
+     when it completes, for `main` only, so no check of CI's could name them.
 
      **Every name in this list is read off a real run**, never predicted, and
      that ordering is the point. GitHub matches these strings with no idea
@@ -1261,12 +1260,12 @@ Then, by hand (no API, or deliberately not automated):
 
 4. **GitHub Pages**, at Settings → Pages → Source: **GitHub Actions**. `publish.yml`
    deploys the architecture page (`tools/architecture/README.md`) and the redirects
-   from the old report addresses there from `main` — called from both `ci.yml`'s
-   `Publish` job on every merge and `nightly.yml`'s own `Publish` job, so a nightly
+   from the old report addresses there from `main` — called from both `main-after-ci.yml`'s
+   `Publish` job after each finished run of CI on `main` and `nightly.yml`'s own `Publish` job, so a nightly
    run goes live the same night rather than waiting on the next merge
    ("Publish nightly's reports the same night, and make a manual run go live
-   too", issue 563). Until this is set, both callers fail, which puts `main` red
-   on every commit. Not automated: `configure-pages`'s `enablement` input refuses
+   too", issue 563). Until this is set, both callers fail, which puts
+   `main-after-ci.yml` red after every merge, and not `main`'s CI. Not automated: `configure-pages`'s `enablement` input refuses
    `GITHUB_TOKEN` and wants a stored personal access token, which buys one
    settings click at the price of a long-lived credential.
 
@@ -1289,10 +1288,10 @@ mail provider.
 
 - **Per-tier CI jobs.** Architecture wants the fast tiers split one job per tier
   so a misplaced test is visible; the split lands with the tiers.
-- **L3 on merge, and the contract runs**: they land with the suites they
-  would run. F3 no longer waits — the browser tier runs as its own `E2E (F3)` check, four shards under one fan-in,
+- **Tests across services on merge, and the contract runs**: they land with the suites they
+  would run. The browser tests no longer wait — the browser tier runs as its own `E2E (F3)` check, four shards under one fan-in,
   on every pull request and on `main`, against its own isolated local stack.
-- **F3 against a deployed environment.** The suite already takes `E2E_BASE_URL`,
+- **Browser tests against a deployed environment.** The suite already takes `E2E_BASE_URL`,
   so pointing it at one is configuration rather than code — and with nothing
   standing in front of a deployment there is no credential to arrange either. What
   is missing is keeping test data out of real data: the only candidate is staging,
@@ -1302,7 +1301,7 @@ mail provider.
   deleting rows in staging is agreed**, on the one condition that they are its
   own: workspaces nobody works in, so what somebody is testing by hand beside it
   is never what the suite just deleted. It is the only deletion in a deployed
-  environment that is not a recovery. Until then the local stack is what F3 drives,
+  environment that is not a recovery. Until then the local stack is what the browser tests drive,
   which leaves the Worker's asset routing, and which navigations the service
   worker answers, proven by nothing but a manual look. The worker's update
   lifecycle is the exception: `tests/e2e/updating.test.ts` drives it against the

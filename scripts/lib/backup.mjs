@@ -12,16 +12,24 @@
 // rather than a filter.
 //
 
+import { readFileSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { readAnswer, readEnvironment, readFlags } from './operator.mjs';
+import { appOrigins } from './teams-package.mjs';
 
-/** Where each environment answers. Production and staging are Workers of their own. */
-const WORKERS = Object.freeze({
-  production: 'cockpit',
-  staging: 'cockpit-staging',
-});
+/**
+ * Production's address is its `APP_ORIGIN`, read from `apps/api/wrangler.jsonc` so the origin
+ * is written in one place; it answers nowhere else, so no subdomain is needed to reach it.
+ * Read when asked for, so a broken file reaches the caller's own error handling.
+ */
+function productionAddress() {
+  return appOrigins(readFileSync(new URL('../../apps/api/wrangler.jsonc', import.meta.url), 'utf8')).production;
+}
+
+/** The Worker staging is served from, on the account's workers.dev subdomain. */
+const STAGING_WORKER = 'cockpit-staging';
 
 /**
  * The address to back up.
@@ -40,14 +48,14 @@ export function addressOf(environment, { subdomain, apiPort } = {}) {
   // wherever it arrives, and calling the same function so there is one message
   // rather than two that drift.
   readEnvironment(environment);
-  const worker = WORKERS[environment];
+  if (environment === 'production') return productionAddress();
   if (!subdomain) {
     throw new Error(
       `reaching ${environment} needs the workers.dev subdomain it is served from: put it in ` +
         'backup-tokens.json as "subdomain", or set CLOUDFLARE_WORKERS_SUBDOMAIN',
     );
   }
-  return `https://${worker}.${subdomain}.workers.dev`;
+  return `https://${STAGING_WORKER}.${subdomain}.workers.dev`;
 }
 
 /**

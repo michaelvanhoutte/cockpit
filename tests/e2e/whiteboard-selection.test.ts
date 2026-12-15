@@ -34,7 +34,7 @@ const filled = (card: Locator) => card.evaluate((element) => getComputedStyle(el
 test.describe('Whiteboard', () => {
   test.describe('an Item picked on the Panels is filled on the whiteboard, and stays picked and focused through opening and closing it', () => {
     test('a row picked fills its card on the Panel’s board, which a click on that card keeps and Open opens with the card and its row filled and the card focused; a card selected there picks its row, and Close leaves that row picked and focused', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone’s board is only to look at, and its tap is walked in whiteboard.test.ts');
+      test.skip(isMobile, 'a phone’s board is only to look at, and its tap is tested in whiteboard.test.ts');
       await signIn(page, ADA, isMobile);
       const [ferry, storm, harbour] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene'), uniqueTitle('Harbour scene')];
       const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);

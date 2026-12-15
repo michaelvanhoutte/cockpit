@@ -16,11 +16,11 @@ The levels do not all attach at the same height of a structural tree:
 
 | Level | Attaches to |
 |---|---|
-| L1 unit, F1 frontend unit | Leaves: individual modules and components |
-| L2 integration, F2 service-frontend | Whatever owns infrastructure: a deployable service |
+| Backend and screen tests with nothing real | Leaves: individual modules and components |
+| Backend tests with storage, screen tests with their own backend | Whatever owns infrastructure: a deployable service |
 | Contract | Boundaries: one per third-party integration |
-| L3 system | The composition of services, near the root |
-| F3 end-to-end | **Capabilities**, which cut across the tree entirely |
+| Backend tests across services | The composition of services, near the root |
+| Browser tests | **Capabilities**, which cut across the tree entirely |
 
 The last row is the awkward one: "a user can snooze an item" touches a component, a hook, a route, a handler and a table, and belongs to no node. Any option below has to carry a second, capability-indexed axis alongside the structural one, or it silently drops the mandatory-coverage rule. Cockpit already has that list machine-readable in `commandSchemas`.
 
@@ -74,7 +74,7 @@ The last row is the awkward one: "a user can snooze an item" touches a component
 | `pnpm-workspace.yaml` globs | Package nodes | pnpm, and the deploy pipeline |
 | Architecture's layer folders (`domain/`, `db/`, `http/`, `jobs/`, `ai/`, `connectors/`) | Layer nodes inside a service | The one-directional import rule in CI |
 | The `Connector` SPI in `packages/connector-sdk` | One node per connector, identical obligations | The SDK-only import rule |
-| `commandSchemas` in `packages/shared` | The capability axis for F3 | The type system |
+| `commandSchemas` in `packages/shared` | The capability axis for browser tests | The type system |
 
 *Pros:* nothing to maintain, since nodes appear and disappear as the code does; the layer a file sits in already predicts its level, because `domain/` is pure by the import rule; the connector case that prompted this document falls out for free. **The alignment mechanism becomes the rule rather than the tree** — agree once on the four sources and every node after that is assigned rather than argued about, and a proposed node traceable to none of them is rejected on that ground.
 *Cons:* four sources means four small parsers, and the layer-folder source is a convention CI enforces but the language does not; a node worth tracking that fits none of them has no home until a fifth is agreed; a large refactor moves many rows at once.
@@ -100,15 +100,15 @@ This determines whether a cell is red or grey, so it carries most of the report'
 **3.3 A three-signal rule.** All computable from the AST and import graph:
 
 1. **Does it decide anything?** Branch count. A module with no conditionals has nothing a unit test could discover, which is the signal that produces grey instead of red.
-2. **Can it be called with plain data?** Purity from the import graph — does it reach a database client, `fetch`, a timer, the filesystem. Pure plus branches means L1; impure plus branches means L2 or an extractable pure core.
+2. **Can it be called with plain data?** Purity from the import graph — does it reach a database client, `fetch`, a timer, the filesystem. Pure plus branches means a test with nothing real; impure plus branches means one with storage or an extractable pure core.
 3. **What breaks if it is wrong?** Fan-in times a consequence tier, the only human input, set once per layer. It separates *obligated* from merely *eligible*.
 
 | Signals | Verdict |
 |---|---|
-| Pure, has branches, high blast radius | L1 required |
-| Pure, has branches, low blast radius | L1 eligible |
-| Impure, has branches, pure core extractable | Refactor, then L1 |
-| Impure, has branches, genuinely infrastructural | L2 required |
+| Pure, has branches, high blast radius | Test with nothing real required |
+| Pure, has branches, low blast radius | Test with nothing real eligible |
+| Impure, has branches, pure core extractable | Refactor, then a test with nothing real |
+| Impure, has branches, genuinely infrastructural | Test with storage required |
 | No branches, at any purity | No obligation at any level |
 
 *Pros:* computable, so it is consistent and can drive the render; produces "not applicable" honestly rather than by fiat; generates refactor recommendations as a side effect. **It reproduces the hand audit**, independently arriving at every finding of the manual pass — `command-service.ts` as the highest-value gap, `connector-sdk` as correctly untested, `db/repo.ts` as an integration rather than a unit gap, `web/api/queries.ts` as a refactor signal. That is the only real evidence the rule is not arbitrary.
@@ -154,7 +154,7 @@ The obligations table is the only piece encoding policy, and should stay small e
 Measured on `a0ad763`, all assets run and passing:
 
 - 3 test assets: 10 Vitest tests (15 assertions) and 43 bash assertions.
-- 1 of 6 levels populated (L1); L2, L3, F1, F2, F3 and contract are empty.
+- 1 of 6 levels populated (backend with nothing real); the rest and contract are empty.
 - 215 of 1,526 source lines (14%) live in a file with any test. No coverage tooling configured.
 - 7 capabilities in the command registry, 0 end-to-end tests — a standing violation of the mandatory-coverage rule.
 - Highest-value gap: `apps/api/src/http/command-service.ts`, the single write path, holding idempotency, batch atomicity and the stale-command branch.

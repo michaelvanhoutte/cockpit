@@ -92,7 +92,7 @@ async function labelInGmail(subject: string, name?: string): Promise<void> {
 }
 test.describe('Connector management', () => {
   // The walks of Connections are the desk's: a phone's Settings lists it (Layout.test.tsx), and the first run on a phone connects mail (getting-started.test.ts).
-  test.skip(({ isMobile }) => !!isMobile, 'the connection walks are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
+  test.skip(({ isMobile }) => !!isMobile, 'the connection tests are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
 
   test.describe('a source account connected to a workspace is listed there until it is disconnected', () => {
     test('connects one, lists it once however often it is connected, and disconnects it', async ({
@@ -452,7 +452,7 @@ test.describe('Connector management', () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, 'the connection walks are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
+      test.skip(isMobile, 'the connection tests are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
       // "Give each email a Gmail or Outlook connection brings in a due date a set
       // number of days out", issue 1409: the tick box and its number, the answer
       // riding the sign-in, the card's chip drawn at the click of Save, and the
@@ -514,7 +514,7 @@ test.describe('Connector management', () => {
       page,
       isMobile,
     }) => {
-      test.skip(isMobile, 'the connection walks are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
+      test.skip(isMobile, 'the connection tests are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
       // ("Getting started: connecting a second mailbox never asks whether it
       // belongs in a Workspace of its own", issue 2203.) What the window asks
       // and sends is ManageConnections.test.tsx's; that the trip ends with the
@@ -561,7 +561,7 @@ test.describe('Connector management', () => {
 
   test.describe('Check now brings a pulled connection’s next check forward and its line into the open history', () => {
     test('pressed at the head of the history, its Check now line appears without a reload', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'the connection walks are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
+      test.skip(isMobile, 'the connection tests are the desk’s, and the sections a phone lists are Layout.test.tsx’s');
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle('Check now');
       await makeWorkspace(page, workspace, isMobile);
