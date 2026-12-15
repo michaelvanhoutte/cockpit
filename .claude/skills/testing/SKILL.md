@@ -209,7 +209,9 @@ A test that passes and fails without a code change is a bug in the suite.
 
 - **Never retry-to-green.** It masks either a real intermittent bug or a broken test, and both must be diagnosed, not laundered.
 - **Never weaken an assertion** to fix it: no removed checks, widened tolerances or sleeps.
-- **Fix it at once, or set it aside the same day**: `pnpm test:set-aside <file> "<full name>" --seen "<how it was seen>"` opens a ticket (or comments on one, `--issue <number>`) saying what is no longer checked, and adds the test to `tests/set-aside.jsonl`. Only a test seen to fail and pass on the same commit, or failing on two separate days with no change to it, qualifies; a test that fails once is a break until shown otherwise. Vitest tests and browser walks can be set aside, contract tests and `node --test` files cannot. A set-aside test does not count in a round, runs 20 times every night with the count written on its ticket, and is deleted with its line after two weeks without a fix, by a session, since no check fails on the date. To fix one, fix the test and remove its line.
+- **Fix it at once, or set it aside the same day** with `pnpm test:set-aside <file> "<full name>" --seen "<how it was seen>"`, which opens its ticket (`--issue <number>` uses one that exists). It then stops counting in every round and is counted every night on that ticket. Fixing it means removing its line from `tests/set-aside.jsonl`.
+- **Only a test seen to fail and pass on the same commit, or failing on two separate days with no change to it, is set aside**; one that failed once is a break until shown otherwise.
+- **Delete a test still set aside after two weeks, and its line**, so a suite holds only tests whose failures mean something. A session does it, since no check fails on a date.
 
 The cause found every time so far is a browser walk acting on what the app has drawn rather than on what it has kept; [references/browser-tests.md](references/browser-tests.md) has the answers and how to reproduce the class.
 

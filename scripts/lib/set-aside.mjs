@@ -137,7 +137,7 @@ const ROOTS = new Set(['describe', 'it', 'test', 'suite']);
 const CHAIN_CALLS = new Set(['each', 'skipIf', 'runIf', 'for']);
 const MODIFIERS = new Set(['each', 'skip', 'only', 'todo', 'skipIf', 'runIf', 'for', 'concurrent', 'sequential', 'fails', 'serial', 'parallel', 'describe', 'fixme', 'slow', 'fail']);
 /** Stands for any text in a title that is filled in at run time. */
-const ANY = '';
+const ANY = '\uE000';
 
 function decodeEscape(source, at) {
   const next = source[at + 1];
@@ -265,12 +265,29 @@ function chainBefore(tokens, end) {
   return { last: words[words.length - 1], each: words.includes('each') };
 }
 
+/** Where the callee ends that an opening parenthesis after `tokens[end]` calls: before its type arguments, as in `it.each<{ name: string }>(`. */
+function calleeEnd(tokens, end) {
+  const isMark = (at, text) => tokens[at]?.type === 'punct' && tokens[at].text === text;
+  if (!isMark(end, '>')) return end;
+  let depth = 0;
+  for (let at = end; at >= 0; at -= 1) {
+    if (isMark(at, '<')) depth -= 1;
+    // The `>` of an arrow type closes nothing.
+    else if (isMark(at, '>') && !isMark(at - 1, '=')) depth += 1;
+    if (depth === 0) return at - 1;
+  }
+  return end;
+}
+
 /**
  * The titles a test file gives, as `{ text, each }`: `text` holds ANY where the title is filled in at run time, `each`
  * says it came from an `.each` call.
  */
 export function titlesIn(source) {
-  const tokens = tokenize(source);
+  return titlesAmong(tokenize(source));
+}
+
+function titlesAmong(tokens) {
   // A template table, it.each`...`, is followed by the call that holds the title.
   tokens.forEach((token, index) => {
     if (token.type === 'str' && token.template && tokens[index - 1]?.type === 'id' && chainBefore(tokens, index - 1)?.last === 'each') token.tableOfEach = true;
@@ -285,11 +302,12 @@ export function titlesIn(source) {
       return;
     }
     if (token.text !== '(') return;
-    const before = tokens[index - 1];
+    const callee = calleeEnd(tokens, index - 1);
+    const before = tokens[callee];
     let kind = null;
     let each = false;
     if (before?.type === 'id') {
-      const chain = chainBefore(tokens, index - 1);
+      const chain = chainBefore(tokens, callee);
       if (chain) {
         kind = CHAIN_CALLS.has(chain.last) ? 'chain' : 'title';
         each = chain.each;
@@ -320,14 +338,28 @@ function placeholdered(text, each) {
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Whether `text` can be what `title` printed, a title's ANY standing for any text. */
-function titleMatches(title, text, source) {
+function titleMatches(title, text, written) {
   if (!title.text.includes(ANY)) return title.text === text;
   const literal = title.text.split(ANY);
   const pattern = new RegExp(`^${literal.map(escapeRegExp).join('[\\s\\S]*')}$`);
   if (!pattern.test(text)) return false;
   // A title with nothing in it but placeholders says nothing of its own: what it printed has to be written in the file.
-  if (literal.every((part) => part === '')) return text !== '' && source.includes(text);
+  if (literal.every((part) => part === '')) return text !== '' && written(text);
   return true;
+}
+
+/**
+ * Whether a table row's printed value is written in the file, given its tokens. Vitest prints a string value in quotes,
+ * cut short with `…` when it is long, so both come off before it is looked for.
+ */
+function writtenIn(source, tokens) {
+  const strings = tokens.filter((token) => token.type === 'str').map((token) => token.text);
+  return (printed) => {
+    const quoted = /^(['"`])([\s\S]*)\1$/.exec(printed);
+    const value = quoted ? quoted[2].replace(/\\(['"`\\])/g, '$1') : printed;
+    const cut = quoted && value.endsWith('…') ? value.slice(0, -1) : value;
+    return source.includes(printed) || strings.some((text) => (cut === value ? text === value : text.startsWith(cut)));
+  };
 }
 
 /**
@@ -336,7 +368,9 @@ function titleMatches(title, text, source) {
  * ` > `.
  */
 export function nameExistsIn(name, source) {
-  const titles = titlesIn(source);
+  const tokens = tokenize(source);
+  const titles = titlesAmong(tokens);
+  const written = writtenIn(source, tokens);
   const seen = new Map();
   const fits = (from) => {
     if (seen.has(from)) return seen.get(from);
@@ -346,7 +380,7 @@ export function nameExistsIn(name, source) {
       const last = end === name.length;
       if (!last && name.slice(end, end + 3) !== ' > ') continue;
       const segment = name.slice(from, end);
-      if (!titles.some((title) => titleMatches(title, segment, source))) continue;
+      if (!titles.some((title) => titleMatches(title, segment, written))) continue;
       found = last || fits(end + 3);
     }
     seen.set(from, found);
@@ -435,14 +469,20 @@ export function renderTicket({ file, name, seen, unchecked, today }) {
 }
 
 export function renderComment({ file, name, seen, unchecked, today }) {
-  return [`**Set aside** ${file}: ${name}`, '', ...ticketLines({ file, name, seen, unchecked, today })].join('\n');
+  return ticketLines({ file, name, seen, unchecked, today }).join('\n');
+}
+
+/** Text as a Markdown code span, so a name holding `<parent>` is shown rather than read as a tag. */
+export function code(text) {
+  const fence = '`'.repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)) + 1);
+  return fence === '`' ? `\`${text}\`` : `${fence} ${text} ${fence}`;
 }
 
 function ticketLines({ file, name, seen, unchecked, today }) {
   return [
-    `The test "${name}" in \`${file}\` is set aside: it stops counting in every round.`,
+    `The test ${code(name)} in ${code(file)} is set aside: it stops counting in every round.`,
     '',
-    `- **No longer checked:** ${unchecked ?? `what the test "${name}" checks`}`,
+    `- **No longer checked:** ${unchecked ?? `what ${code(name)} checks`}`,
     `- **How it was seen:** ${seen}`,
     `- **Set aside on:** ${today}`,
     `- **Deleted on:** ${deleteDate(today)}, with its line in \`${LIST_PATH}\`, if it is not fixed by then.`,
@@ -495,7 +535,7 @@ export function renderNightly({ entry, nights, today }) {
   return [
     nightlyMarker(entry),
     `<!-- cockpit-set-aside-nights ${encode(nights)} -->`,
-    `**Nightly count** for ${entry.file}: ${entry.name}`,
+    `**Nightly count** for ${code(entry.name)} in ${code(entry.file)}`,
     '',
     verdict,
     '',

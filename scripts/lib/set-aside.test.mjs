@@ -103,6 +103,10 @@ describe('A name is a test of the file', () => {
     { situation: 'a title with a ${} in a template', name: 'Capture > keeps 7 things', text: 'describe("Capture", () => { it(`keeps ${n} things`, () => {}); });', exists: true },
     { situation: 'a title that is only placeholders, whose text is written elsewhere in the file', name: 'Capture > phone', text: "describe('Capture', () => { it.each(['phone', 'desk'])('$device', () => {}); });", exists: true },
     { situation: 'a title that is only placeholders, whose text is nowhere else', name: 'Capture > tablet', text: "describe('Capture', () => { it.each(['phone', 'desk'])('$device', () => {}); });", exists: false },
+    { situation: 'a table row as Vitest prints it, in quotes', name: "Capture > 'a Merge of two'", text: "describe('Capture', () => { it.each([{ situation: 'a Merge of two' }])('$situation', () => {}); });", exists: true },
+    { situation: 'a table row as Vitest prints it, cut short', name: "Capture > 'a connector that names some of…'", text: "describe('Capture', () => { it.each([{ situation: 'a connector that names some of its mailboxes' }])('$situation', () => {}); });", exists: true },
+    { situation: 'a table row cut short that no row starts with', name: "Capture > 'a connector that names none of…'", text: "describe('Capture', () => { it.each([{ situation: 'a connector that names some of its mailboxes' }])('$situation', () => {}); });", exists: false },
+    { situation: 'a table with type arguments', name: "Capture > 'a Merge of two'", text: "describe('Capture', () => { it.each<{ situation: string; make: () => Promise<void> }>([{ situation: 'a Merge of two' }])('$situation', () => {}); });", exists: true },
     { situation: 'a call that is not a test', name: 'Capture > is kept', text: "describe('Capture', () => { /is kept/.test('is kept'); expect(x).test('is kept'); });", exists: false },
     { situation: 'a title only in a comment', name: 'Capture > is kept', text: "describe('Capture', () => { // it('is kept', () => {})\n });", exists: false },
     { situation: 'a regular expression with a quote before the title', name: 'Capture > is kept', text: "const quote = /'/;\ndescribe('Capture', () => { it('is kept', () => {}); });", exists: true },
@@ -171,8 +175,15 @@ describe('What a round and a ticket say', () => {
     assert.match(body, /remove its line from `tests\/set-aside\.jsonl`/);
   });
 
+  it('shows a name holding a tag or a backtick whole, on the ticket and in the nightly comment', () => {
+    const name = 'Panels > Out of <parent> makes `x` a row';
+    const shown = '`` Panels > Out of <parent> makes `x` a row ``';
+    assert.ok(renderTicket({ file: 'f', name, seen: 's', today: '2026-12-15' }).body.includes(`The test ${shown} in`));
+    assert.ok(renderNightly({ entry: { file: 'f', name, issue: 1, since: '2026-12-15' }, nights: [], today: '2026-12-15' }).includes(shown));
+  });
+
   it('says the test’s own name is no longer checked where nothing else was said', () => {
-    assert.match(renderTicket({ file: 'f', name: 'Triage > x', seen: 's', today: '2026-12-15' }).body, /No longer checked:\*\* what the test "Triage > x" checks/);
+    assert.match(renderTicket({ file: 'f', name: 'Triage > x', seen: 's', today: '2026-12-15' }).body, /No longer checked:\*\* what `Triage > x` checks/);
   });
 });
 

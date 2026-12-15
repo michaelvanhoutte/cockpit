@@ -68,6 +68,43 @@ const readJson = (file) => {
 /** The counts of every listed entry, in the order of `entries`: each a list of the places it ran. */
 const counts = new Map();
 
+const writing = !dryRun && process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REF === 'refs/heads/main';
+if (!writing) console.log(dryRun ? 'A dry run: the comments are printed, not written.' : 'Not on main in GitHub Actions: the comments are printed, not written.');
+let couldNotWrite = 0;
+
+/** The comment on `issue` that carries `marker`, or `null`. */
+function commentWith(issue, marker) {
+  const found = gh(['api', '--paginate', `repos/{owner}/{repo}/issues/${issue}/comments`, '--jq', '.[] | {id, body} | @json'], { cwd: repoRoot });
+  return found
+    .split('\n')
+    .filter((one) => one.trim() !== '')
+    .map((one) => JSON.parse(one))
+    .find((comment) => comment.body.includes(marker)) ?? null;
+}
+
+/** Writes each entry's count on its ticket, or prints it. Called as each group is done, so a night cut short keeps what it counted. */
+function write(listed) {
+  for (const entry of listed) {
+    try {
+      const existing = writing ? commentWith(entry.issue, nightlyMarker(entry)) : null;
+      const nights = withNight(nightsIn(existing?.body), { date: today, counts: counts.get(entry) });
+      const body = renderNightly({ entry, nights, today });
+      if (!writing) {
+        console.log(`\nIssue ${entry.issue}:\n${body}`);
+      } else if (existing) {
+        gh(['api', '-X', 'PATCH', `repos/{owner}/{repo}/issues/comments/${existing.id}`, '--input', '-'], { input: JSON.stringify({ body }), cwd: repoRoot });
+        console.log(`Updated the count on issue ${entry.issue}.`);
+      } else {
+        gh(['api', '-X', 'POST', `repos/{owner}/{repo}/issues/${entry.issue}/comments`, '--input', '-'], { input: JSON.stringify({ body }), cwd: repoRoot });
+        console.log(`Wrote the count on issue ${entry.issue}.`);
+      }
+    } catch (error) {
+      couldNotWrite += 1;
+      console.log(`::error::The count for ${entry.file}: ${entry.name} could not be written to issue ${entry.issue}: ${error.message}`);
+    }
+  }
+}
+
 for (const [folder, listed] of plan.packages) {
   const files = [...new Set(listed.map((entry) => entry.file.slice(folder.length + 1)))];
   const reports = [];
@@ -83,6 +120,7 @@ for (const [folder, listed] of plan.packages) {
     console.log(`::warning::${folder}: none of ${NIGHTLY_REPEATS} runs wrote a report, so its set-aside tests are counted as not run.`);
   }
   countVitestRuns(listed, reports).forEach((count, index) => counts.set(listed[index], [{ where: '', ...count }]));
+  write(listed);
 }
 
 if (plan.walks.length > 0) {
@@ -95,42 +133,9 @@ if (plan.walks.length > 0) {
     console.log(`::warning::The browser walks wrote no report (the stack may not have started), so they are counted as not run.\n${`${result.stdout ?? ''}${result.stderr ?? ''}`.split('\n').slice(-30).join('\n')}`);
   }
   countPlaywrightRun(plan.walks, report, ['desktop', 'phone'], NIGHTLY_REPEATS).forEach((count, index) => counts.set(plan.walks[index], count));
+  write(plan.walks);
 }
 rmSync(work, { recursive: true, force: true });
-
-const writing = !dryRun && process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REF === 'refs/heads/main';
-if (!writing) console.log(dryRun ? 'A dry run: the comments are printed, not written.' : 'Not on main in GitHub Actions: the comments are printed, not written.');
-let couldNotWrite = 0;
-
-/** The comment on `issue` that carries `marker`, or `null`. */
-function commentWith(issue, marker) {
-  const found = gh(['api', '--paginate', `repos/{owner}/{repo}/issues/${issue}/comments`, '--jq', '.[] | {id, body} | @json'], { cwd: repoRoot });
-  return found
-    .split('\n')
-    .filter((one) => one.trim() !== '')
-    .map((one) => JSON.parse(one))
-    .find((comment) => comment.body.includes(marker)) ?? null;
-}
-
-for (const entry of entries) {
-  try {
-    const existing = writing ? commentWith(entry.issue, nightlyMarker(entry)) : null;
-    const nights = withNight(nightsIn(existing?.body), { date: today, counts: counts.get(entry) });
-    const body = renderNightly({ entry, nights, today });
-    if (!writing) {
-      console.log(`\nIssue ${entry.issue}:\n${body}`);
-    } else if (existing) {
-      gh(['api', '-X', 'PATCH', `repos/{owner}/{repo}/issues/comments/${existing.id}`, '--input', '-'], { input: JSON.stringify({ body }), cwd: repoRoot });
-      console.log(`Updated the count on issue ${entry.issue}.`);
-    } else {
-      gh(['api', '-X', 'POST', `repos/{owner}/{repo}/issues/${entry.issue}/comments`, '--input', '-'], { input: JSON.stringify({ body }), cwd: repoRoot });
-      console.log(`Wrote the count on issue ${entry.issue}.`);
-    }
-  } catch (error) {
-    couldNotWrite += 1;
-    console.log(`::error::The count for ${entry.file}: ${entry.name} could not be written to issue ${entry.issue}: ${error.message}`);
-  }
-}
 
 // process.exitCode rather than process.exit(): stdout is a pipe on CI, where a write is asynchronous.
 process.exitCode = couldNotRun + couldNotWrite > 0 ? 1 : 0;
