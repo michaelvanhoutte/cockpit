@@ -10,7 +10,7 @@ const times = <T>(count: number, make: (index: number) => T) => Array.from({ len
 const bars = barsOf([]);
 
 describe('Harness Monitor', () => {
-  describe("a job's bar is judged on the pull requests of the period and reads unread under the number it needs", () => {
+  describe("E2E's bar is judged on the pull requests of the period and reads unread under the number it needs", () => {
     it.each([
       { situation: '9 of 30 pull requests ran everything, bar 25%', ranEverything: 9, of: 30, over: true },
       { situation: '5 of 30', ranEverything: 5, of: 30, over: false },
@@ -19,7 +19,7 @@ describe('Harness Monitor', () => {
     ])('$situation', ({ ranEverything, of, over }) => {
       const pulls = times(of, (index) => pull(index + 1, { e2e: index < ranEverything ? full('owned by no concept', null) : ran() }));
 
-      expect(overBar(pulls, 'e2e', bars)).toBe(over);
+      expect(overBar(pulls, bars)).toBe(over);
     });
 
     it.each([
@@ -35,10 +35,10 @@ describe('Harness Monitor', () => {
     });
 
     it("takes the bars' numbers from the last send, and the tool's own where none was sent", () => {
-      const sent = barsOf([{ id: 'test-forced-full', threshold: 0.4, minPulls: 30 }]);
+      const sent = barsOf([{ id: 'e2e-forced-full', threshold: 0.4, minPulls: 30 }]);
 
-      expect(sent).toEqual({ minPulls: 30, forcedFull: { test: 0.4, e2e: 0.25 } });
-      expect(bars).toEqual({ minPulls: 20, forcedFull: { test: 0.25, e2e: 0.25 } });
+      expect(sent).toEqual({ minPulls: 30, forcedFull: 0.4 });
+      expect(bars).toEqual({ minPulls: 20, forcedFull: 0.25 });
     });
   });
 
@@ -419,7 +419,7 @@ describe('Harness Monitor', () => {
       const prompt = missPrompt(first!);
 
       expect(prompt).toContain('apps/api/tests/unit/a.test.ts (unit, Test job) failed on main\'s run of the merge of #2 "Pull request 2" (merged 10 Oct 2026, 12:00), and #2\'s own last run did not run it.');
-      expect(prompt).toContain('If the change could have broken it, find the import or runtime edge the selection did not follow, close it in scripts/lib/test-selection.mjs (or the package\'s Vitest config), and prove it with a case in scripts/lib/test-selection.test.mjs.');
+      expect(prompt).toContain('If the change could have broken it, find the import or runtime edge the selection did not follow, close it in scripts/lib/what-changed.mjs, and prove it with a case in scripts/lib/what-changed.test.mjs.');
       expect(prompt).toContain('If it could not, say what did break it, so it is treated as a flaky or broken test rather than a selection gap.');
       expect(prompt.endsWith('Scope any fix with /scoping before building it.')).toBe(true);
     });

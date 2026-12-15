@@ -46,43 +46,31 @@ const ROW_WORDS: Record<(typeof ROWS)[number], string> = { day: 'each day', rule
 
 /** Each job is its step's colour (src/palette.ts): Test orange, E2E brown. */
 const JOB_COLOURS: Record<Job, string> = { test: STEP.tests, e2e: STEP.browserPass };
-/** The outcomes in stacking order, a job that never started being grey and stacking last; "ran everything" turns red only where its job is over the bar for the period. */
+/** The outcomes in stacking order, a job that never started being grey and stacking last; E2E's "ran everything" turns red where it is over the bar for the period. */
 const OUTCOME_COLOURS: Record<Outcome, string> = { selected: VIOLET, full: ORANGE, docs: GREY, none: GREY };
 const outcomeColour = (o: Outcome, over: boolean) => (o === 'full' && over ? RED : OUTCOME_COLOURS[o]);
 
-/** The advice for each rule, by job: what to do about a rule that forces a full run, in the rule's own words. A rule marked `expected` forces a full run by design, so it is listed with the ones not to fix and carries no prompt. */
-const ADVICE: Record<Job, Record<string, { advice: string; expected?: true }>> = {
-  test: {
-    'push to main': { advice: 'Expected on a push to main, which runs everything by design; nothing to fix.', expected: true },
-    'not a pull request': { advice: 'Not a pull request event, so nothing to select from. Nothing to fix.', expected: true },
-    'diff unreadable': { advice: 'The job could not read the diff, so it ran everything rather than guess. A recurring one is a CI fault: fix the checkout.' },
-    'any tsconfig': { advice: 'A tsconfig can extend another package’s, so it forces every package, and should.', expected: true },
-    'outside every package': { advice: 'A file outside every package’s directory forces every package, since the import graph cannot attribute it. Fix: move the path under a package, or narrow the rule for files no test can depend on.' },
-    'own vitest config': { advice: 'A package’s own Vitest config changes how its whole suite runs, so it forces that package. Expected.', expected: true },
-    'own package.json': { advice: 'A package’s own package.json can change what its tests resolve, so it forces that package. Expected.', expected: true },
-    'own wrangler config': { advice: 'A package’s Wrangler config is what its suite runs against, so it forces that package. Expected.', expected: true },
-    'own migration': { advice: 'A migration forces its own package, since Vitest’s graph does not see the schema. Expected.', expected: true },
-    'own global setup': { advice: 'A global setup runs outside any test file’s imports, so it forces its package. Expected.', expected: true },
-  },
-  e2e: {
-    'push to main': { advice: 'Expected on a push to main, which runs everything by design; nothing to fix.', expected: true },
-    'not a pull request': { advice: 'Not a pull request event, so nothing to select from. Nothing to fix.', expected: true },
-    'diff unreadable': { advice: 'The job could not read the diff, so it ran every spec rather than guess. A recurring one is a CI fault: fix the checkout.' },
-    'no product file in the diff': { advice: 'Nothing in the diff places a walk, so every spec ran. A pull request that changes only tests or tooling lands here.' },
-    'e2e support, registry or config': { advice: 'Support code, the area registry or the Playwright config is shared by every walk, so it forces every spec, and should.', expected: true },
-    'any tsconfig': { advice: 'A tsconfig can extend another package’s, so it forces every walk, and should.', expected: true },
-    lockfile: { advice: 'The lockfile changes what every walk installs, so it forces every spec, and should.', expected: true },
-    'any package.json': { advice: 'A package.json can change what every walk runs against, so it forces every spec.' },
-    'workflow or action': { advice: 'A workflow or action changes how the job itself runs, so it forces every spec.' },
-    'outside every package': { advice: 'A workflow, the lockfile or a root config forces every walk, and should.', expected: true },
-    'spec with no area': { advice: 'A changed spec whose walks no area owns cannot be placed, so every walk ran. Fix: give the spec’s walks an area in the registry.' },
-    'loaded by the job, owned by no area': { advice: 'A file the job loads that no area owns cannot be placed, so every walk ran. Fix: give it an area.' },
-    'owned by no concept': { advice: 'The area registry cannot place this file, so every walk ran. A new source file or another tier’s test file lands here. Fix: place a file by what imports it (issue 1275, "Make the E2E (F3) selection fire"), not by adding it to the registry.' },
-    'the selection failed': { advice: 'The selection step itself failed, so the job ran every spec. Read that job’s log for the cause.' },
-  },
+/** The advice for each E2E rule: what to do about a rule that forces a full run, in the rule's own words. A rule marked `expected` forces a full run by design, so it is listed with the ones not to fix and carries no prompt. */
+const ADVICE: Record<string, { advice: string; expected?: true }> = {
+  'push to main': { advice: 'Expected on a push to main, which runs everything by design; nothing to fix.', expected: true },
+  'not a pull request': { advice: 'Not a pull request event, so nothing to select from. Nothing to fix.', expected: true },
+  'diff unreadable': { advice: 'The job could not read the diff, so it ran every spec rather than guess. A recurring one is a CI fault: fix the checkout.' },
+  'no product file in the diff': { advice: 'Nothing in the diff places a walk, so every spec ran. A pull request that changes only tests or tooling lands here.' },
+  'e2e support, registry or config': { advice: 'Support code, the area registry or the Playwright config is shared by every walk, so it forces every spec, and should.', expected: true },
+  'any tsconfig': { advice: 'A tsconfig can extend another package’s, so it forces every walk, and should.', expected: true },
+  lockfile: { advice: 'The lockfile changes what every walk installs, so it forces every spec, and should.', expected: true },
+  'any package.json': { advice: 'A package.json can change what every walk runs against, so it forces every spec.' },
+  'workflow or action': { advice: 'A workflow or action changes how the job itself runs, so it forces every spec.' },
+  'outside every package': { advice: 'A workflow, the lockfile or a root config forces every walk, and should.', expected: true },
+  'spec with no area': { advice: 'A changed spec whose walks no area owns cannot be placed, so every walk ran. Fix: give the spec’s walks an area in the registry.' },
+  'loaded by the job, owned by no area': { advice: 'A file the job loads that no area owns cannot be placed, so every walk ran. Fix: give it an area.' },
+  'owned by no concept': { advice: 'The area registry cannot place this file, so every walk ran. A new source file or another tier’s test file lands here. Fix: place a file by what imports it (issue 1275, "Make the E2E (F3) selection fire"), not by adding it to the registry.' },
+  'the selection failed': { advice: 'The selection step itself failed, so the job ran every spec. Read that job’s log for the cause.' },
 };
-const adviceFor = (job: Job, rule: string) => ADVICE[job][rule]?.advice ?? 'No advice is written for this rule yet.';
-const isExpected = (job: Job, rule: string) => ADVICE[job][rule]?.expected === true;
+/** A rule stored from when the Test job ran only some tests on a pull request. It runs them all now, so no rule of its own is there to fix. */
+const TEST_RULE = 'From when the Test job ran only some tests on a pull request. It now runs every one, so there is nothing to fix.';
+const adviceFor = (job: Job, rule: string) => (job === 'test' ? TEST_RULE : (ADVICE[rule]?.advice ?? 'No advice is written for this rule yet.'));
+const isExpected = (job: Job, rule: string) => job === 'test' || ADVICE[rule]?.expected === true;
 
 const mono = (s: string) => `<span class="mono">${esc(s)}</span>`;
 const prLabel = (p: { number: number; title: string }) => `<span class="pr-no">#${p.number}</span> ${esc(p.title)}`;
@@ -124,7 +112,7 @@ export function renderSelectionCheck(view: SelectionView, job: Job): string {
       return `<li><a href="${esc(selectionAddress(OWN_ADDRESS, { group: 'rule', rule: `${job}:${f.rule}` }))}">${esc(f.rule)}</a>${f.path ? `: ${mono(f.path)}` : ''}<span class="faint">${which}</span><div class="sub">${esc(adviceFor(job, f.rule))}</div></li>`;
     })
     .join('');
-  if (o === 'full') return `<p><strong>Ran everything</strong>: ${number(v.filesRun ?? 0)} of ${plural(v.filesTotal ?? 0, unit, units)}, because</p><ul class="sel-list">${reasons}</ul>${foot}`;
+  if (o === 'full') return `<p><strong>Ran everything</strong>: ${number(v.filesRun ?? 0)} of ${plural(v.filesTotal ?? 0, unit, units)}${reasons ? `, because</p><ul class="sel-list">${reasons}</ul>` : ', as it does on every pull request.</p>'}${foot}`;
 
   const files = drill.files.filter((f) => f.job === job);
   const groups = groupByStart(files);
@@ -150,11 +138,8 @@ export function renderSelection(q: SelectionQuery, view: SelectionView, now: num
   const jobs = jobsOf(q.job);
   const bars = barsOf(view.bars);
   const pulls = view.pulls;
-  const over: Record<Job, boolean> = { test: overBar(pulls, 'test', bars), e2e: overBar(pulls, 'e2e', bars) };
+  const over: Record<Job, boolean> = { test: false, e2e: overBar(pulls, bars) };
   const link = (to: Partial<SelectionQuery>) => esc(selectionAddress(q, to));
-  /** The ran-everything bar of the jobs shown: one figure where they share it, each job's own where they differ. */
-  const sharedBar = new Set(jobs.map((j) => bars.forcedFull[j])).size === 1;
-  const forcedBarText = sharedBar ? percent(bars.forcedFull[jobs[0]!]) : jobs.map((j) => `${JOB_NAMES[j]} ${percent(bars.forcedFull[j])}`).join(', ');
   /** A row's table, with the (i) that says what its rows are. */
   const wide = (about: keyof typeof TABLES, id: string, title: string, aside: string, content: string) => section(id, title, aside, content, 'panel wide', explain(id, title, TABLES[about]));
 
@@ -201,7 +186,7 @@ ${tile('Ran less than needed', plural(missed, 'test'), ['skipped by their pull r
     return section(
       'what-each-job-did',
       title,
-      `ran everything read against ${sharedBar ? `the ${forcedBarText} bar` : `each job&rsquo;s bar, ${forcedBarText}`}`,
+      jobs.includes('e2e') ? `E2E&rsquo;s full runs read against the ${percent(bars.forcedFull)} bar` : '',
       `<div class="well where">${blocks}</div>`,
       'panel wide',
       explain('what-each-job-did', title, WHAT.whatEachJobDid),
@@ -213,19 +198,17 @@ ${tile('Ran less than needed', plural(missed, 'test'), ['skipped by their pull r
   const pullsOn = new Map<string, ViewPull[]>();
   for (const p of pulls) pullsOn.set(dayOf(p), [...(pullsOn.get(dayOf(p)) ?? []), p]);
 
-  /** Each job's share of pull requests that ran everything, per Belgian day, against the bar. */
+  /** Each job's share of pull requests that ran everything, per Belgian day, with E2E's bar. */
   function overTimeChart(): string {
     const { width, height, left, right, top, bottom } = CHART;
     const x = (i: number) => (days.length === 1 ? (left + width - right) / 2 : left + (i / (days.length - 1)) * (width - left - right));
     const y = (v: number) => top + (1 - v) * (height - top - bottom);
     const grid = [0, 0.5, 1].map((f) => `<line x1="${left}" x2="${width - right}" y1="${y(f).toFixed(1)}" y2="${y(f).toFixed(1)}" class="gridline"/><text x="${left - 10}" y="${(y(f) + 4).toFixed(1)}" text-anchor="end" class="axis">${percent(f)}</text>`).join('');
-    const barLines = jobs
-      .filter((job, i) => sharedBar ? i === 0 : true)
-      .map((job, i) => {
-        const v = bars.forcedFull[job];
-        return `<line x1="${left}" x2="${width - right}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="threshold"/><text x="${width - right}" y="${(y(v) - 6 + i * 20).toFixed(1)}" text-anchor="end" class="axis">${sharedBar ? '' : `${JOB_NAMES[job]} `}bar ${percent(v)}</text>`;
-      })
-      .join('');    const ends = [...new Set([0, Math.floor((days.length - 1) / 2), days.length - 1])];
+    const barAt = y(bars.forcedFull);
+    const barLine = jobs.includes('e2e')
+      ? `<line x1="${left}" x2="${width - right}" y1="${barAt.toFixed(1)}" y2="${barAt.toFixed(1)}" class="threshold"/><text x="${width - right}" y="${(barAt - 6).toFixed(1)}" text-anchor="end" class="axis">E2E bar ${percent(bars.forcedFull)}</text>`
+      : '';
+    const ends = [...new Set([0, Math.floor((days.length - 1) / 2), days.length - 1])];
     const dates = ends.map((i) => `<text x="${x(i).toFixed(1)}" y="${height - 8}" text-anchor="${i === 0 ? 'start' : i === days.length - 1 ? 'end' : 'middle'}" class="axis">${formatDay(days[i]!)}</text>`).join('');
     const lines = jobs
       .map((job) => {
@@ -241,12 +224,12 @@ ${tile('Ran less than needed', plural(missed, 'test'), ['skipped by their pull r
           .join('')}</g>`;
       })
       .join('');
-    const legend = [...jobs.map((j) => lineKey(JOB_NAMES[j], JOB_COLOURS[j])), '<span class="key"><i class="dash bar-key"></i>Bar</span>'].join('');
+    const legend = [...jobs.map((j) => lineKey(JOB_NAMES[j], JOB_COLOURS[j])), ...(jobs.includes('e2e') ? ['<span class="key"><i class="dash bar-key"></i>E2E bar</span>'] : [])].join('');
     return section(
       'ran-everything-per-day',
       'Share of pull requests that ran everything, per day',
       `<span class="legend">${legend}</span>`,
-      `<div class="well chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Share of pull requests that ran everything, per day">${grid}${barLines}${dates}<g class="lines">${lines}</g></svg></div>`,
+      `<div class="well chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Share of pull requests that ran everything, per day">${grid}${barLine}${dates}<g class="lines">${lines}</g></svg></div>`,
       'panel',
       explain('ran-everything-per-day', 'Share of pull requests that ran everything, per day', WHAT.perDay),
     );

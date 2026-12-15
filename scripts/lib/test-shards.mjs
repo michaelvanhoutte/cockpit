@@ -36,8 +36,8 @@ export const API_ON_CLOUDFLARE = `${API_PACKAGE} on Cloudflare`;
 const DEALS = {
   main: { suites: { [API_PACKAGE]: [1, 2, 3] }, others: 4 },
   beforeMerge: {
-    suites: { [API_PACKAGE]: [1, 2], [API_ON_CLOUDFLARE]: [1], '@cockpit/web': [3, 4], '@harness-monitor/worker': [2] },
-    others: 4,
+    suites: { [API_PACKAGE]: [1, 2], [API_ON_CLOUDFLARE]: [1], '@cockpit/web': [3, 4], '@harness-monitor/worker': [3, 4] },
+    others: 2,
   },
 };
 
