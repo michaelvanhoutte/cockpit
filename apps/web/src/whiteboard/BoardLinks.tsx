@@ -68,15 +68,17 @@ function isMoving(nodeOf: (id: string) => InternalNode | undefined, nodeId: stri
 
 /**
  * What the board measures of the card, box or Item a free line's end is held to
- * (issue 2066): null where it is not on the board, or hidden in a collapsed box,
- * so the end is drawn at its stored point; an Item not drawn inside its card,
+ * (issue 2066): null where it is not on the board, hidden in a collapsed box, or
+ * not measured again yet after the board was read, so the end is drawn at its stored point; an Item not drawn inside its card,
  * folded since, is that card's own dot.
  */
 export function heldFrameOf(nodeOf: (id: string) => InternalNode | undefined, held: HeldEnd, zoom: number, within: ParentNode | null = null): HeldFrame | null {
   const node = nodeOf(held.on);
   if (!node || node.hidden) return null;
+  const { width, height } = node.measured;
+  if (width === undefined || height === undefined) return null;
   const { x, y } = node.internals.positionAbsolute;
-  const own = { x, y, w: node.measured.width ?? 0, h: node.measured.height ?? 0 };
+  const own = { x, y, w: width, h: height };
   const child = held.inside === null ? null : childFrameOf(node, held.on, held.inside, zoom, within);
   return { rect: child ?? own, inside: child ? held.inside : null, moving: isMoving(nodeOf, held.on) };
 }
