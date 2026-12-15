@@ -60,17 +60,27 @@ export default defineConfig({
         http.headersTimeout = ms + 1000;
       },
     },
-    // Writes src/appearanceBoot.js into the document's head, inline, so a dark
-    // device paints dark from the first frame (and the bundle stays as it was).
+    // Writes src/appearanceBoot.js and src/visitCount.js into the document's head, each inline, so a dark device
+    // paints dark from the first frame and production counts its visits, and the bundle stays as it was. A
+    // placeholder missing from the page fails the build rather than leaving the lines out.
     {
-      name: 'appearance-boot',
-      transformIndexHtml: (html) =>
-        html.replace(
-          '<!--appearance-boot-->',
-          () => `<script>${readFileSync(fileURLToPath(new URL('./src/appearanceBoot.js', import.meta.url)), 'utf8')
-            .replace(/\/\*[\s\S]*?\*\//, '')
-            .trim()}</script>`,
-        ),
+      name: 'inline-boot-scripts',
+      transformIndexHtml: (html) => {
+        let out = html;
+        for (const [placeholder, file] of [
+          ['<!--appearance-boot-->', './src/appearanceBoot.js'],
+          ['<!--visit-count-->', './src/visitCount.js'],
+        ] as const) {
+          if (!out.includes(placeholder)) throw new Error(`inline-boot-scripts: index.html has no ${placeholder}, so ${file} would be left out.`);
+          out = out.replace(
+            placeholder,
+            () => `<script>${readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8')
+              .replace(/\/\*[\s\S]*?\*\//, '')
+              .trim()}</script>`,
+          );
+        }
+        return out;
+      },
     },
     // Zod's classic schemas attach `toJSONSchema` and `~standard.jsonSchema` to every schema they build, which pulls
     // its whole JSON Schema generator (about 3KB compressed) into the entry; nothing in the app turns a schema into

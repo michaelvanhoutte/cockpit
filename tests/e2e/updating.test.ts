@@ -232,6 +232,12 @@ test.describe('Updating', () => {
       await expect(page.locator('#root > *')).not.toHaveCount(0);
       await expect(page.getByRole('alertdialog', messageFor(isMobile))).toHaveCount(0);
       expect(await buildOf(page)).toBe(deployed.entryOf(1));
+
+      // The build carries the lines that count a visit on production, and this address is not production's.
+      const start = await (await fetch(`${deployed.origin}/`)).text();
+      expect(start).toContain('static.cloudflareinsights.com/beacon.min.js');
+      expect(start).toContain('f47757a2f1b14ed184e75f2c45ee3f2c');
+      expect(await page.locator('script[data-cf-beacon]').count()).toBe(0);
     });
   });
 

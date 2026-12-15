@@ -161,6 +161,7 @@ cockpit:
         anthropic: { name: Anthropic, what: Claude API }
         workers-ai: { name: Workers AI, what: 'embeddings, Whisper' }
         video-oembed: { name: Video sites, what: 'oEmbed titles: YouTube, Vimeo, Spotify, TikTok' }
+        web-analytics: { name: Cloudflare Web Analytics, what: 'counts page visits; the browser loads its script' }
 
   # Rules inside and across the layers, finer than the layers above.
   rules:
@@ -233,6 +234,12 @@ cockpit:
       to: register
       files: [apps/api/src/auth/register.ts, apps/api/src/auth/sign-in-history.ts]
       reason: 'Sign-in reads and writes the Register directly: every question it asks comes before an account is known, so there is nowhere else to ask it.'
+      agreed: false
+
+    - from: web
+      to: web-analytics
+      files: [apps/web/src/visitCount.js]
+      reason: 'The one script from outside the app, added after load on cockpit.conselit.be alone, because the page is served without reaching the Worker and so nothing else can add it. Cloudflare already serves and stores the app, so no new company gains access. It reports each visit itself, so no call of ours goes through the API layer.'
       agreed: false
 
   # Calls the rules do not allow and nobody accepted, tolerated for the files named until they are fixed. Each asks
