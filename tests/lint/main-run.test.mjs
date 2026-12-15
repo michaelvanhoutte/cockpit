@@ -5,7 +5,8 @@
 // when a report cannot be published: let it always finish, and publish
 // separately", issue 2353).
 // What GitHub does with a workflow can be seen only on GitHub, so what a test
-// can hold is the file that asks for it.
+// can hold is the file that asks for it. Here rather than in scripts/lib/,
+// whose tests run before the install, because it reads the files with `yaml`.
 //
 
 import assert from 'node:assert/strict';
