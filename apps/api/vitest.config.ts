@@ -1,6 +1,7 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { sessionRunReporter } from '../../scripts/lib/vitest-session-reporter.mjs';
+import { setAsidePlugin } from '../../scripts/lib/vitest-set-aside.mjs';
 
 /**
  * L1 (tests/unit) and L2 (tests/integration) share this config: the workers
@@ -84,6 +85,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    setAsidePlugin(),
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },
       // No binding here talks to Cloudflare, and none may: the Workers AI

@@ -47,6 +47,8 @@ function capture(file, args) {
 // Where the record of this run goes (e2e-record.mjs), uploaded by the E2E job.
 const recordDir = process.env.E2E_RECORD_DIR ?? join(root, 'e2e-record');
 const reportFile = join(recordDir, 'playwright.json');
+// Named on the command line below, which replaces playwright.config.ts's own reporters: it says which walks the set-aside list left out.
+const setAsideReporter = './scripts/lib/playwright-set-aside-reporter.mjs';
 // Throws on a value that is not a shard, so a typo fails the job rather than running every walk on every shard.
 const shard = parseShard(process.env.E2E_SHARD);
 
@@ -56,7 +58,7 @@ let shardArgs = shard ? [`--shard=${shard.index}/${shard.total}`] : [];
 
 /** Runs Playwright with `args`, output inherited and a JSON report beside it for the record; returns its exit code. */
 function playwright(args) {
-  const all = [`--reporter=${process.env.CI ? 'github,list' : 'list'},json`, ...shardArgs, ...args];
+  const all = [`--reporter=${process.env.CI ? 'github,list' : 'list'},json,${setAsideReporter}`, ...shardArgs, ...args];
   const quoted = shell ? all.map((arg) => (/[\s|()]/.test(arg) ? `"${arg}"` : arg)) : all;
   const env = { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: reportFile };
   return spawnSync('pnpm', ['exec', 'playwright', 'test', ...quoted], { cwd: root, stdio: 'inherit', shell, env }).status ?? 1;
