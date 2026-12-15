@@ -699,6 +699,8 @@ test.describe('Dashboards', () => {
       );
       expect(top.inTheBar, 'the bar is drawn over the dimming').toBe(false);
       await page.keyboard.press('Escape');
+      // A phone asked for the name from the Dashboards sheet, which Escape returns to.
+      if (isMobile) await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       // Filtered and scrolled: clearing closes the bar and goes nowhere. A phone
