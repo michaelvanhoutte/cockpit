@@ -137,6 +137,14 @@ describe('listRuns', () => {
     expect({ ignored, truncated }).toEqual({ ignored: 0, truncated: false });
   });
 
+  it("keeps staging's deploy, which the end of main's CI run starts", async () => {
+    const { fetchImpl } = stubFetch({
+      pages: [[rawRun({ name: 'Deploy staging', path: '.github/workflows/deploy-staging.yml', event: 'workflow_run', conclusion: 'failure' })]],
+    });
+    const { runs } = await listRuns({ repo: 'o/r', since: SINCE, maxRuns: 5, fetchImpl });
+    expect(runs.map((run) => run.workflow)).toEqual(['Deploy staging']);
+  });
+
   it('reads the next page while a full one keeps arriving', async () => {
     const full = Array.from({ length: 100 }, () => rawRun());
     const { fetchImpl, calls } = stubFetch({ pages: [full, [rawRun()]] });

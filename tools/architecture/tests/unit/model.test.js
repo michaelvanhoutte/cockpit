@@ -142,6 +142,12 @@ describe('Deployment', () => {
       expect(drawn('tests.yml', workflow('  pull_request:')).deploys).toEqual([]);
     });
 
+    it('names the workflow whose end starts it, and the branch', () => {
+      const started = (on) => drawn('after.yml', workflow(on)).starts.map((each) => each.text);
+      expect(started('  workflow_run:\n    workflows: [CI]\n    types: [completed]\n    branches: [main]')).toEqual(['after CI on main']);
+      expect(started('  workflow_run:\n    workflows: [CI]')).toEqual(['after CI']);
+    });
+
     it('draws an event it has no wording for as its own name, and flags a deploy to an environment the config lacks', () => {
       expect(drawn('c.yml', workflow('  issue_comment:')).starts.map((each) => each.text)).toEqual(['issue comment']);
       expect(drawn('x.yml', wrangler('deploy --env qa')).deploys).toEqual([{ environment: 'qa', declared: false }]);
