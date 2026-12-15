@@ -462,7 +462,7 @@ accounts that already applied it will not apply it again.
 The gate that replaces the deploy-time one is
 `apps/api/tests/integration/accounts/aged-store.test.ts`: it brings a store no
 account owns up to every point in the list, fills it with rows, and applies the
-rest. A test rather than a workflow step, because `pnpm test` already runs before
+rest. A test rather than a workflow step, because `pnpm test:before-deploy` already runs before
 both deploys, so a red one already stops the deploy. **An update that creates a
 table needs a row adding to that file's fixtures in the same change**, or the next
 update meets an empty table and the gate quietly goes back to proving what opening

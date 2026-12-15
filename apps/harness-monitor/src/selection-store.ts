@@ -126,13 +126,13 @@ export interface PullRef {
 export interface SelectionBar {
   id: BarId;
   name: string;
-  /** The job the bar is read on: its own for the forced-full bars, the filter for the others. */
+  /** The job the bar is read on: E2E for the forced-full bar, the filter for the misses. */
   job: JobFilter;
   count: number | null;
   of: number | null;
   value: number | null;
   threshold: number;
-  /** The rule that forced the most of the pull requests that ran everything, for a forced-full bar. */
+  /** The rule that forced the most of the pull requests that ran everything, for the forced-full bar. */
   cause: { rule: string; count: number } | null;
   /** crossed or within; unread where the period holds fewer pull requests than the bars need or the figure cannot be given. */
   verdict: 'crossed' | 'within' | 'unread';
@@ -148,6 +148,7 @@ export interface ForcedFullRule {
   of: number;
   /** The share of those that ran the job that the rule left running everything, which the bar reads. */
   share: number | null;
+  /** Unread for a rule of the Test job, which has no bar. */
   verdict: 'crossed' | 'within' | 'unread';
   pulls: PullRef[];
   paths: { path: string | null; count: number; pulls: number[] }[];
@@ -278,19 +279,18 @@ export async function selectionAnswer(db: D1Database, period: SelectionPeriod, j
   }
   const rulesOf = (each: SelectionJob, number: number) => reasonsOf.get(`${each}:${number}`) ?? [];
 
-  // A bar is read on the pull requests whose job left a record: a documentation-only or no-record one never had the chance to be forced full.
-  const forcedBar = (each: SelectionJob): SelectionBar | null => {
-    const id: BarId = `${each}-forced-full`;
-    const stored = setting(id);
-    if (!stored) return null;
-    const ran = pullRows.filter((row) => row.job === each && row.status === 'ran');
+  // Read on the pull requests whose E2E job left a record: a documentation-only or no-record one never had the chance to be forced full.
+  const forcedBar = (): SelectionBar | null => {
+    const stored = setting('e2e-forced-full');
+    if (!stored || !jobs.includes('e2e')) return null;
+    const ran = pullRows.filter((row) => row.job === 'e2e' && row.status === 'ran');
     const everything = ran.filter((row) => row.ran_everything === 1);
     const value = ran.length === 0 ? null : share(everything.length, ran.length);
     const verdict = verdictOf(read, value, stored.threshold);
     return {
-      id, name: stored.name, job: each, count: ran.length === 0 ? null : everything.length, of: ran.length === 0 ? null : ran.length, value,
+      id: 'e2e-forced-full', name: stored.name, job: 'e2e', count: ran.length === 0 ? null : everything.length, of: ran.length === 0 ? null : ran.length, value,
       threshold: stored.threshold,
-      cause: leadingRule(everything.map((row) => rulesOf(each, row.pull_number).map((r) => r.rule))),
+      cause: leadingRule(everything.map((row) => rulesOf('e2e', row.pull_number).map((r) => r.rule))),
       verdict, unread: verdict !== 'unread' ? null : read ? 'figure' : 'window', alarmIssue: stored.alarm_issue,
     };
   };
@@ -307,12 +307,12 @@ export async function selectionAnswer(db: D1Database, period: SelectionPeriod, j
       verdict, unread: verdict !== 'unread' ? null : read ? 'figure' : 'window', alarmIssue: stored.alarm_issue,
     };
   };
-  const items = [forcedBar('e2e'), forcedBar('test'), missBar()].filter((bar): bar is SelectionBar => bar !== null && (bar.id !== 'e2e-forced-full' || jobs.includes('e2e')) && (bar.id !== 'test-forced-full' || jobs.includes('test')));
+  const items = [forcedBar(), missBar()].filter((bar): bar is SelectionBar => bar !== null);
 
   const forcedFullRules: ForcedFullRule[] = [];
   for (const each of jobs) {
     const ran = pullRows.filter((row) => row.job === each && row.status === 'ran');
-    const stored = setting(`${each}-forced-full`);
+    const stored = each === 'e2e' ? setting('e2e-forced-full') : null;
     const byRule = new Map<string, { pulls: Map<number, PullRef>; everything: Set<number>; paths: Map<string | null, number[]> }>();
     for (const row of ran) {
       for (const reason of rulesOf(each, row.pull_number)) {

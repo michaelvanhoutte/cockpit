@@ -50,7 +50,7 @@ describe('Harness Monitor', () => {
         situation: 'Test forced in every package by one path outside every package says it once, as every package',
         job: 'test' as const,
         jobs: [everyPackage('outside every package', 'readme.md', ['api', 'web', 'worker']), selectionJob('e2e')],
-        says: 'Ran everything: 40 of 40 test files, because outside every package: readme.md · every package A file outside every package’s directory forces every package',
+        says: 'Ran everything: 40 of 40 test files, because outside every package: readme.md · every package From when the Test job ran only some tests on a pull request. It now runs every one, so there is nothing to fix.',
         notSaying: ['And ran some packages whole', 'api'],
       },
       {
@@ -68,6 +68,13 @@ describe('Harness Monitor', () => {
         ],
         says: 'Ran everything: 40 of 40 test files, because own migration: apps/api/migrations/0042.sql · api, worker',
         notSaying: ['every package'],
+      },
+      {
+        situation: 'Test, which nothing forces, says it ran everything as it always does',
+        job: 'test' as const,
+        jobs: [selectionJob('test', { ranEverything: true, selecting: false, filesRun: 40, filesTotal: 40, packages: [{ ...fullPackage('api', 'x', null), reason: null }] }), selectionJob('e2e')],
+        says: 'Ran everything: 40 of 40 test files, as it does on every pull request.',
+        notSaying: ['because'],
       },
       {
         situation: 'a rule with no advice written says so',

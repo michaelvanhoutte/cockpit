@@ -408,8 +408,8 @@ measured has no figure rather than 0 run. An untaken branch path istanbul gives 
 location takes its branch's own line.
 
 "Branches nothing takes" needs real coverage, and it is wired up. Every package's
-`vitest.config.ts` has a `coverage` block behind a `test:coverage` script
-(`vitest run --coverage`), separate from the fast scripts so the time budget is
+`vitest.config.ts` (the API's `vitest.simulation.config.ts`) has a `coverage` block
+behind a `test:coverage` script, separate from the fast scripts so the time budget is
 unaffected. It is close to testing-decisions-wip's worked example but not identical:
 that example's `all: true` does not exist on Vitest 4.1's `CoverageOptions` at all
 (a `tsc` error, confirmed locally), because reporting every `include`-matched file is

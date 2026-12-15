@@ -103,6 +103,7 @@ import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { DeleteQuestion } from './DeleteQuestion';
 import { publishItemPage, type ItemPage } from '../phoneItemPage';
+import { rewriteToShow } from '../cockpitChanges';
 import { useCockpitChanges } from '../useCockpitChanges';
 import { useRewriting } from './useRewriting';
 
@@ -1226,9 +1227,13 @@ function TheForm({
     }
   }, [item, editing]);
 
+  /** The person chose what the description box holds: typed in it (the old words typed back too), took a reading, or put a rewrite back. A finished rewrite is then not put over it. */
+  const descriptionIsTheirs = useRef(false);
+
   /** Cancel on the page: every field back to what the Item holds now, which a change made elsewhere while editing may have moved. */
   const stopEditing = () => {
     onPanels.discard();
+    descriptionIsTheirs.current = false;
     const from = item ? draftOf(item) : null;
     changeEditing((held) => (held ? { was: from ?? held.was, now: { ...(from ?? held.was) } } : held));
     // The description's editor keeps the document it was typed into, so it is rebuilt from the text put back.
@@ -1330,6 +1335,22 @@ function TheForm({
   };
   const writeField = (...args: Parameters<typeof startField>) => startField(...args).settled;
 
+  const showRewrittenWords = (words: string) => {
+    changeEditing((now) => (now && now.now.description === now.was.description ? { was: { ...now.was, description: words }, now: { ...now.now, description: words } } : now));
+    setReadingPicked((was) => was + 1);
+  };
+  /**
+   * A rewrite that landed before the form read the history is never seen under way, so it is shown from the history alone
+   * (`rewriteToShow`): where the Item says its words, the box still holds the ones it replaced, and the person did not choose them.
+   */
+  useEffect(() => {
+    if (!item || !editing || descriptionIsTheirs.current) return;
+    const words = rewriteToShow(cockpit.entries ?? [], item.description, editing.now.description);
+    if (words !== null) showRewrittenWords(words);
+    // showRewrittenWords reads the newest state through editingRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cockpit.entries, item?.description, editing]);
+
   /** *Rewrite* on the form: asked of the Worker, which writes the description in the background; what it wrote is shown here once read back. */
   const rewrite = useRewriting({
     workspaceId,
@@ -1338,11 +1359,10 @@ function TheForm({
     unwritten: Object.keys(changing).length > 0,
     disabled: saving,
     // Shown where nothing was typed over the words it replaced; what was typed stays, and is written over the rewrite when saved.
-    onWords: (words) => {
-      changeEditing((now) => (now && now.now.description === now.was.description ? { was: { ...now.was, description: words }, now: { ...now.now, description: words } } : now));
-      setReadingPicked((was) => was + 1);
-    },
+    onWords: showRewrittenWords,
     putBack: async (words) => {
+      // The box holds the old words by choice while the Item still says the rewrite, until the write is read back.
+      descriptionIsTheirs.current = true;
       // Words typed and not saved are the person's: the old description goes back to the store and the box keeps what was typed.
       const typed = editingRef.current!.now.description !== editingRef.current!.was.description;
       const { failure } = await writeField('description', asStored({ ...editingRef.current!.now, description: words }, 'description'), editingRef.current!.was);
@@ -2366,6 +2386,7 @@ function TheForm({
                                 type="button"
                                 disabled={saving}
                                 onClick={() => {
+                                  descriptionIsTheirs.current = true;
                                   setDraft({
                                     ...draft,
                                     title: reading.title,
@@ -2552,6 +2573,7 @@ function TheForm({
                           value={draft.description}
                           onChange={(description) => {
                             if (!onScreen.current) return;
+                            if (description !== draft.description) descriptionIsTheirs.current = true;
                             setDraft({ ...draft, description });
                             // Nothing but an image put in (a drop with the
                             // cursor elsewhere) or taken back out after a

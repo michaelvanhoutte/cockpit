@@ -5,7 +5,7 @@ import type { EnrichmentJob } from '../src/jobs/enrichment.js';
  * No model, in any tier this config drives.
  *
  * `ANTHROPIC_API_KEY` and `EMBEDDINGS_STAND_IN` are pinned empty where the
- * bindings are declared (vitest.config.ts) because both are values; the Workers
+ * bindings are declared (tests/bindings.ts) because both are values; the Workers
  * AI binding is an object the runtime puts there, so taking it away has to
  * happen inside the worker - which is what a setup file is. Without it every
  * capture in the suite queues a reading and the consumer spends a real call

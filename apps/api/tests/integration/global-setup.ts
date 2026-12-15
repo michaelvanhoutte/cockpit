@@ -3,9 +3,9 @@ import type { TestProject } from 'vitest/node';
 
 /**
  * `readD1Migrations` imports the full `wrangler` package, which only runs on
- * the Node side. It must not be called from inside a worker-side test file
- * (see the workers-pool test's own `applyD1Migrations` call), so it runs
- * once here and the result is handed to tests via `inject('migrations')`.
+ * the Node side. It must not be called from a test file, which may be running
+ * inside Cloudflare's simulation, so it runs once here and the result is handed
+ * to tests via `inject('migrations')`.
  */
 export default async function setup(project: TestProject) {
   const migrations = await readD1Migrations('./migrations');

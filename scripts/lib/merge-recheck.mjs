@@ -23,10 +23,10 @@
 // already contains, so a branch that merged current `main` itself and had CI
 // run on it gains nothing.
 //
-// What runs is chosen by the same two decisions CI uses and not decided again
-// here: `productPaths` (scripts/lib/what-changed.mjs) says whether anything
-// gained needs a re-check, `planTestRun` (scripts/lib/test-selection.mjs) which
-// suites run in full and which only against what changed. On top of those:
+// What runs is decided elsewhere and not again here: `productPaths`
+// (scripts/lib/what-changed.mjs) says whether anything gained needs a re-check,
+// `planTestRun` (scripts/lib/test-selection.mjs) which suites run in full and
+// which only against what changed. On top of those:
 // typecheck and the bundle gate whenever product code is among it, API-only
 // included: the web build and the gate measured 10s together against 35s for
 // typecheck, too little to earn a rule for when it cannot matter. Never E2E.
@@ -59,7 +59,7 @@ export function planRecheck({ base, paths, packages }) {
   if (product.length === 0) return { checks: [] };
   const checks = [{ kind: 'typecheck' }];
   checks.push({ kind: 'bundle' });
-  const plan = planTestRun({ event: 'pull_request', mergeBase: base, changedFiles: paths, packages });
+  const plan = planTestRun({ changedFiles: paths, packages });
   for (const pkg of plan.packages) checks.push({ kind: 'suite', pkg: pkg.name, mode: pkg.mode, base });
   return { checks };
 }

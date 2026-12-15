@@ -38,11 +38,11 @@ const missed = (count) => times(count, () => aPull({ test: [pkg({ mode: 'changed
 const build = (pulls, options = {}) => buildModel({ pulls, now: NOW, requestedDays: 14, coveredSince: new Date('2026-01-01'), ...options });
 const bar = (model, id) => model.bars.items.find((each) => each.id === id);
 
-/** Pull requests whose Test job ran everything on `forcedCount` of `total` and whose E2E job ran every spec on `e2eForcedCount`. */
-function forcedWindow({ total, testForced = 0, e2eForced = 0 }) {
+/** Pull requests whose Test job ran everything, as it always does, and whose E2E job ran every spec on `e2eForced` of `total`. */
+function forcedWindow({ total, e2eForced = 0 }) {
   return times(total, (index) =>
     aPull({
-      test: [index < testForced ? pkg(forced()) : pkg({ mode: 'changed' })],
+      test: [pkg({ mode: 'full' })],
       e2e: [e2eTier(index < e2eForced ? forced('owned by no concept', `apps/api/src/${index}.ts`) : { mode: 'changed' })],
     }),
   );
@@ -51,12 +51,10 @@ function forcedWindow({ total, testForced = 0, e2eForced = 0 }) {
 describe('Test selection report', () => {
   describe('each headline figure carries a verdict against its bar on the 14-day window', () => {
     it.each([
-      { situation: 'Test forced to run everything on 47 of 145 pull requests', id: 'test-forced-full', pulls: () => forcedWindow({ total: 145, testForced: 47 }), verdict: 'crossed', count: 47, of: 145 },
       { situation: 'E2E forced to run every spec on 143 of 145 pull requests', id: 'e2e-forced-full', pulls: () => forcedWindow({ total: 145, e2eForced: 143 }), verdict: 'crossed', count: 143, of: 145 },
-      { situation: 'Test forced to run everything on 20 of 145 pull requests', id: 'test-forced-full', pulls: () => forcedWindow({ total: 145, testForced: 20 }), verdict: 'within', count: 20, of: 145 },
       { situation: 'E2E forced to run every spec on 20 of 145 pull requests', id: 'e2e-forced-full', pulls: () => forcedWindow({ total: 145, e2eForced: 20 }), verdict: 'within', count: 20, of: 145 },
-      { situation: 'Test forced to run everything on exactly a quarter of the pull requests', id: 'test-forced-full', pulls: () => forcedWindow({ total: 100, testForced: 25 }), verdict: 'crossed', count: 25, of: 100 },
-      { situation: 'Test forced to run everything on just under a quarter of the pull requests', id: 'test-forced-full', pulls: () => forcedWindow({ total: 100, testForced: 24 }), verdict: 'within', count: 24, of: 100 },
+      { situation: 'E2E forced to run every spec on exactly a quarter of the pull requests', id: 'e2e-forced-full', pulls: () => forcedWindow({ total: 100, e2eForced: 25 }), verdict: 'crossed', count: 25, of: 100 },
+      { situation: 'E2E forced to run every spec on just under a quarter of the pull requests', id: 'e2e-forced-full', pulls: () => forcedWindow({ total: 100, e2eForced: 24 }), verdict: 'within', count: 24, of: 100 },
       { situation: 'misses on 3 of 23 pull requests', id: 'misses', pulls: () => [...missed(3), ...padding(20)], verdict: 'crossed', count: 3, of: 23 },
       { situation: 'a miss on 1 of 21 pull requests, which is over 1 in 50 but under the least that crosses', id: 'misses', pulls: () => [...missed(1), ...padding(20)], verdict: 'within', count: 1, of: 21 },
       { situation: 'misses on 2 of 100 pull requests, exactly 1 in 50 and not over it', id: 'misses', pulls: () => [...missed(2), ...padding(98)], verdict: 'within', count: 2, of: 100 },
@@ -68,47 +66,50 @@ describe('Test selection report', () => {
     });
 
     it('a crossed bar carries its figure and threshold, and a place for the alarm issue the nightly job files', () => {
-      const crossed = bar(build(forcedWindow({ total: 145, testForced: 47 })), 'test-forced-full');
+      const crossed = bar(build(forcedWindow({ total: 145, e2eForced: 47 })), 'e2e-forced-full');
       expect(crossed.value).toBeCloseTo(47 / 145);
       expect(crossed).toMatchObject({ threshold: 0.25, alarmIssue: null });
     });
 
-    it('the job judges three bars, and a test selected on every pull request crosses none of them', () => {
+    it('the job judges two bars, and a test selected on every pull request crosses none of them', () => {
       // A test selected on all twelve pull requests that could have skipped it, beside eight documentation-only ones: it was once the retired most-selected bar's crossing.
       const hot = times(12, () => aPull({ test: [pkg({ mode: 'changed', files: [file({ path: 'apps/pkg/tests/unit/hot.test.ts' })] })] }));
       const model = build([...hot, ...padding(8)]);
-      expect(model.bars.items.map((each) => each.id)).toEqual(['e2e-forced-full', 'test-forced-full', 'misses']);
+      expect(model.bars.items.map((each) => each.id)).toEqual(['e2e-forced-full', 'misses']);
       expect(model.bars.items.map((each) => each.verdict)).not.toContain('crossed');
     });
 
     it('a window with 19 merged pull requests leaves every bar unread, and says the window is why', () => {
-      const model = build(forcedWindow({ total: 19, testForced: 19, e2eForced: 19 }));
+      const model = build(forcedWindow({ total: 19, e2eForced: 19 }));
       expect(model.bars.read).toBe(false);
-      expect(model.bars.items.map((each) => [each.verdict, each.unread])).toEqual(times(3, () => ['unread', 'window']));
+      expect(model.bars.items.map((each) => [each.verdict, each.unread])).toEqual(times(2, () => ['unread', 'window']));
+    });
+
+    it('the Test job running everything on every pull request is no reading at all', () => {
+      expect(build(forcedWindow({ total: 40 })).bars.items.map((each) => each.verdict)).toEqual(['within', 'within']);
     });
 
     it('a window with exactly 20 merged pull requests is read', () => {
-      expect(build(forcedWindow({ total: 20, testForced: 20 })).bars.read).toBe(true);
+      expect(build(forcedWindow({ total: 20, e2eForced: 20 })).bars.read).toBe(true);
     });
 
     it('a figure the window cannot give is unread, never within', () => {
-      // Twenty documentation-only pull requests: no Test job and no E2E job ran, so neither forced-full figure exists.
+      // Twenty documentation-only pull requests: no E2E job ran, so there is no forced-full figure.
       const model = build(padding(20));
-      expect(bar(model, 'test-forced-full')).toMatchObject({ verdict: 'unread', unread: 'figure', value: null });
       expect(bar(model, 'e2e-forced-full')).toMatchObject({ verdict: 'unread', unread: 'figure', value: null });
     });
 
     it('pull requests merged before the window are not read', () => {
-      const old = times(30, () => aPull({ test: [pkg(forced())], mergedAt: '2026-01-10T00:00:00Z' }));
+      const old = times(30, () => aPull({ e2e: [e2eTier(forced())], mergedAt: '2026-01-10T00:00:00Z' }));
       const model = build([...old, ...padding(20)]);
       expect(model.bars.pulls).toBe(20);
-      expect(bar(model, 'test-forced-full').verdict).toBe('unread');
+      expect(bar(model, 'e2e-forced-full').verdict).toBe('unread');
     });
 
     it('a partial window is read by its actual days, still gives its verdict, and names that it is partial', () => {
-      const model = build(forcedWindow({ total: 40, testForced: 20 }), { coveredSince: new Date('2026-02-05T00:00:00Z') });
+      const model = build(forcedWindow({ total: 40, e2eForced: 20 }), { coveredSince: new Date('2026-02-05T00:00:00Z') });
       expect(model.bars).toMatchObject({ partial: true, actualDays: 10, windowDays: 14, read: true });
-      expect(bar(model, 'test-forced-full').verdict).toBe('crossed');
+      expect(bar(model, 'e2e-forced-full').verdict).toBe('crossed');
     });
 
     it('a window covered in full is not partial', () => {
@@ -117,35 +118,10 @@ describe('Test selection report', () => {
   });
 
   describe('a rule’s total counts a pull request once', () => {
-    const rulesOf = (model) => model.forcedFullRules.map(({ tier, rule, count }) => ({ tier, rule, count }));
-
-    it('a pull request forced by two paths of one rule is counted once by that rule, and once by each path', () => {
-      const model = build([aPull({ test: [pkg({ name: 'a', ...forced('outside every package', 'a.mjs') }), pkg({ name: 'b', ...forced('outside every package', 'b.mjs') })] })]);
-      expect(rulesOf(model)).toEqual([{ tier: 'Vitest', rule: 'outside every package', count: 1 }]);
-      expect(model.forcedFullRules[0].paths.map(({ path, count }) => ({ path, count }))).toEqual([
-        { path: 'a.mjs', count: 1 },
-        { path: 'b.mjs', count: 1 },
-      ]);
-    });
-
-    it('a pull request forced by two rules is counted by both', () => {
-      const model = build([aPull({ test: [pkg({ name: 'a', ...forced('outside every package', 'a.mjs') }), pkg({ name: 'b', ...forced('any tsconfig', 'tsconfig.json') })] })]);
-      expect(rulesOf(model)).toEqual([
-        { tier: 'Vitest', rule: 'any tsconfig', count: 1 },
-        { tier: 'Vitest', rule: 'outside every package', count: 1 },
-      ]);
-    });
-
-    it('a rule of one job is apart from the same rule of the other', () => {
-      const model = build([aPull({ test: [pkg(forced('any tsconfig', 'tsconfig.json'))], e2e: [e2eTier(forced('any tsconfig', 'tsconfig.json'))] })]);
-      expect(rulesOf(model)).toEqual([
-        { tier: 'Vitest', rule: 'any tsconfig', count: 1 },
-        { tier: 'E2E', rule: 'any tsconfig', count: 1 },
-      ]);
-    });
+    const rulesOf = (model) => model.forcedFullRules.map(({ rule, count }) => ({ rule, count }));
 
     it('rows come worst first, each with its paths nested worst first', () => {
-      const catching = (rule, path) => aPull({ test: [pkg(forced(rule, path))] });
+      const catching = (rule, path) => aPull({ e2e: [e2eTier(forced(rule, path))] });
       const model = build([
         catching('own migration', 'apps/pkg/migrations/1.sql'),
         catching('outside every package', 'scripts/rare.mjs'),
@@ -156,9 +132,9 @@ describe('Test selection report', () => {
         catching('any tsconfig', 'tsconfig.json'),
       ]);
       expect(rulesOf(model)).toEqual([
-        { tier: 'Vitest', rule: 'outside every package', count: 4 },
-        { tier: 'Vitest', rule: 'any tsconfig', count: 2 },
-        { tier: 'Vitest', rule: 'own migration', count: 1 },
+        { rule: 'outside every package', count: 4 },
+        { rule: 'any tsconfig', count: 2 },
+        { rule: 'own migration', count: 1 },
       ]);
       expect(model.forcedFullRules[0].paths.map(({ path, count }) => [path, count])).toEqual([
         ['scripts/common.mjs', 3],
@@ -167,40 +143,33 @@ describe('Test selection report', () => {
     });
 
     it('one rule spread over thirty paths crosses by its total although no path comes near the bar', () => {
-      const pulls = [...times(30, (index) => aPull({ test: [pkg(forced('outside every package', `scripts/new-${index}.mjs`))] })), ...times(70, () => aPull({ test: [pkg({ mode: 'changed' })] }))];
+      const pulls = [...times(30, (index) => aPull({ e2e: [e2eTier(forced('outside every package', `scripts/new-${index}.mjs`))] })), ...times(70, () => aPull({ e2e: [e2eTier({ mode: 'changed' })] }))];
       const model = build(pulls);
       const [row] = model.forcedFullRules;
       expect(row).toMatchObject({ rule: 'outside every package', count: 30, of: 100, verdict: 'crossed' });
       expect(Math.max(...row.paths.map((each) => each.count))).toBe(1);
-      expect(bar(model, 'test-forced-full')).toMatchObject({ verdict: 'crossed', cause: { rule: 'outside every package', count: 30 } });
+      expect(bar(model, 'e2e-forced-full')).toMatchObject({ verdict: 'crossed', cause: { rule: 'outside every package', count: 30 } });
     });
 
     it('a rule under the bar is within, and a rule in a window too small to read is unread', () => {
-      const small = build([aPull({ test: [pkg(forced())] })]);
+      const small = build([aPull({ e2e: [e2eTier(forced())] })]);
       expect(small.forcedFullRules[0].verdict).toBe('unread');
 
-      const model = build(forcedWindow({ total: 100, testForced: 10 }));
+      const model = build(forcedWindow({ total: 100, e2eForced: 10 }));
       expect(model.forcedFullRules[0]).toMatchObject({ count: 10, verdict: 'within' });
-    });
-
-    it('a rule that forced one package of several shows its count but is not read as running everything', () => {
-      const partial = () => aPull({ test: [pkg({ name: 'a', ...forced('own package.json', 'apps/a/package.json') }), pkg({ name: 'b', mode: 'changed' })] });
-      const model = build([...times(10, partial), ...times(10, () => aPull({ test: [pkg({ mode: 'changed' })] }))]);
-      expect(model.forcedFullRules[0]).toMatchObject({ rule: 'own package.json', count: 10, of: 20, verdict: 'within' });
-      expect(bar(model, 'test-forced-full')).toMatchObject({ count: 0, verdict: 'within' });
     });
 
     it('the leading rule of a bar is the one that forced most of the pull requests that ran everything', () => {
       const pulls = [
-        ...times(6, () => aPull({ test: [pkg(forced('outside every package', 'a.mjs'))] })),
-        ...times(2, () => aPull({ test: [pkg(forced('any tsconfig', 'tsconfig.json'))] })),
-        ...times(12, () => aPull({ test: [pkg({ mode: 'changed' })] })),
+        ...times(6, () => aPull({ e2e: [e2eTier(forced('outside every package', 'a.mjs'))] })),
+        ...times(2, () => aPull({ e2e: [e2eTier(forced('any tsconfig', 'tsconfig.json'))] })),
+        ...times(12, () => aPull({ e2e: [e2eTier({ mode: 'changed' })] })),
       ];
-      expect(bar(build(pulls), 'test-forced-full').cause).toEqual({ rule: 'outside every package', count: 6 });
+      expect(bar(build(pulls), 'e2e-forced-full').cause).toEqual({ rule: 'outside every package', count: 6 });
     });
 
     it('rules count only the pull requests merged in the window', () => {
-      const model = build([aPull({ test: [pkg(forced())], mergedAt: '2026-01-10T00:00:00Z' }), aPull({ test: [pkg({ mode: 'changed' })] })]);
+      const model = build([aPull({ e2e: [e2eTier(forced())], mergedAt: '2026-01-10T00:00:00Z' }), aPull({ e2e: [e2eTier({ mode: 'changed' })] })]);
       expect(model.forcedFullRules).toEqual([]);
     });
   });

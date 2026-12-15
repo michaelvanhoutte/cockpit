@@ -45,7 +45,6 @@ describe('Harness Monitor', () => {
         unread: null,
         cause: { rule: 'owned by no concept', count: 9 },
       });
-      expect(barOf(answer, 'test-forced-full')).toMatchObject({ count: 0, of: 30, verdict: 'within' });
       expect(answer.forcedFullRules).toMatchObject([
         {
           job: 'e2e',
@@ -70,26 +69,25 @@ describe('Harness Monitor', () => {
       expect(answer.bars).toMatchObject({ minPulls: 20, read: false });
       expect(answer.bars.items.map((bar) => [bar.id, bar.verdict, bar.unread])).toEqual([
         ['e2e-forced-full', 'unread', 'window'],
-        ['test-forced-full', 'unread', 'window'],
         ['misses', 'unread', 'window'],
       ]);
       expect(barOf(answer, 'e2e-forced-full')).toMatchObject({ count: 12, of: 12, value: 1 });
     });
 
-    it('the answer reads no most-selected list and no most-selected bar, though the Monitor still holds the bar an earlier send stored', async () => {
+    it('the answer reads no retired bar and no most-selected list, though the Monitor still holds the bars an earlier send stored', async () => {
       const hot = 'apps/api/tests/unit/hot.test.ts';
       await sendSelection(times(20, (index) => selectionPull(index + 1, { mergedAt: MERGED, jobs: [selectionJob('test', { packages: [selectionPackage('api', [selectionFile(hot)])] }), selectionJob('e2e')] })));
-      expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM selection_bars WHERE id = 'most-selected'").first<{ n: number }>())!.n).toBe(1);
+      expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM selection_bars WHERE id IN ('most-selected', 'test-forced-full')").first<{ n: number }>())!.n).toBe(2);
 
       const answer = await theAnswer();
 
       expect(answer).not.toHaveProperty('mostSelected');
-      expect(answer.bars.items.map((bar) => bar.id)).toEqual(['e2e-forced-full', 'test-forced-full', 'misses']);
-      expect(JSON.stringify(answer)).not.toContain('most-selected');
+      expect(answer.bars.items.map((bar) => bar.id)).toEqual(['e2e-forced-full', 'misses']);
+      for (const retired of ['most-selected', 'test-forced-full']) expect(JSON.stringify(answer)).not.toContain(retired);
       expect(JSON.stringify(answer)).not.toContain(hot);
     });
 
-    it('a rule that forced one package of several is listed, and reads within the bar because it left the job selecting', async () => {
+    it('a rule the Test job had when it selected is listed, and read against no bar', async () => {
       const oneForced = selectionJob('test', {
         packages: [fullPackage('api', 'a package config changed', 'apps/api/vitest.config.ts', ['a.test.ts']), selectionPackage('web', [])],
       });
@@ -97,8 +95,7 @@ describe('Harness Monitor', () => {
 
       const answer = await theAnswer();
 
-      expect(answer.forcedFullRules).toMatchObject([{ job: 'test', rule: 'a package config changed', count: 30, of: 30, share: 1, verdict: 'within' }]);
-      expect(barOf(answer, 'test-forced-full')).toMatchObject({ count: 0, of: 30, verdict: 'within' });
+      expect(answer.forcedFullRules).toMatchObject([{ job: 'test', rule: 'a package config changed', count: 30, of: 30, share: 1, verdict: 'unread' }]);
     });
 
     it('counts only the pull requests merged from the start of the period\'s first Belgian day', async () => {
@@ -137,7 +134,7 @@ describe('Harness Monitor', () => {
 
       expect(e2e.bars.items.map((bar) => bar.id)).toEqual(['e2e-forced-full', 'misses']);
       expect(e2e.forcedFullRules.map((rule) => rule.job)).toEqual(['e2e']);
-      expect(test.bars.items.map((bar) => bar.id)).toEqual(['test-forced-full', 'misses']);
+      expect(test.bars.items.map((bar) => bar.id)).toEqual(['misses']);
       expect(test.forcedFullRules).toEqual([]);
     });
 

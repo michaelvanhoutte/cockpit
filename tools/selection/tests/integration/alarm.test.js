@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { main } from '../../src/alarm-cli.js';
 import { listAlarmIssues } from '../../src/issues.js';
-import { bothForcedFull, e2eForcedFull, modelOf, quiet } from '../support/model.js';
+import { bothCrossed, e2eForcedFull, modelOf, quiet } from '../support/model.js';
 
 const dirs = [];
 afterEach(() => {
@@ -87,12 +87,12 @@ describe('Test selection report', () => {
   describe('the nightly job files, updates and comments on alarm issues', () => {
     it('the first night files one issue per crossed bar, labelled, creating the label when the repository has none', async () => {
       const repository = aRepository();
-      const { code } = await runStep(bothForcedFull(), repository);
+      const { code } = await runStep(bothCrossed(), repository);
       expect(code).toBe(0);
       expect(repository.state.labels.has('selection-alarm')).toBe(true);
       expect(repository.state.issues.map((issue) => [issue.labels, issue.title])).toEqual([
         [['selection-alarm'], 'Selection: E2E forced to run every spec on 100% of pull requests'],
-        [['selection-alarm'], 'Selection: Test forced to run everything on 50% of pull requests'],
+        [['selection-alarm'], 'Selection: 2 of 20 pull requests had a miss in the 14-day window'],
       ]);
     });
 
@@ -140,19 +140,19 @@ describe('Test selection report', () => {
 
     it('a write GitHub refuses fails the step naming the bar, after the other bars were still tried', async () => {
       const repository = aRepository({ refuse: ({ method, path: route, payload }) => method === 'POST' && route === '/repos/o/r/issues' && payload.title.startsWith('Selection: E2E') });
-      const { code, stderr } = await runStep(bothForcedFull(), repository);
+      const { code, stderr } = await runStep(bothCrossed(), repository);
       expect(code).toBe(1);
       expect(stderr).toContain('alarm for e2e-forced-full failed');
       expect(stderr).toContain('403');
-      expect(repository.state.issues.map((issue) => issue.title)).toEqual(['Selection: Test forced to run everything on 50% of pull requests']);
+      expect(repository.state.issues.map((issue) => issue.title)).toEqual(['Selection: 2 of 20 pull requests had a miss in the 14-day window']);
     });
 
     it('a label that cannot be made fails only the files that needed it: the other bars still get their edit', async () => {
       const repository = aRepository({ refuse: ({ path: route }) => route === '/repos/o/r/labels' });
       repository.state.issues.push({ number: 7, state: 'open', labels: ['selection-alarm'], title: 'old', body: '<!-- selection-alarm bar=e2e-forced-full first=2026-02-10 last=2026-02-14 -->' });
-      const { code, stderr } = await runStep(bothForcedFull(), repository);
+      const { code, stderr } = await runStep(bothCrossed(), repository);
       expect(code).toBe(1);
-      expect(stderr).toContain('alarm for test-forced-full failed: the selection-alarm label could not be made');
+      expect(stderr).toContain('alarm for misses failed: the selection-alarm label could not be made');
       expect(stderr).not.toContain('alarm for e2e-forced-full failed');
       expect(repository.state.issues).toHaveLength(1);
       expect(repository.state.issues[0].title).toBe('Selection: E2E forced to run every spec on 100% of pull requests');

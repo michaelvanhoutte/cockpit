@@ -410,6 +410,20 @@ function applyingWhatIsSent() {
   }) as never);
 }
 
+/**
+ * The window's width is what makes the form a page, read at the width
+ * Capture becomes a page at (`ROOM_FOR_THE_INBOX_PX`), so each case sets it.
+ */
+async function atWidth<T>(width: number, run: () => Promise<T>): Promise<T> {
+  const original = window.innerWidth;
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+  try {
+    return await run();
+  } finally {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: original });
+  }
+}
+
 /** A phone's page for an Item as it opens: editable in place, with Close in the header and nothing focused. */
 async function thePhonePage(item: Item = anItem(), alsoInTheInbox: Item[] = [], withUndo = false) {
   held.items = [item, ...alsoInTheInbox];
@@ -2101,20 +2115,6 @@ describe('Item editing', () => {
       expect(held.close).toHaveBeenCalledTimes(1);
     });
   });
-
-  /**
-   * The window's width is what makes the form a page, read at the width
-   * Capture becomes a page at (`ROOM_FOR_THE_INBOX_PX`), so each case sets it.
-   */
-  async function atWidth<T>(width: number, run: () => Promise<T>): Promise<T> {
-    const original = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
-    try {
-      return await run();
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: original });
-    }
-  }
 
   describe('on a phone, an Item’s form is a page of its own, saved from its header', () => {
     it.each([
@@ -6444,6 +6444,176 @@ describe('Item editing', () => {
 
       expect(await screen.findByText('The description was not rewritten: You are working offline')).toBeVisible();
       expect(await screen.findByRole('button', { name: 'Rewrite' })).toBeEnabled();
+    });
+  });
+
+  /**
+   * "Item form: opened just after Claude rewrote the description…" (issue 2341): a form opened from a copy of the Workspace taken before a
+   * rewrite, whose first read of what Cockpit changed already says it was rewritten, never saw the rewrite under way. The order of
+   * the two reads is the whole bug, which a browser cannot be made to produce on demand.
+   */
+  describe('An open form shows the description as Cockpit last rewrote it, unless you typed over it', () => {
+    const WORDS = 'Skyscrapers partnership.\n\n## How to tell my story\n\nOpen with the 1962 shipyard photo.';
+    const REWRITTEN = 'Skyscrapers partnership: open with the 1962 shipyard photo.';
+    const THE_REWRITE: RewriteHistoryEntry = {
+      id: 'attempt-1',
+      itemId: 'item-1',
+      titleBefore: 'Skyscrapers partnership',
+      titleAfter: null,
+      descriptionBefore: WORDS,
+      descriptionAfter: REWRITTEN,
+      proposedPanelName: null,
+      status: 'rewritten',
+      message: null,
+      attemptedAt: '2026-10-01T09:00:00.000Z',
+      looksAt: 'rewrite',
+      suggestedPanelBefore: null,
+      suggestedPanelAfter: null,
+      prioritySet: null,
+      dueDateSet: null,
+      workspaceSet: null,
+      panelsFiledOn: [],
+    };
+    /** The form with a way to hand it the Workspace again, as the live updates do. */
+    async function openForm(item: Item) {
+      held.items = [item];
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      theClient = client;
+      const shell = () => (
+        <QueryClientProvider client={client}>
+          <UndoWhatJustHappened>
+            <ItemForm />
+          </UndoWhatJustHappened>
+        </QueryClientProvider>
+      );
+      const { rerender } = render(shell());
+      await screen.findByLabelText('Title');
+      await theEditorHasArrived();
+      return {
+        user: userEvent.setup(),
+        theItemNowSays: (words: string) => {
+          held.items = [anItem({ description: words, updatedAt: '2026-10-01T09:00:01.000Z' })];
+          rerender(shell());
+        },
+      };
+    }
+    const theHistoryArrives = async (release: () => void) => {
+      await act(async () => {
+        release();
+        await theClient.invalidateQueries({ queryKey: ['rewriteHistory', 'item', 'item-1'] });
+      });
+    };
+    const heldHistory = () => {
+      let release = () => {};
+      held.historyGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
+    };
+
+    it('shows the rewritten words, with no bar, where the rewrite landed before the first read of the history', async () => {
+      const release = heldHistory();
+      held.history = [THE_REWRITE];
+      const { theItemNowSays } = await openForm(anItem({ description: WORDS }));
+      expect(descriptionBox()).toHaveValue(WORDS);
+
+      theItemNowSays(REWRITTEN);
+      await theHistoryArrives(release);
+
+      await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
+      expect(screen.queryByText('The description was rewritten')).toBeNull();
+    });
+
+    it('shows the words Claude gave a captured note, once they arrive', async () => {
+      held.history = [{ ...THE_REWRITE, looksAt: 'texts-and-panel' }];
+      const { theItemNowSays } = await openForm(anItem({ description: WORDS }));
+
+      theItemNowSays(REWRITTEN);
+
+      await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
+    });
+
+    it('shows what you typed, where you typed before the history was read', async () => {
+      const release = heldHistory();
+      held.history = [THE_REWRITE];
+      const { user, theItemNowSays } = await openForm(anItem({ description: WORDS }));
+      await user.type(descriptionBox(), ' And this.');
+
+      theItemNowSays(REWRITTEN);
+      await theHistoryArrives(release);
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(descriptionBox()).toHaveValue(`${WORDS} And this.`);
+    });
+
+    it('shows the old words, where what you typed was typed back to them before the history was read', async () => {
+      const release = heldHistory();
+      held.history = [THE_REWRITE];
+      const { user, theItemNowSays } = await openForm(anItem({ description: WORDS }));
+      await user.type(descriptionBox(), 'x');
+      await user.type(descriptionBox(), '{Backspace}');
+      expect(descriptionBox()).toHaveValue(WORDS);
+
+      theItemNowSays(REWRITTEN);
+      await theHistoryArrives(release);
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(descriptionBox()).toHaveValue(WORDS);
+    });
+
+    it('keeps a reading you chose, where it says the words the rewrite replaced', async () => {
+      held.itemFormPresentation = 'docked';
+      held.history = [THE_REWRITE];
+      const readings = [{ title: 'As it was said', description: WORDS, meaning: 'the note, untouched' }];
+      const { user } = await openForm(anItem({ description: REWRITTEN, readings }));
+      await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
+
+      await user.click(screen.getByRole('button', { name: /As it was said/ }));
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(descriptionBox()).toHaveValue(WORDS);
+    });
+
+    it('shows the rewritten words on a phone, where what you typed was cancelled before they arrived', async () => {
+      await atWidth(390, async () => {
+        held.history = [THE_REWRITE];
+        const { user, theItemNowSays } = await openForm(anItem({ description: WORDS }));
+        await user.type(descriptionBox(), ' And this.');
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        await waitFor(() => expect(descriptionBox()).toHaveValue(WORDS));
+
+        theItemNowSays(REWRITTEN);
+
+        await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
+      });
+    });
+
+    it('shows the rewritten words once they arrive, where the history said rewritten first', async () => {
+      held.history = [THE_REWRITE];
+      const { theItemNowSays } = await openForm(anItem({ description: WORDS }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(descriptionBox()).toHaveValue(WORDS);
+
+      theItemNowSays(REWRITTEN);
+
+      await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
+      expect(screen.queryByText('The description was rewritten')).toBeNull();
+    });
+
+    it('shows the words put back, where the rewrite was put back before the form was opened', async () => {
+      held.history = [THE_REWRITE];
+      await openForm(anItem({ description: WORDS }));
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(descriptionBox()).toHaveValue(WORDS);
+    });
+
+    it('shows the edited words, where an older rewrite has had the description edited by hand since', async () => {
+      held.history = [THE_REWRITE];
+      await openForm(anItem({ description: `${REWRITTEN} And this.` }));
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(descriptionBox()).toHaveValue(`${REWRITTEN} And this.`);
     });
   });
 

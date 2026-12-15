@@ -41,14 +41,17 @@ export const quiet = () =>
 export const e2eForcedFull = () =>
   times(20, (index) => aPull({ test: [pkg({ mode: 'changed' })], e2e: [e2eTier(forced("the browser tests' stack", `apps/api/src/f${index % 2}.ts`))] }));
 
-/** The same, with Test forced to run everything on half of them too: two bars crossed. */
-export const bothForcedFull = () =>
-  times(20, (index) =>
+/** The same, and a test file the last two of them skipped failed on main's run of their merges: two bars crossed. */
+export const bothCrossed = () => [
+  ...e2eForcedFull().slice(2),
+  ...times(2, () =>
     aPull({
-      test: [index < 10 ? forced('outside every package', 'scripts/x.mjs') : pkg({ mode: 'changed' })],
-      e2e: [e2eTier(forced("the browser tests' stack", `apps/api/src/f${index % 2}.ts`))],
+      test: [pkg({ files: [file({ path: MISSED_FILE, status: 'not run' })] })],
+      e2e: [e2eTier(forced("the browser tests' stack", 'apps/api/src/f0.ts'))],
+      mainFailed: MISSED_FILE,
     }),
-  );
+  ),
+];
 
 /** A quiet window in which the last two pull requests each merged a test file their own run skipped and main's run of the merge failed: 2 of 20, over 1 in 50 and the least that crosses. */
 export const withMisses = () => [

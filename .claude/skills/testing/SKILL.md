@@ -29,7 +29,7 @@ There are four kinds of test, and **a behaviour is checked in one of them only**
 | **Backend test** | the behaviour is about data: what is allowed, refused, changed or undone | `tests/unit` and `tests/integration` of `apps/api`, `packages/shared` and the connectors: without the service's own real storage, or with it |
 | **Screen test** | the behaviour is about what you see: labels, what is greyed out, what opens | `apps/web/tests` |
 | **Browser test** | one per feature: the normal way you use it, from start to finish | `tests/e2e` |
-| **Cloudflare test** | only what depends on Cloudflare itself | no folder of its own yet |
+| **Cloudflare test** | only what depends on Cloudflare itself | no folder of its own: the backend tests `apps/api/tests/on-cloudflare.ts` names, run on Cloudflare's simulation too |
 
 Within a kind, climb only as far as the behaviour needs, and cover *only* what the lower step could not: nothing real first, then the service's own real storage, then other services (unbuilt). **Duplicating coverage upward is a violation.** If a unit test proves the calculation, the test with storage proves only that it is reachable and wired.
 
@@ -140,8 +140,9 @@ Verify against `package.json` before relying on this; it goes stale.
 | Command | Runs |
 |---|---|
 | `pnpm dev` | starts the app: migrations, seed and both halves in one command, **printing the addresses** (read them off that line; a worktree derives its own, `scripts/lib/ports.mjs`). `pnpm dev:api` and `pnpm dev:web` run one half ([readme.md](../../../readme.md)) |
-| `pnpm test:fast` | the backend and screen tests with nothing real, everywhere, in seconds, plus the repository's own checks (`test:scripts`, `test:lint`, `test:runners`). It leaves `apps/api`'s tests with storage out, since that alone takes over three minutes and would push the run near the budget |
-| `pnpm --filter @cockpit/api test:integration` | the API's tests with storage: the API in process through `SELF.fetch(...)` against real local storage (`apps/api/vitest.config.ts`); model in `apps/api/tests/integration/http/item-changes.test.ts` |
+| `pnpm test:fast` | the backend and screen tests with nothing real, everywhere, in seconds, plus the repository's own checks (`test:scripts`, `test:lint`, `test:runners`). It leaves `apps/api`'s tests with storage out, since that alone takes about two minutes |
+| `pnpm --filter @cockpit/api test:integration` | the API's tests with storage: the API in process through `SELF.fetch(...)`, on Node (`apps/api/vitest.config.ts`) against real SQLite, where `apps/api/tests/node` stands in for what Cloudflare provides: the register, an account's own store, files, the key store, the queue and the timer. A use of Cloudflare the stand-in does not have fails naming itself: add it there, with a test in `apps/api/tests/integration/accounts/stand-in.test.ts`, which runs on both; model in `apps/api/tests/integration/http/item-changes.test.ts` |
+| `pnpm --filter @cockpit/api test:simulation [file]` | the same files on Cloudflare's own simulation (`apps/api/vitest.simulation.config.ts`), as every one does after a merge. Before one only those `apps/api/tests/on-cloudflare.ts` names do: add a file there when it leans on Cloudflare in a way none listed does |
 | `pnpm test:e2e` | the browser tests on their own stack ([references/browser-tests.md](references/browser-tests.md)) |
 | `pnpm test:all` | `test:fast`, the API's tests with storage and the browser tests with their ceilings; CI runs it on merge |
 | `pnpm test` | `-r test` across packages |

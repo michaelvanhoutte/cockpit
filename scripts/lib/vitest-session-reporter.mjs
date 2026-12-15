@@ -63,9 +63,9 @@ export default class SessionRunReporter {
 
   /**
    * Where COCKPIT_FAILED_TESTS_DIR names a folder, a run with failed tests
-   * leaves its own file there (failed-tests.mjs), for the workflows that run
-   * `pnpm test` and not scripts/ci-test.mjs (deploy staging, promote to
-   * production, contract) to gather into the record they upload when it is
+   * leaves its own file there (failed-tests.mjs), for the workflows that do not
+   * run scripts/ci-test.mjs (deploy staging, promote to production, contract)
+   * to gather into the record they upload when it is
    * not empty (scripts/ci-failed-tests.mjs). A passing run leaves nothing.
    */
   recordFailedTests(testModules) {

@@ -72,8 +72,8 @@ const ruleTable = (html: string) =>
 
 /**
  * Thirty pull requests, newest first. E2E ran every spec on 1 to 3 for a rule to fix, on 4 for an expected rule,
- * on 25 for an expected one and on 26 for one to fix, both stopped; the Test job ran every package on 5 for an expected rule
- * and on 6 for one to fix. Every pull request's checks held it 2 minutes (E2E) and 3 (Test), save those that ran everything.
+ * on 25 for an expected one and on 26 for one to fix, both stopped; the Test job ran every package on 5 and 6 for rules
+ * of its own, from when it had them. Every pull request's checks held it 2 minutes (E2E) and 3 (Test), save those that ran everything.
  */
 const aMonitor = async () => {
   const forced = new Map<number, { e2e?: ReturnType<typeof ranEverything>; test?: ReturnType<typeof ranEverything> }>([
@@ -90,6 +90,9 @@ const aMonitor = async () => {
   await sendSelection(times(30, (index) => selectionPull(index + 1, { mergedAt: mergedAt(index + 1), jobs: [forced.get(index + 1)?.test ?? selectionJob('test'), forced.get(index + 1)?.e2e ?? selectionJob('e2e')] })));
   await sendPulls(times(30, (index) => heldBy(index + 1, rounds({ Test: held[index + 1]?.test ?? 3, 'E2E (F3)': held[index + 1]?.e2e ?? 2 }))));
 };
+
+/** What the Test job sends for a pull request: every package in full, forced by nothing. */
+const everyTest = () => selectionJob('test', { ranEverything: true, selecting: false, filesRun: 40, filesTotal: 40, packages: [{ ...fullPackage('api', 'x', null, ['apps/api/tests/unit/a.test.ts']), reason: null }] });
 
 describe('Harness Monitor', () => {
   describe('test selection is a page, and the same address answers JSON to a request that asks', () => {
@@ -131,8 +134,8 @@ describe('Harness Monitor', () => {
 
       const [more] = tiles(await thePage());
 
-      expect(more!.text).toContain('Ran more than needed 19m 00s');
-      expect(more!.text).toContain('could have been saved: 4 full runs forced by rules to fix, against a typical selected run');
+      expect(more!.text).toContain('Ran more than needed 13m 00s');
+      expect(more!.text).toContain('could have been saved: 3 full runs forced by rules to fix, against a typical selected run');
       // The expected ones and the rules that stopped are in the note, with the time they add.
       expect(more!.text).toContain('8 full runs in all (Test job 2 of 30 · E2E job 6 of 30), 39m 00s counting the expected ones too');
       expect(more!.text).toContain('Which rules');
@@ -143,11 +146,20 @@ describe('Harness Monitor', () => {
 
       const [more] = tiles(await thePage());
       const toFix = ruleTable(await thePage('?group=rule'))
-        .slice(1, 3)
+        .slice(1, 2)
         .map((row) => row[2]);
 
-      expect(toFix).toEqual(['13m 00s 3 full runs', '6m 00s 1 full run']);
-      expect(more!.text).toContain('Ran more than needed 19m 00s');
+      expect(toFix).toEqual(['13m 00s 3 full runs']);
+      expect(more!.text).toContain('Ran more than needed 13m 00s');
+    });
+
+    it('the Test job running everything with no rule to force it is not a full run that could have been less', async () => {
+      await sendSelection(times(3, (index) => selectionPull(index + 1, { mergedAt: MERGED, jobs: [everyTest(), selectionJob('e2e')] })));
+
+      const html = await thePage();
+
+      expect(tiles(html)[0]!.text).toContain('0 full runs in all (Test job 0 of 3 · E2E job 0 of 3)');
+      expect(text(sectionOf(html, 'what-each-job-did'))).toContain('Ran everything 3 100%');
     });
 
     it('its link opens the rules, keeping the job and period', async () => {
@@ -193,7 +205,7 @@ describe('Harness Monitor', () => {
 
       const html = await thePage();
 
-      expect(tiles(html).map((t) => t.text.split(' ').slice(0, 6).join(' '))).toEqual(['Ran more than needed 19m 00s', 'Ran less than needed 0 tests']);
+      expect(tiles(html).map((t) => t.text.split(' ').slice(0, 6).join(' '))).toEqual(['Ran more than needed 13m 00s', 'Ran less than needed 0 tests']);
       expect(html).toContain('data-pop="x-t-more"');
       expect(html).toContain('data-pop="x-t-less"');
       for (const gone of ['Most selected', 'A typical pull request', 'By day', 'typical-pull-request', 'by-day', 'Misses']) expect(text(html)).not.toContain(gone);
@@ -509,9 +521,9 @@ describe('Harness Monitor', () => {
       expect(table.map((row) => (row.length === 1 ? row[0] : `${row[0]} · ${row[1]!.split(' ')[0]}…`))).toEqual([
         'Rules to fix',
         'E2E job · owned…',
-        'Test job · outside…',
         'Expected: they force a full run by design',
         'E2E job · e2e…',
+        'Test job · outside…',
         'Test job · any…',
         'Stopped: none of the last 20 pull requests',
         'E2E job · lockfile…',
@@ -519,9 +531,9 @@ describe('Harness Monitor', () => {
       ]);
       const cells = (rule: string) => table.find((row) => row[1]?.startsWith(rule))!;
       expect(cells('owned by no concept')).toEqual(['E2E job', expect.stringContaining('The area registry cannot place this file'), '13m 00s 3 full runs', '3 of 30', '2 paths', '14 Oct 2026', 'Copy prompt']);
-      expect(cells('outside every package')).toEqual(['Test job', expect.stringContaining('A file outside every package’s directory'), '6m 00s 1 full run', '1 of 30', '1 path', '13 Oct 2026', 'Copy prompt']);
+      expect(cells('outside every package')).toEqual(['Test job', expect.stringContaining('It now runs every one, so there is nothing to fix'), '6m 00s 1 full run', '1 of 30', '1 path', '13 Oct 2026', '']);
       expect(cells('e2e support, registry or config')).toEqual(['E2E job', expect.stringContaining('shared by every walk'), '18m 00s 1 full run', '1 of 30', '1 path', '14 Oct 2026', '']);
-      expect(cells('any tsconfig')).toEqual(['Test job', expect.stringContaining('can extend another package'), '2m 00s 1 full run', '1 of 30', '1 path', '14 Oct 2026', '']);
+      expect(cells('any tsconfig')).toEqual(['Test job', expect.stringContaining('there is nothing to fix'), '2m 00s 1 full run', '1 of 30', '1 path', '14 Oct 2026', '']);
     });
 
     it('a rule that stopped says so in its last forced, whether it was marked expected or not, and keeps no prompt', async () => {
@@ -559,8 +571,8 @@ describe('Harness Monitor', () => {
       const html = sectionOf(await thePage('?group=rule'), 'by-rule');
       const withButton = [...html.matchAll(/<tr[ >].*?<\/tr>/gs)].filter((row) => row[0].includes('class="copy-prompt"')).map((row) => plain(row[0].replace(/<pre hidden>.*?<\/pre>/gs, '')).split(' ').slice(0, 3).join(' '));
 
-      expect(withButton).toEqual(['E2E job owned', 'Test job outside']);
-      expect(html.match(/<pre hidden>/g)).toHaveLength(2);
+      expect(withButton).toEqual(['E2E job owned']);
+      expect(html.match(/<pre hidden>/g)).toHaveLength(1);
       expect(html.match(/<pre(?! hidden)/g)).toBeNull();
     });
 
@@ -572,8 +584,6 @@ describe('Harness Monitor', () => {
       expect(prompts[0]).toContain('The E2E job ran every spec on 3 of the 30 pull requests merged 10 Oct 2026 to 14 Oct 2026 that ran it, forced by the rule "owned by no concept" in scripts/lib/e2e-selection.mjs. Selecting instead would have saved about 13m 00s of CI time.');
       expect(prompts[0]).toContain('- apps/api/src/a.ts: 2 pull requests (#1, #2)\n- apps/api/src/b.ts: 1 pull request (#3)');
       expect(prompts[0]).toContain('scripts/lib/e2e-selection.test.mjs');
-      expect(prompts[1]).toContain('The Test job ran every test file of the packages it forced on 1 of the 30 pull requests');
-      expect(prompts[1]).toContain('scripts/lib/test-selection.mjs');
     });
 
     it('the job chosen keeps only its own rules and its own typical selected run', async () => {
