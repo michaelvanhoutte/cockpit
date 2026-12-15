@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { BoardToolbar } from '../../../src/whiteboard/BoardToolbar';
 
 /**
@@ -9,7 +10,7 @@ import { BoardToolbar } from '../../../src/whiteboard/BoardToolbar';
  * a narrow board is the browser walk's (`tests/e2e/whiteboard.test.ts`), since
  * jsdom measures nothing; what it offers is here.
  */
-function theToolbar(over: { narrow?: boolean; readOnly?: boolean; toolsIn?: HTMLElement } = {}) {
+function theToolbar(over: { narrow?: boolean; readOnly?: boolean; toolsIn?: HTMLElement; cardSize?: 'standard' | 'wide' | undefined; onCardSize?: (() => void) | undefined } = {}) {
   const nothing = () => {};
   render(
     <BoardToolbar
@@ -17,6 +18,8 @@ function theToolbar(over: { narrow?: boolean; readOnly?: boolean; toolsIn?: HTML
       onTool={nothing}
       grid
       onGrid={nothing}
+      cardSize={over.cardSize}
+      onCardSize={over.onCardSize}
       zoom={1}
       onZoomIn={nothing}
       onZoomOut={nothing}
@@ -60,9 +63,44 @@ describe('Whiteboard', () => {
       bar.remove();
     });
 
+    // "Whiteboard cards: switch the card size with one button in the whiteboard toolbar, not the Panel menu" (issue 2351).
+    describe('ends with a card-size button after the grid, naming the size the board has', () => {
+      it.each([
+        { situation: 'a board never set', cardSize: undefined, name: 'Cards: Standard' },
+        { situation: 'a Standard board', cardSize: 'standard' as const, name: 'Cards: Standard' },
+        { situation: 'a Wide board', cardSize: 'wide' as const, name: 'Cards: Wide' },
+      ])('on $situation it reads $name', ({ cardSize, name }) => {
+        theToolbar({ cardSize });
+        const buttons = within(screen.getByRole('toolbar', { name: 'Whiteboard tools' })).getAllByRole('button');
+        expect(buttons.at(-2)!.getAttribute('aria-label')).toBe('Snap to grid');
+        expect(buttons.at(-1)).toHaveAccessibleName(name);
+        expect(buttons.at(-1)).toHaveTextContent(name);
+      });
+
+      it('asks for the switch on a click', async () => {
+        const asked = vi.fn();
+        theToolbar({ onCardSize: asked });
+        await userEvent.click(screen.getByRole('button', { name: 'Cards: Standard' }));
+        expect(asked).toHaveBeenCalledTimes(1);
+      });
+
+      it('is drawn as an icon named on hover on a narrow board with the tools on it, and in words in the opened board\'s bar', () => {
+        theToolbar({ narrow: true });
+        const icon = screen.getByRole('button', { name: 'Cards: Standard' });
+        expect(icon).toHaveAttribute('title', 'Cards: Standard');
+        expect(icon).not.toHaveTextContent('Cards');
+        cleanup();
+        const bar = document.body.appendChild(document.createElement('div'));
+        theToolbar({ narrow: true, toolsIn: bar });
+        expect(within(bar).getByRole('button', { name: 'Cards: Standard' })).toHaveTextContent('Cards: Standard');
+        bar.remove();
+      });
+    });
+
     it('offers no tools on a board only to look at, and keeps Fit and Full screen', () => {
       theToolbar({ readOnly: true });
       expect(screen.queryByRole('toolbar', { name: 'Whiteboard tools' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Cards:/ })).toBeNull();
       const zoom = screen.getByRole('toolbar', { name: 'Zoom' });
       expect(within(zoom).getByRole('button', { name: 'Fit' })).toBeVisible();
       expect(within(zoom).getByRole('button', { name: 'Full screen' })).toBeVisible();

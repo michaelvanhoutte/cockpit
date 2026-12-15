@@ -54,6 +54,7 @@ import { KindPicker, KindSample, type KindFields } from './LineKinds';
 import { DASHES, kindsOrFixed, lineInk, linksDrawn } from './links';
 import { SNAP_REACH, anchorOf, nearestDot, pointSent, whatTheDragMakes, type Dot, type Point } from './snapping';
 import { BoardToolbar, type Tool } from './BoardToolbar';
+import { cardSizeOf, switchCardSize } from './cardSize';
 import { cardUnder, clickRenames, dropAnswers, f2Renames, offeredWithItsCard, pickedOnTheBoard, renameStillWanted } from './gestures';
 import { BOX_HEAD, CARD_H, GRID, MIN_BOX, boardOf, boxAt, boxUnder, boxesWithin, droppedAt, hiddenByCollapse, originOf, pictureBounds, relativeTo, type Board } from './layout';
 import { ROW_CARD_H, slideGroup, smallestBox, withoutHoldStill, type Frame, type Size } from './boxFit';
@@ -527,7 +528,8 @@ interface BoardProps {
 function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = null, inPanel = false }: BoardProps) {
   const { data } = useSnapshot(workspaceId);
   /** How wide every card on this board is drawn, from its Panel's card size (issue 2302). */
-  const cardWidth = cardWidthFor(data?.panels.find((one) => one.id === panelId)?.cardSize);
+  const thisPanel = data?.panels.find((one) => one.id === panelId);
+  const cardWidth = cardWidthFor(thisPanel?.cardSize);
   const openItem = useOpenItem();
   const send = useSendCommand();
   const latest = useLatestSnapshot();
@@ -1969,6 +1971,8 @@ function BoardInner({ workspaceId, dashboardId, panelId, readOnly, toolsIn = nul
           onShowLabels={() => setShowLabels((was) => !was)}
           grid={grid}
           onGrid={toggleGrid}
+          cardSize={cardSizeOf(thisPanel?.cardSize)}
+          onCardSize={() => thisPanel && switchCardSize({ workspaceId, send, offerToUndo }, thisPanel)}
           zoom={zoom}
           onZoomIn={() => void flow.zoomIn({ duration: 200 })}
           onZoomOut={() => void flow.zoomOut({ duration: 200 })}
