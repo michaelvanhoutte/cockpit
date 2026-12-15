@@ -1721,7 +1721,7 @@ export function ItemRow({
                 leaves Done off it - a row wears no mark at all for To do, its
                 own long-standing default ("Mark an item In progress, and see
                 since when", issue 568). */}
-            {/* A card draws no status pill (issue 2167): its column already says the status. A row names the stage the Item is at (*Interview*, issue 1895), else plain *In progress*. */}
+            {/* In progress, a row names the stage the Item is at (*Interview*, issue 1895), else plain *In progress*; a card on any board leaves both out (issue 2167). */}
             {status === 'in_progress' && !card && (
               <StatusPill text={stages.named && item.stageId ? stages.named : 'In progress'} />
             )}

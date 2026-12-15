@@ -327,10 +327,8 @@ describe('Panels', () => {
     it('draws no pill on a card in a stage column, and none on plain In progress on a board without stages', async () => {
       await showBoard({ rows: [NORTHWIND, ACME, LOOSE] });
 
-      const applied = within(column('Applied'));
-      // Waited for first, so the negative check below cannot pass on an empty column.
-      expect(await applied.findByText('Acme')).toBeTruthy();
-      expect(applied.queryByText(/^since /)).toBeNull();
+      expect(within(column('Applied')).getByText('Acme')).toBeTruthy();
+      expect(cardOf('Acme').querySelector('[data-status-pill]')).toBeNull();
       // Wingtip is In progress at no stage: the plain pill is not drawn on a card.
       expect(within(cardOf('Wingtip')).queryByText('In progress')).toBeNull();
     });
@@ -731,9 +729,9 @@ describe('Panels', () => {
       await screen.findByRole('region', { name: 'In progress' });
 
       expect(screen.getAllByRole('region').map((one) => one.getAttribute('aria-label'))).toEqual(['To do', 'In progress', 'Done']);
-      // No column of this board names the stage, and a card here draws no pill at all (issue 2167).
+      // No column of this board names the stage, and a card in progress still draws no pill (issue 2167).
       expect(await within(column('In progress')).findByText('Offsite')).toBeTruthy();
-      expect(within(column('In progress')).queryByText(/^since /)).toBeNull();
+      expect(cardOf('Offsite').querySelector('[data-status-pill]')).toBeNull();
       expect(within(column('In progress')).queryByText(/Applied/)).toBeNull();
       // Status offers the stages of the Panels the card is filed on, as its row does in a list: none for one filed on a Panel without.
       await userEvent.click(within(cardOf('Northwind')).getByRole('button', { name: 'Item actions' }));
