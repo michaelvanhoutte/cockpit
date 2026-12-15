@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import type { PanelCardSize } from '@cockpit/shared';
+import { CARD_SIZE_NAMES } from './cardSize';
 
 export type Tool = 'select' | 'box' | 'line';
 
@@ -39,7 +41,7 @@ const TOOLS: { value: Tool; label: string; icon: ReactNode }[] = [
 /**
  * A whiteboard's two toolbars ("Brainstorming: give every Dashboard a
  * whiteboard of its own", issue 1829): *Select · Draw box · Draw line*, the
- * kind the next link is drawn as, *Show labels* and the grid's snapping on the
+ * kind the next link is drawn as, *Show labels*, the grid's snapping and the card size on the
  * left ("Brainstorming: the whiteboard can't show how Items connect", issue
  * 1831), the zoom, *Fit* and *Full screen* on the right. A narrow
  * board (under 700px) draws each as its icon, named on hover. A board only to
@@ -56,6 +58,8 @@ export function BoardToolbar({
   onShowLabels = () => {},
   grid,
   onGrid,
+  cardSize = 'standard',
+  onCardSize = () => {},
   zoom,
   onZoomIn,
   onZoomOut,
@@ -74,6 +78,9 @@ export function BoardToolbar({
   onShowLabels?: () => void;
   grid: boolean;
   onGrid: () => void;
+  /** The size every card on the board is drawn at, and the click that switches it to the other one (issue 2351). */
+  cardSize?: PanelCardSize | undefined;
+  onCardSize?: (() => void) | undefined;
   zoom: number;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -88,6 +95,7 @@ export function BoardToolbar({
   const said = (label: string, icon: ReactNode) => (narrow ? icon : label);
   // In the opened board's bar the tools have the bar's width, not the board's, so they keep their words.
   const toolSaid = (label: string, icon: ReactNode) => (narrow && !toolsIn ? icon : label);
+  const cardsLabel = `Cards: ${CARD_SIZE_NAMES[cardSize]}`;
   const fullLabel = full ? 'Exit full screen' : 'Full screen';
   const tools = !readOnly && (
     <div className={toolsIn ? 'flex items-center gap-1' : `absolute top-3 left-3 z-20 ${chip}`} role="toolbar" aria-label="Whiteboard tools">
@@ -125,6 +133,9 @@ export function BoardToolbar({
         className={`${small} ${grid ? '' : 'opacity-60'}`}
       >
         {toolSaid(grid ? 'Grid: on' : 'Grid: off', <span className="text-[13px]">⋯</span>)}
+      </button>
+      <button type="button" aria-label={cardsLabel} title={cardsLabel} onClick={onCardSize} className={small}>
+        {toolSaid(cardsLabel, <span className="text-[11px] font-semibold">{cardSize === 'wide' ? '▭' : '▯'}</span>)}
       </button>
     </div>
   );
