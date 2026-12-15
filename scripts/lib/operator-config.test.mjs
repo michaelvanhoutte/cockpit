@@ -51,7 +51,7 @@ describe('naming the environment is the whole of what an operator does', () => {
     assert.equal(resolveToken('production', { config }), 'production-token');
   });
 
-  it('finds the subdomain a deployed address is built from', () => {
+  it('finds the subdomain staging\'s address is built from', () => {
     const config = readConfig('/repo', { read: holding(JSON.stringify(CONFIG)) });
 
     assert.equal(resolveSubdomain({ config }), 'someone');

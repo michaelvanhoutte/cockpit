@@ -1,5 +1,5 @@
 //
-// Where the backup commands get an environment's secret and address from, so
+// Where the backup commands get an environment's secret and staging's subdomain, so
 // that running one is `pnpm backup:export --env production` and nothing else.
 //
 // The file is `backup-tokens.json` in the checkout, gitignored, in the shape
@@ -64,7 +64,7 @@ export function resolveToken(environment, { config, env = {} }) {
 }
 
 /**
- * The workers.dev subdomain a deployed environment's address is built from.
+ * The workers.dev subdomain staging's address is built from; production is reached at its custom domain.
  *
  * Not a secret; why it lives in the same file as the tokens is in
  * `backup-tokens.example.json`'s `$comment`, rather than here.

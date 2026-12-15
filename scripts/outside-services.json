@@ -54,7 +54,7 @@
     },
     {
       "name": "Cockpit production Worker",
-      "hosts": ["cockpit.vanhoutte-michael.workers.dev"],
+      "hosts": ["cockpit.conselit.be"],
       "gap": "No contract suite yet. The Harness Monitor's import reads GET /v1/usage-records, whose shape packages/shared/src/api/claude-calls-feed.ts writes down and apps/api's own tests hold; the Monitor's fixture was recorded from that route run locally. One would read a page from production under USAGE_READ_TOKEN and check it against apps/harness-monitor/src/claude-call-shape.ts."
     }
   ],
