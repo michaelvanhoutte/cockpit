@@ -250,6 +250,12 @@ export function PanelBoard({
   const focus = usePhoneFocus(dashboard.id);
   const focusedId = phone && panels.some((one) => one.id === focus.panelId) ? focus.panelId : null;
   const phoneList = phone && focusedId === null;
+  // A Panel gone from the Dashboard, or a screen too wide for one at a time, forgets the open Panel, so the bottom bar's Dashboard tab and a later narrow screen agree with what is drawn.
+  const { back: forgetFocus } = focus;
+  const focusIsStale = focus.panelId !== null && focusedId === null;
+  useEffect(() => {
+    if (focusIsStale || (!phone && focus.panelId !== null)) forgetFocus();
+  }, [focusIsStale, phone, focus.panelId, forgetFocus]);
   const send = useSendCommand();
   const offerToUndo = useUndo();
   /**
