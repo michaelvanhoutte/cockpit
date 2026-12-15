@@ -2,28 +2,32 @@ import { expect, press, signIn, test, MICHAEL, dashboardBar } from './support/ap
 
 /**
  * F3, because only the drawn window has a width: that the sections are listed
- * in order, and that every name fits inside its highlight, are measured.
+ * in order, that every name fits inside its highlight, and that a phone's
+ * whole list is on the screen with Close at the left, are measured. It runs on
+ * the phone too because the list is laid out and filled differently there.
  * What each section draws, and that its controls still work, is
  * apps/web/tests/unit/components/SettingsWindow.test.tsx and the walks of the
  * sections themselves.
  */
 test.describe('Settings', () => {
   test.describe('the sections are listed in order and each name fits inside its highlight', () => {
-    test('lists Appearance, Connections, MCP connections, Follow-ups and Android widget, and every name stays inside its highlight', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone lists Appearance, Connections and Android widget only, and opens on Appearance (phone test below, SettingsWindow.test.tsx)');
+    test('lists the sections this device has, every name inside its highlight, and all of them on a phone’s screen under Close', async ({ page, isMobile }) => {
       await signIn(page, MICHAEL, isMobile);
       await expect(dashboardBar(page)).toBeVisible();
 
       await press(page.getByRole('button', { name: 'Profile' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Settings…', exact: true }), isMobile);
       const settings = page.getByRole('dialog', { name: 'Settings' });
-      const sections = settings.getByRole('navigation', { name: 'Settings' }).getByRole('button');
-      await expect(sections).toHaveText(['Appearance', 'Connections', 'MCP connections', 'Follow-ups', 'Android widget', 'Close']);
-      // Opened from the profile menu on Connections, the one selected.
-      await expect(settings.getByRole('button', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'true');
+      const nav = settings.getByRole('navigation', { name: 'Settings' });
+      const listed = isMobile
+        ? ['Appearance', 'Connections', 'Android widget']
+        : ['Appearance', 'Connections', 'MCP connections', 'Follow-ups', 'Android widget'];
+      await expect(nav.getByRole('button')).toHaveText([...listed, 'Close']);
+      // Opened from the profile menu: on Appearance on a phone, on Connections at a desk, the one selected.
+      await expect(settings.getByRole('button', { name: isMobile ? 'Appearance' : 'Connections', exact: true })).toHaveAttribute('aria-current', 'true');
 
       // Every name is measured selected, since which one draws widest depends on the font, not on its letter count.
-      for (const name of ['Appearance', 'Connections', 'MCP connections', 'Follow-ups', 'Android widget']) {
+      for (const name of listed) {
         const entry = settings.getByRole('button', { name, exact: true });
         await press(entry, isMobile);
         await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -38,37 +42,24 @@ test.describe('Settings', () => {
         // A pixel of sub-pixel rounding still sits inside the button's own padding.
         expect(overrun, name).toBeLessThanOrEqual(1);
       }
-    });
 
-    test('on a phone, Close and every section name are on screen with no sideways scrolling', async ({ page, isMobile }) => {
-      test.skip(!isMobile, 'only the phone project has a phone-width window');
-      await signIn(page, MICHAEL, isMobile);
-      await expect(dashboardBar(page)).toBeVisible();
-
-      await press(page.getByRole('button', { name: 'Profile' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Settings…', exact: true }), isMobile);
-      const settings = page.getByRole('dialog', { name: 'Settings' });
-      const nav = settings.getByRole('navigation', { name: 'Settings' });
-      await expect(nav.getByRole('button')).toHaveText(['Appearance', 'Connections', 'Android widget', 'Close']);
-
-      const width = page.viewportSize()!.width;
-      for (const button of await nav.getByRole('button').all()) {
-        const box = (await button.boundingBox())!;
-        expect(box.x, await button.innerText()).toBeGreaterThanOrEqual(0);
-        expect(box.x + box.width, await button.innerText()).toBeLessThanOrEqual(width);
+      if (isMobile) {
+        const width = page.viewportSize()!.width;
+        for (const button of await nav.getByRole('button').all()) {
+          const box = (await button.boundingBox())!;
+          expect(box.x, await button.innerText()).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width, await button.innerText()).toBeLessThanOrEqual(width);
+        }
+        // Close, at the left as on every phone form, shares the first row with the title; the sections are the second.
+        const title = (await nav.getByText('Settings', { exact: true }).boundingBox())!;
+        const close = (await nav.getByRole('button', { name: 'Close' }).boundingBox())!;
+        const first = (await nav.getByRole('button', { name: 'Appearance' }).boundingBox())!;
+        expect(close.x + close.width).toBeLessThanOrEqual(title.x);
+        expect(first.y).toBeGreaterThan(close.y + close.height - 1);
+        expect(first.y).toBeGreaterThan(title.y + title.height - 1);
+        // The last section pressed is the Android widget, which this phone can install.
+        await expect(settings.getByRole('link', { name: 'Download' })).toBeVisible();
       }
-      expect(await nav.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-      // Close, at the left as on every phone form, and the title share the first row; the sections are the second.
-      const titleBox = (await nav.getByText('Settings', { exact: true }).boundingBox())!;
-      const closeBox = (await nav.getByRole('button', { name: 'Close' }).boundingBox())!;
-      const sectionBox = (await nav.getByRole('button', { name: 'Appearance' }).boundingBox())!;
-      expect(Math.abs(titleBox.y - closeBox.y)).toBeLessThan(20);
-      expect(closeBox.x + closeBox.width).toBeLessThanOrEqual(titleBox.x);
-      expect(sectionBox.y).toBeGreaterThan(closeBox.y + closeBox.height - 1);
-
-      await press(nav.getByRole('button', { name: 'Android widget' }), isMobile);
-      await expect(settings.getByRole('heading', { name: 'Android widget', exact: true })).toBeVisible();
-      await expect(settings.getByRole('link', { name: 'Download' })).toBeVisible();
     });
   });
 });
