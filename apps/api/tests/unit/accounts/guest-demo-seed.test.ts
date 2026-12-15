@@ -405,33 +405,26 @@ describe('Accounts', () => {
   });
 
   describe('on every whiteboard of the demo, no card covers another and each card is inside its box', () => {
-    const whiteboards = GUEST_DEMO.flatMap((workspace) => workspace.dashboards.flatMap((dashboard) => dashboard.rows.flatMap((row) => row.panels.filter(isWhiteboard))));
-    /** Every card as a rectangle on the board, by the product's own card size; a card in a box is placed from the box's corner. */
-    const placed = (whiteboard: SeedWhiteboardPanel['whiteboard']) =>
-      whiteboard.cards.map((card) => {
-        const box = whiteboard.boxes.find((one) => one.label === card.box);
-        return { title: card.item, box, x: (box?.x ?? 0) + card.x, y: (box?.y ?? 0) + card.y, w: cardWidthFor(null), h: CARD_HEIGHT };
-      });
-
-    it('has a whiteboard to check', () => {
+    it('places every card clear of the others, below its box\'s header and inside its other edges', () => {
+      const whiteboards = GUEST_DEMO.flatMap(panelsOf).filter(isWhiteboard);
       expect(whiteboards.length).toBeGreaterThan(0);
-    });
 
-    it.each(whiteboards.map((one) => [one.name, one.whiteboard] as const))('does not draw one card over another on "%s"', (_name, whiteboard) => {
-      const cards = placed(whiteboard);
-      for (const [index, one] of cards.entries()) {
-        for (const other of cards.slice(index + 1)) {
-          const apart = one.x + one.w <= other.x || other.x + other.w <= one.x || one.y + one.h <= other.y || other.y + other.h <= one.y;
-          expect(apart, `"${one.title}" and "${other.title}" overlap`).toBe(true);
+      for (const { name, whiteboard } of whiteboards) {
+        // Each card as a rectangle on the board, at the product's own card size; one in a box is placed from the box's corner.
+        const cards = whiteboard.cards.map((card) => {
+          const box = whiteboard.boxes.find((one) => one.label === card.box);
+          return { title: card.item, box, x: (box?.x ?? 0) + card.x, y: (box?.y ?? 0) + card.y, w: cardWidthFor(null), h: CARD_HEIGHT };
+        });
+        for (const [index, one] of cards.entries()) {
+          for (const other of cards.slice(index + 1)) {
+            const apart = one.x + one.w <= other.x || other.x + other.w <= one.x || one.y + one.h <= other.y || other.y + other.h <= one.y;
+            expect(apart, `${name}: "${one.title}" and "${other.title}" overlap`).toBe(true);
+          }
+          const { box } = one;
+          if (!box) continue;
+          const inside = one.x >= box.x && one.y >= box.y + BOX_PADDING_TOP && one.x + one.w <= box.x + box.w && one.y + one.h <= box.y + box.h;
+          expect(inside, `${name}: "${one.title}" does not fit "${box.label}"`).toBe(true);
         }
-      }
-    });
-
-    it.each(whiteboards.map((one) => [one.name, one.whiteboard] as const))('keeps each card of "%s" below its box\'s header and inside its other edges', (_name, whiteboard) => {
-      for (const card of placed(whiteboard)) {
-        if (!card.box) continue;
-        const inside = card.x >= card.box.x && card.y - card.box.y >= BOX_PADDING_TOP && card.x + card.w <= card.box.x + card.box.w && card.y + card.h <= card.box.y + card.box.h;
-        expect(inside, `"${card.title}" does not fit "${card.box.label}"`).toBe(true);
       }
     });
   });
