@@ -70,6 +70,31 @@
   --color-cat-sky-light: #7cb8ee;
 }
 
+/**
+ * The Android widget drawn in Settings (components/ManageAndroidWidget.tsx): the
+ * widget's own light colours, the same in light and dark appearance because the
+ * widget on a phone does not follow Cockpit's. Static, since the drawing names
+ * them at runtime as `var(--color-widget-<name>)`.
+ */
+@theme static {
+  --color-widget-wallpaper: #8fa3b8;
+  --color-widget-card: #f7f7f5;
+  --color-widget-ink: #16181d;
+  --color-widget-muted: #5a5f6d;
+  --color-widget-dot: #0e7490;
+  --color-widget-rule: rgba(22, 24, 29, 0.1);
+  --color-widget-button: rgba(22, 24, 29, 0.06);
+  --color-widget-white: #fff;
+  --color-widget-flag-red: #e0362b;
+  --color-widget-flag-amber: #c98a4b;
+  --color-widget-flag-grey: #8b8d94;
+  --color-widget-overdue: #a04a43;
+  --color-widget-due-today: #c98a4b;
+  --color-widget-due-today-ink: #2e1d08;
+  --color-widget-soon: #f1dcc0;
+  --color-widget-soon-ink: #6b4515;
+}
+
 @theme {
 
   --color-accent: #6f62b5;
@@ -598,7 +623,6 @@ html[data-app-dark] .milled {
 @media (max-width: 639px) {
   [data-sheet-close] {
     order: -1;
-    margin-left: 0 !important;
     border: 0 !important;
   }
 }

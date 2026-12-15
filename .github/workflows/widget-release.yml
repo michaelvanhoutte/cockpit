@@ -119,7 +119,10 @@ jobs:
           built=apps/android-widget/app/build/outputs/apk/production/release/app-production-release.apk
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
           "$apksigner" verify --print-certs "$built" | tee "$RUNNER_TEMP/certs.txt"
-          renamed="$RUNNER_TEMP/cockpit-widget-$VERSION_NAME.apk"
+          # The same name every release, with no version in it: Settings' Download is the address of
+          # the latest release's file of this name (docs/deployment.md, "The Android widget").
+          mkdir "$RUNNER_TEMP/apk"
+          renamed="$RUNNER_TEMP/apk/cockpit-widget.apk"
           cp "$built" "$renamed"
           echo "file=$renamed" >> "$GITHUB_OUTPUT"
           {
@@ -139,5 +142,25 @@ jobs:
         run: |
           gh release create "$TAG" "$APK" \
             --title "Cockpit widget $VERSION_NAME" \
-            --notes "Install \`cockpit-widget-$VERSION_NAME.apk\` on an Android phone. It installs over an earlier release of this widget; it never updates itself." \
+            --notes "Install \`cockpit-widget.apk\` on an Android phone. It installs over an earlier release of this widget; it never updates itself." \
             --verify-tag
+
+      # Settings' Download is the latest release's cockpit-widget.apk, so a release that is not the
+      # latest, or whose file is not there, leaves the button leading elsewhere. GitHub can take a
+      # moment to move "latest" to a release just made, so it is asked a few times.
+      - name: Check the latest-release address leads to this release
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/cockpit-widget.apk"
+          for attempt in 1 2 3 4 5 6; do
+            # A request that fails is one attempt spent, not the end of the step.
+            location="$(curl -sS --max-time 30 -o /dev/null -w '%{redirect_url}' "$url")" || true
+            echo "Attempt $attempt: $url leads to ${location:-nowhere}"
+            case "$location" in
+              */releases/download/"$TAG"/cockpit-widget.apk) exit 0 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::$url does not lead to $TAG. Settings' Download would hand out another release, or none: make sure this release is marked as the latest and carries cockpit-widget.apk."
+          exit 1
