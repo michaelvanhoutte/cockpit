@@ -158,6 +158,12 @@ describe('Accounts', () => {
             snapshot.layouts.filter((one) => one.dashboardId === dashboard.id),
             `${workspace.name} / ${dashboard.name}`,
           ).toHaveLength(1);
+          // Only the storyline's row has a height of its own; every other row is as tall as what is in it.
+          const rows = snapshot.layouts.find((one) => one.dashboardId === dashboard.id)!.rows;
+          expect(
+            rows.map((row) => row.height),
+            `${workspace.name} / ${dashboard.name} row heights`,
+          ).toEqual(rows.map((_, at) => (dashboard.name === 'Platform migration' && at === 0 ? 380 : null)));
         }
       }
       const tables = await inStoreAsItIs(GUEST_ACCOUNT_NAME, (sql) =>
