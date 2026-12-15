@@ -5,7 +5,7 @@
  * anywhere it likes.
  *
  * The rule the whole file turns on: **a rate counts only what finished.**
- * `cancel-in-progress` cancels about a quarter of main's jobs, and a cancelled
+ * `cancel-in-progress` cancels about a quarter of a pull request's jobs, and a cancelled
  * job is not a failed one — folding the two together would have reported the
  * browser tier at 70% when it was passing 93% of the runs it was allowed to
  * finish. Everything excluded is still counted, under its own name, so the

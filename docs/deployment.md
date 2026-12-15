@@ -106,8 +106,8 @@ format, *22 Oct 2026*, whoever reads it, written by one module
 (`scripts/lib/belgian-time.mjs`), except its cron schedules, which stay UTC as
 Cloudflare runs them; the model file beside it stays ISO UTC.
 
-**Publishing.** `publish.yml`, called from `ci.yml`'s `Publish` job on every merge and from
-`nightly.yml`'s own after the architecture page is drawn, deploys the newest
+**Publishing.** `publish.yml`, called from `main-after-ci.yml`'s `Publish` job after each finished run of CI
+on `main` and from `nightly.yml`'s own after the architecture page is drawn, deploys the newest
 architecture page and writes each redirect, built from the repository variable
 `HARNESS_MONITOR_URL` with the query and hash kept:
 
@@ -225,10 +225,10 @@ The hook never sends conversation text, and a request it could not send goes aga
 
 | Job | Sends |
 |---|---|
-| `Stability` in `ci.yml`, on every merge to `main` | each run, job and step from the newest run the Monitor holds less two days, and each attempt of those runs with its failed jobs' tests from the newest attempt it holds less two days, or the last 30 days of either when it holds none |
+| `Stability` in `main-after-ci.yml`, after every run of CI on `main` that was not cancelled | each run, job and step from the newest run the Monitor holds less two days, and each attempt of those runs with its failed jobs' tests from the newest attempt it holds less two days, or the last 30 days of either when it holds none |
 | *Stability backfill* (`stability-backfill.yml`), by hand | the runs and attempts of the window it is given |
 | `Branch attempts` in `nightly.yml`, every night | each attempt of every run on a branch other than `main`'s (a pull request's run, or a push to another branch), from the newest of those the Monitor holds less two days, or the last 30 days when it holds none: its verdict, branch and pull request, and for a failed one its failed jobs and their tests. It fails, naming where it stopped, when the run budget (800 runs) or a refused request stops it |
-| `Tests snapshot` in `ci.yml`, on every merge to `main` that `Test Explorer` runs on | the model `Test Explorer` built, as the tree, each area's source lines and the switch that shows them, or nothing when the Monitor already shows this commit's or a newer one's |
+| `Tests snapshot` in `main-after-ci.yml`, after every run of CI on `main` that was not cancelled and built a model | the model `Test Explorer` built, as the tree, each area's source lines and the switch that shows them, or nothing when the Monitor already shows this commit's or a newer one's |
 | *Pull request tests* (`pr-tests.yml`), when CI finishes on a pull request from a branch of this repository | the model that run's `Test Explorer` built, as `Tests snapshot` sends it, filed under the pull request number GitHub gives the run; nothing for a fork, a run that is not the pull request's latest push, or one with no model. It alone holds the key for a pull request's tests, and reads the artifact as data, never running the pull request's code |
 | `Cycle time` in `nightly.yml`, every night | each pull request merged since the newest merge the Monitor holds less two days, or the last 14 days when it holds none, with its rounds, their checks and its timeline |
 | *Cycle time backfill* (`cycle-time-backfill.yml`), by hand | the pull requests merged in the window it is given, or with `timelines-only` their timelines alone |
@@ -1114,7 +1114,7 @@ Then, by hand (no API, or deliberately not automated):
      merging. It would force an "Update branch" click every time `main` moves, and
      the semantic conflict it guards against is exactly what staging catches; a
      bad merge reaches staging, never production.
-   - **`contexts`** — five names: three of `ci.yml`'s seven checks (`Checks`, which
+   - **`contexts`** — five names: three of `ci.yml`'s checks (`Checks`, which
      carries the classifier and the fast mechanical checks as steps since "Run
      the six small CI jobs as one, so a push stops paying six runner
      start-ups" (issue 378), `Test` and `E2E (F3)`, each a fan-in job over its four
@@ -1134,12 +1134,11 @@ Then, by hand (no API, or deliberately not automated):
      surfaces within a week of merging rather than before a pull request can
      merge.
 
-     The four CI jobs left out of the five work out what the Harness Monitor draws,
-     send it, or publish the architecture page: Test Explorer and Stability
-     deliberately do not gate; Tests snapshot, which sends `main`'s tests to the
-     Monitor, and Publish *could not*
-     gate anything if they were listed — their `if:` skips them on every pull
-     request, and a skipped job reports as passing.
+     The other CI jobs are left out of the five: Test Explorer works out what the
+     Harness Monitor draws and deliberately does not gate, Widget is not required
+     until the owner adds it, and Red run summary only reports. Tests snapshot,
+     Stability and Publish are no part of the CI run: `main-after-ci.yml` runs them
+     when it completes, for `main` only, so no check of CI's could name them.
 
      **Every name in this list is read off a real run**, never predicted, and
      that ordering is the point. GitHub matches these strings with no idea
@@ -1261,12 +1260,12 @@ Then, by hand (no API, or deliberately not automated):
 
 4. **GitHub Pages**, at Settings → Pages → Source: **GitHub Actions**. `publish.yml`
    deploys the architecture page (`tools/architecture/README.md`) and the redirects
-   from the old report addresses there from `main` — called from both `ci.yml`'s
-   `Publish` job on every merge and `nightly.yml`'s own `Publish` job, so a nightly
+   from the old report addresses there from `main` — called from both `main-after-ci.yml`'s
+   `Publish` job after each finished run of CI on `main` and `nightly.yml`'s own `Publish` job, so a nightly
    run goes live the same night rather than waiting on the next merge
    ("Publish nightly's reports the same night, and make a manual run go live
-   too", issue 563). Until this is set, both callers fail, which puts `main` red
-   on every commit. Not automated: `configure-pages`'s `enablement` input refuses
+   too", issue 563). Until this is set, both callers fail, which puts
+   `main-after-ci.yml` red after every merge, and not `main`'s CI. Not automated: `configure-pages`'s `enablement` input refuses
    `GITHUB_TOKEN` and wants a stored personal access token, which buys one
    settings click at the price of a long-lived credential.
 
