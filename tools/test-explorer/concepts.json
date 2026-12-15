@@ -124,7 +124,7 @@
     {
       "key": "Capture",
       "label": "Capture",
-      "browserWalks": 27,
+      "browserWalks": 25,
       "parent": "Inbox",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
@@ -485,7 +485,7 @@
     {
       "key": "Connector management",
       "label": "Connector management",
-      "browserWalks": 12,
+      "browserWalks": 11,
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/api/src/connectors/credential-crypto.ts",
@@ -665,6 +665,20 @@
       "parent": "Across the app",
       "browserWalks": 9,
       "sourcePatterns": ["apps/web/src/updating.ts", "apps/web/src/components/Updating.tsx"]
+    },
+    {
+      "key": "Phone shell",
+      "label": "Phone shell",
+      "browserWalks": 4,
+      "parent": "Across the app",
+      "sourcePatterns": [
+        "apps/web/src/components/PhoneShell.tsx",
+        "apps/web/src/components/PhoneNav.tsx",
+        "apps/web/src/components/PhoneDashboards.tsx",
+        "apps/web/src/components/PhoneFind.tsx",
+        "apps/web/src/phoneFind.ts",
+        "apps/web/src/phoneSheet.ts"
+      ]
     },
     {
       "key": "Screen edges",

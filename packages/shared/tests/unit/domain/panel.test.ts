@@ -27,7 +27,7 @@ const DUE_TODAY: FilterCondition = { field: 'dueDate', window: 'today', orOverdu
 const PRIORITY_HIGH: FilterCondition = { field: 'priority', values: ['high'] };
 const PANEL_Q3: FilterCondition = { field: 'panel', values: ['panel-q3'] };
 
-describe('where a phone ends', () => {
+describe('Phone shell', () => {
   it.each([
     { situation: 'a Galaxy A55, 480 px', width: 480, phone: true },
     { situation: 'one pixel under the Inbox fitting beside the Dashboard', width: 767, phone: true },

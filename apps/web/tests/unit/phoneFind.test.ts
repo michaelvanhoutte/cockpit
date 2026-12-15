@@ -20,7 +20,7 @@ const PANELS = [
   panel('notes', 'later', 'Notes'),
 ];
 
-describe('Find', () => {
+describe('Phone shell', () => {
   describe('the Items tab groups what matched by whether it is on the open Dashboard', () => {
     it('puts this Dashboard’s Items in one group and the rest in the other, each in the order found', () => {
       const groups = groupFoundItems([found('a', false), found('b', true), found('c', false), found('d', true)]);
