@@ -317,6 +317,8 @@ there is one list of areas rather than two that drift. An area with no browser t
 ceiling at all — 0 is a number nothing can satisfy, since the check fails both on a
 ceiling no browser test declares and on a browser test under an area with no ceiling.
 
+An area with browser tests also carries `"basicBrowserTest": "<file> › <Area> › … › <title>"`: the one test a pull request's round runs on a desktop when the change does not touch the area, written as the browser listing writes it. It is the area's plain, everyday use, short, and not skipped on a desktop. `pnpm test:e2e:ceilings` fails when an area with browser tests names none, or names one that does not exist or sits under another area; a renamed basic test is renamed here too. A pull request that changes only this field, a ceiling or a label selects no browser test (`scripts/lib/e2e-selection.mjs`).
+
 The file also holds one number outside the entries, `e2eShardBudget`: the most one CI shard's tests may take, with the slowest shard's typical it was set above and the reason in words. `pnpm test:e2e:budget` holds it (`.claude/skills/testing/references/browser-tests.md`, "Time and size limits"); the explorer reads only `concepts`.
 
 A describe's outer text resolves to an area by exact match on `key`. A source file

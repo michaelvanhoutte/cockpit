@@ -65,12 +65,12 @@ export function openAlarmNumbers(alarms) {
 
 /** A bar's figure in one clause: what it was and what it is read against. */
 function figureText(bar) {
-  if (bar.id === 'misses') return `${plural(bar.count, 'miss', 'misses')}, bar: any miss`;
+  if (bar.id === 'misses') return `${bar.count} of ${bar.of} pull requests had a miss (${percent(bar.value)}), bar: more than 1 in 50 and at least ${bar.minOver}`;
   return `${bar.name}: ${bar.count} of ${bar.of} pull requests (${percent(bar.value)}), bar ${percent(bar.threshold)}`;
 }
 
 function titleOf(bar) {
-  if (bar.id === 'misses') return `Selection: ${plural(bar.count, 'miss', 'misses')} in the ${bar.windowDays}-day window`;
+  if (bar.id === 'misses') return `Selection: ${bar.count} of ${bar.of} pull requests had a miss in the ${bar.windowDays}-day window`;
   return `Selection: ${bar.name} on ${percent(bar.value)} of pull requests`;
 }
 
@@ -90,7 +90,7 @@ function missLines(model) {
 }
 
 function causeLines(model, bar) {
-  if (bar.id === 'misses') return ['- **Missed files**', ...missLines(model)];
+  if (bar.id === 'misses') return ['- **Missed files**', ...missLines(model), '- **Which are real** a failure that was a flaky test is no miss, and nothing counts that for you: settle it for each with the Monitor’s prompt before scoping a fix.'];
 
   const tier = TIER_OF[bar.id];
   if (!bar.cause) return ['- **Cause** no single rule leads: the pull requests that ran everything were forced by different ones.'];

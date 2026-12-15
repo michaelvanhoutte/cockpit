@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { asReport, reviewTheTier, walksIn } from './e2e-ceilings.mjs';
+import { asReport, basicTestOf, reviewBasicTests, reviewTheTier, walksIn } from './e2e-ceilings.mjs';
 
 const PROJECTS = ['desktop', 'phone'];
 
@@ -185,5 +185,42 @@ describe('the size of the browser tier is held per product area', () => {
     assert.equal(review.walks, 1);
     assert.deepEqual(review.unbudgeted, []);
     assert.equal(review.held, true);
+  });
+});
+
+describe('the basic test of each area', () => {
+  const walks = walksIn(listing('triage.test.ts', { Triage: { 'dismissing': ['leaves the inbox', 'comes back'] }, Capture: { 'a thought': ['is listed'] } }));
+  const triage = 'triage.test.ts › Triage › dismissing › leaves the inbox';
+  const capture = 'triage.test.ts › Capture › a thought › is listed';
+
+  it('names each walk as the registry writes a basic test', () => {
+    assert.equal(basicTestOf(walks[0]), triage);
+  });
+
+  it('holds where every area with browser tests names one that exists under it', () => {
+    assert.deepEqual(reviewBasicTests(walks, { Triage: triage, Capture: capture }), []);
+  });
+
+  it('fails an area with browser tests that names none', () => {
+    const problems = reviewBasicTests(walks, { Triage: triage });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /Capture has browser tests and names no basicBrowserTest/);
+    assert.match(reviewBasicTests(walks, { Triage: triage, Capture: '' })[0], /Capture has browser tests and names no/);
+  });
+
+  it('fails an area that names a test that does not exist, naming it, as a renamed test is', () => {
+    const problems = reviewBasicTests(walks, { Triage: 'triage.test.ts › Triage › dismissing › was renamed', Capture: capture });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /Triage names "triage\.test\.ts › Triage › dismissing › was renamed".*no browser test is called that/);
+  });
+
+  it('fails an area that names a test belonging to another area', () => {
+    const problems = reviewBasicTests(walks, { Triage: capture, Capture: capture });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /Triage names .*written under Capture/);
+  });
+
+  it('asks nothing of an area with no browser test, however it is registered', () => {
+    assert.deepEqual(reviewBasicTests(walks, { Triage: triage, Capture: capture, 'Ahead of its code': undefined }), []);
   });
 });

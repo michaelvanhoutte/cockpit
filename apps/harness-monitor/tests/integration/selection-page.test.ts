@@ -530,7 +530,7 @@ describe('Harness Monitor', () => {
       const table = ruleTable(await thePage('?group=rule'));
 
       expect(table.find((row) => row[1]?.startsWith('lockfile'))).toEqual(['E2E job', expect.stringContaining('The lockfile changes'), '0s 1 full run', '1 of 30', '1 path', 'stopped 11 Oct 2026', '']);
-      expect(table.find((row) => row[1]?.startsWith('spec with no area'))).toEqual(['E2E job', expect.stringContaining('A changed spec'), '0s 1 full run', '1 of 30', '1 path', 'stopped 11 Oct 2026', '']);
+      expect(table.find((row) => row[1]?.startsWith('spec with no area'))).toEqual(['E2E job', expect.stringContaining('A changed browser test'), '0s 1 full run', '1 of 30', '1 path', 'stopped 11 Oct 2026', '']);
       expect(sectionOf(await thePage('?group=rule'), 'by-rule')).toContain('<span class="pill grey">stopped 11 Oct 2026</span>');
     });
 

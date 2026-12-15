@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { decideAlarms } from '../../src/alarm.js';
-import { anAlarm, bothForcedFull, e2eForcedFull, MISSED_FILE, modelOf, quiet, tooFew, withAMiss } from '../support/model.js';
+import { anAlarm, bothForcedFull, e2eForcedFull, MISSED_FILE, modelOf, quiet, tooFew, withMisses, withOneMiss } from '../support/model.js';
 
 const decide = (pulls, alarms = []) => decideAlarms({ model: modelOf(pulls), alarms });
 const kinds = (actions) => actions.map((action) => action.kind);
@@ -18,9 +18,9 @@ describe('Test selection report', () => {
       expect(issue.title).toBe('Selection: E2E forced to run every spec on 100% of pull requests');
       expect(issue.body).toContain('<!-- selection-alarm bar=e2e-forced-full first=2026-02-15 last=2026-02-15 -->');
       expect(issue.body).toContain('E2E forced to run every spec: 20 of 20 pull requests (100%), bar 25%, window 2026-02-01 to 2026-02-15');
-      expect(issue.body).toContain('the leading rule, "owned by no concept", forced 20 of the 20');
+      expect(issue.body).toContain(`the leading rule, "the browser tests' stack", forced 20 of the 20`);
       expect(issue.body).toContain('Worst paths: `apps/api/src/f0.ts` (10), `apps/api/src/f1.ts` (10)');
-      expect(issue.body).toContain('Fix: place a file by what imports it');
+      expect(issue.body).toContain('forces every test, and should');
       expect(issue.body).toContain('**First crossed** 2026-02-15');
       expect(issue.body).toContain('**Last updated** 2026-02-15 by the nightly Selection job');
       expect(issue.body).toContain('It is a pointer, not a brief: scope it before building.');
@@ -48,16 +48,18 @@ describe('Test selection report', () => {
       expect(only(decideAlarms({ model: partial, alarms: [] })).body).toContain('window 2026-02-01 to 2026-02-15 (only 10.5 of 14 days covered)');
     });
 
-    it('any miss is an alarm of its own, naming the files that were missed and the pull request that skipped them', () => {
-      const issue = only(decide(withAMiss()));
+    it('misses are an alarm of their own once more than 1 pull request in 50 and at least 2 had one, naming the files that were missed and the pull request that skipped them', () => {
+      const issue = only(decide(withMisses()));
       expect(issue.kind).toBe('create');
-      expect(issue.title).toBe('Selection: 1 miss in the 14-day window');
+      expect(issue.title).toBe('Selection: 2 of 20 pull requests had a miss in the 14-day window');
+      expect(issue.body).toContain('2 of 20 pull requests had a miss (10%), bar: more than 1 in 50 and at least 2');
+      expect(issue.body).toContain('settle it for each with the Monitor’s prompt');
       expect(issue.body).toContain('<!-- selection-alarm bar=misses ');
       expect(issue.body).toContain(`\`${MISSED_FILE}\` (unit), missed on #`);
     });
 
     it('a pull request title is shown as code, so a mention, a reference or an HTML comment in it does nothing in the issue', () => {
-      const model = modelOf(withAMiss());
+      const model = modelOf(withMisses());
       model.misses[0].pull.title = 'fix @someone `x` <!-- see #5';
       const { body } = only(decideAlarms({ model, alarms: [] }));
       expect(body).toContain('missed on #');
@@ -69,6 +71,10 @@ describe('Test selection report', () => {
       expect(kinds(actions)).toEqual(['create', 'create']);
       expect(actions.map((action) => action.bar)).toEqual(['e2e-forced-full', 'test-forced-full']);
       expect(actions[1].title).toBe('Selection: Test forced to run everything on 50% of pull requests');
+    });
+
+    it('one miss among twenty pull requests is within the bar, and files nothing', () => {
+      expect(decide(withOneMiss())).toEqual([]);
     });
 
     it('a bar within its threshold files nothing', () => {

@@ -469,9 +469,9 @@ jobs:
       - name: Install Chromium
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
         run: pnpm exec playwright install --with-deps chromium
-      # On a pull request this runs only the areas that own a changed file
-      # (scripts/lib/e2e-selection.mjs); a push to `main` runs every test, as
-      # the `Test` job does. `fetch-depth: 0` is what places the merge-base.
+      # On a pull request this runs every test of the areas the change touches
+      # and one basic test from each other area (scripts/lib/e2e-selection.mjs);
+      # a push to `main` runs every test. `fetch-depth: 0` is what places the merge-base.
       # Either way this shard runs its share of the tests, and a shard dealt
       # none passes.
       - name: Run this shard's tests

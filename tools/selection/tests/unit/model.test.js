@@ -324,6 +324,56 @@ describe('pullModel: Rule 2, the report treats E2E specs as it treats Vitest tes
   });
 });
 
+describe('pullModel: a browser file that ran only some of its areas, or only a basic test, explains the failed tests it ran', () => {
+  const PATH = 'tests/e2e/filing.test.ts';
+  const owner = (concept, basic) => ({ concept, path: basic ? null : 'a.ts', ...(basic ? { basic } : {}) });
+  const ran = (...owners) => spec({ path: PATH, selectedBy: { kind: 'concept', owners } });
+  // A record of the round: the file under test, and a basic test elsewhere so that it reads as a record from after basic tests.
+  const round = (...owners) => tier({ files: [ran(...owners), spec({ path: 'tests/e2e/other.test.ts', selectedBy: { kind: 'concept', owners: [owner('Other', 'rule > title')] } })] });
+  const misses = (e2e, tests) => {
+    const data = pullWithE2e({ e2e, mainE2e: tier({ mode: 'full', reason: { rule: 'push to main', path: null }, files: [spec({ path: PATH, status: 'failed' })] }) });
+    data.mainRun.e2eRecord.failedTests = tests;
+    return pullModel(data).misses;
+  };
+  const failure = (name, project = 'desktop') => ({ file: PATH, name, project, error: null });
+
+  it('a test of an area the file ran in full is explained', () => {
+    expect(misses(round(owner('Panels')), [failure('Panels > a rule > a title', 'phone')])).toEqual([]);
+  });
+
+  it('a test of another area of the same file, which did not run, is a miss', () => {
+    expect(misses(round(owner('Panels')), [failure('Triage > a rule > a title')])).toEqual([{ path: PATH, level: 'e2e', reason: null }]);
+  });
+
+  it('the basic test of the area, on a desktop, is explained', () => {
+    expect(misses(round(owner('Triage', 'a rule > a title')), [failure('Triage > a rule > a title')])).toEqual([]);
+  });
+
+  it('the basic test of the area on a phone is a miss, since only the desktop ran it', () => {
+    expect(misses(round(owner('Triage', 'a rule > a title')), [failure('Triage > a rule > a title', 'phone')])).toHaveLength(1);
+  });
+
+  it('another test of the area whose basic test ran is a miss', () => {
+    expect(misses(round(owner('Triage', 'a rule > a title')), [failure('Triage > a rule > another title')])).toHaveLength(1);
+  });
+
+  it('every failed test of the file must have run: one that did and one that did not is a miss', () => {
+    const e2e = round(owner('Panels'), owner('Triage', 'a rule > a title'));
+    expect(misses(e2e, [failure('Panels > x > y'), failure('Triage > a rule > a title')])).toEqual([]);
+    expect(misses(e2e, [failure('Panels > x > y'), failure('Triage > a rule > other')])).toHaveLength(1);
+  });
+
+  it('without the names of the failed tests, a file that ran only basic tests is a miss and one that ran an area in full is not', () => {
+    expect(misses(round(owner('Triage', 'a rule > a title')), [])).toHaveLength(1);
+    expect(misses(round(owner('Panels')), undefined)).toEqual([]);
+  });
+
+  it('a record from before basic tests ran keeps its answer: the file that ran explains', () => {
+    const before = tier({ files: [ran(owner('Panels'))] });
+    expect(misses(before, [failure('Triage > a rule > a title')])).toEqual([]);
+  });
+});
+
 describe('buildModel: the E2E forced-full rows count pull requests per E2E rule and path', () => {
   const unowned = () => tier({ mode: 'full', reason: { rule: 'owned by no concept', path: 'apps/web/src/api/client.ts' }, files: [] });
 

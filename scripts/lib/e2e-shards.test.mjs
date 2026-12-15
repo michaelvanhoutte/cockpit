@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { dealShard, projectWalksIn } from './e2e-shards.mjs';
+import { dealShard, listTests, projectWalksIn } from './e2e-shards.mjs';
 
 /** A spec titled `title` that runs under both projects. */
 const spec = (title) => ({ title, tests: [{ projectName: 'desktop' }, { projectName: 'phone' }] });
@@ -63,6 +63,36 @@ describe('dealing the tests across the shards', () => {
   it('adds no title for an untitled describe, which Playwright leaves out of a test\'s path', () => {
     const untitled = { suites: [{ file: 'triage.test.ts', specs: [], suites: [{ title: 'Triage', specs: [], suites: [{ title: '', specs: [spec('files')] }] }] }] };
     assert.equal(dealShard(untitled, { index: 1, total: 2 }).lines[0], '[desktop] › triage.test.ts › Triage › files');
+  });
+
+  describe('a selection', () => {
+    const inArea = (area) => (walk) => walk.titles[0] === area;
+
+    it('is the tests the selection keeps, as test-list lines, with no shard', () => {
+      assert.deepEqual(listTests(TIER, inArea('Triage')).lines, ['[desktop] › triage.test.ts › Triage › snoozes', '[desktop] › triage.test.ts › Triage › files', '[phone] › triage.test.ts › Triage › snoozes', '[phone] › triage.test.ts › Triage › files']);
+    });
+
+    it('keeps one project of a test where the selection says so', () => {
+      const lines = listTests(TIER, (walk) => walk.project === 'desktop' && walk.titles.at(-1) === 'files').lines;
+      assert.deepEqual(lines, ['[desktop] › triage.test.ts › Triage › files']);
+    });
+
+    it('is dealt round-robin over the tests it keeps, not over every test, so every shard has its share of it', () => {
+      const dealt = Array.from({ length: 4 }, (_, at) => dealShard(TIER, { index: at + 1, total: 4 }, inArea('Capture')).lines);
+      assert.deepEqual(dealt.map((lines) => lines.length), [2, 2, 1, 1]);
+      assert.equal(new Set(dealt.flat()).size, 6);
+      assert.ok(dealt.flat().every((line) => line.includes('Capture')));
+    });
+
+    it('is dealt no test by a shard past its tests, an empty list', () => {
+      assert.deepEqual(dealShard(TIER, { index: 4, total: 4 }, (walk) => walk.titles.at(-1) === 'files' && walk.project === 'desktop'), { lines: [], reason: null });
+    });
+
+    it('is refused where any test of the whole listing cannot be named, even one the selection leaves out', () => {
+      const mixed = listing([{ file: 'capture.test.ts', area: 'Capture', titles: ['captures'] }, { file: 'triage.test.ts', area: 'Triage', titles: ['files '] }]);
+      assert.equal(listTests(mixed, inArea('Capture')).lines, null);
+      assert.equal(dealShard(mixed, { index: 1, total: 4 }, inArea('Capture')).lines, null);
+    });
   });
 
   describe('refuses a deal, naming the test, where some test would not run exactly once', () => {

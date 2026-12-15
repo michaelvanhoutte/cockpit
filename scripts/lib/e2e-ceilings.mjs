@@ -159,3 +159,34 @@ export function asReport(review) {
   }
   return { lines, problems };
 }
+
+/** The basic browser test as the listing names it: where it is written and its titles, `file › Area › … › title`. */
+export const basicTestOf = (walk) => `${walk.where} › ${walk.walk}`;
+
+/**
+ * Each area with browser tests names one basic test in the registry, which a
+ * pull request's round runs when the change does not touch the area. A check
+ * apart from the ceilings, so it stays when they go.
+ *
+ * Three ways to fail: an area names none, names one the listing does not hold,
+ * or names one that sits under another area.
+ *
+ * @param {{ area: string | null, where: string, walk: string }[]} walks `walksIn`
+ * @param {Record<string, string | undefined>} basics area key to its `basicBrowserTest`
+ * @returns {string[]} what to fix, empty where every area names a basic test that exists
+ */
+export function reviewBasicTests(walks, basics) {
+  const problems = [];
+  const areas = [...new Set(walks.map((walk) => walk.area).filter((area) => area !== null))].sort();
+  for (const area of areas) {
+    const name = basics[area];
+    if (typeof name !== 'string' || name === '') {
+      problems.push(`${area} has browser tests and names no basicBrowserTest in ${THE_REGISTRY}. Name the one that is its plain, everyday use and runs on a desktop.`);
+      continue;
+    }
+    const found = walks.find((walk) => basicTestOf(walk) === name);
+    if (!found) problems.push(`${area} names "${name}" as its basicBrowserTest in ${THE_REGISTRY}, and no browser test is called that. A renamed basic test is renamed there too.`);
+    else if (found.area !== area) problems.push(`${area} names "${name}" as its basicBrowserTest in ${THE_REGISTRY}, which is written under ${found.area === null ? 'no area' : found.area}.`);
+  }
+  return problems;
+}

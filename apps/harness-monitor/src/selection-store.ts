@@ -194,9 +194,13 @@ export const inPeriod = `p.merged_at >= ?1 AND (?2 = 'both' OR p.job = ?2)`;
 
 const share = (count: number, of: number) => (of > 0 ? count / of : null);
 
-/** A share against its bar. Unread wherever the period is too small or the figure cannot be given, never within. The tolerance keeps 29 of 116 (exactly a quarter) on the right side of a float. */
-export function verdictOf(read: boolean, value: number | null, threshold: number): SelectionBar['verdict'] {
+/**
+ * A share against its bar. Unread wherever the period is too small or the figure cannot be given, never within. The tolerance keeps 29 of 116 (exactly a quarter) on the right side of a float.
+ * With `over` (the misses bar) the share must be strictly over the threshold, and `count` at least `minOver`.
+ */
+export function verdictOf(read: boolean, value: number | null, threshold: number, over?: { count: number; minOver: number | null }): SelectionBar['verdict'] {
   if (!read || value === null) return 'unread';
+  if (over) return value > threshold + 1e-9 && over.count >= (over.minOver ?? 0) ? 'crossed' : 'within';
   return value + 1e-9 >= threshold ? 'crossed' : 'within';
 }
 
@@ -219,6 +223,7 @@ interface BarRow {
   id: BarId;
   name: string;
   threshold: number;
+  min_over: number | null;
   window_days: number;
   min_pulls: number;
   alarm_issue: number | null;
@@ -248,7 +253,7 @@ export async function selectionAnswer(db: D1Database, period: SelectionPeriod, j
        FROM selection_misses m JOIN selection_pulls p ON p.pull_number = m.pull_number AND p.job = 'test'
        WHERE p.merged_at >= ?1 AND (?2 = 'both' OR m.job = ?2) ORDER BY p.merged_at DESC, p.pull_number DESC, m.position`,
     ).bind(from, job),
-    db.prepare('SELECT id, name, threshold, window_days, min_pulls, alarm_issue FROM selection_bars'),
+    db.prepare('SELECT id, name, threshold, min_over, window_days, min_pulls, alarm_issue FROM selection_bars'),
     db.prepare('SELECT MIN(merged_at) AS oldest FROM selection_pulls'),
     db.prepare(
       `SELECT k.job, k.name, MAX(k.files_total) AS files_total
@@ -292,10 +297,13 @@ export async function selectionAnswer(db: D1Database, period: SelectionPeriod, j
   const missBar = (): SelectionBar | null => {
     const stored = setting('misses');
     if (!stored) return null;
-    const count = total === 0 ? null : misses!.results.length;
-    const verdict = verdictOf(read, count, stored.threshold);
+    // The pull requests with a miss, leaving out those that changed only documents: a document cannot break the app.
+    const missed = new Set((misses!.results as unknown as { reason: string | null; pull_number: number }[]).filter((miss) => miss.reason !== 'docs only').map((miss) => miss.pull_number));
+    const count = total === 0 ? null : missed.size;
+    const value = count === null ? null : share(count, total);
+    const verdict = verdictOf(read, value, stored.threshold, { count: count ?? 0, minOver: stored.min_over });
     return {
-      id: 'misses', name: stored.name, job, count, of: null, value: count, threshold: stored.threshold, cause: null,
+      id: 'misses', name: stored.name, job, count, of: total === 0 ? null : total, value, threshold: stored.threshold, cause: null,
       verdict, unread: verdict !== 'unread' ? null : read ? 'figure' : 'window', alarmIssue: stored.alarm_issue,
     };
   };

@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { THE_REGISTRY, asReport, reviewTheTier } from './lib/e2e-ceilings.mjs';
+import { THE_REGISTRY, asReport, reviewBasicTests, reviewTheTier, walksIn } from './lib/e2e-ceilings.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -28,6 +28,12 @@ function ceilings() {
   return Object.fromEntries(
     concepts.filter((area) => typeof area.browserWalks === 'number').map((area) => [area.key, area.browserWalks]),
   );
+}
+
+/** The basic browser test each area names, read off the same registry. */
+function basics() {
+  const { concepts } = JSON.parse(readFileSync(join(root, THE_REGISTRY), 'utf8'));
+  return Object.fromEntries(concepts.map((area) => [area.key, area.basicBrowserTest]));
 }
 
 let listing;

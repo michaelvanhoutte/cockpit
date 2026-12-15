@@ -1,5 +1,5 @@
 {
-  "$comment": "The area registry (docs/test-explorer-spec.md, \"The area registry\"). Rows are feature areas in product language, matching the outer `describe` convention in the testing skill's \"Name it after the product, not the mechanism\" (.claude/skills/testing/SKILL.md) - undotted, not an entity ('Triage', not 'item.setStatus'). Labels are in the product's language, and docs/functional-definition.md's Glossary is where the words come from: a behaviour the Glossary has no word for gains one in the same change, as Menus, Deleting, Ordering, Selection, Live updates and Updating did. Not every label is itself a Glossary entry - some name an activity around one ('Workspace management'), and 'Across the app' and 'Infrastructure' name where a row sits rather than something the product does. A source file can match more than one area's sourcePatterns (apps/api/src/domain/items.ts backs Capture, Triage and Offline) - expected, not an overlap error; a file matching none falls into 'infrastructure' automatically. `pnpm --filter @cockpit/test-explorer check-concepts` fails when a test declares an area missing from this file, and tests/integration/concepts-registry.test.js fails when a non-glob pattern here names a file the analyzer does not walk - so renaming a source file is a change to this file too. An empty sourcePatterns list declares an area ahead of the code that will own it, and holds the row at zero until then - the only thing that puts a row on the page with no test behind it. `parent` nests one entry under another, which is what makes the rows read as the product's own containment (Workspace > Inbox/Dashboards > Panels, per the functional definition's \"Container hierarchy\"). Workspaces, Inbox and Across the app hold other rows and own no code themselves; a row that holds others shows its own count and its subtree's, so collapsing one never reads as untested. `browserWalks` is that area's ceiling on F3 walks, held by `scripts/e2e-ceilings.mjs` rather than by anything this tool does (\"Bring the browser tier back inside a budget\", issue 509); docs/test-explorer-spec.md's \"The area registry\" is where it is written down.",
+  "$comment": "The area registry (docs/test-explorer-spec.md, \"The area registry\"). Rows are feature areas in product language, matching the outer `describe` convention in the testing skill's \"Name it after the product, not the mechanism\" (.claude/skills/testing/SKILL.md) - undotted, not an entity ('Triage', not 'item.setStatus'). Labels are in the product's language, and docs/functional-definition.md's Glossary is where the words come from: a behaviour the Glossary has no word for gains one in the same change, as Menus, Deleting, Ordering, Selection, Live updates and Updating did. Not every label is itself a Glossary entry - some name an activity around one ('Workspace management'), and 'Across the app' and 'Infrastructure' name where a row sits rather than something the product does. A source file can match more than one area's sourcePatterns (apps/api/src/domain/items.ts backs Capture, Triage and Offline) - expected, not an overlap error; a file matching none falls into 'infrastructure' automatically. `pnpm --filter @cockpit/test-explorer check-concepts` fails when a test declares an area missing from this file, and tests/integration/concepts-registry.test.js fails when a non-glob pattern here names a file the analyzer does not walk - so renaming a source file is a change to this file too. An empty sourcePatterns list declares an area ahead of the code that will own it, and holds the row at zero until then - the only thing that puts a row on the page with no test behind it. `parent` nests one entry under another, which is what makes the rows read as the product's own containment (Workspace > Inbox/Dashboards > Panels, per the functional definition's \"Container hierarchy\"). Workspaces, Inbox and Across the app hold other rows and own no code themselves; a row that holds others shows its own count and its subtree's, so collapsing one never reads as untested. `browserWalks` is that area's ceiling on F3 walks, held by `scripts/e2e-ceilings.mjs` rather than by anything this tool does (\"Bring the browser tier back inside a budget\", issue 509); docs/test-explorer-spec.md's \"The area registry\" is where it is written down. `basicBrowserTest` is the one browser test an area runs on a desktop in a pull request's round when the change does not touch the area, named `<file> › <Area> › … › <title>` as the listing writes it, and held by the same script: its plain, everyday use, short, and not skipped on a desktop. A change to a limit, a label or this field selects no browser test, and a renamed basic test is renamed here too.",
   "e2eShardBudget": {
     "seconds": 900,
     "typicalSeconds": 660,
@@ -11,6 +11,7 @@
       "key": "Accounts",
       "label": "Accounts",
       "browserWalks": 1,
+      "basicBrowserTest": "sign-in.test.ts › Accounts › signing in as somebody else shows their work and none of the last person’s › leaves none of their workspaces or their thoughts on the screen",
       "sourcePatterns": [
         "apps/api/src/accounts/index.ts",
         "apps/api/src/accounts/register.ts",
@@ -29,6 +30,7 @@
       "key": "Sign-in",
       "label": "Sign-in",
       "browserWalks": 4,
+      "basicBrowserTest": "sign-in.test.ts › Sign-in › you sign in with your Google account, and Cockpit remembers who you are › leaves for Google, comes back in your own workspaces, and is still you after a reload",
       "parent": "Accounts",
       "sourcePatterns": [
         "apps/web/src/api/loadFailure.ts",
@@ -46,6 +48,7 @@
       "key": "MCP connections",
       "label": "MCP connections",
       "browserWalks": 7,
+      "basicBrowserTest": "connected-apps.test.ts › MCP connections › an app somebody allows captures into their Inbox, and the item says which app it was › connects Claude through sign-in and the consent page, and its capture shows in the Inbox as from Claude",
       "parent": "Accounts",
       "sourcePatterns": [
         "apps/api/src/worker.ts",
@@ -72,6 +75,7 @@
       "key": "User management",
       "label": "User management",
       "browserWalks": 5,
+      "basicBrowserTest": "user-management.test.ts › User management › Platform settings is offered to an admin and to nobody else › takes an admin from the menu to the list of everyone who can sign in",
       "parent": "Accounts",
       "sourcePatterns": [
         "apps/api/src/auth/admin.ts",
@@ -125,6 +129,7 @@
       "key": "Capture",
       "label": "Capture",
       "browserWalks": 25,
+      "basicBrowserTest": "capture.test.ts › Capture › a captured thought appears in the inbox, on a phone screen as on a desktop › lists the thought to process, reachable without scrolling sideways",
       "parent": "Inbox",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
@@ -187,6 +192,7 @@
       "key": "Triage",
       "label": "Triage",
       "browserWalks": 34,
+      "basicBrowserTest": "triage.test.ts › Triage › dismissing an item takes it out of the inbox, by touch as by mouse › leaves the inbox once dismissed",
       "parent": "Inbox",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
@@ -230,6 +236,7 @@
       "key": "Dashboards",
       "label": "Dashboards",
       "browserWalks": 10,
+      "basicBrowserTest": "dashboards.test.ts › Dashboards › a dashboard you add is one you can switch to and come back to › puts it in the bar, opens it empty, and is reachable by its address",
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/api/src/domain/dashboards.ts",
@@ -271,6 +278,7 @@
       "key": "Panels",
       "label": "Panels",
       "browserWalks": 64,
+      "basicBrowserTest": "panels.test.ts › Panels › a panel you add is one you can rename, move to another dashboard, and delete › puts it on the dashboard and keeps it there through all three",
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/api/src/domain/panels.ts",
@@ -323,6 +331,7 @@
       "key": "Layouts",
       "label": "Layouts",
       "browserWalks": 1,
+      "basicBrowserTest": "panels.test.ts › Layouts › adding, renaming, moving and deleting a Section work end to end, and deleting asks nothing › lands at the foot from + Panel, keeps its title and a drag to the top across a reload, and goes from its own menu with no question",
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/web/src/panels/arrangement.ts",
@@ -345,6 +354,7 @@
       "key": "Whiteboard",
       "label": "Whiteboard",
       "browserWalks": 41,
+      "basicBrowserTest": "whiteboard-panel.test.ts › Whiteboard › a double-click on a card of a whiteboard Panel opens its Item, and one on blank space opens the full board keeping the pick › a double-click on a card opens the Item’s form and not the board, and a double-click on blank board space opens the board",
       "parent": "Dashboards",
       "sourcePatterns": [
         "apps/web/src/whiteboard/**",
@@ -372,6 +382,7 @@
       "key": "Item editing",
       "label": "Item editing",
       "browserWalks": 31,
+      "basicBrowserTest": "item-editing.test.ts › Item editing › writing something about an item, and finding it again › keeps the title and the description, and marks the row",
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/web/src/components/ItemForm.tsx",
@@ -415,6 +426,7 @@
       "key": "Workspace management",
       "label": "Workspace management",
       "browserWalks": 8,
+      "basicBrowserTest": "workspace-management.test.ts › Workspace management › a workspace you make is one you can switch to › makes one from the tab strip, on a question that says when to make a workspace, and opens it before the server has answered",
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/api/src/domain/workspaces.ts",
@@ -486,6 +498,7 @@
       "key": "Connector management",
       "label": "Connector management",
       "browserWalks": 11,
+      "basicBrowserTest": "connections.test.ts › Connector management › a source account connected to a workspace is listed there until it is disconnected › connects one, lists it once however often it is connected, and disconnects it",
       "parent": "Workspaces",
       "sourcePatterns": [
         "apps/api/src/connectors/credential-crypto.ts",
@@ -516,6 +529,7 @@
       "key": "Agents",
       "label": "Agents",
       "browserWalks": 6,
+      "basicBrowserTest": "agents.test.ts › Agents › an item is sent to Claude from its row, and the row says it went › offers Send to Claude… at a desk, opens the window, sends the edited prompt, and shows Sent to Cowork; a phone has no entry",
       "parent": "Workspaces",
       "sourcePatterns": [
         "packages/shared/src/domain/claude-start.ts",
@@ -562,6 +576,7 @@
       "key": "Onboarding",
       "label": "Onboarding",
       "browserWalks": 3,
+      "basicBrowserTest": "empty-screens.test.ts › Onboarding › a new account is told the next step by each empty screen, and Filed shows once after the first filing",
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/tour/**",
@@ -575,6 +590,7 @@
       "key": "Shortcuts",
       "label": "Shortcuts",
       "browserWalks": 2,
+      "basicBrowserTest": "shortcut-tip.test.ts › Shortcuts › a mouse click on Capture names its key, and a tap on a phone does not › shows the tip, still opens Capture, and goes on ✕",
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/shortcutTip.ts",
@@ -606,6 +622,7 @@
       "key": "Ordering",
       "label": "Ordering",
       "browserWalks": 1,
+      "basicBrowserTest": "panels.test.ts › Ordering › a parent’s children are reordered by dragging one above another › draws the second child first when let go above the first, and still does after a reload",
       "parent": "Across the app",
       "sourcePatterns": ["apps/web/src/reorder.ts", "apps/web/src/tabDrag.ts", "apps/web/src/components/ItemList.tsx"]
     },
@@ -613,6 +630,7 @@
       "key": "Selection",
       "label": "Selection",
       "browserWalks": 15,
+      "basicBrowserTest": "selecting.test.ts › Selection › rows picked out of the Inbox are filed together, and can be put back together › picks three out and files them onto a panel, then takes it back",
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/selection.ts",
@@ -638,6 +656,7 @@
       "key": "Settings",
       "label": "Settings",
       "browserWalks": 1,
+      "basicBrowserTest": "settings.test.ts › Settings › the sections are listed in order and each name fits inside its highlight › lists Appearance, Connections, MCP connections and Follow-ups, and every name stays inside its highlight",
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/components/SettingsModal.tsx",
@@ -650,6 +669,7 @@
       "key": "Appearance",
       "label": "Appearance",
       "browserWalks": 1,
+      "basicBrowserTest": "appearance.test.ts › Appearance › the whole app is dark from its first frame when the device is set to dark › is dark on the logon page, on a Dashboard and in a menu opened over it, and is chosen in Settings, on a phone too",
       "parent": "Across the app",
       "sourcePatterns": ["apps/web/src/appearance.ts", "packages/shared/src/domain/workspace-shell.ts"]
     },
@@ -664,12 +684,14 @@
       "label": "Updating",
       "parent": "Across the app",
       "browserWalks": 9,
+      "basicBrowserTest": "updating.test.ts › Updating › opening with nothing new shows no message › opens the app when no deploy has landed since the last visit",
       "sourcePatterns": ["apps/web/src/updating.ts", "apps/web/src/components/Updating.tsx"]
     },
     {
       "key": "Phone shell",
       "label": "Phone shell",
       "browserWalks": 12,
+      "basicBrowserTest": "phone-shell.test.ts › Phone shell › every phone screen has the bar, and a desk has none › reads Capture, Inbox, Dashboard, Find in the same place on the Dashboard, the Inbox and Capture; a desk has Workspace tabs instead",
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/components/PhoneShell.tsx",
@@ -689,6 +711,7 @@
       "key": "Screen edges",
       "label": "Screen edges",
       "browserWalks": 6,
+      "basicBrowserTest": "screen-edges.test.ts › Screen edges › the top bar still runs to the edge of the screen › paints the strip the status bar sits over in the header's own colour",
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/pages/Layout.tsx",
@@ -714,6 +737,7 @@
       "key": "Offline",
       "label": "Offline",
       "browserWalks": 5,
+      "basicBrowserTest": "offline-capture.test.ts › Offline › a capture made with no connection reaches the Inbox once one returns › waits, then lands with its file and shows its time",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
         "apps/api/src/accounts/command-service.ts",
@@ -737,6 +761,7 @@
       "key": "Harness Monitor",
       "label": "Harness Monitor",
       "browserWalks": 24,
+      "basicBrowserTest": "harness-monitor.test.ts › Harness Monitor › CI stability opens from the top bar, its sentence and the Workflow filter narrow it, choosing each workflow lists every workflow in its own order and a Workflow filter opens that workflow, Open in Actions follows the filter on a desk, and a phone scrolls the wide tables inside their panels",
       "sourcePatterns": [
         "apps/harness-monitor/src/worker.ts",
         "apps/harness-monitor/src/validate.ts",
