@@ -1,8 +1,9 @@
 name: After CI on main
 
 # What follows a finished run of CI on `main`: the tests sent to the Harness
-# Monitor, the CI stability measurement, and the GitHub Pages publish ("Tests: a
-# typical change waits 54 minutes for them", issue 2353). They are a run of
+# Monitor, the CI stability measurement, and the GitHub Pages publish ("Tests:
+# main's full run is cancelled by the next merge and goes red when a report
+# cannot be published: let it always finish, and publish separately", issue 2353). They are a run of
 # their own, started when CI completes, so CI's run on `main` ends on the answer
 # its tests gave and is never red because a report could not be published. A
 # failure here fails this workflow, where it can be seen.
@@ -36,9 +37,9 @@ on:
 permissions: {}
 
 # One at a time, so two sends never interleave their parts. A run that waits
-# while another is going is replaced by a newer one: each job reads what is
-# newest (the Monitor's shown tests, its newest stored run), not the run it
-# followed.
+# while another is going is replaced by a newer one, which loses at most one
+# commit's tests: stability and the publish read what is newest, and the next
+# green run of CI sends its own tests.
 concurrency:
   group: main-after-ci
   cancel-in-progress: false

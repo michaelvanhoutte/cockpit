@@ -1,7 +1,8 @@
 //
 // Unit test over scripts/lib/red-main.mjs: what a red run of CI on `main` names
-// in its summary ("Tests: a typical change waits 54 minutes for them", issue
-// 2353). Runs, commits, jobs and records are handed in as the API gives them.
+// in its summary ("Tests: main's full run is cancelled by the next merge and goes
+// red when a report cannot be published: let it always finish, and publish
+// separately", issue 2353). Runs, commits, jobs and records are handed in as the API gives them.
 //
 
 import assert from 'node:assert/strict';
@@ -52,6 +53,11 @@ describe('Harness Monitor', () => {
     it('names a commit that has no pull request by the commit', () => {
       const text = summaryFor({ runs: [run(9, 'success')], commits: [commit('fed9876', 'Fix a typo directly', [])] });
       assert.match(text, /- Commit fed9876 Fix a typo directly \(no pull request\)/);
+    });
+
+    it('says a pull request could not be read instead of calling the commit one without', () => {
+      const text = summaryFor({ runs: [run(9, 'success')], commits: [commit('fed9876', 'Add the thing (#7)', null)] });
+      assert.match(text, /- Commit fed9876 Add the thing \(#7\) \(its pull request could not be read\)/);
     });
 
     it('names a pull request once when several of its commits came in', () => {

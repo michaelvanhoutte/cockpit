@@ -1,6 +1,7 @@
 //
-// What a red run of CI on `main` writes into its job summary ("Tests: a typical
-// change waits 54 minutes for them", issue 2353): the pull requests merged
+// What a red run of CI on `main` writes into its job summary ("Tests: main's
+// full run is cancelled by the next merge and goes red when a report cannot be
+// published: let it always finish, and publish separately", issue 2353): the pull requests merged
 // since the last green run, which are the candidates for what broke it, and what
 // failed, the tests where a record names them and the jobs and steps where it
 // does not (a type error, a lint finding, a timeout). A candidate list is
@@ -45,10 +46,11 @@ export function lastGreenRun(runs, current) {
 /**
  * The merges since the last green run, oldest first, each one pull request or,
  * where the commit has none, the commit. A pull request that several commits
- * came in on is named once.
+ * came in on is named once. `pulls` is `null` where the lookup failed, which
+ * is said rather than read as a commit with no pull request.
  *
- * @param {{ sha: string, message?: string, pulls?: { number: number, title: string }[] }[]} commits as `compare` lists them, oldest first
- * @returns {({ pull: { number: number, title: string }, sha: string } | { commit: string, title: string })[]}
+ * @param {{ sha: string, message?: string, pulls?: { number: number, title: string }[] | null }[]} commits as `compare` lists them, oldest first
+ * @returns {({ pull: { number: number, title: string }, sha: string } | { commit: string, title: string, unread: boolean })[]}
  */
 export function mergesSince(commits) {
   const seen = new Set();
@@ -56,7 +58,7 @@ export function mergesSince(commits) {
   for (const commit of commits ?? []) {
     const pulls = (commit.pulls ?? []).filter((pull) => Number.isSafeInteger(pull?.number));
     if (pulls.length === 0) {
-      merges.push({ commit: commit.sha, title: oneLine(String(commit.message ?? '').split('\n')[0]) });
+      merges.push({ commit: commit.sha, title: oneLine(String(commit.message ?? '').split('\n')[0]), unread: commit.pulls === null });
       continue;
     }
     for (const pull of pulls) {
@@ -135,7 +137,7 @@ export function renderRedMain({ run, baseline, merges, mergesNote, jobs, tests }
     if (merges.length === 0) lines.push('No commit between the two runs was listed.');
     for (const merge of merges) {
       if ('pull' in merge) lines.push(`- #${merge.pull.number} ${merge.pull.title} (${shortSha(merge.sha)})`);
-      else lines.push(`- Commit ${shortSha(merge.commit)} ${merge.title} (no pull request)`);
+      else lines.push(`- Commit ${shortSha(merge.commit)} ${merge.title} (${merge.unread ? 'its pull request could not be read' : 'no pull request'})`);
     }
     if (mergesNote) lines.push('', mergesNote);
     lines.push('');

@@ -1,7 +1,9 @@
 //
 // Unit test over .github/workflows: a run of CI on `main` always finishes and
 // publishes nothing, and what follows it runs on its own, only for `main`'s own
-// pushes ("Tests: a typical change waits 54 minutes for them", issue 2353).
+// pushes ("Tests: main's full run is cancelled by the next merge and goes red
+// when a report cannot be published: let it always finish, and publish
+// separately", issue 2353).
 // What GitHub does with a workflow can be seen only on GitHub, so what a test
 // can hold is the file that asks for it.
 //

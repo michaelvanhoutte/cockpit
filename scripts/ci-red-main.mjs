@@ -50,17 +50,17 @@ function readRecords() {
 /** The merges between the last green run and this one, or why they could not be listed. */
 function mergesBetween(green, run) {
   try {
-    const compare = api(`repos/${repo}/compare/${green.head_sha}...${run.head_sha}?per_page=100`);
+    const compare = api(`repos/${repo}/compare/${green.head_sha}...${run.head_sha}`);
     const commits = (compare.commits ?? []).map((commit) => ({ sha: commit.sha, message: commit.commit?.message ?? '' }));
-    // A page of compare is a hundred commits; the rest are not read.
+    // Unpaged on purpose: a first page holds the oldest commits, and the newest are the likelier cause.
     const total = compare.total_commits ?? commits.length;
-    const looked = commits.slice(0, MOST_COMMITS);
+    const looked = commits.slice(-MOST_COMMITS);
     for (const commit of looked) {
       try {
         const pulls = api(`repos/${repo}/commits/${commit.sha}/pulls`);
         commit.pulls = pulls.filter((pull) => pull.merged_at).map((pull) => ({ number: pull.number, title: pull.title }));
       } catch {
-        commit.pulls = [];
+        commit.pulls = null;
       }
     }
     const note = total > looked.length ? `${total - looked.length} older commits are not listed: only the newest ${looked.length} were read.` : undefined;

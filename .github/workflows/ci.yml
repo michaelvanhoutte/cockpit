@@ -696,8 +696,9 @@ jobs:
 
   # What a red run of `main` writes into its job summary: every pull request
   # merged since the last green run, which are the candidates for what broke
-  # it, and the tests, or the jobs and steps, that failed ("Tests: a typical
-  # change waits 54 minutes for them", issue 2353). A red run names the
+  # it, and the tests, or the jobs and steps, that failed ("Tests: main's
+  # full run is cancelled by the next merge and goes red when a report cannot be
+  # published: let it always finish, and publish separately", issue 2353). A red run names the
   # candidates rather than run again to find the culprit. The last green run
   # is read from GitHub's own runs, never stored (scripts/lib/red-main.mjs).
   #
