@@ -82,6 +82,7 @@ describe('Harness Monitor', () => {
     });
 
     it.each([
+      { panel: 'Time in the harness, a pull request', id: 'harness-time' },
       { panel: 'Starting context', id: 'starting-context' },
       { panel: 'Pull request size', id: 'pull-request-size' },
       { panel: 'Cost per 1,000 lines changed', id: 'cost-per-line' },
@@ -95,9 +96,9 @@ describe('Harness Monitor', () => {
     it('on Harness trend, draws each (i) once, each to an explanation of its own on the page', async () => {
       const { buttons, panels } = infosOf(await theTrendPage());
 
-      // The three charts.
-      expect(buttons).toHaveLength(3);
-      expect(new Set(buttons).size).toBe(3);
+      // The four charts.
+      expect(buttons).toHaveLength(4);
+      expect(new Set(buttons).size).toBe(4);
       expect(panels.sort()).toEqual([...buttons].sort());
     });
 

@@ -652,3 +652,11 @@ export function checkTimelines(body: unknown): CheckedTimelines {
   }
   return { ok: true, timelines };
 }
+
+/**
+ * A pull request's time in the harness: its local checks plus CI. Null where the
+ * session record holds no writing or no local time, which is not zero: such a
+ * pull request has no time in the harness to count. Cycle time and Harness trend
+ * both ask this, so the two pages cannot disagree.
+ */
+export const harnessMsOf = (codingMs: number | null, localMs: number | null, ciMs: number): number | null => (codingMs === null || localMs === null ? null : localMs + ciMs);

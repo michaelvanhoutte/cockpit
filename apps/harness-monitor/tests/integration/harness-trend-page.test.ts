@@ -9,7 +9,7 @@ beforeEach(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
-const QUESTION = 'Is the harness getting more expensive?';
+const QUESTION = 'Is the harness getting slower or more expensive?';
 const nav = (html: string) => /<nav class="pages"[^>]*>(.*?)<\/nav>/s.exec(html)![1]!;
 
 /** A chart's panel, band and chart together, by its id. */
@@ -19,7 +19,7 @@ const wordsOf = (panel: string) => /<span class="trend-words">(.*?)<\/span>/.exe
 /** What pointing at each trend line reads, one per line drawn. */
 const trendTitles = (panel: string) => [...panel.matchAll(/<line [^>]*data-trend[^>]*><title>(.*?)<\/title>/g)].map((m) => m[1]!);
 const explanationOf = (html: string, id: string) => new RegExp(`<div id="x-${id}" popover="manual" class="explain-pop">.*?</div>`, 's').exec(html)?.[0] ?? '';
-const IDS = ['starting-context', 'pull-request-size', 'cost-per-line'];
+const IDS = ['harness-time', 'starting-context', 'pull-request-size', 'cost-per-line'];
 
 /** One session and one merged pull request a day from 3 Oct 2026: `dollars` of building, `lines` changed and `later` dollars of after-push work. */
 async function dailyWork(days: { dollars: number; lines: number; later?: number }[]) {
@@ -68,7 +68,7 @@ describe('Harness Monitor', () => {
 
       expect(html.replace(nav(html), '')).not.toContain(QUESTION);
       expect(html).not.toContain('id="trends"');
-      for (const id of ['starting-context', 'pull-request-size', 'cost-per-line']) expect(html).not.toContain(`aria-labelledby="${id}"`);
+      for (const id of ['harness-time', 'starting-context', 'pull-request-size', 'cost-per-line']) expect(html).not.toContain(`aria-labelledby="${id}"`);
       expect(html.replace(nav(html), '')).not.toContain('/harness-trend');
     });
   });
@@ -119,7 +119,7 @@ describe('Harness Monitor', () => {
 
     const section = (html: string, id: string) => new RegExp(`<section class="panel" aria-labelledby="${id}">(.*?)</section>`, 's').exec(html)![1]!;
     const lines = (html: string, id: string) => [...section(html, id).matchAll(/<g data-line="([^"]*)">(.*?)<\/g>/gs)].map(([, key, body]) => ({ key: key!, dashed: body!.includes('stroke-dasharray') }));
-    const switchOf = (html: string) => /<span class="lines-switch"[^>]*>(.*?)<\/span>/s.exec(html)?.[1];
+    const switchOf = (html: string) => /<span class="lines-switch"[^>]*>(.*?)<\/span>/s.exec(section(html, 'cost-per-line'))?.[1];
     const links = (html: string) => [...switchOf(html)!.matchAll(/<a href="([^"]*)"( aria-current="true")?>([^<]*)<\/a>/g)].map(([, href, current, text]) => ({ text, href, current: current !== undefined }));
 
     it('Total draws the All phases line alone, solid, with no legend', async () => {
@@ -191,14 +191,14 @@ describe('Harness Monitor', () => {
     });
   });
 
-  describe('Harness trend draws its three charts as three panels, each with its title and explanation on its own band', () => {
-    it('with data, they are Starting context, Pull request size and Cost per 1,000 lines changed, in that order', async () => {
+  describe('Harness trend draws its four charts as four panels, each with its title and explanation on its own band', () => {
+    it('with data, they are Time in the harness, Starting context, Pull request size and Cost per 1,000 lines changed, in that order', async () => {
       await dailyWork(rising);
 
       const html = await theTrendPage();
 
       expect([...html.matchAll(/<section class="panel" aria-labelledby="([^"]*)"/g)].map((m) => m[1])).toEqual(IDS);
-      expect(IDS.map((id) => new RegExp(`<h2 id="${id}">(.*?)</h2>`).exec(bandOf(panelOf(html, id)))?.[1])).toEqual(['Starting context', 'Pull request size', 'Cost per 1,000 lines changed']);
+      expect(IDS.map((id) => new RegExp(`<h2 id="${id}">(.*?)</h2>`).exec(bandOf(panelOf(html, id)))?.[1])).toEqual(['Time in the harness, a pull request', 'Starting context', 'Pull request size', 'Cost per 1,000 lines changed']);
     });
 
     it.each(IDS)('the band of %s opens that chart’s explanation', async (id) => {
@@ -218,7 +218,7 @@ describe('Harness Monitor', () => {
       expect(/<div class="lead">(.*?)<\/div>/s.exec(html)![1]).toContain(QUESTION);
     });
 
-    it('a period with nothing to chart still has the three panels, each saying so, with no words and no line', async () => {
+    it('a period with nothing to chart still has the four panels, each saying so, with no words and no line', async () => {
       const html = await theTrendPage();
 
       for (const id of IDS) {

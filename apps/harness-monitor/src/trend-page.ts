@@ -1,8 +1,9 @@
-import { PERIODS, type Period, type TrendPage, trendQueryString } from './costs';
+import { HARNESS_PARTS, PERIODS, type Period, type TrendPage, trendQueryString, type TrendView } from './costs';
+import { hm } from './cycle-time-report';
 import { LEAD_MORE, WHAT } from './costs-explain';
 import { EXPLAIN_SCRIPT, EXPLAIN_STYLE, explain, lead, type Explanation } from './explain';
 import { inline, questionOf, sentenceForm, shell } from './look';
-import { VIOLET } from './palette';
+import { STEP, VIOLET } from './palette';
 import { compact, COLOURS, dollars, number, onlyFilters, PERIOD_WORDS, trendChart, trendOf, trendWords } from './page';
 import { section } from './report';
 import { type Category } from './validate';
@@ -11,14 +12,24 @@ import { type Category } from './validate';
 function controls(page: TrendPage): string {
   const periods = (Object.keys(PERIODS) as Period[]).map((p): [string, string] => [p, PERIOD_WORDS[p]]);
   // Changing the period or a filter reloads the page, so the cost chart's view rides along in the form.
-  const hidden = page.lines === 'total' ? '<input type="hidden" name="lines" value="total">' : '';
+  const hidden = (page.view.lines === 'total' ? '<input type="hidden" name="lines" value="total">' : '') + (page.view.time === 'part' ? '<input type="hidden" name="time" value="part">' : '');
   return sentenceForm('/harness-trend', `Show the trend over ${inline('period', 'Period', periods, page.query.period)}`, onlyFilters(page), [], hidden);
 }
 
-/** The Total / By phase switch: two links that keep the period and every filter, the current view marked. */
-function linesSwitch({ query }: TrendPage, total: boolean): string {
-  const link = (text: string, to: 'total' | 'phase') => `<a href="/harness-trend${trendQueryString(query, to)}"${(to === 'total') === total ? ' aria-current="true"' : ''}>${text}</a>`;
-  return `<span class="lines-switch" role="group" aria-label="Cost per 1,000 lines changed shows">${link('Total', 'total')}${link('By phase', 'phase')}</span>`;
+/** A Total / By … switch: two links that keep the period, every filter and the other chart's view, the current one marked. */
+function switchOf(label: string, query: TrendPage['query'], current: boolean, to: [TrendView, TrendView], names: [string, string]): string {
+  const link = (text: string, at: TrendView, on: boolean) => `<a href="/harness-trend${trendQueryString(query, at)}"${on ? ' aria-current="true"' : ''}>${text}</a>`;
+  return `<span class="lines-switch" role="group" aria-label="${label} shows">${link(names[0], to[0], current)}${link(names[1], to[1], !current)}</span>`;
+}
+
+/** The cost chart's switch, Total / By phase. */
+function linesSwitch({ query, view }: TrendPage, total: boolean): string {
+  return switchOf('Cost per 1,000 lines changed', query, total, [{ ...view, lines: 'total' }, { ...view, lines: 'phase' }], ['Total', 'By phase']);
+}
+
+/** The time chart's switch, Total / By part. */
+function timeSwitch({ query, view }: TrendPage): string {
+  return switchOf('Time in the harness', query, view.time === 'total', [{ ...view, time: 'total' }, { ...view, time: 'part' }], ['Total', 'By part']);
 }
 
 /** One panel per chart: its title and explanation on the band, then the trend's words and any `extra` beside them. */
@@ -27,12 +38,15 @@ function panel(id: string, title: string, what: Explanation, words: string, char
   return section(id, title, aside, `<div class="well pad">${chart}</div>`, 'panel', explain(id, title, what));
 }
 
-/** Starting context, pull request size and cost per 1,000 lines changed, each a panel with its trend line and the line's change in words. */
+/** Each part of time in the harness in its step's one colour. */
+const PART_COLOUR = { 'code-review': STEP.codeReview, 'security-review': STEP.securityReview, test: STEP.tests, browser: STEP.browserPass, ci: STEP.ci } as const;
+
+/** Time in the harness, starting context, pull request size and cost per 1,000 lines changed, each a panel with its trend line and the line's change in words. */
 function charts(page: TrendPage): string {
   const { trends: t } = page;
   const { period, category } = page.query;
   // One phase chosen leaves the chart a single line, so there is nothing to switch.
-  const total = page.lines === 'total' && category === null;
+  const total = page.view.lines === 'total' && category === null;
   const ink = VIOLET;
   // Phase lines sit beside the total, which the fit follows; with one phase chosen it follows that phase.
   const costKey = category ?? 'total';
@@ -42,7 +56,30 @@ function charts(page: TrendPage): string {
     prSize: trendOf(t.prSize),
     costPerLine: trendOf(t.costPerThousandLines.find((l) => l.key === costKey)?.values ?? []),
   };
+  const byPart = page.view.time === 'part';
+  const harnessFit = trendOf(t.harnessTime.total);
   return [
+    panel(
+      'harness-time',
+      'Time in the harness, a pull request',
+      WHAT.harnessTime,
+      trendWords(harnessFit, period),
+      trendChart(t, {
+        id: 'harness-time',
+        title: 'Time in the harness, a pull request',
+        what: WHAT.harnessTime,
+        bare: true,
+        fit: harnessFit,
+        // Dashed means "the median of the total" while the parts sit beside it; alone, the total is solid.
+        lines: [
+          { key: 'total', label: 'Total', values: t.harnessTime.total, colour: 'var(--ink-strong)', dash: byPart },
+          ...(byPart ? t.harnessTime.parts.map((l) => ({ ...l, colour: PART_COLOUR[l.key as (typeof HARNESS_PARTS)[number][0]] })) : []),
+        ],
+        value: hm,
+        axis: hm,
+      }),
+      timeSwitch(page),
+    ),
     panel(
       'starting-context',
       'Starting context',

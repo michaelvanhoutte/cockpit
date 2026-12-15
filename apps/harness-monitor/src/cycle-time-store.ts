@@ -1,6 +1,6 @@
 import { addDays, belgianDay, startOfDay } from './belgium';
 import { PERIODS, type Period } from './costs';
-import { timelineMisfit, type CyclePull, type CycleTimeline, type LocalParts, type TimelineOf } from './cycle-time';
+import { harnessMsOf, timelineMisfit, type CyclePull, type CycleTimeline, type LocalParts, type TimelineOf } from './cycle-time';
 
 /** The windows each answer carries, in days, the shortest first: every one no longer than the period, and all of it for all time. 14 is the one `harness-cost-review` reads. */
 const WINDOW_DAYS = [7, 14, 30, 90] as const;
@@ -393,7 +393,7 @@ function localPartsOf(p: PullRow): LocalParts | null {
 }
 
 function pullAnswer({ pull: p, rounds }: Stored): CycleTimePull {
-  const harnessMs = p.local_ms === null ? null : p.ci_ms + p.local_ms;
+  const harnessMs = harnessMsOf(p.coding_ms, p.local_ms, p.ci_ms);
   return {
     number: p.pull_number,
     title: p.title,
@@ -406,10 +406,7 @@ function pullAnswer({ pull: p, rounds }: Stored): CycleTimePull {
     start: { at: iso(p.started_at), from: p.start_from },
     recorded: p.recorded === 1,
     time: { codingMs: p.coding_ms, localMs: p.local_ms, localParts: localPartsOf(p), ciMs: p.ci_ms, waitingToMergeMs: p.waiting_to_merge_ms, awayMs: p.away_ms, totalMs: p.total_ms },
-    balance:
-      p.coding_ms === null || harnessMs === null
-        ? null
-        : { codingMs: p.coding_ms, harnessMs, rounds: rounds.length, ratio: ratioOf(harnessMs, p.coding_ms) },
+    balance: p.coding_ms === null || harnessMs === null ? null : { codingMs: p.coding_ms, harnessMs, rounds: rounds.length, ratio: ratioOf(harnessMs, p.coding_ms) },
     localReviews:
       p.review_count === null
         ? null

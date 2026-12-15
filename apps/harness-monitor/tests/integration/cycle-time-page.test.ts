@@ -634,10 +634,10 @@ describe('Harness Monitor', () => {
       await sendPulls([recorded(1, '2026-10-30T10:00:00Z'), recorded(2, '2026-10-29T10:00:00Z', { rounds: [red(), green()] })]);
     });
 
-    it('Over time draws the four tiles, where the time went, the writing against the harness and the per-pull-request chart', async () => {
+    it('Over time draws the five tiles, where the time went, the writing against the harness and the per-pull-request chart', async () => {
       const html = await thePage();
 
-      expect([...html.matchAll(/class="tile-label">(.*?)<button/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ''))).toEqual(['Start to merge', 'In the harness', 'CI rounds', 'Claude Code cost']);
+      expect([...html.matchAll(/class="tile-label">(.*?)<button/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ''))).toEqual(['Start to merge', 'In the harness', 'Waiting for tests', 'CI rounds', 'Claude Code cost']);
       for (const id of ['where-it-went', 'writing-against-harness', 'per-pull-request']) expect(hasSection(html, id)).toBe(true);
     });
 
@@ -646,6 +646,96 @@ describe('Harness Monitor', () => {
 
       expect(html).not.toContain('class="tile');
       for (const id of ['where-it-went', 'writing-against-harness', 'per-pull-request']) expect(hasSection(html, id)).toBe(false);
+    });
+  });
+
+  describe('the Waiting for tests tile shows the typical pull request, how the wait splits and the slowest tenth, of the ones that can be counted', () => {
+    /** Split by kind with `local` minutes of tests, and one round whose Test check held it `ci` minutes. */
+    const waits = (number: number, local: number, ci: number, over: Record<string, unknown> = {}) =>
+      recorded(number, '2026-10-30T10:00:00Z', {
+        localMs: (1 + local) * MIN,
+        localParts: { 'code-review': MIN, 'security-review': 0, test: local * MIN, browser: 0 },
+        rounds: [cycleRound([ran('Test', ci, { last: true })], { ms: ci * MIN })],
+        ciMs: ci * MIN,
+        ...over,
+      });
+    const notes = (html: string) => [...tileOf(html, 'Waiting for tests').matchAll(/<span class="tile-note">(.*?)<\/span>/g)].map((m) => m[1]);
+    const value = (html: string) => text(/class="tile-value">(.*?)<\/span>/s.exec(tileOf(html, 'Waiting for tests'))![1]!).trim();
+
+    it('is the median wait, the shares on the machine and in CI of all the waiting, and the time the slowest 10% went over', async () => {
+      await sendPulls([waits(1, 1, 1), waits(2, 2, 2), waits(3, 3, 3), waits(4, 4, 4), waits(5, 5, 5)]);
+
+      const html = await thePage();
+
+      expect(value(html)).toBe('6m');
+      expect(notes(html)).toEqual(['for a typical pull request', '50% on your machine, 50% in CI', 'the slowest 10% waited over 10m']);
+    });
+
+    it('a pull request with no session record, or with its local time not split by kind, is left out of all three figures', async () => {
+      await sendPulls([waits(1, 2, 2), waits(2, 4, 4), recorded(3, '2026-10-30T10:00:00Z', { recorded: false, codingMs: null, localMs: null, localReviews: null }), recorded(4, '2026-10-30T10:00:00Z', { rounds: [green(60)] })]);
+
+      const html = await thePage();
+
+      expect(value(html)).toBe('6m');
+      expect(notes(html)).toEqual(['for a typical pull request', '50% on your machine, 50% in CI', 'the slowest 10% waited over 8m']);
+    });
+
+    it('with none that can be counted it is a dash and a line saying so, never 0m', async () => {
+      await sendPulls([recorded(1, '2026-10-30T10:00:00Z')]);
+
+      const html = await thePage();
+
+      expect(value(html)).toBe('—');
+      expect(notes(html)).toEqual(['no pull request has its local time split by kind']);
+    });
+
+    it('with nothing merged in the period it is a dash that says so', async () => {
+      const html = await thePage();
+
+      expect(value(html)).toBe('—');
+      expect(notes(html)).toEqual(['no pull request merged']);
+    });
+
+    it('with no waiting at all it is 0m, with no percentage to break', async () => {
+      await sendPulls([waits(1, 0, 0, { rounds: [cycleRound([ran('Checks', 3, { last: true })])] })]);
+
+      const html = await thePage();
+
+      expect(value(html)).toBe('0m');
+      expect(notes(html)[1]).toBe('no waiting to split');
+      expect(html).not.toContain('NaN');
+    });
+
+    it('follows the Size and Rounds filters like every other tile', async () => {
+      await sendPulls([
+        waits(1, 1, 1),
+        waits(2, 5, 5, { size: { additions: 300, deletions: 0, files: 3, commits: 2, mainMerges: 0 }, rounds: [red(5), green(5)], ciMs: 10 * MIN }),
+      ]);
+
+      expect(value(await thePage('?size=s'))).toBe('15m');
+      expect(value(await thePage('?outcome=green'))).toBe('2m');
+    });
+  });
+
+  describe('the CI rounds tile leads with the rounds of a pull request, then its red rounds and flukes, and has no total', () => {
+    const notes = (html: string) => [...tileOf(html, 'CI rounds').matchAll(/<span class="tile-note">(.*?)<\/span>/g)].map((m) => m[1]);
+    const value = (html: string) => text(/class="tile-value">(.*?)<\/span>/s.exec(tileOf(html, 'CI rounds'))![1]!).trim();
+
+    it('over three pull requests with four rounds between them it reads the average, then both counts', async () => {
+      await sendPulls([
+        recorded(1, '2026-10-30T10:00:00Z'),
+        recorded(2, '2026-10-29T10:00:00Z', { rounds: [red(), green()] }),
+        recorded(3, '2026-10-28T10:00:00Z', { rounds: [cycleRound([ran('Test', 5, { last: true }), ran('Checks', 2, { failure: 'fluke', flukeMs: 2 * MIN })], { ms: 5 * MIN })] }),
+      ]);
+
+      const html = await thePage();
+
+      expect(value(html)).toBe('1.3 a pull request');
+      expect(notes(html)).toEqual(['1 red round · 1 fluke']);
+    });
+
+    it('with nothing merged in the period it is a dash', async () => {
+      expect(value(await thePage())).toBe('—');
     });
   });
 
@@ -818,6 +908,7 @@ describe('Harness Monitor', () => {
     it.each([
       { tile: 'Start to merge', id: 't-start' },
       { tile: 'In the harness', id: 't-harness' },
+      { tile: 'Waiting for tests', id: 't-tests' },
       { tile: 'CI rounds', id: 't-rounds' },
       { tile: 'Claude Code cost', id: 't-cost' },
     ])('the $tile tile carries its own (i), whose explanation says what it shows, how to read it and what to look for', async ({ tile, id }) => {
@@ -877,9 +968,9 @@ describe('Harness Monitor', () => {
       const buttons = [...html.matchAll(/<button [^>]*data-pop="(x-[^"]*)"/g)].map((m) => m[1]);
       const panels = [...html.matchAll(/<div id="(x-[^"]*)" popover="manual"/g)].map((m) => m[1]);
 
-      // Four tiles, three charts and the table.
-      expect(buttons).toHaveLength(8);
-      expect(new Set(buttons).size).toBe(8);
+      // Five tiles, three charts and the table.
+      expect(buttons).toHaveLength(9);
+      expect(new Set(buttons).size).toBe(9);
       expect(panels.sort()).toEqual([...buttons].sort());
     });
   });
@@ -934,7 +1025,7 @@ describe('Harness Monitor', () => {
   describe('each top tab names the question its page answers on pointing', () => {
     it.each([
       { tab: 'Claude Code costs', question: 'What does building this app with Claude Code cost, and where does the money go?' },
-      { tab: 'Harness trend', question: 'Is the harness getting more expensive?' },
+      { tab: 'Harness trend', question: 'Is the harness getting slower or more expensive?' },
       { tab: 'Cockpit’s Claude calls', question: 'What do the app’s own AI features cost to run?' },
       { tab: 'Cycle time', question: 'How long does a change take to land, and how much of that is waiting on checks rather than writing?' },
       { tab: 'Test selection', question: 'Does CI run only the tests a change can affect?' },
