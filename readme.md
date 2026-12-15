@@ -36,7 +36,7 @@ Nothing stands in front of either; `/health` additionally answers without a sign
 
 | | Deployed by | URL |
 |---|---|---|
-| production | the *Promote to production* action | `cockpit.vanhoutte-michael.workers.dev` |
+| production | the *Promote to production* action | `cockpit.conselit.be` and `cockpit.vanhoutte-michael.workers.dev` |
 | staging | every commit on `main` | `cockpit-staging.vanhoutte-michael.workers.dev` |
 
 ## Run it

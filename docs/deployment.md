@@ -84,8 +84,10 @@ no commitlint hook to install and nothing for an agent to get wrong.
 
 | | Deployed by | Worker | Database | Cron/Queues | URL |
 |---|---|---|---|---|---|
-| **production** | manual promotion | `cockpit` | `cockpit` | yes | `cockpit.vanhoutte-michael.workers.dev` |
+| **production** | manual promotion | `cockpit` | `cockpit` | yes | `cockpit.conselit.be` and `cockpit.vanhoutte-michael.workers.dev` |
 | **staging** | every commit on `main` | `cockpit-staging` | `cockpit-staging` | yes | `cockpit-staging.vanhoutte-michael.workers.dev` |
+
+Production's origin, and so every sign-in, stays on `cockpit.vanhoutte-michael.workers.dev` until the address moves ("Production address, step 2"). Staging and `local` take no domain, so each states `routes: []` in its own block, since Wrangler inherits `routes` and `workers_dev`.
 
 There is no third environment for the application; branches are deployed nowhere,
 per "No branch environments" (§4). A Wrangler environment named `local` does
