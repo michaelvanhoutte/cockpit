@@ -10,11 +10,6 @@ import { baseFromCheckoutLog, gainedPaths, inMergedTree, recheck } from './merge
 const HEAD = 'h'.repeat(40);
 const BASE = 'b'.repeat(40);
 const TIP = 't'.repeat(40);
-const PACKAGES = [
-  { name: '@cockpit/api', dir: 'apps/api' },
-  { name: '@cockpit/web', dir: 'apps/web' },
-  { name: '@cockpit/shared', dir: 'packages/shared' },
-];
 
 /** An `io` whose every edge is a plain value; `gained` is what main added, `outcome` what a check returns. */
 function io({ base = BASE, tip = TIP, gained = [], conflict = null, outcome = () => ({ ok: true }) } = {}) {
@@ -25,7 +20,6 @@ function io({ base = BASE, tip = TIP, gained = [], conflict = null, outcome = ()
     testedBase: async () => base,
     tip: () => tip,
     gained: () => gained,
-    packages: () => PACKAGES,
     inMergedTree: async (work) => (conflict ? { conflict } : { result: await work('/merged') }),
     run: async (check) => {
       ran.push(check);
@@ -34,7 +28,7 @@ function io({ base = BASE, tip = TIP, gained = [], conflict = null, outcome = ()
   };
 }
 
-const kinds = (ran) => ran.map((c) => (c.kind === 'suite' ? c.pkg : c.kind));
+const kinds = (ran) => ran.map((c) => c.kind);
 
 describe('a pull request is re-checked exactly when main has gained commits since the base its last CI run tested', () => {
   it('merges with no re-check when main is unchanged since the tested base', async () => {
@@ -74,38 +68,22 @@ describe('a pull request is re-checked exactly when main has gained commits sinc
   });
 });
 
-describe('what runs is what main gained, as local-changes selects it, plus typecheck and the bundle gate whenever product code is among it; never E2E', () => {
-  it('runs typecheck, the bundle gate and the web suite when main gained a web change', async () => {
-    const edge = io({ gained: ['apps/web/src/a.ts'] });
-    await recheck(edge);
-    assert.deepEqual(kinds(edge.ran).slice(0, 2), ['typecheck', 'bundle']);
-    assert.ok(kinds(edge.ran).includes('@cockpit/web'));
+describe('what runs is typecheck and the bundle gate whenever main gained product code; never a test', () => {
+  it('runs typecheck and the bundle gate and no test, for a web change, an API-only change, a test file, the lockfile or a shared change', async () => {
+    for (const gained of [['apps/web/src/a.ts'], ['apps/api/src/a.ts'], ['tests/e2e/a.test.ts'], ['pnpm-lock.yaml'], ['packages/shared/src/a.ts']]) {
+      const edge = io({ gained });
+      await recheck(edge);
+      assert.deepEqual(kinds(edge.ran), ['typecheck', 'bundle'], gained[0]);
+    }
   });
-
-  it('runs typecheck, the bundle gate and the API suite when main gained an API change only, the gate being cheap enough to run always', async () => {
-    const edge = io({ gained: ['apps/api/src/a.ts'] });
-    await recheck(edge);
-    assert.ok(kinds(edge.ran).includes('typecheck'));
-    assert.ok(kinds(edge.ran).includes('@cockpit/api'));
-    assert.ok(kinds(edge.ran).includes('bundle'));
-  });
-
-  it('selects no E2E for any selection', async () => {
-      for (const gained of [['apps/web/src/a.ts'], ['apps/api/src/a.ts'], ['tests/e2e/a.test.ts'], ['pnpm-lock.yaml'], ['packages/shared/src/a.ts']]) {
-        const edge = io({ gained });
-        await recheck(edge);
-        for (const check of edge.ran) {
-          assert.ok(['typecheck', 'bundle', 'suite'].includes(check.kind));
-          if (check.kind === 'suite') assert.ok(PACKAGES.some((p) => p.name === check.pkg), 'a workspace package, never the browser tier');
-        }
-      }
-    });
 });
 
 describe('a passing re-check lets the merge through; a failing one refuses it and names what failed', () => {
-  it('lets the merge through when every check passes', async () => {
-    const result = await recheck(io({ gained: ['apps/web/src/a.ts'] }));
+  it('lets the merge through, with no test started, when the code type checks and builds', async () => {
+    const edge = io({ gained: ['apps/web/src/a.ts'] });
+    const result = await recheck(edge);
     assert.equal(result.pass, true);
+    assert.deepEqual(kinds(edge.ran), ['typecheck', 'bundle']);
   });
 
   it('refuses, naming typecheck, when typecheck fails', async () => {
@@ -124,13 +102,6 @@ describe('a passing re-check lets the merge through; a failing one refuses it an
     assert.equal(result.pass, false);
     assert.match(result.message, /bundle gate/);
     assert.match(result.message, /512\.3KB of 500KB/);
-  });
-
-  it('refuses, naming the package, when a selected suite fails', async () => {
-    const result = await recheck(io({ gained: ['apps/web/src/a.ts'], outcome: (c) => ({ ok: c.pkg !== '@cockpit/web' }) }));
-    assert.equal(result.pass, false);
-    assert.match(result.message, /@cockpit\/web suite failed/);
-    assert.doesNotMatch(result.message, /@cockpit\/api/);
   });
 
   it('refuses, naming the conflict, when the branch does not merge cleanly with current main', async () => {

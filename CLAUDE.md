@@ -80,7 +80,7 @@ Three of its rules are restated here because this file is in context always and 
 
 - **Test at the lowest level that can prove the behaviour**, and escalate only for what that level physically cannot verify. Never re-prove lower-level coverage higher up the pyramid.
 - **Add an assertion to a test that already reaches the state before writing a new test**, since an assertion costs almost nothing and a test costs every later run. Browser tests are one per feature, the normal way you use it.
-- **Nothing is "working" until the app has been started and the changed behaviour driven in the browser.** Green unit and integration tests are not evidence that the app runs. The exception is a change the table below drops the browser pass for.
+- **Nothing is "working" until the app has been started and the changed behaviour driven in the browser.** Green unit and integration tests are not evidence that the app runs. The exception is a change that has no browser pass, below.
 
 **Write those steps down in the pull request** — what to open, what to click, what should happen. You have already driven them, and recording them saves the next person rediscovering it. Keep it to what a reader would not guess, and where a change has no product surface to drive, say that instead. **A check the issue or pull request says must be done on a real device gets its own line, `Real device: <device> - <what happened>`**, because `/build` refuses to mark the pull request ready while such a line has no result.
 
@@ -88,13 +88,16 @@ Three of its rules are restated here because this file is in context always and 
 
 **When the app or its tooling cannot do what the engineer needs, change the tooling rather than handing them manual steps**, since a workaround is something they have to undo later ("pnpm dev --phone: serve the dev app to a phone on the same Wi-Fi", pull request 2326).
 
-**Scale what you run before a push to what changed.** `node scripts/local-changes.mjs` answers for the working tree; ask it rather than judging by eye.
+**Run only the test files for what you are changing, by name, and leave the full run to CI**, which runs every fast test on each push, so a full local run only repeats it. A mistake outside the files you had in mind costs one CI round. `node scripts/local-changes.mjs` prints those files as commands for the working tree; ask it rather than judging by eye.
 
-| Change | Runs |
+| When | What you run |
 |---|---|
-| only `docs/` (not `docs/architecture.yml`, which CI reads), `.claude/` or root markdown | the writing rules and `pnpm test:scripts`; no browser pass |
-| only test files, or a test deletion | that package's suite and `pnpm test:scripts`; no browser pass |
-| anything touching product code | everything the definition of done lists today |
+| while building, and after each review fix | the test files for what you are changing, by name |
+| before the first push | those same files once, and the app opened to look at the result |
+| after the push | nothing: CI's round runs all the fast tests |
+| just before a merge, when `main` has moved since CI's round (`node scripts/merge-recheck.mjs <number>`) | the type check and the build, no tests |
+
+**A change confined to documentation (`docs/` except `docs/architecture.yml`, which CI reads, `.claude/` or root markdown) or to test files alone has no browser pass.** The first line of `local-changes.mjs`'s answer says which it is.
 
 ## Review findings
 

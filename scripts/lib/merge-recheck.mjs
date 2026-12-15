@@ -5,7 +5,9 @@
 // run, so two pull requests can each pass against a `main` the other has since
 // changed and break it together. This re-runs what the gained commits could
 // break, on the branch merged with today's `origin/main`, and decides whether
-// the merge goes ahead.
+// the merge goes ahead. It runs the type check and the build, never a test:
+// `main`'s own full run is where two changes that pass apart and break each
+// other show.
 //
 // **The base CI tested is read from CI's own checkout log**, the line
 // `HEAD is now at <merge> Merge <head> into <base>` that actions/checkout
@@ -23,13 +25,11 @@
 // already contains, so a branch that merged current `main` itself and had CI
 // run on it gains nothing.
 //
-// What runs is decided elsewhere and not again here: `productPaths`
-// (scripts/lib/what-changed.mjs) says whether anything gained needs a re-check,
-// `planTestRun` (scripts/lib/test-selection.mjs) which suites run in full and
-// which only against what changed. On top of those:
-// typecheck and the bundle gate whenever product code is among it, API-only
-// included: the web build and the gate measured 10s together against 35s for
-// typecheck, too little to earn a rule for when it cannot matter. Never E2E.
+// What runs is decided by `productPaths` (scripts/lib/what-changed.mjs), which
+// says whether anything gained needs a re-check: typecheck and the bundle gate
+// whenever product code is among it, API-only included, since the web build and
+// the gate measured 10s together against 35s for typecheck, too little to earn
+// a rule for when it cannot matter. Never a test, and never E2E.
 //
 // Everything that touches GitHub, git, pnpm or the clock is an argument, so the
 // decision is tested with those replaced. `inMergedTree` is the one piece of
@@ -42,7 +42,6 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { productPaths } from './what-changed.mjs';
-import { planTestRun } from './test-selection.mjs';
 
 /** The web workspace package, whose build the bundle gate measures. */
 export const WEB_BUILD = ['--filter', '@cockpit/web', 'build'];
@@ -51,17 +50,12 @@ export const WEB_BUILD = ['--filter', '@cockpit/web', 'build'];
  * What to run for the paths `main` gained, or an empty plan where nothing needs
  * re-checking.
  *
- * @param {{ base: string, paths: string[], packages: { name: string, dir: string }[] }} gained
- * @returns {{ checks: object[] }} each `{ kind: 'typecheck' }`, `{ kind: 'bundle' }` or `{ kind: 'suite', pkg, mode, base }`
+ * @param {{ paths: string[] }} gained
+ * @returns {{ checks: object[] }} each `{ kind: 'typecheck' }` or `{ kind: 'bundle' }`
  */
-export function planRecheck({ base, paths, packages }) {
-  const product = productPaths(paths);
-  if (product.length === 0) return { checks: [] };
-  const checks = [{ kind: 'typecheck' }];
-  checks.push({ kind: 'bundle' });
-  const plan = planTestRun({ changedFiles: paths, packages });
-  for (const pkg of plan.packages) checks.push({ kind: 'suite', pkg: pkg.name, mode: pkg.mode, base });
-  return { checks };
+export function planRecheck({ paths }) {
+  if (productPaths(paths).length === 0) return { checks: [] };
+  return { checks: [{ kind: 'typecheck' }, { kind: 'bundle' }] };
 }
 
 /** The size line the bundle gate prints first, for the refusal to quote. */
@@ -72,8 +66,7 @@ function bundleSize(output) {
 /** One failed check, as the sentence the refusal names it with. */
 function nameFailure(check, output) {
   if (check.kind === 'typecheck') return 'typecheck failed';
-  if (check.kind === 'bundle') return `the bundle gate failed (${bundleSize(output)})`;
-  return `the ${check.pkg} suite failed`;
+  return `the bundle gate failed (${bundleSize(output)})`;
 }
 
 /**
@@ -84,7 +77,6 @@ function nameFailure(check, output) {
  * @param {() => Promise<string | null>} io.testedBase the `main` tip CI's last run merged in, or null where there is no run
  * @param {() => string} io.tip `origin/main`, freshly fetched
  * @param {(base: string, head: string, tip: string) => string[]} io.gained paths changed by commits in base..tip the head does not contain
- * @param {() => { name: string, dir: string }[]} io.packages
  * @param {(work: (dir: string) => Promise<any>) => Promise<{ conflict: string[] } | { result: any }>} io.inMergedTree runs `work` on head merged with tip
  * @param {(check: object, dir: string) => Promise<{ ok: boolean, output?: string }>} io.run
  */
@@ -95,7 +87,7 @@ export async function recheck(io) {
 
   const tip = io.tip();
   const paths = tip === base ? [] : io.gained(base, head, tip);
-  const { checks } = planRecheck({ base, paths, packages: io.packages() });
+  const { checks } = planRecheck({ paths });
   if (checks.length === 0) {
     return { pass: true, message: `Pass: main gained nothing that needs a re-check since ${base.slice(0, 7)}, the base CI tested.` };
   }
@@ -112,7 +104,7 @@ export async function recheck(io) {
     return { pass: false, message: `Refused: the branch does not merge cleanly with main (${merged.conflict.join(', ') || 'conflict'}).` };
   }
   const failures = merged.result;
-  const shown = checks.map((c) => (c.kind === 'suite' ? c.pkg : c.kind)).join(', ');
+  const shown = checks.map((c) => c.kind).join(', ');
   if (failures.length === 0) return { pass: true, message: `Pass: ${shown} all green on the branch merged with main ${tip.slice(0, 7)}.` };
   return { pass: false, message: `Refused: ${failures.map((f) => f.text).join('; ')}.`, failures };
 }

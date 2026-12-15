@@ -4,6 +4,8 @@
 // says how the base CI tested is found. /build runs this with the pull request
 // number before every merge it makes and merges only on exit 0.
 //
+// Runs the type check and the web build with its bundle gate, never a test.
+//
 // Usage: node scripts/merge-recheck.mjs <pull request number>
 //
 // Exit 0: nothing to re-check, or the re-check passed. Exit 1: refused, with
@@ -17,15 +19,13 @@
 //
 
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 import { baseFromCheckoutLog, gainedPaths, inMergedTree, recheck, WEB_BUILD } from './lib/merge-recheck.mjs';
-import { command, pnpmWorkspaceList } from './lib/processes.mjs';
-import { testablePackages } from './lib/workspace.mjs';
+import { command } from './lib/processes.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const number = process.argv[2];
@@ -112,13 +112,8 @@ async function run(check, where) {
       const gate = spawnSync(process.execPath, ['scripts/bundle-budget.mjs'], { cwd: where, encoding: 'utf8' });
       outcome = { ok: gate.status === 0, output: `${gate.stdout}${gate.stderr}` };
     }
-  } else {
-    const args = ['--filter', check.pkg, 'test'];
-    if (check.mode === 'changed') args.push('--changed', check.base, '--passWithNoTests');
-    outcome = pnpm(args, where);
   }
-  const label = check.kind === 'suite' ? `${check.pkg} suite (${check.mode})` : check.kind;
-  console.log(`${outcome.ok ? 'ok  ' : 'FAIL'} ${label} ${((Date.now() - started) / 1000).toFixed(0)}s`);
+  console.log(`${outcome.ok ? 'ok  ' : 'FAIL'} ${check.kind} ${((Date.now() - started) / 1000).toFixed(0)}s`);
   if (!outcome.ok) console.log(tail(outcome.output));
   return outcome;
 }
@@ -128,7 +123,6 @@ const result = await recheck({
   testedBase,
   tip: () => tip,
   gained: (base, h, t) => gainedPaths(root, base, h, t),
-  packages: () => testablePackages(pnpmWorkspaceList(root), (p) => JSON.parse(readFileSync(join(p, 'package.json'), 'utf8')), root),
   inMergedTree: (work) => inMergedTree({ repo: root, dir, head, tip, prepare, work }),
   run,
 });
