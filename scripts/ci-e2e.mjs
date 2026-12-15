@@ -125,7 +125,7 @@ function areasAtMergeBase() {
   }
 }
 
-/** Whether the test list can name a selection, which a plan carries as the tests of its areas and its basic tests. */
+/** Which tests of the listing a selected plan runs: all of its areas', on both devices, and each basic test on a desktop. */
 const selectionIncluder = (plan) => {
   const areas = new Set(plan.areas);
   const basic = new Set(plan.basic.map((each) => each.test));

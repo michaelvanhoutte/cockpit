@@ -228,11 +228,13 @@ describe('planE2eRun', () => {
       });
     }
 
-    it('the browser tests’ stack is one rule, however many files it holds', () => {
-      assert.equal(STACK_RULE, "the browser tests' stack");
+    it('another workflow is no part of the job, so it adds no area and forces nothing', () => {
+      const result = plan(['.github/workflows/deploy-production.yml', 'tests/e2e/capture.test.ts']);
+      assert.deepEqual(result.areas, ['Capture']);
+      assert.deepEqual(result.unplaced, [{ path: '.github/workflows/deploy-production.yml', reason: 'not a test file or a source file' }]);
     });
 
-    it('a change to the web entry is an ordinary source file now, naming no area', () => {
+    it('the web entry is an ordinary source file, so it forces nothing', () => {
       const result = plan(['apps/web/src/main.tsx']);
       assert.equal(result.mode, 'selected');
       assert.deepEqual(result.unplaced, [{ path: 'apps/web/src/main.tsx', reason: 'no test file has its name' }]);

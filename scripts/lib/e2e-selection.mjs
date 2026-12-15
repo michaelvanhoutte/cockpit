@@ -1,9 +1,10 @@
 //
 // What the `E2E (F3)` job in .github/workflows/ci.yml runs on a pull request:
 // every test (`full`), or the browser tests of the areas the change touches
-// plus one basic test from every other area (`selected`). "A pull request's
-// round runs the areas it touches and one basic test from each other area"
-// (issue 2340); `main` still runs everything after the merge.
+// plus one basic test from every other area (`selected`): "Tests: two pull
+// requests in three run every browser test: run those of the areas touched,
+// plus one from each other area" (issue 2340). `main` still runs everything
+// after the merge.
 //
 // An area is the outer `describe` of a browser test, and the registry
 // (tools/test-explorer/concepts.json) lists the areas. A changed file touches:
@@ -21,8 +22,9 @@
 // - anything else: no area, and the plan names the file with its reason in
 //   `unplaced`. The basic tests and `main` cover it.
 //
-// Everything else the stack the browser tests start from forces `full`: a
-// workflow, the lockfile, a package.json, a tsconfig, and `STACK`.
+// `full` is forced by the job's own workflow and the actions it uses, the
+// lockfile, a package.json, a tsconfig, and `STACK`. Another workflow, such as
+// a deploy, is never part of this job and adds no area.
 //
 // Pure: no git, no filesystem, no process, and no compiler package, so it runs
 // on a bare checkout. scripts/ci-e2e.mjs reads all of that; the test files'
@@ -36,7 +38,8 @@ import { isTsconfig, SPECS } from './test-selection.mjs';
 
 const SUPPORT = 'tests/e2e/support/';
 const LOCKFILE = 'pnpm-lock.yaml';
-const WORKFLOWS = '.github/';
+/** The workflow the job is in, and the actions it uses. */
+const WORKFLOWS = ['.github/workflows/ci.yml', '.github/actions/'];
 
 /** The registry of areas, which names each area's basic browser test. */
 export const REGISTRY = 'tools/test-explorer/concepts.json';
@@ -90,7 +93,7 @@ const within = (path, list) => list.some((entry) => (entry.endsWith('/') ? path.
 
 /** The rule that makes `path`, changed, a full run, or null where it forces nothing. */
 function ruleForcingFull(path) {
-  if (path.startsWith(WORKFLOWS)) return 'workflow or action';
+  if (within(path, WORKFLOWS)) return 'workflow or action';
   if (path === LOCKFILE) return 'lockfile';
   if (basename(path) === 'package.json') return 'any package.json';
   if (isTsconfig(path)) return 'any tsconfig';
@@ -186,7 +189,7 @@ export function planE2eRun({ event, mergeBase, changedFiles = [], concepts, walk
     }
 
     if (!isSource(path)) {
-      unplaced.push({ path, reason: 'not a test file or a source file' });
+      unplaced.push({ path, reason: /\.test\.tsx?$/.test(path) ? 'no package holds this test file' : 'not a test file or a source file' });
       continue;
     }
 
