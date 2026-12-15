@@ -47,7 +47,7 @@ const ROOT_GROUP = ['scripts/', 'tests/lint/', 'tests/runners/'];
 function word(path) {
   const text = printable(path);
   if (/^[\w@.\/+-]+$/.test(text)) return text;
-  return text.includes("'") ? `"${text}"` : `'${text}'`;
+  return `'${text.replaceAll("'", "'\\''")}'`;
 }
 
 /** The package `path` lives in, the deepest one where they nest, or null. */

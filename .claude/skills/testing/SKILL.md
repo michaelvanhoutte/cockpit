@@ -125,13 +125,12 @@ Cut a test only when it has **no distinct path** (same data, same query, same pa
 
 Do not claim something works until **all** of these hold:
 
-1. **The test files for what you changed pass, run by name.** The ones `node scripts/local-changes.mjs` prints, and the ones that cover a behaviour you touched that it did not name. The full fast run is CI's, on every push.
-2. **The slow tests (across services, browser): the browser tests covering the features touched.** Select by feature, include when in doubt. CI runs the rest, but "I selected too narrowly" is never a valid explanation for a broken merge.
-3. **The application was actually started and the changed behaviour exercised.** Use the browser test where one covers it, otherwise start the app and drive it in the browser. In a browser, judge everything left on screen after each action (windows, panels, overlays), not only that the expected thing appeared. The home-screen widget, which has no browser, is proven on a real phone instead ([references/android-widget.md](references/android-widget.md)).
-4. **Results reported faithfully.** Failures quoted with their output; any test skipped stated, with why.
-5. **New tests sit at the right level.** A misplaced test gets moved, not grandfathered in.
+1. **The test files for what you changed pass, run by name.** The ones `node scripts/local-changes.mjs` prints, and those covering a behaviour you touched that it could not name. A browser test is one of them only when you change the test itself: CI runs every fast test and the browser tests.
+2. **The application was actually started and the changed behaviour exercised.** Use the browser test where one covers it, otherwise start the app and drive it in the browser. In a browser, judge everything left on screen after each action (windows, panels, overlays), not only that the expected thing appeared. The home-screen widget, which has no browser, is proven on a real phone instead ([references/android-widget.md](references/android-widget.md)).
+3. **Results reported faithfully.** Failures quoted with their output; any test skipped stated, with why.
+4. **New tests sit at the right level.** A misplaced test gets moved, not grandfathered in.
 
-If step 3 reveals a failure the tests missed, add the missing test before finishing.
+If step 2 reveals a failure the tests missed, add the missing test before finishing.
 
 ### Running the tiers
 
@@ -140,7 +139,7 @@ Verify against `package.json` before relying on this; it goes stale.
 | Command | Runs |
 |---|---|
 | `pnpm dev` | starts the app: migrations, seed and both halves in one command, **printing the addresses** (read them off that line; a worktree derives its own, `scripts/lib/ports.mjs`). `pnpm dev:api` and `pnpm dev:web` run one half ([readme.md](../../../readme.md)) |
-| `pnpm test:fast` | what CI runs on each push, not a session: the backend and screen tests with nothing real, everywhere, in seconds, plus the repository's own checks (`test:scripts`, `test:lint`, `test:runners`). It leaves `apps/api`'s tests with storage out, since that alone takes about two minutes |
+| `pnpm test:fast` | for a full run by hand, which no change asks for, since CI covers it on each push: the backend and screen tests with nothing real, everywhere, in seconds, plus the repository's own checks (`test:scripts`, `test:lint`, `test:runners`). It leaves `apps/api`'s tests with storage out, since that alone takes about two minutes |
 | `pnpm --filter @cockpit/api test:integration` | the API's tests with storage: the API in process through `SELF.fetch(...)`, on Node (`apps/api/vitest.config.ts`) against real SQLite, where `apps/api/tests/node` stands in for what Cloudflare provides: the register, an account's own store, files, the key store, the queue and the timer. A use of Cloudflare the stand-in does not have fails naming itself: add it there, with a test in `apps/api/tests/integration/accounts/stand-in.test.ts`, which runs on both; model in `apps/api/tests/integration/http/item-changes.test.ts` |
 | `pnpm --filter @cockpit/api test:simulation [file]` | the same files on Cloudflare's own simulation (`apps/api/vitest.simulation.config.ts`), as every one does after a merge. Before one only those `apps/api/tests/on-cloudflare.ts` names do: add a file there when it leans on Cloudflare in a way none listed does |
 | `pnpm test:e2e` | the browser tests on their own stack ([references/browser-tests.md](references/browser-tests.md)) |
