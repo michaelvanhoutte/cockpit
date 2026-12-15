@@ -311,6 +311,7 @@ function PanelSettingsQuestion({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-floating bg-scrim/30" />
         <Dialog.Content
+          data-sheet=""
           onCloseAutoFocus={(event) => {
             if (!returnFocusTo) return;
             event.preventDefault();
@@ -403,7 +404,7 @@ function PanelSettingsQuestion({
               })}
             </div>
 
-            <div className="flex min-h-9 items-center justify-end gap-2">
+            <div data-sheet-actions="" className="flex min-h-9 items-center justify-end gap-2">
               <ul role="status" className="mr-auto flex flex-col text-xs text-over-ink">
                 {problems.map(({ tab, reason }) => (
                   <li key={tab} id={`${ids}-problem-${tab}`}>

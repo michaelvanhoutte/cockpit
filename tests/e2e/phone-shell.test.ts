@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
+import type { Locator } from '@playwright/test';
+
 import {
+  addPanelButton,
+  captureBox,
+  choosePanelAction,
   closeTheFilterSheet,
   dashboardBar,
   dashboardTab,
@@ -12,10 +17,14 @@ import {
   itemRow,
   openDashboardsSheet,
   openDashboard,
+  openCapture,
   openFirstWorkspace,
+  openPanelSettings,
+  pressFilingEntry,
   phoneBar,
   press,
   seeingTheCards,
+  showPanel,
   swipeRow,
   test,
   uniqueTitle,
@@ -578,6 +587,122 @@ test.describe('Phone shell', () => {
       await page.getByRole('dialog', { name: 'Find', exact: true }).getByRole('button', { name: 'Close' }).tap();
       await expect(itemRow(page, title)).toBeVisible();
       await expect(itemRow(page, `${title} gone`)).toHaveCount(0);
+    });
+  });
+  test.describe('a phone’s forms are full screen with the way out on the left and the answer on the right', () => {
+    /** Where a button is, read from the browser. */
+    const boxOf = async (button: Locator) => (await button.boundingBox())!;
+
+    test('Add a Panel and Panel settings fill the screen under one bar, which a scrolled form leaves in place; Delete stays a small card; a desk keeps its dialogs', async ({
+      page,
+      isMobile,
+    }) => {
+      await openFirstWorkspace(page, isMobile);
+      const tasks = uniqueTitle('Forms');
+      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Sheets'), [tasks]);
+      await page.reload();
+      await openDashboard(page, dashboard.name, isMobile);
+      const screen = page.viewportSize()!;
+
+      // Add a Panel: Cancel on the left and Add on the right, both in the bar across the top.
+      await showPanel(page, tasks, isMobile);
+      if (isMobile) await page.locator('[data-phone-panel-nav]').getByRole('button').first().click();
+      await press(addPanelButton(page, isMobile), isMobile);
+      const form = page.getByRole('dialog', { name: /New panel/i });
+      await expect(form).toBeVisible();
+      const cancel = form.getByRole('button', { name: 'Cancel' });
+      const add = form.getByRole('button', { name: 'Add', exact: true });
+      if (!isMobile) {
+        // A desk keeps the centred dialog.
+        const window = (await form.boundingBox())!;
+        expect(window.width).toBeLessThan(screen.width - 100);
+        expect(window.height).toBeLessThan(screen.height - 100);
+        await cancel.click();
+        await expect(form).toHaveCount(0);
+        return;
+      }
+      const whole = (await form.boundingBox())!;
+      expect([whole.x, whole.y, whole.width]).toEqual([0, 0, screen.width]);
+      expect(whole.height).toBeGreaterThanOrEqual(screen.height - 1);
+      const [left, right] = await Promise.all([boxOf(cancel), boxOf(add)]);
+      expect(left.x).toBeLessThan(screen.width / 2);
+      expect(right.x).toBeGreaterThan(screen.width / 2);
+      expect(left.y).toBeLessThan(70);
+      expect(right.y).toBeLessThan(70);
+      // The name is typed with a keyboard up, and the bar stays where it is however the form is scrolled.
+      await form.getByLabel('Name of the new panel').focus();
+      await form.evaluate((el) => el.scrollTo(0, 10_000));
+      expect((await boxOf(add)).y).toBe(right.y);
+      await cancel.tap();
+      await expect(form).toHaveCount(0);
+
+      // Panel settings is a form of the same shape.
+      await showPanel(page, tasks, isMobile);
+      const settings = await openPanelSettings(page, tasks, isMobile);
+      const sheet = (await settings.boundingBox())!;
+      expect([sheet.x, sheet.y, sheet.width]).toEqual([0, 0, screen.width]);
+      const [out, answer] = await Promise.all([boxOf(settings.getByRole('button', { name: 'Cancel' })), boxOf(settings.getByRole('button', { name: 'Save' }))]);
+      expect(out.x).toBeLessThan(answer.x);
+      expect(Math.max(out.y, answer.y)).toBeLessThan(70);
+      await settings.getByRole('button', { name: 'Cancel' }).tap();
+      await expect(settings).toHaveCount(0);
+
+      // Delete is a yes-or-no question: it stays a small card in the middle of the screen.
+      await choosePanelAction(page, tasks, 'Delete', isMobile);
+      const question = page.getByRole('alertdialog');
+      await expect(question).toBeVisible();
+      const card = (await question.boundingBox())!;
+      expect(card.width).toBeLessThan(screen.width);
+      expect(card.height).toBeLessThan(screen.height / 2);
+      await question.getByRole('button', { name: 'Cancel' }).tap();
+    });
+
+    test('File… opens with no focus in its search on a phone, where it is the first thing focused at a desk', async ({ page, isMobile }) => {
+      await openFirstWorkspace(page, isMobile);
+      const title = uniqueTitle('To file');
+      await giveToTheInbox(page, [title]);
+      await page.reload();
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
+      await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
+      await pressFilingEntry(page, isMobile);
+      const window = page.getByRole('dialog');
+      const search = window.getByRole('searchbox');
+      await expect(search).toBeVisible();
+      if (isMobile) {
+        // No keyboard until the box is tapped; Cancel waits in the bar on the left.
+        await expect(search).not.toBeFocused();
+        await expect(window.getByRole('button', { name: 'Cancel' })).toBeVisible();
+        await search.tap();
+        await expect(search).toBeFocused();
+      } else {
+        await expect(search).toBeFocused();
+      }
+    });
+
+    test('Capture keeps its button in the header on the right, reads File on, then Where, then Files, and captures from there', async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'a desk keeps the Capture button under the note');
+      await openFirstWorkspace(page, isMobile);
+      await openCapture(page, isMobile);
+      const screen = page.viewportSize()!;
+      const button = page.getByRole('button', { name: 'Capture', exact: true });
+      const at = (await button.boundingBox())!;
+      expect(at.x + at.width).toBeGreaterThan(screen.width - 20);
+      expect(at.y).toBeLessThan(70);
+      // No title drawn beside it: the page's own heading is there for a screen reader only, and the header names the screen once.
+      expect((await page.locator('[data-capture-heading]').boundingBox())!.width).toBeLessThanOrEqual(1);
+      const top = async (name: string | RegExp) => (await page.getByText(name).first().boundingBox())!.y;
+      expect(await top(/^File on/)).toBeLessThan(await top(/^Where/));
+      expect(await top(/^Where/)).toBeLessThan(await top(/^Files$/));
+
+      // With the note focused, as with a keyboard up, the button is still in view and captures.
+      const note = uniqueTitle('A note typed on a phone');
+      await captureBox(page).fill(note);
+      await expect(button).toBeInViewport();
+      await button.tap();
+      await expect(captureBox(page)).toHaveValue('');
     });
   });
 });
