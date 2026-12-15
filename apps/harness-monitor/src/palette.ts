@@ -21,6 +21,24 @@ export const VIOLET = slot(1);
 export const ORANGE = slot(2);
 export const BLUE = slot(6);
 export const GREY = 'var(--series-grey)';
+
+/**
+ * One colour for each step of the process, on every page that draws it. A page
+ * names a step here and never picks a slot of its own. Tests and Test job are
+ * orange, Browser pass and the E2E job are brown; the checks inside a CI round
+ * are all blue; what is outside the process, unphased, waiting or away is grey.
+ */
+export const STEP = {
+  building: slot(1),
+  tests: slot(2),
+  securityReview: slot(3),
+  codeReview: slot(4),
+  browserPass: slot(5),
+  ci: slot(6),
+  scoping: slot(7),
+  processReview: slot(8),
+  grey: GREY,
+} as const;
 /** A trend line, which sits over series and so takes none of their slots; its words take the darker `--trend-ink`, readable as text on the light page. */
 export const AMBER = 'var(--trend)';
 /** Bad, and only bad. */

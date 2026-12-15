@@ -68,6 +68,9 @@ const recorded = (number: number, mergedAt: string, over: Record<string, unknown
   return cyclePull(number, { mergedAt, rounds, ciMs: 5 * MIN * rounds.length, totalMs: (16 + 5 * rounds.length) * MIN, ...over });
 };
 
+/** Its local checks split by kind, each minute counted once, adding up to the 5 minutes it waited. */
+const KINDS = { localParts: { 'code-review': 3 * MIN, 'security-review': 2 * MIN, test: 0, browser: 0 } };
+
 /** Local reviews stored without their split by kind: what a pull request recorded before the kinds has. */
 const NO_KINDS = { localReviews: { count: 2, ms: 5 * MIN, byKind: null } };
 
@@ -276,7 +279,7 @@ describe('Harness Monitor', () => {
       expect(row!.slice(2, 4)).toEqual(['21m', '1']);
       expect(row![0]).toContain('no session record');
       expect(row!.join(' ')).not.toContain('not recorded');
-      expect(hoversOf(html, 'cycle-table')).toEqual(['Writing 15m · CI rounds 5m · Waiting to merge 1m']);
+      expect(hoversOf(html, 'cycle-table')).toEqual(['Writing 15m · CI rounds 5m · Waiting or away 1m']);
       expect(text(await thePage())).toContain('1 pull request here carries no session record');
     });
   });
@@ -284,42 +287,42 @@ describe('Harness Monitor', () => {
   describe("hovering a row's Split bar names each phase's time, in phase order, on the row's own measure, and they add up to its start to merge", () => {
     const minutes = (hover: string | undefined) => (hover ?? '').split(' · ').reduce((total, part) => total + Number(/(\d+)m$/.exec(part)![1]), 0);
 
-    it('a pull request names its writing, local checks, CI rounds and wait, which add up to its start to merge', async () => {
-      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { totalMs: 21 * MIN })]);
+    it('a pull request names its writing, local checks by kind, CI rounds and wait, which add up to its start to merge', async () => {
+      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { ...KINDS, totalMs: 21 * MIN })]);
 
       const html = await thePage('?group=pr');
       const [row] = rowsOf(html, 'cycle-table');
       const [hover] = hoversOf(html, 'cycle-table');
 
-      expect(hover).toBe('Writing 10m · Local checks 5m · CI rounds 5m · Waiting to merge 1m');
+      expect(hover).toBe('Writing 10m · Code review 3m · Security review 2m · CI rounds 5m · Waiting or away 1m');
       expect(minutes(hover)).toBe(21);
       expect(row!.at(-3)).toBe('21m');
     });
 
-    it('a pull request with time away names Away last', async () => {
-      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { awayMs: 3 * MIN, totalMs: 24 * MIN })]);
+    it('a pull request with time away counts it with the wait, as Waiting or away', async () => {
+      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { ...KINDS, awayMs: 3 * MIN, totalMs: 24 * MIN })]);
 
-      expect(hoversOf(await thePage('?group=pr'), 'cycle-table')).toEqual(['Writing 10m · Local checks 5m · CI rounds 5m · Waiting to merge 1m · Away 3m']);
+      expect(hoversOf(await thePage('?group=pr'), 'cycle-table')).toEqual(['Writing 10m · Code review 3m · Security review 2m · CI rounds 5m · Waiting or away 4m']);
     });
 
     it("a day of two pull requests names each phase's average, as its start to merge is", async () => {
-      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { codingMs: 6 * MIN, totalMs: 17 * MIN }), recorded(2, '2026-10-30T11:00:00Z', { codingMs: 14 * MIN, totalMs: 25 * MIN })]);
+      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { ...KINDS, codingMs: 6 * MIN, totalMs: 17 * MIN }), recorded(2, '2026-10-30T11:00:00Z', { ...KINDS, codingMs: 14 * MIN, totalMs: 25 * MIN })]);
 
       const html = await thePage();
       const [row] = rowsOf(html, 'cycle-table');
 
-      expect(hoversOf(html, 'cycle-table')).toEqual(['Writing 10m · Local checks 5m · CI rounds 5m · Waiting to merge 1m']);
+      expect(hoversOf(html, 'cycle-table')).toEqual(['Writing 10m · Code review 3m · Security review 2m · CI rounds 5m · Waiting or away 1m']);
       expect(row!.at(-3)).toBe('21m');
     });
 
     it("an issue of two pull requests names each phase's sum", async () => {
-      await sendPulls([recorded(1, '2026-10-29T10:00:00Z', { totalMs: 21 * MIN }), recorded(2, '2026-10-30T10:00:00Z', { totalMs: 21 * MIN })]);
+      await sendPulls([recorded(1, '2026-10-29T10:00:00Z', { ...KINDS, totalMs: 21 * MIN }), recorded(2, '2026-10-30T10:00:00Z', { ...KINDS, totalMs: 21 * MIN })]);
       await costing(1, null, 7);
       await costing(2, null, 7);
 
       const html = await thePage('?group=issue');
 
-      expect(hoversOf(html, 'cycle-table')).toEqual(['Writing 20m · Local checks 10m · CI rounds 10m · Waiting to merge 2m']);
+      expect(hoversOf(html, 'cycle-table')).toEqual(['Writing 20m · Code review 6m · Security review 4m · CI rounds 10m · Waiting or away 2m']);
       expect(rowsOf(html, 'cycle-table')[0]!.at(-3)).toBe('42m');
     });
 
@@ -345,7 +348,7 @@ describe('Harness Monitor', () => {
       expect(columnHeads(html, 'cycle-table')).toEqual(heads('Day merged'));
       expect(html).toContain('Start to merge, each pull request as it merged');
       const chart = /<section[^>]*aria-labelledby="per-pull-request".*?<\/section>/s.exec(html)![0];
-      expect([...chart.matchAll(/<span class="key"><i[^>]*><\/i>([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(['Writing', 'Local checks', 'CI rounds', 'Waiting to merge', 'Away']);
+      expect([...chart.matchAll(/<span class="key"><i[^>]*><\/i>([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(['Writing', 'Code review', 'Security review', 'Tests', 'Browser pass', 'CI rounds', 'Waiting or away', 'Not split by kind']);
     });
 
     it.each([
@@ -377,7 +380,7 @@ describe('Harness Monitor', () => {
     /** The outline's row of a name, as drawn: its markup, from its list item to the next. */
     const rowOf = (html: string, name: string) => new RegExp(`<li class="o-row [^"]*"><span class="nm">${name}[ <].*?</li>`, 's').exec(/<ul class="outline".*?<\/ul>/s.exec(html)![0])![0];
     const styleOf = (markup: string, cls: string) => {
-      const m = new RegExp(`<div class="${cls}" style="left:([\\d.]+)%;width:([\\d.]+)%`).exec(markup);
+      const m = new RegExp(`<div class="${cls}(?: parts)?" style="left:([\\d.]+)%;width:([\\d.]+)%`).exec(markup);
       return m === null ? null : { left: Number(m[1]), width: Number(m[2]) };
     };
 
@@ -476,7 +479,7 @@ describe('Harness Monitor', () => {
         { part: false, name: 'CI rounds', spent: 'time spent not recorded', amount: '5m waited', share: '24%' },
         { part: true, name: 'Test', amount: 'not recorded', share: '—' },
       ]);
-      expect(rowOf(html, 'Test')).not.toContain('class="b"');
+      expect(rowOf(html, 'Test')).not.toMatch(/class="b[ "]/);
       expect(rowOf(html, 'Test')).toContain('class="edge"');
       expect(text(html)).toContain('1 pull request here has a check with no running time recorded');
     });
@@ -530,7 +533,7 @@ describe('Harness Monitor', () => {
 
       const html = await thePage(query);
 
-      expect([...html.matchAll(/<tr data-figures="[^"]*" data-pr="(\d+)">/g)].map((m) => Number(m[1]))).toEqual(named);
+      expect([...html.matchAll(/<tr data-figures="[^"]*" data-pr="(\d+)"[ >]/g)].map((m) => Number(m[1]))).toEqual(named);
       expect(html.match(/<tr data-figures="/g)?.length).toBeGreaterThan(0);
     });
 
@@ -542,7 +545,7 @@ describe('Harness Monitor', () => {
 
       const row = (number: number) => html.match(new RegExp(`<tr[^>]*>(?:(?!</tr>).)*?#${number}\\b.*?</tr>`, 's'))?.[0];
 
-      expect(row(1)).toMatch(/^<tr data-figures="[^"]+"( data-pr="1")?>/);
+      expect(row(1)).toMatch(/^<tr data-figures="[^"]+"( data-pr="1")? data-local="[^"]*">/);
       expect(row(2)).toMatch(/^<tr>/);
     });
 
@@ -687,16 +690,35 @@ describe('Harness Monitor', () => {
   });
 
   describe('each part of a pull request’s time has its own colour, and what is neither is grey and stacks last', () => {
-    it('by phase, writing, local checks and CI rounds take the first three slots, waiting to merge blue and away grey', async () => {
-      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { awayMs: 3 * MIN, totalMs: 24 * MIN })]);
+    it('every step has its one colour in the stacked chart and the Split bar, in the order of the process, with the greys last', async () => {
+      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { ...KINDS, awayMs: 3 * MIN, totalMs: 24 * MIN }), recorded(2, '2026-10-29T10:00:00Z', { awayMs: 3 * MIN, totalMs: 24 * MIN })]);
 
       const html = await thePage();
-      const phases = [['Writing', slot(1)], ['Local checks', slot(2)], ['CI rounds', slot(3)], ['Waiting to merge', slot(6)], ['Away', GREY]];
+      const steps = [
+        ['Writing', slot(1)],
+        ['Code review', slot(4)],
+        ['Security review', slot(3)],
+        ['Tests', slot(2)],
+        ['Browser pass', slot(5)],
+        ['CI rounds', slot(6)],
+        ['Waiting or away', GREY],
+        ['Not split by kind', GREY],
+      ];
 
-      expect(swatches(panelOf(html, 'per-pull-request'))).toEqual(phases);
-      // The table has no swatch column: its Split bar draws the same colours, in the same order.
-      const bar = /<div class="split">(.*?)<\/div><\/td>/s.exec(panelOf(html, 'cycle-table'))![1]!;
-      expect([...bar.matchAll(/background:([^";]*)/g)].map((m) => m[1])).toEqual(phases.map(([, colour]) => colour));
+      expect(swatches(panelOf(html, 'per-pull-request'))).toEqual(steps);
+      // The table has no swatch column: its Split bar draws the same colours, in the same order, a step that has no minutes in the row left out.
+      const bars = [...panelOf(html, 'cycle-table').matchAll(/<div class="split">(.*?)<\/div><\/td>/gs)].map((m) => [...m[1]!.matchAll(/background:([^";]*)/g)].map((c) => c[1]));
+      expect(bars).toEqual([[slot(1), slot(4), slot(3), slot(6), GREY], [slot(1), slot(6), GREY, GREY]]);
+    });
+
+    it('a stacked bar keeps a hairline between its steps, so teal, raspberry or brown beside a grey are told apart', async () => {
+      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { ...KINDS, rounds: [], ciMs: 0, totalMs: 16 * MIN })]);
+
+      const html = await thePage();
+
+      expect(panelOf(html, 'per-pull-request')).toMatch(/<rect [^>]*class="seg"/);
+      expect(html).toContain('.chart .seg{stroke:var(--well)');
+      expect(html).toContain('.split{display:flex;gap:1px');
     });
 
     it('a dot of the scatter is violet, and red from three rounds', async () => {
@@ -708,7 +730,7 @@ describe('Harness Monitor', () => {
       expect(swatches(scatter).slice(0, 2)).toEqual([['a pull request', slot(1)], ['3 rounds or more', RED]]);
     });
 
-    it('in the outline, each phase is in its slot and a part is in its phase’s colour, grey where it is not a named part', async () => {
+    it('in the outline, Local checks is drawn as its kinds, each kind and each phase in its step’s colour, every check inside CI blue and the minutes stored without kinds grey', async () => {
       const kinds = { 'code-review': 3 * MIN, 'security-review': 2 * MIN, test: 0, browser: 0 };
       const checks = ['Test', 'Mystery check'].map((name, i) => ran(name, 3, { last: i === 1 }));
       await sendPulls([
@@ -716,35 +738,75 @@ describe('Harness Monitor', () => {
         recorded(2, '2026-10-29T10:00:00Z', NO_KINDS),
       ]);
 
-      const rows = [...(/<ul class="outline".*?<\/ul>/s.exec(await thePage())?.[0] ?? '').matchAll(/<span class="nm">([^<]*).*?class="b" style="[^"]*background:([^";]*)"/gs)].map((m) => [m[1]!.trim(), m[2]]);
+      // A row's bar: its solid colour, or for Local checks the colour of each kind it is drawn in.
+      const rows = [...(/<ul class="outline".*?<\/ul>/s.exec(await thePage())?.[0] ?? '').matchAll(/<li class="o-row[^"]*"><span class="nm">([^<]*).*?<div class="tr">(.*?)<\/div><span class="am/gs)].map((m) => {
+        const bar = /<div class="b[^"]*" style="[^"]*"[^>]*>(.*?)<\/div>/s.exec(m[2]!);
+        const solid = /<div class="b" style="[^"]*background:([^";]*)"/.exec(m[2]!);
+        return [m[1]!.trim(), solid ? solid[1] : bar ? [...bar[1]!.matchAll(/background:([^";]*)/g)].map((c) => c[1]) : null];
+      });
 
       expect(rows).toEqual([
         ['Writing', slot(1)],
-        ['Local checks', slot(2)],
-        ['Code review', slot(2)],
-        ['Security review', slot(2)],
+        ['Local checks', [slot(4), slot(3), GREY]],
+        ['Code review', slot(4)],
+        ['Security review', slot(3)],
         ['Not split by kind', GREY],
-        ['CI rounds', slot(3)],
-        ['Test', slot(3)],
-        ['Other checks', GREY],
-        ['Waiting to merge', slot(6)],
+        ['CI rounds', slot(6)],
+        ['Test', slot(6)],
+        ['Other checks', slot(6)],
+        ['Waiting to merge', GREY],
         ['Away', GREY],
       ]);
     });
-    it('on the Check tab, a check CI does not run today is grey, and each of the others is in its slot, Contract tests in blue', async () => {
+
+    it('the segments of the Local checks bar are as wide as each kind’s minutes, and fill the bar exactly', async () => {
+      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { localParts: { 'code-review': 3 * MIN, 'security-review': MIN, test: MIN, browser: 0 } })]);
+
+      const bar = /<div class="b parts" [^>]*>(.*?)<\/div>/s.exec(/<ul class="outline".*?<\/ul>/s.exec(await thePage())![0])![1]!;
+      const flex = [...bar.matchAll(/flex:([\d.]+) 1 0/g)].map((m) => Number(m[1]) / MIN);
+
+      expect(flex).toEqual([3, 1, 1]);
+      expect([...bar.matchAll(/title="([^"]*)"/g)].map((m) => m[1])).toEqual(['Code review 3m', 'Security review 1m', 'Tests 1m']);
+    });
+
+    it('a pull request stored without its kinds draws its local minutes as one grey Not split by kind, and one with no session record draws none', async () => {
+      await sendPulls([
+        recorded(1, '2026-10-30T10:00:00Z', NO_KINDS),
+        recorded(2, '2026-10-29T10:00:00Z', { recorded: false, codingMs: null, localMs: null, localReviews: null, totalMs: 21 * MIN, start: { at: '2026-10-29T09:39:00Z', from: 'first-commit' } }),
+      ]);
+
+      const html = await thePage('?group=pr');
+      const bars = [...panelOf(html, 'cycle-table').matchAll(/<div class="split">(.*?)<\/div><\/td>/gs)].map((m) => [...m[1]!.matchAll(/background:([^";]*)/g)].map((c) => c[1]));
+      const hovers = hoversOf(html, 'cycle-table');
+
+      expect(hovers).toEqual(['Writing 10m · CI rounds 5m · Waiting or away 1m · Not split by kind 5m', 'Writing 15m · CI rounds 5m · Waiting or away 1m']);
+      expect(bars[0]!.at(-1)).toBe(GREY);
+      expect(bars[1]).toEqual([slot(1), slot(6), GREY]);
+    });
+
+    it('an opened row’s Local checks bar is drawn from the row’s own figures, in the same segments as the page, with no request', async () => {
+      await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { localParts: { 'code-review': 3 * MIN, 'security-review': MIN, test: MIN, browser: 0 } })]);
+
+      const html = await thePage('?group=pr');
+
+      expect(/<tr data-figures="[^"]*" data-pr="1" data-local="([^"]*)">/.exec(html)![1]!.split(',').map((n) => parseInt(n, 36) / MIN)).toEqual([3, 1, 1]);
+      expect(JSON.parse(/<script type="application\/json" id="outline-local">(.*?)<\/script>/s.exec(html)![1]!).pieces).toEqual([
+        ['Code review', slot(4)],
+        ['Security review', slot(3)],
+        ['Tests', slot(2)],
+        ['Browser pass', slot(5)],
+        ['Not split by kind', GREY],
+      ]);
+    });
+
+    it('on the Check tab every bar is blue, whichever check it is, and no check has a dot beside its name', async () => {
       const checks = ['E2E (F3)', 'Test', 'Checks', 'Test Explorer', 'Contract tests', 'Mystery check'].map((name, i) => cycleCheck(name, (6 - i) * MIN, { last: i === 5 }));
       await sendPulls([recorded(1, '2026-10-30T10:00:00Z', { rounds: [cycleRound(checks, { ms: 21 * MIN })] })]);
 
-      const byCheck = swatches(panelOf(await thePage('?group=check'), 'by-check'));
+      const panel = panelOf(await thePage('?group=check'), 'by-check');
 
-      expect(byCheck).toEqual([
-        ['E2E (F3)', slot(1)],
-        ['Test', slot(2)],
-        ['Checks', slot(3)],
-        ['Test Explorer', slot(4)],
-        ['Contract tests', slot(6)],
-        ['Mystery check', GREY],
-      ]);
+      expect(swatches(panel)).toEqual([]);
+      expect([...panel.matchAll(/<div style="width:[\d.]+%;background:([^";]*)"/g)].map((m) => m[1])).toEqual(Array(6).fill(slot(6)));
     });
   });
 

@@ -105,12 +105,12 @@ export const mergedMs = (p: Pull) => Date.parse(p.mergedAt);
 /** The checks CI runs today, which the outline and the Check tab name; any other a round held is drawn together as Other checks. */
 export const CHECKS = ['E2E (F3)', 'Test', 'Checks', 'Test Explorer', 'Contract tests'];
 
-/** The five phases of a pull request, in stacking order: its key and its name. `away` is the grey one. */
+/** The five phases of a pull request, in stacking order: its key and its name. `waiting` and `away` are the grey ones. */
 export const PHASES: { key: PhaseKey; label: string; other?: boolean }[] = [
   { key: 'writing', label: 'Writing' },
   { key: 'local', label: 'Local checks' },
   { key: 'ci', label: 'CI rounds' },
-  { key: 'waiting', label: 'Waiting to merge' },
+  { key: 'waiting', label: 'Waiting to merge', other: true },
   { key: 'away', label: 'Away', other: true },
 ];
 export type PhaseKey = 'writing' | 'local' | 'ci' | 'waiting' | 'away';
@@ -121,6 +121,23 @@ const LOCAL_PARTS: { key: LocalKind; label: string }[] = [
   { key: 'security-review', label: 'Security review' },
   { key: 'test', label: 'Test runs' },
   { key: 'browser', label: 'Browser pass' },
+];
+
+/**
+ * The series of a stacked bar and the split bar of a row: writing, the four
+ * local kinds, CI, waiting or away, and last the local minutes of a pull
+ * request stored without its kinds. The five phases are drawn as these.
+ */
+export type SplitKey = 'writing' | LocalKind | 'ci' | 'idle' | 'not-split';
+export const SPLIT_SERIES: { key: SplitKey; label: string }[] = [
+  { key: 'writing', label: 'Writing' },
+  { key: 'code-review', label: 'Code review' },
+  { key: 'security-review', label: 'Security review' },
+  { key: 'test', label: 'Tests' },
+  { key: 'browser', label: 'Browser pass' },
+  { key: 'ci', label: 'CI rounds' },
+  { key: 'idle', label: 'Waiting or away' },
+  { key: 'not-split', label: 'Not split by kind' },
 ];
 
 /** Each pull request's phases, worked out once: a page asks for them once per phase. */
@@ -145,6 +162,36 @@ export function values(p: Pull): Record<PhaseKey, number | null> {
   };
   VALUES.set(p, made);
   return made;
+}
+
+/**
+ * A pull request's minutes per series of a stacked bar. Its local time is
+ * split by the stored `localParts`, each minute counted once, so the kinds add
+ * up to its local wait; one stored without them has it all as Not split by
+ * kind, and one with no session record has none.
+ */
+export function splitValues(p: Pull): Record<SplitKey, number> {
+  const v = values(p);
+  const parts = p.time.localParts;
+  const local = p.time.localMs ?? 0;
+  return {
+    writing: v.writing ?? 0,
+    'code-review': parts?.['code-review'] ?? 0,
+    'security-review': parts?.['security-review'] ?? 0,
+    test: parts?.test ?? 0,
+    browser: parts?.browser ?? 0,
+    ci: v.ci ?? 0,
+    idle: (v.waiting ?? 0) + (v.away ?? 0),
+    'not-split': parts === null ? local : 0,
+  };
+}
+
+/** The pieces a Local checks bar is drawn in, in order: the four kinds and the minutes stored without them. */
+export const LOCAL_PIECES: { key: SplitKey; label: string }[] = SPLIT_SERIES.filter((s) => ['code-review', 'security-review', 'test', 'browser', 'not-split'].includes(s.key));
+
+/** The Local checks wait of `list` by piece, in LOCAL_PIECES order, divided by `per` where a row is a pull request on average: the pieces add up to the phase. */
+export function localPieces(list: Pull[], per = 1): number[] {
+  return LOCAL_PIECES.map((s) => sum(list.map((p) => splitValues(p)[s.key])) / per);
 }
 
 export function matchesOutcome(p: Pull, outcome: string | null): boolean {
@@ -199,7 +246,7 @@ export interface OutlineRow {
   /** The phase a part belongs to; a phase is its own. */
   phase: PhaseKey;
   part: boolean;
-  /** Drawn grey: time with no phase colour of its own, or a part that is not one of the named ones. */
+  /** Drawn grey: time with no step of its own, or a part that is not one of the named ones. */
   other: boolean;
   /** Where the phase's own stretch lies, for a part's band behind its bar. */
   stretch: { left: number; width: number } | null;
@@ -230,7 +277,7 @@ export const OUTLINE_SLOTS: OutlineSlot[] = PHASES.flatMap((ph): OutlineSlot[] =
   const phase: OutlineSlot = { key: ph.key, label: ph.label, phase: ph.key, part: false, other: ph.other === true };
   const part = (key: string, label: string, other = false): OutlineSlot => ({ key, label, phase: ph.key, part: true, other });
   if (ph.key === 'local') return [phase, ...LOCAL_PARTS.map((k) => part(k.key, k.label)), part('not-split', 'Not split by kind', true)];
-  if (ph.key === 'ci') return [phase, ...CHECKS.map((name) => part(`check:${name}`, name)), part('other-checks', 'Other checks', true)];
+  if (ph.key === 'ci') return [phase, ...CHECKS.map((name) => part(`check:${name}`, name)), part('other-checks', 'Other checks')];
   return [phase];
 });
 

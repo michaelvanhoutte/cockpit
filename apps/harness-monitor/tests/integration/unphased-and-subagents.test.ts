@@ -72,12 +72,12 @@ describe('Harness Monitor', () => {
       await env.DB.prepare("UPDATE daily_totals SET category = 'building' WHERE day < '2026-09-21'").run();
       await env.DB.prepare("UPDATE daily_credited_totals SET category = 'building' WHERE day < '2026-09-21'").run();
 
-      expect(await spent('?period=all')).toEqual(['Unphased $5.00', 'Building $2.00']);
+      expect(await spent('?period=all')).toEqual(['Building $2.00', 'Unphased $5.00']);
 
       await runTheDailyJob();
 
       expect(await totals()).toEqual(written);
-      expect(await spent('?period=all')).toEqual(['Unphased $5.00', 'Building $2.00']);
+      expect(await spent('?period=all')).toEqual(['Building $2.00', 'Unphased $5.00']);
       // The second before 21 Sep UTC is 21 Sep in Brussels, but it is no later a request for it: it stays Unphased.
       expect(written.map((t) => [t.day, t.category, t.requests])).toEqual([
         ['2026-09-19', 'unphased', 1],

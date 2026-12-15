@@ -42,8 +42,8 @@ describe('Harness Monitor', () => {
     it('by pull request, each pull request’s sessions are summed and its hover names each category', async () => {
       expect(await rows('pr')).toEqual([
         ['#10 First', '$8.00', 'Building $4.00 · After push $4.00'],
-        ['#12 Third', '$3.00', 'Local code review $3.00'],
-        ['#11 Second', '$2.00', 'Building $1.00 · CI reviews $1.00'],
+        ['#12 Third', '$3.00', 'Code review $3.00'],
+        ['#11 Second', '$2.00', 'Building $1.00 · Code review $1.00'],
         ['claude/nobody', '$0.50', 'Building $0.50'],
         ['No branch', '$0.25', ''],
       ]);
@@ -51,7 +51,7 @@ describe('Harness Monitor', () => {
 
     it('by issue, pull requests closing the same issue are summed together', async () => {
       expect(await rows('issue')).toEqual([
-        ['#5', '$10.00', 'Building $5.00 · After push $4.00 · CI reviews $1.00'],
+        ['#5', '$10.00', 'Building $5.00 · Code review $1.00 · After push $4.00'],
         ['No issue', '$3.00', ''],
         ['Unattributed', '$0.75', ''],
       ]);
@@ -59,8 +59,8 @@ describe('Harness Monitor', () => {
 
     it('by engineer, requests are summed per pull request author and unattributed ones stand alone', async () => {
       expect(await rows('engineer')).toEqual([
-        ['alice', '$11.00', 'Building $4.00 · Local code review $3.00 · After push $4.00'],
-        ['bob', '$2.00', 'Building $1.00 · CI reviews $1.00'],
+        ['alice', '$11.00', 'Building $4.00 · Code review $3.00 · After push $4.00'],
+        ['bob', '$2.00', 'Building $1.00 · Code review $1.00'],
         ['Unattributed', '$0.75', ''],
       ]);
     });
@@ -99,7 +99,7 @@ describe('Harness Monitor', () => {
 
       expect(whereItWent(html).heading).toBe("Where the period's $13.75 went, by phase");
       expect(whereItWent(html).bar).toBe(
-        'Outside the process $0.00, Scoping & planning $0.25, Building $5.50, Local code review $3.00, Local security review $0.00, After push $4.00, CI reviews $1.00, Process review $0.00',
+        'Process review $0.00, Scoping & planning $0.25, Building $5.50, Code review $4.00, Local security review $0.00, After push $4.00, Outside the process $0.00',
       );
     });
   });

@@ -681,7 +681,7 @@ describe('Harness Monitor', () => {
   });
 
   describe('a job has its own colour, and what a job did with a pull request has its own', () => {
-    it('Test is violet and E2E orange on the per-day chart, the outcomes keyed selected, ran everything, and the greys for a job that never started', async () => {
+    it('Test is orange and E2E brown on the per-day chart, the outcomes keyed selected, ran everything, and the greys for a job that never started', async () => {
       const pulls = [
         selectionPull(1, { mergedAt: MERGED, jobs: [selectionJob('test'), selectionJob('e2e')] }),
         selectionPull(2, { mergedAt: MERGED, jobs: [ranEverything('test', 'any tsconfig', 'tsconfig.json'), ranEverything('e2e', 'owned by no concept', 'apps/api/src/b.ts')] }),
@@ -693,13 +693,13 @@ describe('Harness Monitor', () => {
 
       const html = await thePage();
 
-      expect(swatches(sectionOf(html, 'ran-everything-per-day'))).toEqual([['Test job', slot(1)], ['E2E job', slot(2)]]);
+      expect(swatches(sectionOf(html, 'ran-everything-per-day'))).toEqual([['Test job', slot(2)], ['E2E job', slot(5)]]);
       expect(swatches(sectionOf(html, 'what-each-job-did'))).toEqual([
-        ['Test job', slot(1)],
+        ['Test job', slot(2)],
         ['Selected a subset', slot(1)],
         ['Ran everything', slot(2)],
         ['Skipped: documentation only', GREY],
-        ['E2E job', slot(2)],
+        ['E2E job', slot(5)],
         ['Selected a subset', slot(1)],
         ['Ran everything', slot(2)],
         ['Skipped: documentation only', GREY],

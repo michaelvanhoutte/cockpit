@@ -161,16 +161,12 @@ ${onAreas ? `counted by ${inline('split', 'Count by', [['level', 'level'], ['pac
     key: string;
     label: string;
     title: string;
-    colour: string;
-    /** Whether the series has a colour of its own: levels do, packages do not. */
-    swatch: boolean;
   }
-  const levelSeries: Series[] = LEVELS.filter((l) => q.level === null || l.id === q.level).map((l) => ({ key: l.id, label: l.id, title: l.name, colour: l.colour, swatch: true }));
+  const levelSeries: Series[] = LEVELS.filter((l) => q.level === null || l.id === q.level).map((l) => ({ key: l.id, label: l.id, title: l.name }));
   const pkgSeries = (rules: Rule[]): Series[] => {
     const seen = new Set(rules.map((r) => pkgOf(r.file)));
-    return PACKAGES.filter((p) => seen.has(p.key)).map((p) => ({ key: p.key, label: p.label, title: p.label, colour: VIOLET, swatch: false }));
+    return PACKAGES.filter((p) => seen.has(p.key)).map((p) => ({ key: p.key, label: p.label, title: p.label }));
   };
-  const swatch = (s: Series) => (s.swatch ? `<i style="background:${s.colour}"></i>` : '');
   const dash = '<span class="faint">0</span>';
   /** The tests a name or count opens: what it did not name stays as the page's filters have it. */
   const listOf = (over: Partial<ListSpec>): ListSpec => ({ node: over.node ?? q.node, level: over.level ?? q.level, package: over.package ?? q.package });
@@ -202,7 +198,7 @@ ${onAreas ? `counted by ${inline('split', 'Count by', [['level', 'level'], ['pac
     const series = q.split === 'level' ? levelSeries : pkgSeries(scopeRules);
     const { shown, matched } = showRows(rowsUnder(model, scope), q, keep, ix);
 
-    const heads = series.map((s) => `<th scope="col" class="num" title="${esc(s.title)}">${swatch(s)}${esc(s.label)}</th>`).join('');
+    const heads = series.map((s) => `<th scope="col" class="num" title="${esc(s.title)}">${esc(s.label)}</th>`).join('');
     // What every spark icon builds its prompt from, carried once; an area no coverage run measured has none.
     const asks = askData(model, ix, shown.map((r) => r.area), q);
     const askInfo = Object.keys(asks.areas).length ? explain('ask', 'Suggest tests', WHAT.ask) : null;
@@ -342,7 +338,7 @@ ${tiles}`;
             .filter((g) => g.rules.length)
             .map(
               (g) =>
-                `<div class="pane-level"><i style="background:${g.l.colour}"></i>${g.l.id} · ${g.l.name} <span class="faint">${plural(g.rules.length, 'rule')}</span></div>` +
+                `<div class="pane-level">${g.l.id} · ${g.l.name} <span class="faint">${plural(g.rules.length, 'rule')}</span></div>` +
                 g.rules.map((r) => `<div class="pane-rule"><div class="statement">${esc(r.statement)}</div>${code(r)}<ol class="pane-cases">${r.cases.map((c) => caseItem(c, false)).join('')}${r.todoCases.map((c) => caseItem(c, true)).join('')}</ol></div>`).join(''),
             )
             .join('') +
@@ -661,7 +657,7 @@ td.reason{color:var(--ink-soft)}
 .pane-body{overflow-y:auto;padding:4px 16px 16px}
 .pane-body .empty{padding:16px 0;color:var(--ink-faint);font-size:14px}
 .pane-area{margin:18px 0 4px;font-size:14px;font-weight:600;color:var(--ink-strong)}
-.pane-level{margin:14px 0 6px;font-size:12px;font-weight:600;color:var(--accent-deep)}.pane-level i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.pane-level{margin:14px 0 6px;font-size:12px;font-weight:600;color:var(--accent-deep)}
 .pane-rule{padding:10px 0;border-bottom:1px solid color-mix(in srgb,var(--shade) 8%,transparent)}
 .pane-rule .statement{font-weight:600;color:var(--ink-strong);font-size:14px}
 .pane-rule > details.code{margin-top:2px}

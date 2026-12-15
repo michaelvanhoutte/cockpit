@@ -128,5 +128,19 @@ The Monitor's charts draw series in a palette of their own, `--series-1` to `--s
 - **Eight hues in a fixed order** (violet, orange, raspberry, teal, brown, blue, olive, purple), each with its own light and dark step, and a grey for other or none. Red is only for what is bad and green only for a verdict that is fine, so neither is a series colour, and the page tabs carry no dots.
 - **A series keeps its colour by what it is, never by its rank, and no chart cycles.** A series counted by its place on record (a model, an engineer, a feature, a starter, a workflow ever red) takes its place's slot, and the ninth onward fold into one grey Other.
 - **Grey stacks at one end of a bar, and the series beside it takes violet, orange or blue,** the only hues the grey clears.
-- **Every mark is at least 3:1 against the well,** and every pair side by side in a stack or among a chart's first six clears normal-vision ΔE 15 and colour-blind ΔE 8 (`apps/harness-monitor/tests/unit/chart-palette.test.ts` holds it). Past six series no palette clears that, so every line chart picks a line out when it or its key is pointed at or focused, fading the others but the total.
-- **A pull request's strip takes a slot for what each kind is, from the first six:** coding violet with fixing a lighter violet, a local code review teal, a security review raspberry, a test run orange, the browser pass brown, and CI blue, which keeps its hue whatever the lane. Waiting to merge is the grey tinted into the well, red only rings a failed job and marks a red round, and a CI Round's name is dark on the blue (`src/pull-request-timeline.ts`).
+- **Every mark is at least 3:1 against the well,** and every pair side by side in a stack or among a chart's first six clears normal-vision ΔE 15 and colour-blind ΔE 8 (`apps/harness-monitor/tests/unit/chart-palette.test.ts` holds it, and the orders the costs and Cycle time bars stack steps in). Past six series no palette clears that, so every line chart picks a line out when it or its key is pointed at or focused, fading the others but the total.
+- **A step of the process has one colour on every page that draws it, in light and dark** (`STEP` in `src/palette.ts`; no page picks a slot for a step itself):
+
+  | Colour | Step |
+  |---|---|
+  | Violet | Building, writing and fixing |
+  | Orange | Tests; the Test job where it is drawn beside E2E |
+  | Brown | Browser pass; the E2E job where it is drawn beside Test |
+  | Teal | Code review, with CI reviews joined to it |
+  | Raspberry | Security review |
+  | Blue | CI rounds and After push; every check inside a CI round, whichever it is |
+  | Olive | Scoping & planning |
+  | Purple | Process review |
+  | Grey | Outside the process, Unphased, Waiting to merge, Away, and local minutes stored without their kinds |
+
+  Local checks is never one block: it is drawn as code review, security review, tests and browser pass wherever it appears, an opened row included. A chart that draws phases joins CI reviews to Code review under that name; the stored phase, the Phase filter, the export and a pull request's own page keep both. Every stacked bar keeps a hairline between steps, since teal, raspberry or brown beside a grey is too close to tell apart where the steps between them are missing. A colour that names nothing is not drawn: Test coverage's levels and Cycle time's checks carry none. Things that are not steps (models, engineers, features, environments, pull request outcomes, how a run or a selection ended) keep their own slots of the same eight hues. A pull request's strip uses the same colours, fixing a lighter violet, Waiting to merge the grey tinted into the well; red only rings a failed job and marks a red round, and a CI Round's name is dark on the blue (`src/pull-request-timeline.ts`).

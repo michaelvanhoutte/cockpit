@@ -2,6 +2,9 @@ import { belgianDay, formatDateTime, formatDay, formatDayMonth } from './belgium
 import {
   categoryName,
   dayChart,
+  DRAWN_PHASES,
+  drawnAs,
+  drawnName,
   firstDay,
   DEFAULT_GROUP,
   GROUPS,
@@ -33,23 +36,23 @@ import { LEAD_MORE, TABLES, WHAT } from './costs-explain';
 import { EXPLAIN_SCRIPT, EXPLAIN_STYLE, explain, lead, type Explanation, type Info } from './explain';
 import { type JobName, type JobStatus } from './jobs';
 import { band, esc, inline, lineKey, questionOf, shell } from './look';
-import { AMBER, colourByPlace, foldAmounts, foldSeries, GREY, isFolded, RED, slot, VIOLET } from './palette';
+import { AMBER, colourByPlace, foldAmounts, foldSeries, GREY, isFolded, RED, slot, STEP, VIOLET } from './palette';
 import type { UnpricedLine } from './store';
 import { CATEGORIES, type Category } from './validate';
 
 export const number = (n: number) => n.toLocaleString('en-US');
 export const dollars = (micros: number) => `$${(micros / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-/** Each phase takes its own slot, in pipeline order; what no phase claims is grey. */
+/** Each phase is drawn in its step's colour (src/palette.ts), the same on every page; CI reviews is Code review's teal, and what no phase claims is grey. */
 export const COLOURS: Record<Category, string> = {
-  unphased: GREY,
-  'outside-process': slot(1),
-  'scoping-planning': slot(2),
-  building: slot(3),
-  'local-code-review': slot(4),
-  'local-security-review': slot(5),
-  'after-push': slot(6),
-  'ci-reviews': slot(7),
-  'process-review': slot(8),
+  unphased: STEP.grey,
+  'outside-process': STEP.grey,
+  'scoping-planning': STEP.scoping,
+  building: STEP.building,
+  'local-code-review': STEP.codeReview,
+  'local-security-review': STEP.securityReview,
+  'after-push': STEP.ci,
+  'ci-reviews': STEP.codeReview,
+  'process-review': STEP.processReview,
 };
 /** Where a request ran and how its pull request ended, in stacking order. Closed is red, being bad; no pull request is grey and stacks last, so On main beside it takes blue, one of the slots grey clears. */
 const SERIES_COLOURS: Record<string, string> = {
@@ -88,6 +91,29 @@ export function foldedPage(page: CostsPage): CostsPage {
     groups: page.groups.map((g) => ({ ...g, bySeries: foldAmounts(g.bySeries, folded), tokensBySeries: foldAmounts(g.tokensBySeries, folded) })),
   };
 }
+/** A phase chart draws CI reviews as Code review, and stacks the phases in their order of the process with the greys last; the stored phase, the Phase filter and the export keep both. */
+export function joinedPage(page: CostsPage): CostsPage {
+  if (page.query.split !== 'phase') return page;
+  const join = (amounts: Record<string, number>) => {
+    const out = { ...amounts };
+    if (out['ci-reviews'] !== undefined) {
+      out['local-code-review'] = (out['local-code-review'] ?? 0) + out['ci-reviews'];
+      delete out['ci-reviews'];
+    }
+    return out;
+  };
+  const present = (series: CostsPage['series']) =>
+    DRAWN_PHASES.filter((c) => series.some((s) => drawnAs(s.key) === c)).map((c) => ({ key: c as string, label: drawnName(c), short: drawnName(c) }));
+  return {
+    ...page,
+    series: present(page.series),
+    tokenSeries: present(page.tokenSeries),
+    bySeries: join(page.bySeries),
+    groups: page.groups.map((g) => ({ ...g, bySeries: join(g.bySeries), tokensBySeries: join(g.tokensBySeries) })),
+  };
+}
+/** The series a phase filter keeps in the bar and the lines: the one phase it names, as the chart draws it. */
+const keptSeries = (page: CostsPage) => (page.query.split === 'phase' && page.query.category !== null ? page.series.filter((s) => s.key === drawnAs(page.query.category!)) : page.series);
 export const PERIOD_LABELS: Record<Period, string> = { '7d': 'Last 7 days', '30d': 'Last 30 days', '90d': 'Last 90 days', all: 'All time' };
 export const WHO_LABELS: Record<Who, string> = { all: 'All', main: 'Main session', subagents: 'Subagents' };
 const GROUP_LABELS: Record<Group, string> = { pr: 'Pull request', issue: 'Issue', engineer: 'Engineer', category: 'Category', day: 'Day' };
@@ -227,7 +253,7 @@ function periodPicker(query: CostQuery, now: number): string {
 function whereItWent(page: CostsPage): string {
   const { query, groups, bySeries, totalMicros } = page;
   // A category filter leaves the bar and legend the one phase it keeps; the table keeps every column.
-  const series = query.split === 'phase' && query.category !== null ? page.series.filter((s) => s.key === query.category) : page.series;
+  const series = keptSeries(page);
   const [one, many] = UNITS[query.group];
   const summary =
     groups.length === 0
@@ -507,7 +533,7 @@ const shareText = (n: number) => `${Math.round(n)}%`;
 function shareOverTime(page: CostsPage, now: number): string {
   const { query } = page;
   // As the bar above: a phase filter leaves the one phase it keeps.
-  const series = query.split === 'phase' && query.category !== null ? page.series.filter((s) => s.key === query.category) : page.series;
+  const series = keptSeries(page);
   const { buckets, weekly, lines: shares } = shareChart(page.groups, series, query.period, now, query.range);
   if (buckets.length === 0) return '';
   const lines = shares.map((l) => ({ ...l, colour: colourOf(query.split, l.key, knownKeys(page)) }));
@@ -605,7 +631,7 @@ export function renderPage(
   report: { unpriced: UnpricedLine[]; repository?: string | undefined },
   now = Date.now(),
 ): string {
-  const page = foldedPage(unfolded);
+  const page = foldedPage(joinedPage(unfolded));
   const repository = report.repository !== undefined && REPOSITORY.test(report.repository) ? report.repository : null;
   // The question its tab names opens the page, on every grouping; then what the sentence changes, in reading order.
   const body = [

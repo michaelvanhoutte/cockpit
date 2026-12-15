@@ -93,14 +93,14 @@ describe('Harness Monitor', () => {
       const asked = await split('split=phase');
       const unasked = await split('');
 
-      expect(asked.rows.map((r) => r.colours)).toEqual(['Unphased $2.00 · Building $3.00 · After push $1.00']);
+      expect(asked.rows.map((r) => r.colours)).toEqual(['Building $3.00 · After push $1.00 · Unphased $2.00']);
       expect(unasked.rows).toEqual(asked.rows);
       expect(unasked.bar).toEqual(asked.bar);
     });
   });
 
   describe('each phase, place and outcome has its own colour, in the order the bar stacks them', () => {
-    it('by phase, Unphased is grey and the eight phases take the first eight slots in pipeline order', async () => {
+    it('by phase, each phase is its step\'s colour in the order of the process, CI reviews is drawn as Code review, and the two greys stack last', async () => {
       const phases = ['outside-process', 'scoping-planning', 'building', 'local-code-review', 'local-security-review', 'after-push', 'ci-reviews', 'process-review'];
       await send([
         // Building from before phase marks existed counts as Unphased.
@@ -109,15 +109,14 @@ describe('Harness Monitor', () => {
       ]);
 
       expect(swatches(panelOf(await thePage('?period=all'), 'where'))).toEqual([
-        ['Unphased', GREY],
-        ['Outside the process', slot(1)],
-        ['Scoping & planning', slot(2)],
-        ['Building', slot(3)],
-        ['Local code review', slot(4)],
-        ['Local security review', slot(5)],
-        ['After push', slot(6)],
-        ['CI reviews', slot(7)],
         ['Process review', slot(8)],
+        ['Scoping & planning', slot(7)],
+        ['Building', slot(1)],
+        ['Code review', slot(4)],
+        ['Local security review', slot(3)],
+        ['After push', slot(6)],
+        ['Outside the process', GREY],
+        ['Unphased', GREY],
       ]);
     });
 

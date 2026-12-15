@@ -36,15 +36,15 @@ describe('Harness Monitor', () => {
   });
 
   describe('each new phase is named the same wherever cost is shown, in pipeline order', () => {
-    it('the bar names them in its legend and on hover, Outside the process first and Process review last', async () => {
+    it('the bar names them in its legend and on hover in the order of the process, Process review first and Outside the process last, with CI reviews drawn as Code review', async () => {
       await seed();
 
       const html = await thePage('?period=all&group=pr');
 
       expect(whereItWent(html).bar).toBe(
-        'Outside the process $4.00, Scoping & planning $0.00, Building $1.00, Local code review $0.00, Local security review $0.00, After push $0.00, CI reviews $8.00, Process review $2.00',
+        'Process review $2.00, Scoping & planning $0.00, Building $1.00, Code review $8.00, Local security review $0.00, After push $0.00, Outside the process $4.00',
       );
-      expect(costRows(html).map((r) => r.colours)).toEqual(['Outside the process $4.00 · Building $1.00 · CI reviews $8.00 · Process review $2.00']);
+      expect(costRows(html).map((r) => r.colours)).toEqual(['Process review $2.00 · Building $1.00 · Code review $8.00 · Outside the process $4.00']);
     });
 
     it('grouping by category lists them in pipeline order', async () => {
@@ -113,7 +113,7 @@ describe('Harness Monitor', () => {
       expect(exported.rows.map((r) => r[exported.header.indexOf('category')]).sort()).toEqual(['building', 'ci-reviews', 'outside-process', 'process-review']);
     });
 
-    it('Unphased is left out of a period that holds none and shown first in one that does', async () => {
+    it('Unphased is left out of a period that holds none and shown last in one that does', async () => {
       await seed();
       const without = await thePage('?period=all&group=pr');
       await send([spend('old', 3, { branch: 'b/10', category: 'unphased', sessionId: 's-old' })]);
@@ -121,8 +121,8 @@ describe('Harness Monitor', () => {
 
       expect(costRows(without)[0]!.colours).not.toContain('Unphased');
       expect(whereItWent(without).bar).not.toContain('Unphased');
-      expect(costRows(html)[0]!.colours.startsWith('Unphased $3.00 · Outside the process $4.00')).toBe(true);
-      expect(whereItWent(html).bar.startsWith('Unphased $3.00, Outside the process $4.00')).toBe(true);
+      expect(costRows(html)[0]!.colours.endsWith('Outside the process $4.00 · Unphased $3.00')).toBe(true);
+      expect(whereItWent(html).bar.endsWith('Outside the process $4.00, Unphased $3.00')).toBe(true);
       const prPage = pullRequestFigures(await (await thePullRequest(10, '?period=all')).text());
       expect(prPage.categories[0]).toMatchObject({ name: 'Unphased', amount: '$3.00' });
     });

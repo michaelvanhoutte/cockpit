@@ -2,7 +2,7 @@ import { addDays, belgianDay, formatDateTime, formatDay, startOfDay } from './be
 import type { CycleTimeView } from './cycle-time-store';
 import { esc, inline, questionOf, sentenceForm } from './look';
 import { dollars, number, REPOSITORY } from './page';
-import { BLUE, GREY, RED, slot, VIOLET } from './palette';
+import { GREY, RED, STEP, VIOLET } from './palette';
 import { STRIP_SCRIPT } from './cycle-time-strip';
 import { TIMELINE_PAGE_STYLE } from './pull-request-timeline';
 import { LEAD_MORE, WHAT } from './cycle-time-explain';
@@ -31,8 +31,12 @@ import {
   OUTLINE_SLOTS,
   PHASES,
   redRounds,
+  localPieces,
+  LOCAL_PIECES,
   SIZES,
   sizeOf,
+  SPLIT_SERIES,
+  splitValues,
   startToMerge,
   sum,
   values,
@@ -45,21 +49,24 @@ import {
 } from './cycle-time-report';
 
 /**
- * The colour of each phase (src/palette.ts), in stacking order: the slots in
- * turn, blue beside the grey Away, which stacks last. A part of a phase is
- * drawn in its phase's colour, and grey where it is not one of the named ones.
+ * Every step is drawn in its one colour (src/palette.ts). Local checks is not one
+ * block: it is its four kinds, each in its step's colour, and grey for the minutes
+ * of a pull request stored without its kinds. Every check inside a CI round is blue.
  */
-const COLOUR_OF_PHASE: Record<PhaseKey, string> = { writing: slot(1), local: slot(2), ci: slot(3), waiting: BLUE, away: GREY };
-const COLOURED = PHASES.map((s) => ({ ...s, colour: COLOUR_OF_PHASE[s.key] }));
-const colourOfPhase = (key: PhaseKey) => COLOUR_OF_PHASE[key];
-/** An outline row's colour: its phase's, or grey where it is not one of the named parts. */
-const colourOfSlot = (s: { phase: PhaseKey; other: boolean }) => (s.other ? GREY : colourOfPhase(s.phase));
+const COLOUR_OF_PIECE: Record<string, string> = { 'code-review': STEP.codeReview, 'security-review': STEP.securityReview, test: STEP.tests, browser: STEP.browserPass, 'not-split': GREY };
+const COLOUR_OF_SPLIT: Record<string, string> = { writing: STEP.building, ...COLOUR_OF_PIECE, ci: STEP.ci, idle: GREY };
+const SPLIT = SPLIT_SERIES.map((s) => ({ ...s, colour: COLOUR_OF_SPLIT[s.key]! }));
+const COLOUR_OF_PHASE: Record<PhaseKey, string> = { writing: STEP.building, local: STEP.tests, ci: STEP.ci, waiting: GREY, away: GREY };
+/** An outline row's colour: a local kind's own, its phase's for the rest, and grey where it is not one of the named ones. */
+const colourOfSlot = (s: { key: string; phase: PhaseKey; part: boolean; other: boolean }) => (s.other ? GREY : s.part && s.phase === 'local' ? COLOUR_OF_PIECE[s.key]! : COLOUR_OF_PHASE[s.phase]);
 /** What the strip's script lays a row out from, once a page: each slot's name, whether it is a part, whether it is grey, and its colour. */
 const SLOTS_JSON = JSON.stringify(OUTLINE_SLOTS.map((s) => [s.label, s.part ? 1 : 0, s.other ? 1 : 0, colourOfSlot(s)])).replace(/</g, '\\u003c');
+/** What draws the Local checks bar as its pieces: the slot of that phase, then each piece's name and colour in LOCAL_PIECES order. */
+const LOCAL_JSON = JSON.stringify({ slot: OUTLINE_SLOTS.findIndex((s) => s.key === 'local' && !s.part), pieces: LOCAL_PIECES.map((s) => [s.label, COLOUR_OF_PIECE[s.key]]) }).replace(/</g, '\\u003c');
 
-/** The Check tab's colour for each check, in the order CI runs them (the slots in turn, blue beside the grey), and grey for any other. */
-const CHECK_COLOURS = [slot(1), slot(2), slot(3), slot(4), BLUE];
-const colourOfCheck = (name: string) => CHECK_COLOURS[CHECKS.indexOf(name)] ?? GREY;
+/** A Local checks bar drawn as its pieces, each one as wide as its minutes, with a hairline between; the pieces add up to the bar. */
+const piecesBar = (position: string, pieces: number[], title: string) =>
+  `<div class="b parts" style="${position}" title="${esc(title)}">${pieces.map((n, i) => (n > 0 ? `<i style="flex:${n} 1 0;background:${COLOUR_OF_PIECE[LOCAL_PIECES[i]!.key]}" title="${esc(LOCAL_PIECES[i]!.label)} ${hm(n)}"></i>` : '')).join('')}</div>`;
 
 const ROW_WORDS: Record<Group, string> = { day: 'each day', pr: 'each pull request', issue: 'each issue', size: 'each size', check: 'each check' };
 
@@ -110,7 +117,8 @@ ${tile('Claude Code cost', priced.length ? dollars(spent) : '—', priced.length
     const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
     const say = words(r);
     const band = r.stretch ? `<div class="band" style="left:${pct(r.stretch.left)};width:${pct(r.stretch.width)}"></div>` : '';
-    const bar = r.ms === null ? '' : `<div class="b" style="left:${pct(r.left)};width:${pct(r.width)};background:${colour}" title="${esc(r.label)} ${say.amount}"></div>`;
+    const pos = `left:${pct(r.left)};width:${pct(r.width)}`;
+    const bar = r.ms === null ? '' : r.key === 'local' && !r.part ? piecesBar(pos, localPieces(list), `${r.label} ${say.amount}`) : `<div class="b" style="${pos};background:${colour}" title="${esc(r.label)} ${say.amount}"></div>`;
     const edge = r.stretch ? `<div class="edge" style="left:${pct(r.stretch.left + r.stretch.width)}"></div>` : '';
     const spent = say.spent === null ? '' : ` <span class="spent">${say.spent}</span>`;
     return `<li class="o-row ${r.part ? 'o-pt' : 'o-ph'}"><span class="nm">${esc(r.label)}${spent}</span><div class="tr">${band}${bar}${edge}</div><span class="am${r.ms === null ? ' faint' : ''}">${say.amount}</span><span class="sh">${r.share === null ? '—' : `${Math.round(r.share * 100)}%`}</span></li>`;
@@ -188,7 +196,7 @@ ${tile('Claude Code cost', priced.length ? dollars(spent) : '—', priced.length
 
   /** A stacked bar per pull request at the moment it merged, so a busy day looks busy and a quiet one quiet. */
   function overTime(): string {
-    const series = COLOURED;
+    const series = SPLIT;
     const days = PERIODS[q.period];
     const firstDay = days === null ? belgianDay(Math.min(...list.map(mergedMs), now)) : addDays(belgianDay(now), -(days - 1));
     const t0 = startOfDay(firstDay);
@@ -197,8 +205,8 @@ ${tile('Claude Code cost', priced.length ? dollars(spent) : '—', priced.length
     const plotW = width - left - right;
     const plotH = height - top - bottom;
     const stacks = list.map((p) => {
-      const v = values(p);
-      return { p, v, total: sum(series.map((s) => v[s.key] ?? 0)) };
+      const v = splitValues(p);
+      return { p, v, total: sum(series.map((s) => v[s.key])) };
     });
     const tallest = Math.max(60_000, ...stacks.map((s) => s.total));
     const cap = Math.min(tallest, 4 * 3_600_000);
@@ -218,19 +226,19 @@ ${tile('Claude Code cost', priced.length ? dollars(spent) : '—', priced.length
         let at = 0;
         const rects = series
           .map((s) => {
-            const ms = v[s.key] ?? 0;
+            const ms = v[s.key];
             if (ms <= 0 || at >= cap) return '';
             const y0 = y(at);
             at += ms;
             const y1 = y(at);
-            return `<rect x="${(cx - barW / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0.5, y0 - y1).toFixed(1)}" fill="${s.colour}"><title>#${p.number} ${esc(p.title)} · ${esc(s.label)} ${hm(ms)} · start to merge ${hm(p.time.totalMs)}</title></rect>`;
+            return `<rect x="${(cx - barW / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0.5, y0 - y1).toFixed(1)}" fill="${s.colour}" class="seg"><title>#${p.number} ${esc(p.title)} · ${esc(s.label)} ${hm(ms)} · start to merge ${hm(p.time.totalMs)}</title></rect>`;
           })
           .join('');
         const cut = total > cap ? `<path d="M${(cx - barW / 2 - 1).toFixed(1)} ${top + 6} l${(barW / 2 + 1).toFixed(1)} -6 l${(barW / 2 + 1).toFixed(1)} 6z" class="cut"><title>#${p.number} runs past the scale: ${hm(total)}</title></path>` : '';
         return opening(p.number, `${rects}${cut}`);
       })
       .join('');
-    const legend = series.map((s) => `<span class="key"><i style="background:${s.colour}"></i>${esc(s.label)}</span>`).join('');
+    const legend = series.filter((s) => s.key !== 'not-split' || stacks.some(({ v }) => v['not-split'] > 0)).map((s) => `<span class="key"><i style="background:${s.colour}"></i>${esc(s.label)}</span>`).join('');
     const cutNote = tallest > cap ? ' · cut at 4h' : '';
     return section(
       'per-pull-request',
@@ -260,7 +268,7 @@ ${tile('Claude Code cost', priced.length ? dollars(spent) : '—', priced.length
 
   /** The rows of the Pull request, Issue, Size and Over time tabs. */
   function table(group: Exclude<CycleTimeQuery['group'], 'check'>): string {
-    const series = COLOURED;
+    const series = SPLIT;
     const all = buckets(group, list, issueOf);
     // The heading the panel wears, which names its (i): the rows' label while empty, the table's title otherwise.
     const title = all.length === 0 ? GROUP_LABELS[group] : `By ${group === 'day' ? 'day merged' : GROUP_LABELS[group].toLowerCase()}`;
@@ -271,7 +279,7 @@ ${tile('Claude Code cost', priced.length ? dollars(spent) : '—', priced.length
     /** A row's minutes: a pull request's own, an issue's added up, a day's or a size's per pull request on average. */
     const per = (pulls: Pull[]) => (perPull || summed ? 1 : pulls.length);
     const fold = (pulls: Pull[], f: (p: Pull) => number) => sum(pulls.map(f)) / per(pulls);
-    const rows = all.map((b) => ({ b, cells: series.map((s) => fold(b.pulls, (p) => values(p)[s.key] ?? 0)), total: fold(b.pulls, (p) => p.time.totalMs) }));
+    const rows = all.map((b) => ({ b, cells: series.map((s) => fold(b.pulls, (p) => splitValues(p)[s.key])), total: fold(b.pulls, (p) => p.time.totalMs) }));
     // Scaled to the 90th percentile row, so one pull request away for a night does not flatten every other bar.
     const max = Math.max(1, quantile(rows.map((r) => sum(r.cells)), 0.9) ?? 1);
     const body = rows
@@ -304,12 +312,14 @@ ${tile('Claude Code cost', priced.length ? dollars(spent) : '—', priced.length
           : '<span class="faint" title="The Monitor holds no Claude Code request for it">—</span>';
         // The figures of the row's own outline, on the table's measure, in milliseconds written in base 36 to keep the row short, a dash for a part's time spent that is not recorded: opening it draws the strip from them, with no request.
         const own = outlineFigures(b.pulls, per(b.pulls));
+        const pieces = localPieces(b.pulls, per(b.pulls)).map((n) => (Math.round(n) > 0 ? Math.round(n).toString(36) : ''));
+        while (pieces.at(-1) === '') pieces.pop();
         const figures = own.map((n) => (n === null ? '-' : Math.round(n) > 0 ? Math.round(n).toString(36) : ''));
         while (figures.at(-1) === '') figures.pop();
         // A row with no minutes in any phase has no outline to draw, so it is not offered to open.
         const opens = OUTLINE_SLOTS.some((s, i) => !s.part && Math.round(own[i]!) > 0);
         // A row that is one pull request names it, so its E2E (F3) and Test lines can open what that check selected.
-        return `<tr${opens ? ` data-figures="${figures.join(',')}"${perPull ? ` data-pr="${one.number}"` : ''}` : ''}><td class="first">${label}${sub ? `<div class="sub">${sub}</div>` : ''}</td>${perPull ? '' : `<td class="num faint-num">${number(b.pulls.length)}</td>`}<td class="split-cell"${hover}><div class="split">${bar}</div></td><td class="num total">${hm(total)}</td><td class="num">${number(rounds)}${red ? ` <span class="up">· ${red} red</span>` : ''}</td><td class="num total">${costCell}</td></tr>`;
+        return `<tr${opens ? ` data-figures="${figures.join(',')}"${perPull ? ` data-pr="${one.number}"` : ''} data-local="${pieces.join(',')}"` : ''}><td class="first">${label}${sub ? `<div class="sub">${sub}</div>` : ''}</td>${perPull ? '' : `<td class="num faint-num">${number(b.pulls.length)}</td>`}<td class="split-cell"${hover}><div class="split">${bar}</div></td><td class="num total">${hm(total)}</td><td class="num">${number(rounds)}${red ? ` <span class="up">· ${red} red</span>` : ''}</td><td class="num total">${costCell}</td></tr>`;
       })
       .join('\n');
     const how = perPull ? 'newest first' : summed ? 'its pull requests added up · newest first' : group === 'day' ? 'a pull request on average · newest first' : 'a pull request on average';
@@ -322,6 +332,7 @@ ${tile('Claude Code cost', priced.length ? dollars(spent) : '—', priced.length
 <thead><tr><th scope="col">${group === 'day' ? 'Day merged' : GROUP_LABELS[group]}</th>${perPull ? '' : '<th scope="col" class="num">Pull requests</th>'}<th scope="col" class="split-head">Split</th><th scope="col" class="num">Start to merge</th><th scope="col" class="num">Rounds</th><th scope="col" class="num">Claude Code</th></tr></thead>
 <tbody>${body}</tbody></table></div>
 <script type="application/json" id="outline-slots">${SLOTS_JSON}</script>
+<script type="application/json" id="outline-local">${LOCAL_JSON}</script>
 <script>${STRIP_SCRIPT}</script>`,
       'panel wide',
       info,
@@ -334,13 +345,12 @@ ${tile('Claude Code cost', priced.length ? dollars(spent) : '—', priced.length
     const info = explain('t-check', 'By check', WHAT.check);
     if (list.length === 0) return section('by-check', 'By check', '', '<p class="well empty">Nothing in this period. No merged pull request matches these filters.</p>', 'panel wide', info);
     if (rows.length === 0) return section('by-check', 'By check', '', '<p class="well empty">No CI round in these pull requests.</p>', 'panel wide', info);
-    const colourOf = colourOfCheck;
     const max = Math.max(1, ...rows.map((r) => r.ms));
     const all = sum(list.flatMap((p) => p.rounds.map((r) => r.ms)));
     const body = rows
       .map(
         (r) =>
-          `<tr><td class="first"><i class="swatch" style="background:${colourOf(r.name)}"></i>${esc(r.name)}${r.redPulls.length ? `<div class="sub">red on ${r.redPulls.slice(0, 6).map((n) => (sessions(n) ? `<a href="/pr/${n}">#${n}</a>` : `#${n}`)).join(', ')}${r.redPulls.length > 6 ? ` and ${r.redPulls.length - 6} more` : ''}</div>` : ''}</td><td class="num">${number(r.held)}</td><td class="num">${number(r.last)}</td><td class="split-cell"><div class="split"><div style="width:${((r.ms / max) * 100).toFixed(1)}%;background:${colourOf(r.name)}"></div></div></td><td class="num total">${hm(r.ms)}</td><td class="num faint-num">${all ? Math.round((r.ms / all) * 100) : 0}%</td><td class="num">${r.median === null ? '—' : hm(r.median)}</td><td class="num">${r.red ? `<span class="up">${r.red}</span>` : '<span class="faint">—</span>'}</td><td class="num">${r.flukes || '<span class="faint">—</span>'}</td><td class="num">${r.queue === null ? '<span class="faint">not recorded</span>' : hm(r.queue)}</td></tr>`,
+          `<tr><td class="first">${esc(r.name)}${r.redPulls.length ? `<div class="sub">red on ${r.redPulls.slice(0, 6).map((n) => (sessions(n) ? `<a href="/pr/${n}">#${n}</a>` : `#${n}`)).join(', ')}${r.redPulls.length > 6 ? ` and ${r.redPulls.length - 6} more` : ''}</div>` : ''}</td><td class="num">${number(r.held)}</td><td class="num">${number(r.last)}</td><td class="split-cell"><div class="split"><div style="width:${((r.ms / max) * 100).toFixed(1)}%;background:${STEP.ci}"></div></div></td><td class="num total">${hm(r.ms)}</td><td class="num faint-num">${all ? Math.round((r.ms / all) * 100) : 0}%</td><td class="num">${r.median === null ? '—' : hm(r.median)}</td><td class="num">${r.red ? `<span class="up">${r.red}</span>` : '<span class="faint">—</span>'}</td><td class="num">${r.flukes || '<span class="faint">—</span>'}</td><td class="num">${r.queue === null ? '<span class="faint">not recorded</span>' : hm(r.queue)}</td></tr>`,
       )
       .join('\n');
     return section(
@@ -391,6 +401,9 @@ const EXTRA = `
 .o-row .band{position:absolute;top:-8px;bottom:-8px;background:var(--accent-tint)}
 .o-row .edge{position:absolute;top:-8px;bottom:-8px;width:0;border-left:1.5px dashed var(--ink-soft)}
 .o-row .b{position:absolute;top:0;bottom:0;min-width:2px;border-radius:3px}
+.o-row .b.parts{display:flex;gap:1px;overflow:hidden}
+.o-row .b.parts i{display:block;min-width:1px}
+.chart .seg{stroke:var(--well);stroke-width:.75}
 .o-ph .nm,.o-ph .am{color:var(--ink-strong);font-weight:500}
 .o-pt .nm,.o-pt .am{color:var(--ink);font-size:13px}
 .o-pt .nm{padding-left:20px}
