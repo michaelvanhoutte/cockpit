@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import path from 'node:path';
 import { sessionRunReporter } from '../../scripts/lib/vitest-session-reporter.mjs';
+import { setAsidePlugin } from '../../scripts/lib/vitest-set-aside.mjs';
 
 /** L1 (tests/unit) and L2 (tests/integration) share this config, as Cockpit's API does. */
 export default defineConfig(async () => {
@@ -16,6 +17,7 @@ export default defineConfig(async () => {
       coverage: { provider: 'istanbul' as const, include: ['src/**/*.ts'], reporter: ['json'] },
     },
     plugins: [
+      setAsidePlugin(),
       cloudflareTest({
         wrangler: { configPath: './wrangler.jsonc' },
         miniflare: {

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import { sessionRunReporter } from '../../../scripts/lib/vitest-session-reporter.mjs';
+import { setAsidePlugin } from '../../../scripts/lib/vitest-set-aside.mjs';
 
 /**
  * The tiers that run on every change. `tests/contract/` is deliberately not
@@ -7,6 +8,7 @@ import { sessionRunReporter } from '../../../scripts/lib/vitest-session-reporter
  * its own (vitest.contract.config.ts) and a schedule rather than a push.
  */
 export default defineConfig({
+  plugins: [setAsidePlugin()],
   test: {
     reporters: ['default', sessionRunReporter],
     include: ['tests/unit/**/*.test.ts'],

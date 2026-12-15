@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { InternalNode } from '@xyflow/react';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
 import type { BoardLine, HeldEnd, Whiteboards } from '@cockpit/shared/board';
 import { boardDrawnAhead } from '../../../src/whiteboard/boardDrawn';
+import { heldFrameOf } from '../../../src/whiteboard/BoardLinks';
 import { endMoved, endsDrawn, endsKeptAfterDrag, inChangesOfAtMost, type HeldFrame } from '../../../src/whiteboard/heldEnds';
 import type { Rect } from '../../../src/whiteboard/links';
 
@@ -54,6 +56,14 @@ describe('Whiteboard', () => {
     it('is at its stored point when loose', () => {
       const drawn = endsDrawn(aLine({ x1: 10, y1: 20, x2: 30, y2: 400 }), frames({ ferry: FERRY }));
       expect(drawn).toEqual({ start: { x: 10, y: 20, dot: null }, end: { x: 30, y: 400, dot: null } });
+    });
+
+    it('is at its stored point, not at its card’s corner, while the board has yet to measure that card again', () => {
+      const card = (id: string, x: number, measured: { width?: number; height?: number }) => ({ id, measured, internals: { positionAbsolute: { x, y: 0 } } }) as unknown as InternalNode;
+      const nodes = new Map([card('ferry', 0, {}), card('storm', 600, { width: 200, height: 100 })].map((node) => [node.id, node]));
+      const drawn = endsDrawn(line, (end) => heldFrameOf((id) => nodes.get(id), end, 1));
+      expect(drawn.start).toEqual({ x: 200, y: 50, dot: null });
+      expect(drawn.end).toEqual({ x: 600, y: 50, dot: { nodeId: 'storm', inside: null, side: 'left' } });
     });
   });
 

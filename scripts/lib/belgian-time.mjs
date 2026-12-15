@@ -13,3 +13,8 @@ const dateFormat = new Intl.DateTimeFormat('en-BE', { timeZone: 'Europe/Brussels
 
 /** 22 Oct 2026: the Belgian day an instant, given as an ISO string, a Date or epoch milliseconds, falls on. */
 export const formatDate = (instant) => dateFormat.format(typeof instant === 'number' ? instant : new Date(instant).getTime());
+
+const isoFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels', year: 'numeric', month: '2-digit', day: '2-digit' });
+
+/** 2026-10-22: the Belgian day an instant, given as an ISO string, a Date or epoch milliseconds, falls on, as a sortable date. */
+export const isoDate = (instant) => isoFormat.format(typeof instant === 'number' ? instant : new Date(instant).getTime());
