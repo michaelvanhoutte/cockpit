@@ -2,7 +2,9 @@
  * The strip a cycle time table row opens, drawn in the browser from the figures
  * the row already carries (`data-figures`: one number per outline slot, in
  * OUTLINE_SLOTS order, milliseconds in base 36 on the table's own measure, a
- * dash for a part's time spent that is not recorded), so opening is no request.
+ * dash for a part's time spent that is not recorded) and `data-local` (the Local
+ * checks wait by kind in the same base 36, in the order of `outline-local`'s
+ * pieces), so opening is no request.
  * On a row that is one pull request (`data-pr`) its timeline is drawn under the
  * outline from one request made when the row is first opened, and the strip's
  * E2E (F3) and Test lines open in turn what that check selected, one request each,
@@ -64,6 +66,8 @@ export const STRIP_SCRIPT = `${STRIP_LAYOUT_SOURCE}
   var data=document.getElementById('outline-slots');
   if(!table||!data)return;
   var slots=JSON.parse(data.textContent);
+  var localData=document.getElementById('outline-local');
+  var local=localData?JSON.parse(localData.textContent):null;
   var body=table.tBodies[0];
   function el(tag,cls,text){
     var node=document.createElement(tag);
@@ -76,6 +80,7 @@ export const STRIP_SCRIPT = `${STRIP_LAYOUT_SOURCE}
     var figures=row.getAttribute('data-figures').split(',').map(function(x){return x==='-'?null:parseInt(x,36)||0});
     while(figures.length<slots.length)figures.push(0);
     var ul=el('ul','outline');
+    var pieces=(row.getAttribute('data-local')||'').split(',').map(function(x){return parseInt(x,36)||0});
     ul.setAttribute('aria-label','Phases of start to merge for this row as time waited, with local checks and CI rounds opened into their parts as time spent');
     layOut(slots,figures).rows.forEach(function(r){
       var s=slots[r.slot];
@@ -92,8 +97,19 @@ export const STRIP_SCRIPT = `${STRIP_LAYOUT_SOURCE}
       }
       if(r.ms!==null){
         var bar=el('div','b');
-        bar.style.left=pct(r.left);bar.style.width=pct(r.width);bar.style.background=s[3];
+        bar.style.left=pct(r.left);bar.style.width=pct(r.width);
         bar.title=s[0]+' '+w.amount;
+        // Local checks is its kinds, each as wide as its minutes, which add up to the bar.
+        if(local&&r.slot===local.slot&&!s[1]){
+          bar.className='b parts';
+          local.pieces.forEach(function(piece,k){
+            if(!(pieces[k]>0))return;
+            var seg=el('i');
+            seg.style.flex=pieces[k]+' 1 0';seg.style.background=piece[1];
+            seg.title=piece[0]+' '+hm(pieces[k]);
+            bar.appendChild(seg);
+          });
+        }else bar.style.background=s[3];
         track.appendChild(bar);
       }
       if(r.stretch&&s[1]){

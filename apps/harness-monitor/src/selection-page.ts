@@ -3,7 +3,7 @@ import { COPY_SCRIPT, COPY_STYLE, promptBox } from './copy-prompt';
 import { EXPLAIN_SCRIPT, EXPLAIN_STYLE, explain, lead } from './explain';
 import { esc, inline, lineKey, questionOf, sentenceForm } from './look';
 import { number } from './page';
-import { GREY, ORANGE, RED, VIOLET } from './palette';
+import { GREY, ORANGE, RED, STEP, VIOLET } from './palette';
 import { humanMs, outLink, reportPage, section, tile } from './report';
 import {
   barsOf,
@@ -44,8 +44,8 @@ import type { SelectionView, ViewPull } from './selection-view';
 
 const ROW_WORDS: Record<(typeof ROWS)[number], string> = { day: 'each day', rule: 'each rule that forced a full run', miss: 'each test skipped, then failed on main' };
 
-/** Each job takes a slot (src/palette.ts). */
-const JOB_COLOURS: Record<Job, string> = { test: VIOLET, e2e: ORANGE };
+/** Each job is its step's colour (src/palette.ts): Test orange, E2E brown. */
+const JOB_COLOURS: Record<Job, string> = { test: STEP.tests, e2e: STEP.browserPass };
 /** The outcomes in stacking order, a job that never started being grey and stacking last; "ran everything" turns red only where its job is over the bar for the period. */
 const OUTCOME_COLOURS: Record<Outcome, string> = { selected: VIOLET, full: ORANGE, docs: GREY, none: GREY };
 const outcomeColour = (o: Outcome, over: boolean) => (o === 'full' && over ? RED : OUTCOME_COLOURS[o]);

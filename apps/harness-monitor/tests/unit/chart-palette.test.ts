@@ -12,6 +12,28 @@ const COLOUR_BLIND_FLOOR = 8;
 const MARK_CONTRAST = 3;
 
 describe('Harness Monitor', () => {
+  describe('every step that stacks beside another in a bar reads apart from it, in light and in dark', () => {
+    // 1-based slot numbers; 0 is grey. The costs order, then Cycle time's.
+    const COSTS_ORDER = [8, 7, 1, 4, 3, 6, 0];
+    const CYCLE_ORDER = [1, 4, 3, 2, 5, 6, 0];
+    const named = (order: number[]) => order.slice(1).map((n, i) => ({ pair: `${i}-${i + 1}`, a: order[i]!, b: n }));
+
+    describe.each(THEMES)('in %s', (theme) => {
+      const { slots, grey } = paletteOf(theme);
+      const colour = (n: number) => (n === 0 ? grey : slots[n - 1]!);
+
+      it.each(named(COSTS_ORDER))('costs order, neighbours $pair', ({ a, b }) => {
+        expect(apart(colour(a), colour(b))).toBeGreaterThanOrEqual(NORMAL_FLOOR);
+        expect(apartColourBlind(colour(a), colour(b))).toBeGreaterThanOrEqual(COLOUR_BLIND_FLOOR);
+      });
+
+      it.each(named(CYCLE_ORDER))('Cycle time order, neighbours $pair', ({ a, b }) => {
+        expect(apart(colour(a), colour(b))).toBeGreaterThanOrEqual(NORMAL_FLOOR);
+        expect(apartColourBlind(colour(a), colour(b))).toBeGreaterThanOrEqual(COLOUR_BLIND_FLOOR);
+      });
+    });
+  });
+
   describe('a chart tells every series apart from the next, in light and in dark', () => {
     describe.each(THEMES)('in %s', (theme) => {
       const { well, slots, grey } = paletteOf(theme);

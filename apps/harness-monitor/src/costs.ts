@@ -254,6 +254,11 @@ const NAMES: Record<Category, string> = {
 };
 export const categoryName = (c: Category) => NAMES[c];
 
+/** The order a chart stacks and lists phases in. A chart draws CI reviews inside Code review, so the nine stored phases are drawn as eight, and the one series is named Code review. */
+export const DRAWN_PHASES: readonly Category[] = ['process-review', 'scoping-planning', 'building', 'local-code-review', 'local-security-review', 'after-push', 'outside-process', 'unphased'];
+export const drawnAs = (category: string): string => (category === 'ci-reviews' ? 'local-code-review' : category);
+export const drawnName = (category: Category): string => (category === 'local-code-review' ? 'Code review' : categoryName(category));
+
 /**
  * The colours of a split, in order. Phases, places and outcomes are fixed;
  * models are the ones with any of the totals given, biggest first.
@@ -571,16 +576,16 @@ export function trends(sessions: SessionStart[], pullRequests: MergedPullRequest
   const counted = merged.map((prs) => prs.filter((p) => p.lines !== null && p.lines > 0));
   const perThousand = (prs: MergedPullRequest[], phase: string | null) => {
     const lines = prs.reduce((sum, p) => sum + p.lines!, 0);
-    const cost = prs.reduce((sum, p) => sum + (phase === null ? Object.values(p.costByPhase).reduce((a, b) => a + b, 0) : (p.costByPhase[phase] ?? 0)), 0);
+    const cost = prs.reduce((sum, p) => sum + (phase === null ? Object.values(p.costByPhase).reduce((a, b) => a + b, 0) : (p.costByPhase[phase] ?? 0) + (phase === 'local-code-review' ? (p.costByPhase['ci-reviews'] ?? 0) : 0)), 0);
     return (cost / lines) * 1000;
   };
   const drawn = (phase: string, bucket: string, cost: number) => {
     const last = addDays(bucket, span - 1);
     return phase === 'unphased' ? bucket < PHASES_BEGIN || cost > 0 : last >= PHASES_BEGIN;
   };
-  const phaseLines = CATEGORIES.map((c) => ({
+  const phaseLines = DRAWN_PHASES.map((c) => ({
     key: c as string,
-    label: categoryName(c),
+    label: drawnName(c),
     values: buckets.map((b, i) => {
       if (counted[i]!.length === 0) return null;
       const value = perThousand(counted[i]!, c);

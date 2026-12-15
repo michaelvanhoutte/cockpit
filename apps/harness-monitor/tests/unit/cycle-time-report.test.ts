@@ -7,9 +7,11 @@ import {
   hm,
   parseCycleTimeQuery,
   layOut,
+  localPieces,
   outline,
   outlineFigures,
   OUTLINE_SLOTS,
+  splitValues,
   values,
   words,
   type CycleTimeQuery,
@@ -247,12 +249,12 @@ describe('Harness Monitor', () => {
       expect(row(o, 'test').share).toBeCloseTo(12 / 22);
     });
 
-    it('opens CI rounds into its checks, those CI does not run today drawn together as Other checks, grey', () => {
+    it('opens CI rounds into its checks, those CI does not run today drawn together as Other checks, blue like every check', () => {
       const o = outline([pull(1, { rounds: [round([check('E2E (F3)', 9), check('Brand new', 7), check('Another', 2, { last: true })])] })]);
 
       expect(o.rows.filter((r) => r.part && r.phase === 'ci').map((r) => [r.label, r.ms! / MIN, r.other])).toEqual([
         ['E2E (F3)', 9, false],
-        ['Other checks', 9, true],
+        ['Other checks', 9, false],
       ]);
     });
 
@@ -538,6 +540,42 @@ describe('Harness Monitor', () => {
 
       expect(outlineFigures([a, b], 2)[slot]).toBe(10 * MIN);
       expect(outlineFigures([a, b])[slot]).toBe(20 * MIN);
+    });
+  });
+
+  describe('the Local checks wait is drawn as its kinds, each minute counted once, filling the bar exactly', () => {
+    const withParts = (number: number, parts: Record<string, number>, localMs: number) =>
+      pull(number, { time: { localParts: { 'code-review': 0, 'security-review': 0, test: 0, browser: 0, ...parts }, codingMs: 10 * MIN, localMs, ciMs: 5 * MIN, waitingToMergeMs: MIN, awayMs: 0, totalMs: 10 * MIN + localMs + 6 * MIN } });
+
+    it('splits a pull request by its stored kinds, which add up to its local wait whether or not two ran at once', () => {
+      const both = withParts(1, { 'code-review': 3 * MIN, test: 2 * MIN }, 5 * MIN);
+
+      const v = splitValues(both);
+
+      expect([v['code-review'], v['security-review'], v.test, v.browser, v['not-split']]).toEqual([3 * MIN, 0, 2 * MIN, 0, 0]);
+      expect(v['code-review'] + v['security-review'] + v.test + v.browser).toBe(both.time.localMs);
+    });
+
+    it('puts the local minutes of a pull request stored without its kinds in Not split by kind, and a pull request with no session record has none', () => {
+      const unsplit = pull(1);
+      const unrecorded = pull(2, { recorded: false, time: { localParts: null, codingMs: null, localMs: null, ciMs: 5 * MIN, waitingToMergeMs: MIN, awayMs: 0, totalMs: 21 * MIN } });
+
+      expect(splitValues(unsplit)['not-split']).toBe(5 * MIN);
+      expect(splitValues(unrecorded)['not-split']).toBe(0);
+      expect(localPieces([unrecorded]).every((n) => n === 0)).toBe(true);
+    });
+
+    it('adds a row up, or averages it, and the pieces always add up to the row’s Local checks figure', () => {
+      const list = [withParts(1, { 'code-review': 3 * MIN, test: 2 * MIN }, 5 * MIN), withParts(2, { 'security-review': 5 * MIN }, 5 * MIN), pull(3)];
+      const local = OUTLINE_SLOTS.findIndex((s) => s.key === 'local' && !s.part);
+
+      expect(localPieces(list)).toEqual([3 * MIN, 5 * MIN, 2 * MIN, 0, 5 * MIN]);
+      expect(localPieces(list).reduce((a, b) => a + b, 0)).toBe(outlineFigures(list)[local]);
+      expect(localPieces(list, 3).reduce((a, b) => a + b, 0)).toBeCloseTo(outlineFigures(list, 3)[local]!);
+    });
+
+    it('joins waiting to merge and away as one Waiting or away', () => {
+      expect(splitValues(pull(1, { time: { localParts: null, codingMs: 10 * MIN, localMs: 5 * MIN, ciMs: 5 * MIN, waitingToMergeMs: MIN, awayMs: 3 * MIN, totalMs: 24 * MIN } })).idle).toBe(4 * MIN);
     });
   });
 

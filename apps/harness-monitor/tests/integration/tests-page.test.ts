@@ -805,21 +805,14 @@ describe('Harness Monitor', () => {
     });
   });
 
-  describe('a level has its own colour wherever the page counts by level, and a package has none', () => {
-    it('the Concept area tab keys L1 to F3 in the first six slots and Contract in grey', async () => {
+  describe('nothing on the page is drawn in a colour that means nothing: neither a level nor a package has one', () => {
+    it('the Concept area tab has no dot beside L1 to Contract', async () => {
       await sendTestsModel(SNAPSHOT);
 
       const html = await thePage();
 
-      expect(swatches(sectionOf(html, 'areas')).slice(0, 7)).toEqual([
-        ['L1', slot(1)],
-        ['L2', slot(2)],
-        ['L3', slot(3)],
-        ['F1', slot(4)],
-        ['F2', slot(5)],
-        ['F3', slot(6)],
-        ['Contract', GREY],
-      ]);
+      expect(swatches(sectionOf(html, 'areas'))).toEqual([]);
+      expect(sectionOf(html, 'areas')).toContain('>F3<');
     });
 
     it('counted by package, no column has a colour', async () => {
