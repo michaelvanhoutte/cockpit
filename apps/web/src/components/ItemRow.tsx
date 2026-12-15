@@ -1721,20 +1721,10 @@ export function ItemRow({
                 leaves Done off it - a row wears no mark at all for To do, its
                 own long-standing default ("Mark an item In progress, and see
                 since when", issue 568). */}
-            {/* A card on a board leaves the status out of its pill (issue 2167): the stage, the plain *In progress*, and the ending where its row in Closed names it. */}
-            {status === 'in_progress' &&
-              (stages.named && item.stageId && item.startedAt ? (
-                /* The stage it is at, and since it started (*Interview since 3 Nov*, issue 1895). */
-                <StatusPill
-                  text={
-                    card
-                      ? `since ${momentDayMonthLabel(item.startedAt, new Date())}`
-                      : `${stages.named} since ${momentDayMonthLabel(item.startedAt, new Date())}`
-                  }
-                />
-              ) : (
-                !card && <StatusPill text="In progress" />
-              ))}
+            {/* A card draws no status pill (issue 2167): its column already says the status. A row names the stage the Item is at (*Interview*, issue 1895), else plain *In progress*. */}
+            {status === 'in_progress' && !card && (
+              <StatusPill text={stages.named && item.stageId ? stages.named : 'In progress'} />
+            )}
             {/* How a closed Item ended and the day: *Rejected · 21 Nov* (issue 1956). A closed Item names no stage. */}
             {finished && item.endingId && endings.named && item.completedAt && (
               <StatusPill
