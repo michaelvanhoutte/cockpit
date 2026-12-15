@@ -445,6 +445,16 @@ export function vitestRoot(file, exists) {
 }
 
 /**
+ * Where a package's Vitest tests run, as `{ where, args }`: the API's on Node and on Cloudflare's simulation, since
+ * `main` runs them on the second and a test can fail now and then on one alone. Every other package has one place.
+ */
+export function vitestPlaces(folder, exists) {
+  const simulation = 'vitest.simulation.config.ts';
+  if (!exists(`${folder}/${simulation}`)) return [{ where: '', args: [] }];
+  return [{ where: 'Node', args: [] }, { where: 'Cloudflare simulation', args: ['--config', simulation] }];
+}
+
+/**
  * What the nightly run runs: the listed Vitest tests grouped by the package that runs them (`packages`, a Map from the
  * package's folder to its entries) and the listed browser tests (`browserTests`).
  */

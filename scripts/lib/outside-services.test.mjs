@@ -105,9 +105,9 @@ describe("today's repository", () => {
     assert.deepEqual(checkTree(repo), []);
   });
 
-  it("has the GitHub API and Cockpit's production Worker as its gaps, and no other", () => {
+  it("has the GitHub API, Cockpit's production Worker and Cloudflare Web Analytics as its gaps, and no other", () => {
     const { services } = JSON.parse(readFileSync(join(repo, LIST_PATH), 'utf8'));
     const gaps = services.filter((service) => service.gap !== undefined).map((service) => service.name);
-    assert.deepEqual(gaps, ['GitHub API', 'Cockpit production Worker']);
+    assert.deepEqual(gaps, ['GitHub API', 'Cockpit production Worker', 'Cloudflare Web Analytics']);
   });
 });

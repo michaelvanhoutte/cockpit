@@ -56,6 +56,11 @@
       "name": "Cockpit production Worker",
       "hosts": ["cockpit.conselit.be"],
       "gap": "No contract suite yet. The Harness Monitor's import reads GET /v1/usage-records, whose shape packages/shared/src/api/claude-calls-feed.ts writes down and apps/api's own tests hold; the Monitor's fixture was recorded from that route run locally. One would read a page from production under USAGE_READ_TOKEN and check it against apps/harness-monitor/src/claude-call-shape.ts."
+    },
+    {
+      "name": "Cloudflare Web Analytics",
+      "hosts": ["static.cloudflareinsights.com"],
+      "gap": "No contract suite and no live check. The page adds Cloudflare's script on production's address after load and the script reports the visit to Cloudflare itself, so no code of ours calls it; whether a visit arrived can only be read with a Cloudflare API token, which Cockpit does not hold. A break is noticed by looking at the dashboard."
     }
   ],
   "notServices": [

@@ -5296,49 +5296,15 @@ describe('Panels', () => {
     });
   });
 
-  describe('a whiteboard\'s card size is chosen in its Panel\'s menu, and one Undo puts it back ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
-    const sizeEntry = (size: 'Standard' | 'Wide') => screen.findByRole('menuitemcheckbox', { name: `Card size: ${size}` });
-
-    it('ticks the size the board has, Standard where it was never set', async () => {
+  describe('no Panel menu offers a card size, which is set in the opened whiteboard\'s toolbar ("Whiteboard cards: switch the card size with one button in the whiteboard toolbar, not the Panel menu", issue 2351)', () => {
+    it('offers none on a whiteboard\'s menu', async () => {
       const { user } = showBoard({ panels: [aWhiteboard('plan', 'Plan')] });
 
       openMenu('Plan');
-
-      expect(await sizeEntry('Standard')).toHaveAttribute('aria-checked', 'true');
-      expect(await sizeEntry('Wide')).toHaveAttribute('aria-checked', 'false');
-      await user.keyboard('{Escape}');
-    });
-
-    it('sends the size chosen, and Undo sends the size it had', async () => {
-      const { user, mutate } = showBoard({ panels: [aWhiteboard('plan', 'Plan')], withUndoBar: true });
-
-      openMenu('Plan');
-      await user.click(await sizeEntry('Wide'));
-
-      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'plan', cardSize: 'wide' } });
-      expect(await screen.findByText('Cards on “Plan” made Wide')).toBeVisible();
-
-      await user.click(screen.getByRole('button', { name: 'Undo' }));
-
-      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'plan', cardSize: 'standard' } });
-    });
-
-    it('sends nothing for the size the board already has', async () => {
-      const { user, mutate } = showBoard({ panels: [{ ...aWhiteboard('plan', 'Plan'), cardSize: 'wide' }] });
-
-      openMenu('Plan');
-      await user.click(await sizeEntry('Wide'));
-
-      expect(mutate).not.toHaveBeenCalled();
-    });
-
-    it('is offered on no Panel but a whiteboard', async () => {
-      const { user } = showBoard({ panels: [aPanel('jobs', 'Job search')] });
-
-      openMenu('Job search');
       await screen.findByRole('menuitem', { name: 'Settings…' });
 
       expect(screen.queryByRole('menuitemcheckbox', { name: /Card size/ })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: /Card size/ })).toBeNull();
       await user.keyboard('{Escape}');
     });
   });

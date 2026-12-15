@@ -538,8 +538,8 @@ describe('Triage', () => {
     it('a refresh with nothing left unsettled asks the model nothing', async () => {
       const elsewhere = await aPanel('Somewhere else');
       const settling = await captureANote('call jan about the invoice');
-      // Its own clean-up is a call too, and not the refresh's: waited for first.
-      await vi.waitFor(() => expect(asked).toContain('call jan about the invoice'), { timeout: 15_000, interval: 25 });
+      // Its own clean-up and the question where it could be filed are calls too, and not the refresh's: both waited for first.
+      await vi.waitFor(() => expect(asked).toEqual(['call jan about the invoice', 'call jan about the invoice']), { timeout: 15_000, interval: 25 });
       asked = [];
 
       await moveOnto(settling, elsewhere);

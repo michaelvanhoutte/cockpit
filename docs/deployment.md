@@ -463,7 +463,7 @@ accounts that already applied it will not apply it again.
 The gate that replaces the deploy-time one is
 `apps/api/tests/integration/accounts/aged-store.test.ts`: it brings a store no
 account owns up to every point in the list, fills it with rows, and applies the
-rest. A test rather than a workflow step, because `pnpm test` already runs before
+rest. A test rather than a workflow step, because `pnpm test:before-deploy` already runs before
 both deploys, so a red one already stops the deploy. **An update that creates a
 table needs a row adding to that file's fixtures in the same change**, or the next
 update meets an empty table and the gate quietly goes back to proving what opening
@@ -630,7 +630,7 @@ secret that leaks from one cannot sign anybody in to the other.
 | Variable | `ENVIRONMENT` | same: `production` in production's block and `staging` in staging's. **A Worker with none is local**, which is `pnpm dev`'s; it decides whether a Claude call is recorded in this database or sent to production |
 | Binding | `PRODUCTION` | same, staging's block only: a service binding to production's Worker (`cockpit`), which staging's records go through, since Cloudflare refuses a same-account fetch of production's `workers.dev` address ("Send staging's usage records to production through a service binding, since its workers.dev address refuses them", issue 1618). Renaming production's Worker renames it here |
 | Variable | `USAGE_RECORDING_URL` | same, staging's block only: production's address, which names the route of each record (staging sends it through `PRODUCTION`). `pnpm dev` reads production's from `APP_ORIGIN` and hands it over, and `USAGE_RECORDING_URL` in the shell that starts it points a local Worker at another one |
-| Variable | `WEB_ANALYTICS_URL` | same, production's block only; empty until a person enables Cloudflare Web Analytics for the app and pastes its dashboard address, and an empty value shows no link in Usage |
+| Variable | `WEB_ANALYTICS_URL` | same, production's block only; Cloudflare's Web Analytics list of sites, which names no account because this repository is public. An empty value shows no link in Usage. Visits are counted by `apps/web/src/visitCount.js`, which adds Cloudflare's script on `cockpit.conselit.be` alone, so staging and local development report nothing |
 | Secret | `GOOGLE_CLIENT_SECRET` | `wrangler secret put`, per environment |
 
 **`GUEST_SIGN_IN` is set on production and deliberately absent from staging**

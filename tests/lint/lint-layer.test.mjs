@@ -162,6 +162,18 @@ describe('the lint layer', () => {
     assert.deepEqual(await rulesFiredOn(code, 'apps/api/tests/integration/db.test.ts'), []);
   });
 
+  it('objects to product code importing its tests, where what imitates Cloudflare for them lives', async () => {
+    for (const code of [
+      "import { env } from '../../tests/node/cloudflare-test.js';",
+      "export { files } from '../../tests/node/files.js';",
+      "import { env } from 'cloudflare:test';",
+    ]) {
+      assert.deepEqual(await rulesFiredOn(code, 'apps/api/src/accounts/store.ts'), ['no-restricted-imports'], code);
+    }
+    assert.deepEqual(await rulesFiredOn("import { handler } from '../http/app.js';", 'apps/api/src/accounts/store.ts'), []);
+    assert.deepEqual(await rulesFiredOn("import { files } from '../../node/files.js';", 'apps/api/tests/integration/files.test.ts'), []);
+  });
+
   it("leaves a unit test's own source imports alone, however the folders are named", async () => {
     // The restricted names are matched exactly, not as patterns: written as a
     // pattern, a bare `http` in the list is matched gitignore-style and reaches

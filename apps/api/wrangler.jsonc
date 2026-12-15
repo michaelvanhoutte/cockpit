@@ -76,7 +76,7 @@
   // that has no binding at all and read meaning with the stand-in instead
   // (`EMBEDDINGS_STAND_IN`, src/embeddings/index.ts) - the same trade
   // `OIDC_ISSUER` records for signing in against Google. The test runner keeps
-  // this one and refuses to reach it (`remoteBindings: false`, vitest.config.ts).
+  // this one and refuses to reach it (`remoteBindings: false`, vitest.simulation.config.ts).
   //
   // **`remote: true` is what that binding already was**, written out only to
   // stop Wrangler warning about usage charges once per test file - fifty-eight
@@ -222,10 +222,11 @@
     // sends its rows here (docs/architecture.md, "Gateway"). A Worker with none
     // is local, which is why `env.local` below names none.
     "ENVIRONMENT": "production",
-    // The Cloudflare Web Analytics dashboard the Usage window links to. Empty
-    // until a person has enabled Web Analytics for this app in the Cloudflare
-    // dashboard and pasted its address here; an empty value shows no link.
-    "WEB_ANALYTICS_URL": ""
+    // The Cloudflare Web Analytics dashboard the Usage window links to; an empty
+    // value shows no link. The address names no account, since this repository
+    // is public: it opens the list of sites. The page counts its own visits
+    // (apps/web/src/visitCount.js), on this environment's address alone.
+    "WEB_ANALYTICS_URL": "https://dash.cloudflare.com/?to=/:account/web-analytics"
   },
 
   // Deferred work, consumed by this same Worker (architecture, "Background

@@ -4,6 +4,8 @@ import {
   FIRST_PANEL_NAME,
   FIRST_WORKSPACE_NAME,
   GRID_COLUMNS,
+  MAX_ROW_HEIGHT,
+  MIN_ROW_HEIGHT,
   MOST_ACROSS,
   NAME_MAX_LENGTH,
   UNTITLED,
@@ -8246,6 +8248,10 @@ export function checkedGuestDemo(demo: readonly SeedWorkspace[]): readonly SeedW
             `a row of "${dashboard.name}" holds ${row.panels.length} panels, and a row holds 1 to ${MOST_ACROSS}`,
           );
         }
+        // `layout_rows_height_is_a_height` refuses anything but a whole number in range, and takes the whole change with it.
+        if (row.height !== undefined && !(Number.isInteger(row.height) && row.height >= MIN_ROW_HEIGHT && row.height <= MAX_ROW_HEIGHT)) {
+          wrong(`a row of "${dashboard.name}" has the height ${row.height}, and a height is a whole number from ${MIN_ROW_HEIGHT} to ${MAX_ROW_HEIGHT}`);
+        }
         for (const panel of row.panels) {
           const folded = foldName(panel.name);
           if (panelNames.has(folded)) {
@@ -8690,13 +8696,13 @@ export function guestDemoPlan(accountId: string, day: string, shipped: readonly 
 
       dashboard.rows.forEach((row, rowIndex) => {
         statements.push({
-          // A null height is "as tall as what is in it", which is every row
-          // here and is why `SeedRow` carries no number to bind.
+          // A null height is "as tall as what is in it"; a row gives one only
+          // where it holds a whiteboard (`SeedRow`).
           sql: `INSERT INTO layout_rows (tenant_id, layout_id, row_index, height)
-                  SELECT ?, ?, ?, NULL
+                  SELECT ?, ?, ?, ?
                   WHERE EXISTS (SELECT 1 FROM layouts WHERE id = ? AND tenant_id = ?)
                     AND NOT EXISTS (SELECT 1 FROM layout_rows WHERE layout_id = ? AND row_index = ?)`,
-          params: [accountId, layoutId, rowIndex, layoutId, accountId, layoutId, rowIndex],
+          params: [accountId, layoutId, rowIndex, row.height ?? null, layoutId, accountId, layoutId, rowIndex],
         });
 
         // The cells of a row divide it in proportion to their spans, so an

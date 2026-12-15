@@ -218,13 +218,13 @@ export type SeedPanel = SeedItemsPanel | SeedFilterPanel | SeedWhiteboardPanel;
  * to their spans, so the generator gives each an equal share of the grid rather
  * than this file carrying numbers that must add up.
  *
- * **No height, which is a decision rather than an omission.** Every seeded row
- * is as tall as what is in it, so a Panel shows every Item it holds on
- * whatever screen the demonstration is opened on; a fixed height cropped the
- * last row of each Panel at 1280px, and a number that has to be retuned per
- * screen is the opposite of what a demonstration wants.
+ * **A row is as tall as what is in it, unless it holds a whiteboard.** Without a
+ * `height`, a Panel shows every Item it holds on whatever screen the
+ * demonstration is opened on. A whiteboard has no content height of its own and
+ * zooms out to fit, so its row is given one, in pixels.
  */
 export interface SeedRow {
+  readonly height?: number;
   readonly panels: readonly SeedPanel[];
 }
 
@@ -324,27 +324,28 @@ export const GUEST_DEMO: readonly SeedWorkspace[] = [
         project: 'Platform migration',
         rows: [
           {
+            height: 380,
             panels: [
               {
                 name: 'Cutover storyline',
                 whiteboard: {
                   boxes: [
-                    { label: 'Prepare', colour: 'sky', x: 0, y: 0, w: 300, h: 240 },
-                    { label: 'Move the data', colour: 'teal', x: 360, y: 0, w: 300, h: 330 },
-                    { label: 'Switch traffic', colour: 'amber', x: 720, y: 0, w: 300, h: 330 },
-                    { label: 'Go live', colour: 'green', x: 1080, y: 0, w: 300, h: 240 },
+                    { label: 'Prepare', colour: 'sky', x: 0, y: 0, w: 260, h: 280 },
+                    { label: 'Move the data', colour: 'teal', x: 360, y: 0, w: 260, h: 400 },
+                    { label: 'Switch traffic', colour: 'amber', x: 720, y: 0, w: 260, h: 400 },
+                    { label: 'Go live', colour: 'green', x: 1080, y: 0, w: 260, h: 280 },
                   ],
                   cards: [
-                    { item: 'Write the Terraform module for the new network', box: 'Prepare', x: 20, y: 44 },
-                    { item: 'Set up the private link to the on-premise network', box: 'Prepare', x: 20, y: 134 },
-                    { item: 'Map the legacy patient identifiers onto the new schema', box: 'Move the data', x: 20, y: 44 },
-                    { item: "Dry-run the bulk export against last month's snapshot", box: 'Move the data', x: 20, y: 134 },
-                    { item: 'Row counts differ by 412 between the two systems', box: 'Move the data', x: 20, y: 224 },
-                    { item: 'Feature flag for routing traffic to the new service', box: 'Switch traffic', x: 20, y: 44 },
-                    { item: 'Contract tests against the new booking API', box: 'Switch traffic', x: 20, y: 134 },
-                    { item: 'Rollback plan for the first cutover window', box: 'Switch traffic', x: 20, y: 224 },
-                    { item: 'Cutover runbook, hour by hour', box: 'Go live', x: 20, y: 44 },
-                    { item: 'Tell the clinics two weeks before the switch', box: 'Go live', x: 20, y: 134 },
+                    { item: 'Write the Terraform module for the new network', box: 'Prepare', x: 20, y: 40 },
+                    { item: 'Set up the private link to the on-premise network', box: 'Prepare', x: 20, y: 160 },
+                    { item: 'Map the legacy patient identifiers onto the new schema', box: 'Move the data', x: 20, y: 40 },
+                    { item: "Dry-run the bulk export against last month's snapshot", box: 'Move the data', x: 20, y: 160 },
+                    { item: 'Row counts differ by 412 between the two systems', box: 'Move the data', x: 20, y: 280 },
+                    { item: 'Feature flag for routing traffic to the new service', box: 'Switch traffic', x: 20, y: 40 },
+                    { item: 'Rollback plan for the first cutover window', box: 'Switch traffic', x: 20, y: 160 },
+                    { item: 'Contract tests against the new booking API', box: 'Switch traffic', x: 20, y: 280 },
+                    { item: 'Cutover runbook, hour by hour', box: 'Go live', x: 20, y: 40 },
+                    { item: 'Tell the clinics two weeks before the switch', box: 'Go live', x: 20, y: 160 },
                   ],
                   links: [
                     { from: 'Write the Terraform module for the new network', to: 'Set up the private link to the on-premise network', kind: 'leads_to' },

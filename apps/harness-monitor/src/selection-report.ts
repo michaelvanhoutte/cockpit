@@ -102,14 +102,15 @@ export const median = (values: number[]) => quantile(values, 0.5);
 /** The bars' numbers as the last send carried them; the tool's own values stand in for one never sent. */
 export interface Bars {
   minPulls: number;
-  forcedFull: Record<Job, number>;
+  /** The share of full E2E runs the bar is at. The Test job has none: it runs everything on every pull request. */
+  forcedFull: number;
 }
 
 export function barsOf(stored: StoredBar[]): Bars {
   const bar = (id: StoredBar['id']) => stored.find((each) => each.id === id);
   return {
     minPulls: stored[0]?.minPulls ?? 20,
-    forcedFull: { test: bar('test-forced-full')?.threshold ?? 0.25, e2e: bar('e2e-forced-full')?.threshold ?? 0.25 },
+    forcedFull: bar('e2e-forced-full')?.threshold ?? 0.25,
   };
 }
 
@@ -123,10 +124,10 @@ export const outcomeOf = (v: ViewJob): Outcome => (v.status === 'ran' ? (v.ranEv
 export const dayOf = (p: ViewPull) => belgianDay(p.mergedAt);
 export const missesOf = (p: ViewPull, jobs: Job[]) => jobs.reduce((n, job) => n + jobOf(p, job).misses.length, 0);
 
-/** A job is over the bar for the period when it ran everything on a quarter or more of the pull requests that ran it, and the period holds enough to read. */
-export function overBar(pulls: ViewPull[], job: Job, bars: Bars): boolean {
-  const ran = pulls.map((p) => jobOf(p, job)).filter((v) => v.status === 'ran');
-  return pulls.length >= bars.minPulls && ran.length > 0 && verdictOf(true, ran.filter((v) => v.ranEverything).length / ran.length, bars.forcedFull[job]) === 'crossed';
+/** E2E is over the bar for the period when it ran every spec on a quarter or more of the pull requests that ran it, and the period holds enough to read. */
+export function overBar(pulls: ViewPull[], bars: Bars): boolean {
+  const ran = pulls.map((p) => jobOf(p, 'e2e')).filter((v) => v.status === 'ran');
+  return pulls.length >= bars.minPulls && ran.length > 0 && verdictOf(true, ran.filter((v) => v.ranEverything).length / ran.length, bars.forcedFull) === 'crossed';
 }
 
 /** A selection in words as the page reads it: an import chain without the test itself at its head, behind "via". */
@@ -340,7 +341,7 @@ export interface RanMoreThanNeeded {
   savedMs: number | null;
   /** How many full runs a rule to fix forced. */
   fixRuns: number;
-  /** Every full run in the period, the expected ones and stopped rules' too, per job, against the pull requests the job ran. */
+  /** Every full run a rule forced in the period, the expected ones and stopped rules' too, per job, against the pull requests the job ran. The Test job runs everything with no rule to force it, which is not one. */
   perJob: { job: Job; full: number; ran: number }[];
   /** The time every one of those could have saved. */
   allSavedMs: number | null;
@@ -359,7 +360,7 @@ export function ranMoreThanNeeded(pulls: ViewPull[], jobs: Job[], checkMs: Check
   const sum = (parts: (number | null)[]) => (parts.every((part) => part === null) && parts.length > 0 ? null : parts.reduce<number>((all, part) => all + (part ?? 0), 0));
   const perJob = jobs.map((job) => {
     const ran = pulls.filter((p) => jobOf(p, job).status === 'ran');
-    return { job, ran: ran.length, full: ran.filter((p) => jobOf(p, job).ranEverything).map((p) => p.number) };
+    return { job, ran: ran.length, full: ran.filter((p) => jobOf(p, job).ranEverything && jobOf(p, job).reasons.length > 0).map((p) => p.number) };
   });
   return {
     savedMs: sum(perJob.map(({ job, full }) => saved(job, full.filter((n) => fix.has(checkKey(job, n)))))),
@@ -369,29 +370,27 @@ export function ranMoreThanNeeded(pulls: ViewPull[], jobs: Job[], checkMs: Check
   };
 }
 
-/** Where each job's rules live, and the tests that hold them. */
-export const RULE_FILES: Record<Job, string> = { test: 'scripts/lib/test-selection.mjs', e2e: 'scripts/lib/e2e-selection.mjs' };
-export const RULE_TESTS: Record<Job, string> = { test: 'scripts/lib/test-selection.test.mjs', e2e: 'scripts/lib/e2e-selection.test.mjs' };
+/** What decides which tests a job skips, and the tests that hold it: E2E's selection, and for the Test job the classifier that starts it for anything but a documentation change. */
+export const RULE_FILES: Record<Job, string> = { test: 'scripts/lib/what-changed.mjs', e2e: 'scripts/lib/e2e-selection.mjs' };
+export const RULE_TESTS: Record<Job, string> = { test: 'scripts/lib/what-changed.test.mjs', e2e: 'scripts/lib/e2e-selection.test.mjs' };
 
 /** The most paths, and the most pull requests of each, a rule's prompt lists. */
 const PROMPT_PATHS = 25;
 const PROMPT_PULLS = 6;
 
 /**
- * What an agent in this repository is asked, to fix a rule: the rule and its
+ * What an agent in this repository is asked, to fix an E2E rule (the Test job has none to fix): the rule and its
  * file, how often and when it forced a full run, every path worst first, the
  * time it could have saved, the advice the Monitor gives today, and the ask.
  */
 export function rulePrompt(r: RankedRule, advice: string): string {
-  const [unit, units] = UNIT[r.job];
-  const every = r.job === 'e2e' ? 'every spec' : 'every test file of the packages it forced';
   const paths = [...r.paths.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
   const listed = paths.slice(0, PROMPT_PATHS).map(([path, list]) => `- ${path}: ${plural(list.length, 'pull request')} (${list.slice(0, PROMPT_PULLS).map((p) => `#${p.number}`).join(', ')}${list.length > PROMPT_PULLS ? ', …' : ''})`);
   const rest = paths.length > PROMPT_PATHS ? [`- and ${plural(paths.length - PROMPT_PATHS, 'more path')}, each forcing ${paths.slice(PROMPT_PATHS).every(([, list]) => list.length === 1) ? 'one pull request' : 'a few'}`] : [];
   const range = `${formatDay(belgianDay(r.span[0]))} to ${formatDay(belgianDay(r.span[1]))}`;
   const saved = r.savedMs ? ` Selecting instead would have saved about ${humanMs(r.savedMs)} of CI time.` : '';
   return [
-    `The ${JOB_NAMES[r.job]} ran ${every} on ${r.everything.size} of the ${r.of} pull requests merged ${range} that ran it, forced by the rule "${r.rule}" in ${RULE_FILES[r.job]}.${saved}`,
+    `The ${JOB_NAMES[r.job]} ran every spec on ${r.everything.size} of the ${r.of} pull requests merged ${range} that ran it, forced by the rule "${r.rule}" in ${RULE_FILES[r.job]}.${saved}`,
     '',
     'Paths that forced it, worst first:',
     ...listed,
@@ -399,7 +398,7 @@ export function rulePrompt(r: RankedRule, advice: string): string {
     '',
     `What the Harness Monitor says about the rule today: ${advice}`,
     '',
-    `For each path, find what in it really forces ${every}. Where a change to it can only affect some ${units}, change the selection so it runs only those, and prove it with a case in ${RULE_TESTS[r.job]}. Never let a ${unit} be skipped that the change could break. Where a path should keep forcing a full run, say so and why. Paths that share one cause share one fix. Scope the fix with /scoping before building it.`,
+    `For each path, find what in it really forces every spec. Where a change to it can only affect some specs, change the selection so it runs only those, and prove it with a case in ${RULE_TESTS[r.job]}. Never let a spec be skipped that the change could break. Where a path should keep forcing a full run, say so and why. Paths that share one cause share one fix. Scope the fix with /scoping before building it.`,
   ].join('\n');
 }
 
@@ -428,7 +427,7 @@ export function missPrompt(m: MissRow): string {
   return [
     `${m.path} (${m.level}, ${JOB_NAMES[m.job]}) failed on main's run of the merge of #${p.number} "${p.title}" (merged ${formatDateTime(p.mergedAt)}), and #${p.number}'s own last run did not run it${m.reason === 'docs only' ? ', its change being documentation only' : ''}.`,
     '',
-    `Decide whether #${p.number}'s change could have broken it: compare what the change touched with what the test exercises, and look at main's runs of this test around the merge. If the change could have broken it, find the import or runtime edge the selection did not follow, close it in ${RULE_FILES[m.job]}${m.job === 'test' ? " (or the package's Vitest config)" : ''}, and prove it with a case in ${RULE_TESTS[m.job]}. If it could not, say what did break it, so it is treated as a flaky or broken test rather than a selection gap. Scope any fix with /scoping before building it.`,
+    `Decide whether #${p.number}'s change could have broken it: compare what the change touched with what the test exercises, and look at main's runs of this test around the merge. If the change could have broken it, find the import or runtime edge the selection did not follow, close it in ${RULE_FILES[m.job]}, and prove it with a case in ${RULE_TESTS[m.job]}. If it could not, say what did break it, so it is treated as a flaky or broken test rather than a selection gap. Scope any fix with /scoping before building it.`,
   ].join('\n');
 }
 

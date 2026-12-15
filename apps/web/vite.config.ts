@@ -46,17 +46,41 @@ export default defineConfig({
     // microphone and clipboard only over https and the API's OAuth issuer
     // refuses plain http anywhere but localhost.
     ...(process.env.COCKPIT_DEV_HTTPS === '1' ? [basicSsl()] : []),
-    // Writes src/appearanceBoot.js into the document's head, inline, so a dark
-    // device paints dark from the first frame (and the bundle stays as it was).
+    // The browser walks' server only (scripts/e2e-stack.mjs sets the variable):
+    // Node closes a connection idle for 6 seconds, and a walk that sends a
+    // command then fails with "socket hang up". `pnpm dev` leaves it unset.
     {
-      name: 'appearance-boot',
-      transformIndexHtml: (html) =>
-        html.replace(
-          '<!--appearance-boot-->',
-          () => `<script>${readFileSync(fileURLToPath(new URL('./src/appearanceBoot.js', import.meta.url)), 'utf8')
-            .replace(/\/\*[\s\S]*?\*\//, '')
-            .trim()}</script>`,
-        ),
+      name: 'keep-alive-for-walks',
+      configureServer(server) {
+        const ms = Number(process.env.COCKPIT_KEEP_ALIVE_MS);
+        const http = server.httpServer;
+        if (!http || !Number.isFinite(ms) || ms <= 0 || !('keepAliveTimeout' in http)) return;
+        http.keepAliveTimeout = ms;
+        // Node wants this above the keep-alive limit.
+        http.headersTimeout = ms + 1000;
+      },
+    },
+    // Writes src/appearanceBoot.js and src/visitCount.js into the document's head, each inline, so a dark device
+    // paints dark from the first frame and production counts its visits, and the bundle stays as it was. A
+    // placeholder missing from the page fails the build rather than leaving the lines out.
+    {
+      name: 'inline-boot-scripts',
+      transformIndexHtml: (html) => {
+        let out = html;
+        for (const [placeholder, file] of [
+          ['<!--appearance-boot-->', './src/appearanceBoot.js'],
+          ['<!--visit-count-->', './src/visitCount.js'],
+        ] as const) {
+          if (!out.includes(placeholder)) throw new Error(`inline-boot-scripts: index.html has no ${placeholder}, so ${file} would be left out.`);
+          out = out.replace(
+            placeholder,
+            () => `<script>${readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8')
+              .replace(/\/\*[\s\S]*?\*\//, '')
+              .trim()}</script>`,
+          );
+        }
+        return out;
+      },
     },
     // Zod's classic schemas attach `toJSONSchema` and `~standard.jsonSchema` to every schema they build, which pulls
     // its whole JSON Schema generator (about 3KB compressed) into the entry; nothing in the app turns a schema into
