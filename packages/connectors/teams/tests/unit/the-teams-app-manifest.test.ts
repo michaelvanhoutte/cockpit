@@ -9,7 +9,7 @@ import manifest from '../../teams-app/manifest.json';
 
 /**
  * The top-level properties this manifest is known to carry, each of them
- * present in Teams' 1.17 schema (the `$schema` address inside it). A property
+ * present in Teams' 1.25 schema (the `$schema` address inside it). A property
  * added to the file has to be added here, which is the moment somebody opens
  * that schema and checks it: Teams refuses an upload for one it does not
  * define, and the first one that was invented (`packageName`) was found only
@@ -28,6 +28,7 @@ const CHECKED_AGAINST_THE_SCHEMA = [
   'bots',
   'composeExtensions',
   'permissions',
+  'supportsChannelFeatures',
   'validDomains',
 ];
 
@@ -51,6 +52,12 @@ describe('Capture', () => {
       const [bot] = manifest.bots;
 
       expect(bot?.scopes).toContain(scope);
+    });
+
+    it('in every kind of channel, which Teams refuses to upload an app without declaring', () => {
+      // The message action reads no channel membership and no files, so the
+      // readiness flag is all Teams asks of it.
+      expect(manifest.supportsChannelFeatures).toBe('tier1');
     });
 
     it('the app, its bot and its message extension are one bot', () => {
