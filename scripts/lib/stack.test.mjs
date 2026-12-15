@@ -11,7 +11,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
 
 import {
@@ -21,6 +23,8 @@ import {
   newestLog,
   schemaDigest,
   templateIsCurrent,
+  WALK_KEEP_ALIVE_MS,
+  walkWebServerEnv,
   waitForApi,
   waitForHarnessMonitor,
 } from './stack.mjs';
@@ -442,5 +446,36 @@ describe('waitForHarnessMonitor', () => {
         }),
       /never answered on :8889/,
     );
+  });
+});
+
+describe('the walks\' web server', () => {
+  const webDir = fileURLToPath(new URL('../../apps/web/', import.meta.url));
+
+  // Asks a real Vite server, as configured, what idle limit it holds.
+  async function idleLimitOf(env) {
+    const saved = process.env.COCKPIT_KEEP_ALIVE_MS;
+    if (env.COCKPIT_KEEP_ALIVE_MS === undefined) delete process.env.COCKPIT_KEEP_ALIVE_MS;
+    else process.env.COCKPIT_KEEP_ALIVE_MS = env.COCKPIT_KEEP_ALIVE_MS;
+    const vite = await import(pathToFileURL(createRequire(join(webDir, 'package.json')).resolve('vite')).href);
+    const server = await vite.createServer({ root: webDir, logLevel: 'silent', server: { port: 0, strictPort: false } });
+    try {
+      await server.listen();
+      return server.httpServer.keepAliveTimeout;
+    } finally {
+      await server.close();
+      if (saved === undefined) delete process.env.COCKPIT_KEEP_ALIVE_MS;
+      else process.env.COCKPIT_KEEP_ALIVE_MS = saved;
+    }
+  }
+
+  it('keeps an idle connection open for longer than a run', async () => {
+    const limit = await idleLimitOf(walkWebServerEnv(8887));
+    assert.ok(limit >= 60 * 60 * 1000, `idle limit is ${limit} ms; a walk idle for longer than that loses its connection`);
+    assert.equal(limit, WALK_KEEP_ALIVE_MS);
+  });
+
+  it('leaves the limit alone for pnpm dev', async () => {
+    assert.equal(await idleLimitOf({}), 5000);
   });
 });

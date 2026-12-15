@@ -46,6 +46,20 @@ export default defineConfig({
     // microphone and clipboard only over https and the API's OAuth issuer
     // refuses plain http anywhere but localhost.
     ...(process.env.COCKPIT_DEV_HTTPS === '1' ? [basicSsl()] : []),
+    // The browser walks' server only (scripts/e2e-stack.mjs sets the variable):
+    // Node closes a connection idle for 6 seconds, and a walk that sends a
+    // command then fails with "socket hang up". `pnpm dev` leaves it unset.
+    {
+      name: 'keep-alive-for-walks',
+      configureServer(server) {
+        const ms = Number(process.env.COCKPIT_KEEP_ALIVE_MS);
+        const http = server.httpServer;
+        if (!http || !Number.isFinite(ms) || ms <= 0 || !('keepAliveTimeout' in http)) return;
+        http.keepAliveTimeout = ms;
+        // Node wants this above the keep-alive limit.
+        http.headersTimeout = ms + 1000;
+      },
+    },
     // Writes src/appearanceBoot.js into the document's head, inline, so a dark
     // device paints dark from the first frame (and the bundle stays as it was).
     {

@@ -103,6 +103,7 @@ import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
 import { DeleteQuestion } from './DeleteQuestion';
 import { publishItemPage, type ItemPage } from '../phoneItemPage';
+import { rewriteToShow } from '../cockpitChanges';
 import { useCockpitChanges } from '../useCockpitChanges';
 import { useRewriting } from './useRewriting';
 
@@ -1330,6 +1331,24 @@ function TheForm({
   };
   const writeField = (...args: Parameters<typeof startField>) => startField(...args).settled;
 
+  const showRewrittenWords = (words: string) => {
+    changeEditing((now) => (now && now.now.description === now.was.description ? { was: { ...now.was, description: words }, now: { ...now.now, description: words } } : now));
+    setReadingPicked((was) => was + 1);
+  };
+  /** The person changed the description's text in the box, or put a rewrite back; a rewrite read back later is no longer put over it, even where it is typed back. */
+  const typedInTheDescription = useRef(false);
+  /**
+   * A rewrite that landed before the form read the history is never seen under way, so it is shown from the history alone
+   * (`rewriteToShow`): where the Item says its words, the box still holds the ones it replaced, and nothing was typed.
+   */
+  useEffect(() => {
+    if (!item || !editing || typedInTheDescription.current) return;
+    const words = rewriteToShow(cockpit.entries ?? [], item.description, editing.now.description);
+    if (words !== null) showRewrittenWords(words);
+    // showRewrittenWords reads the newest state through editingRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cockpit.entries, item?.description, editing]);
+
   /** *Rewrite* on the form: asked of the Worker, which writes the description in the background; what it wrote is shown here once read back. */
   const rewrite = useRewriting({
     workspaceId,
@@ -1338,11 +1357,10 @@ function TheForm({
     unwritten: Object.keys(changing).length > 0,
     disabled: saving,
     // Shown where nothing was typed over the words it replaced; what was typed stays, and is written over the rewrite when saved.
-    onWords: (words) => {
-      changeEditing((now) => (now && now.now.description === now.was.description ? { was: { ...now.was, description: words }, now: { ...now.now, description: words } } : now));
-      setReadingPicked((was) => was + 1);
-    },
+    onWords: showRewrittenWords,
     putBack: async (words) => {
+      // The box holds the old words by choice while the Item still says the rewrite, until the write is read back.
+      typedInTheDescription.current = true;
       // Words typed and not saved are the person's: the old description goes back to the store and the box keeps what was typed.
       const typed = editingRef.current!.now.description !== editingRef.current!.was.description;
       const { failure } = await writeField('description', asStored({ ...editingRef.current!.now, description: words }, 'description'), editingRef.current!.was);
@@ -2552,6 +2570,7 @@ function TheForm({
                           value={draft.description}
                           onChange={(description) => {
                             if (!onScreen.current) return;
+                            if (description !== draft.description) typedInTheDescription.current = true;
                             setDraft({ ...draft, description });
                             // Nothing but an image put in (a drop with the
                             // cursor elsewhere) or taken back out after a

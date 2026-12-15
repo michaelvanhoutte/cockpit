@@ -56,6 +56,7 @@ import {
   newestLog,
   schemaDigest,
   templateIsCurrent,
+  walkWebServerEnv,
   waitForApi,
   waitForHarnessMonitor,
 } from './lib/stack.mjs';
@@ -440,7 +441,7 @@ const web = start(
   'test web',
   '35',
   root,
-  { COCKPIT_API_ORIGIN: `http://127.0.0.1:${API_PORT}` },
+  walkWebServerEnv(API_PORT),
 );
 
 console.log(
