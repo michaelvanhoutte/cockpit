@@ -158,9 +158,9 @@ export interface Env {
    * somebody to Microsoft to be turned away there.
    *
    * Both are secrets set per environment (`wrangler secret put`,
-   * docs/deployment.md, "Secrets and access"), the client id included: no
-   * Entra registration exists yet, so a placeholder in wrangler.jsonc would
-   * be configuration nobody chose.
+   * docs/deployment.md, "Secrets and access"), the client id included, as
+   * production's Entra application keeps it (docs/deployment.md, "An Entra
+   * application").
    */
   MS_CLIENT_ID?: string;
   MS_CLIENT_SECRET?: string;

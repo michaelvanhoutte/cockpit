@@ -1,5 +1,5 @@
 //
-// Where the backup commands get an environment's secret and address from, so
+// Where the backup commands get an environment's secret and staging's subdomain, so
 // that running one is `pnpm backup:export --env production` and nothing else.
 //
 // The file is `backup-tokens.json` in the checkout, gitignored, in the shape

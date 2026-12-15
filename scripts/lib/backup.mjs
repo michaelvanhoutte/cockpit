@@ -16,14 +16,17 @@ import { readFileSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { productionOrigin } from './local-recording.mjs';
 import { readAnswer, readEnvironment, readFlags } from './operator.mjs';
+import { appOrigins } from './teams-package.mjs';
 
 /**
  * Production's address is its `APP_ORIGIN`, read from `apps/api/wrangler.jsonc` so the origin
  * is written in one place; it answers nowhere else, so no subdomain is needed to reach it.
+ * Read when asked for, so a broken file reaches the caller's own error handling.
  */
-const PRODUCTION_ADDRESS = productionOrigin(readFileSync(new URL('../../apps/api/wrangler.jsonc', import.meta.url), 'utf8'));
+function productionAddress() {
+  return appOrigins(readFileSync(new URL('../../apps/api/wrangler.jsonc', import.meta.url), 'utf8')).production;
+}
 
 /** The Worker staging is served from, on the account's workers.dev subdomain. */
 const STAGING_WORKER = 'cockpit-staging';
@@ -45,7 +48,7 @@ export function addressOf(environment, { subdomain, apiPort } = {}) {
   // wherever it arrives, and calling the same function so there is one message
   // rather than two that drift.
   readEnvironment(environment);
-  if (environment === 'production') return PRODUCTION_ADDRESS;
+  if (environment === 'production') return productionAddress();
   if (!subdomain) {
     throw new Error(
       `reaching ${environment} needs the workers.dev subdomain it is served from: put it in ` +

@@ -4,7 +4,7 @@
 // old workers.dev address ("Production address, step 2", issue 2349). Attaching
 // a domain exists only on Cloudflare's network, so what a test can hold is the
 // configuration that asks for it. Wrangler inherits `routes` and
-// `workers_dev`, so staging and local must state their own.
+// `workers_dev`, so staging states both and local states `routes: []`.
 //
 // The old address is built from parts so that this file does not name it.
 //
@@ -12,6 +12,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
 import { withoutComments } from './teams-package.mjs';
@@ -23,11 +25,11 @@ const SUBDOMAIN = ['vanhoutte', 'michael'].join('-');
 const OLD_PRODUCTION = ['cockpit', SUBDOMAIN, 'workers', 'dev'].join('.');
 const STAGING = ['cockpit-staging', SUBDOMAIN, 'workers', 'dev'].join('.');
 // The old host anywhere, percent-encoded inside a URL included, and production's workers.dev
-// address built from a template: `cockpit.`, a `${...}` or `${{ ... }}` placeholder, then
-// `.workers.dev`. Staging's host never contains either, so it needs no exclusion. The examples
+// address built from a template: `cockpit.`, a `${...}`, `${{ ... }}`, `$NAME` or `<name>`
+// placeholder, then `.workers.dev`. A host assembled in code from separate parts is beyond it. Staging's host never contains either, so it needs no exclusion. The examples
 // below are built from parts, so this file does not match its own rule.
 const OLD_PRODUCTION_RULE = new RegExp(
-  `${OLD_PRODUCTION.replaceAll('.', '\\.')}|(?<![\\w-])cockpit\\.\\$\\{\\{?[^}]*\\}\\}?\\s*\\.workers\\.dev`,
+  `${OLD_PRODUCTION.replaceAll('.', '\\.')}|(?<![\\w-])cockpit\\.(?:\\$\\{\\{?[^}]*\\}\\}?|\\$\\w+|<[^>]*>)\\s*\\.workers\\.dev`,
   'i',
 );
 
@@ -75,13 +77,20 @@ describe('Production address', () => {
       .split('\0')
       .filter((file) => file && !file.startsWith('poc/'));
 
+    /** A tracked file's text, or undefined only where it is deleted in the working tree or a directory (a submodule). */
+    const contentsOf = (file) => {
+      try {
+        return readFileSync(join(fileURLToPath(ROOT), file), 'utf8');
+      } catch (error) {
+        if (error.code === 'ENOENT' || error.code === 'EISDIR') return undefined;
+        throw error;
+      }
+    };
+
     it('is named by no tracked file outside poc/', () => {
       const named = tracked.filter((file) => {
-        try {
-          return OLD_PRODUCTION_RULE.test(readFileSync(new URL(file, ROOT), 'utf8'));
-        } catch {
-          return false; // deleted in the working tree, or not a regular file
-        }
+        const text = contentsOf(file);
+        return text !== undefined && OLD_PRODUCTION_RULE.test(text);
       });
       assert.deepEqual(named, []);
     });
@@ -93,14 +102,10 @@ describe('Production address', () => {
       const placeholder = ['$', '{{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}'].join('');
       assert.equal(OLD_PRODUCTION_RULE.test(`https://${['cockpit', placeholder, 'workers', 'dev'].join('.')}`), true);
       assert.equal(OLD_PRODUCTION_RULE.test(`https://cockpit-staging.${placeholder}.workers.dev`), false);
+      assert.equal(OLD_PRODUCTION_RULE.test(`https://${['cockpit', '<subdomain>', 'workers', 'dev'].join('.')}`), true);
+      assert.equal(OLD_PRODUCTION_RULE.test(`https://${['cockpit', '$CLOUDFLARE_WORKERS_SUBDOMAIN', 'workers', 'dev'].join('.')}`), true);
       assert.ok(
-        tracked.some((file) => {
-          try {
-            return readFileSync(new URL(file, ROOT), 'utf8').includes(STAGING);
-          } catch {
-            return false;
-          }
-        }),
+        tracked.some((file) => contentsOf(file)?.includes(STAGING)),
         'staging address still present in the repository',
       );
     });

@@ -98,8 +98,8 @@
   // Production answers only on its custom domain on the `conselit.be` zone,
   // which is also its `APP_ORIGIN` below; its workers.dev address is off.
   // `routes` and `workers_dev` are inheritable, so staging states its own below
-  // rather than carry the domain, and `env.local` states no routes (its
-  // `workers_dev` is irrelevant to `wrangler dev`).
+  // rather than carry the domain, and `env.local` states `routes: []` and
+  // inherits `workers_dev: false`, which `wrangler dev` ignores.
   "routes": [{ "pattern": "cockpit.conselit.be", "custom_domain": true }],
   "workers_dev": false,
 
