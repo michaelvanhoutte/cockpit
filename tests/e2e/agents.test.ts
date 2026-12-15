@@ -315,7 +315,8 @@ test.describe('Agents', () => {
 
       for (const title of [first, second]) {
         await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
-        await press(page.getByRole('menuitem', { name: /^Dismiss/ }), isMobile);
+        // Exact: notes this alike can be flagged as duplicates, which adds *Dismiss as duplicate* to the menu.
+        await press(page.getByRole('menuitem', { name: 'Dismiss', exact: true }), isMobile);
         await expect(itemRow(page, title)).toHaveCount(0);
       }
     });
