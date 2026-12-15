@@ -254,7 +254,7 @@ const NAMES: Record<Category, string> = {
 };
 export const categoryName = (c: Category) => NAMES[c];
 
-/** The order a chart stacks and lists phases in. A chart draws CI reviews inside Code review, so the stored phases are ten steps of nine, and the one series is named Code review. */
+/** The order a chart stacks and lists phases in. A chart draws CI reviews inside Code review, so the nine stored phases are drawn as eight, and the one series is named Code review. */
 export const DRAWN_PHASES: readonly Category[] = ['process-review', 'scoping-planning', 'building', 'local-code-review', 'local-security-review', 'after-push', 'outside-process', 'unphased'];
 export const drawnAs = (category: string): string => (category === 'ci-reviews' ? 'local-code-review' : category);
 export const drawnName = (category: Category): string => (category === 'local-code-review' ? 'Code review' : categoryName(category));
