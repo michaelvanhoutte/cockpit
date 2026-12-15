@@ -1,10 +1,9 @@
-import { Suspense, lazy, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   LazyRichDescription,
   NewerVersionIfStale,
   WhateverTheEditorDoes,
 } from '../description/lazyEditor';
-import { safeHref } from '../description/safeHref';
 
 /**
  * The description on the Item's form: a formatted editor over Markdown, with
@@ -51,15 +50,6 @@ export interface DescriptionBoxProps {
    * own row, which scrolls sideways, rather than in a line of its own.
    */
   onAPage?: boolean;
-  /**
-   * Drawn to be read: the formatted text with no toolbar, box or Source, and
-   * nothing in it editable. A tap on a link opens it in a new tab; a tap
-   * anywhere else is `onReadingTap`, the way into editing.
-   */
-  reading?: boolean;
-  onReadingTap?: () => void;
-  /** Puts the cursor in the editor as soon as it is built. */
-  focusWhenReady?: boolean;
   /** Offers *New section* on the toolbar, and where it goes (`RichDescription`). */
   newSection?: { place: 'top' | 'bottom'; heading: () => string } | undefined;
   /**
@@ -79,9 +69,6 @@ export function DescriptionBox({
   resetKey,
   uploadImage,
   onAPage = false,
-  reading = false,
-  onReadingTap,
-  focusWhenReady = false,
   newSection,
   expandable,
   compact = false,
@@ -115,7 +102,7 @@ export function DescriptionBox({
    * own unsaved edit.
    */
   const [expanded, setExpanded] = useState(false);
-  const canExpand = !!expandable && !onAPage && !reading;
+  const canExpand = !!expandable && !onAPage;
   const goBack = () => {
     setExpanded(false);
     setGeneration((was) => was + 1);
@@ -126,26 +113,9 @@ export function DescriptionBox({
   }, [expanded, canExpand]);
   const isExpanded = expanded && canExpand && view === 'formatted' && !failed;
 
-  const showing: View = failed && !reading ? 'source' : view;
+  const showing: View = failed ? 'source' : view;
 
-  /** A tap in the read view: a link opens in a new tab, anything else is the way into editing. */
-  const tapped = (event: MouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    // The note about formatting has its own button, which is not a tap on the text.
-    if (target.closest('[role=alert]')) return;
-    // So has the Sections menu, which only moves around the text.
-    if (target.closest('[data-outline]')) return;
-    const link = target.closest('a[href]');
-    event.preventDefault();
-    event.stopPropagation();
-    if (!link) return onReadingTap?.();
-    const href = safeHref(link.getAttribute('href') ?? '');
-    if (href) window.open(href, '_blank', 'noopener');
-  };
-  /** The text as it was stored, for the read view until the formatted version arrives, or if it never does. */
-  const plain = <p className="whitespace-pre-wrap break-words text-sm text-ink">{value}</p>;
-
-  const toggle = failed || reading ? null : (
+  const toggle = failed ? null : (
     <button
       type="button"
       onClick={() => {
@@ -163,11 +133,8 @@ export function DescriptionBox({
   );
 
   return (
-    <div
-      className={reading ? 'flex min-h-0 flex-1 flex-col text-sm text-ink' : 'flex min-h-0 flex-1 flex-col'}
-      {...(reading ? { onClickCapture: tapped } : {})}
-    >
-      {reading ? null : onAPage ? (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {onAPage ? (
         showing === 'source' && rowOfItsOwn
       ) : (
         <div className="flex shrink-0 items-center justify-between gap-2">
@@ -178,9 +145,7 @@ export function DescriptionBox({
         </div>
       )}
 
-      {reading && failed ? (
-        plain
-      ) : isExpanded ? (
+      {isExpanded ? (
         <>
           <p className="mt-1 text-xs font-normal normal-case tracking-normal text-ink-faint">
             The description is open in the full window.
@@ -226,38 +191,26 @@ export function DescriptionBox({
         // (above) kept its (found in review). Supplied here instead, so
         // `Arriving` below drops the matching border/background it used to
         // carry on its own rather than drawing two.
-        <div
-          className={
-            reading
-              ? 'flex min-h-0 flex-1 flex-col'
-              : 'mt-1 flex min-h-0 flex-1 flex-col rounded-md border border-shade/10 bg-field focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft/40'
-          }
-        >
+        <div className="mt-1 flex min-h-0 flex-1 flex-col rounded-md border border-shade/10 bg-field focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft/40">
           <WhateverTheEditorDoes onFailure={() => setFailed(true)}>
             <Suspense
               fallback={
-                reading ? (
-                  plain
-                ) : (
-                  <>
-                    {rowOfItsOwn}
-                    <Arriving value={value} />
-                  </>
-                )
+                <>
+                  {rowOfItsOwn}
+                  <Arriving value={value} />
+                </>
               }
             >
               <LazyRichDescription
                 key={generation}
                 initial={value}
                 onChange={onChange}
-                editable={editable && !reading}
+                editable={editable}
                 uploadImage={uploadImage}
                 endOfToolbar={onAPage ? toggle : undefined}
-                focusWhenReady={focusWhenReady}
                 newSection={newSection}
                 outline={onAPage || compact ? 'menu' : 'column'}
                 onExpand={canExpand ? () => setExpanded(true) : undefined}
-                reading={reading}
                 fill
               />
             </Suspense>
@@ -268,9 +221,7 @@ export function DescriptionBox({
       {failed && (
         <p role="alert" className="mt-1 shrink-0 text-xs font-normal normal-case tracking-normal text-over-ink">
           Formatting could not be loaded.{' '}
-          {reading
-            ? 'The description is shown as Markdown.'
-            : 'The description is still here, as Markdown, and still saves.'}{' '}
+          The description is still here, as Markdown, and still saves.{' '}
           {/* Offered rather than taken, which is the difference between this and
               the gate around the whole window (components/Updating.tsx). That
               one reloads unasked because carrying on is actively wrong - it
