@@ -16,7 +16,7 @@ export function keepRunning(work: Promise<unknown>): void {
 }
 
 /** How long work left behind has to end once a test file is done: Cloudflare's own limit. */
-const LONGEST_MS = 30_000;
+export const LONGEST_MS = 30_000;
 
 /** Waits for what is still running behind an answer, and for what that leaves running in turn. */
 export async function whatIsStillRunning(): Promise<void> {

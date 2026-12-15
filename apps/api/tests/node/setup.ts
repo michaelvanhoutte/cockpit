@@ -1,6 +1,6 @@
 import { afterAll, expect } from 'vitest';
 import { loadApp } from './app.js';
-import { whatIsStillRunning } from './execution-context.js';
+import { LONGEST_MS, whatIsStillRunning } from './execution-context.js';
 
 /**
  * Nothing of the developer's own Claude settings reaches a test: the Anthropic
@@ -17,5 +17,5 @@ for (const name of Object.keys(process.env)) {
  */
 if (/[\\/]tests[\\/]integration[\\/]/.test(expect.getState().testPath ?? '')) await loadApp();
 
-/** Work left running behind an answer ends before the file does, as it does on the simulation. */
-afterAll(whatIsStillRunning);
+/** Work left running behind an answer ends before the file does, as it does on the simulation. A hook has ten seconds unless told otherwise. */
+afterAll(whatIsStillRunning, LONGEST_MS + 5_000);

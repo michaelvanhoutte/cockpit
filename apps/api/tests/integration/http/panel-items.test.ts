@@ -640,8 +640,8 @@ describe('Panels', () => {
       }
 
       expect(await inOrderOn(panelId)).toEqual(titles);
-      // Thirty captures plus the move, against the workers pool - past the
-      // default five seconds on requests alone.
+      // Thirty captures plus the move, which on Cloudflare's simulation is past
+      // the limit every other case has.
     }, 30_000);
   });
 });

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { configDefaults, type ViteUserConfig } from 'vitest/config';
 import { sessionRunReporter } from '../../scripts/lib/vitest-session-reporter.mjs';
 
@@ -39,3 +40,14 @@ export const onBothRoutes = {
    */
   disableConsoleIntercept: true,
 } satisfies ViteUserConfig['test'];
+
+/**
+ * `files`, each a test file under `apps/api`, refused where one is missing:
+ * Vitest says nothing about a name that matches no file, so a renamed test would
+ * leave its list unnoticed.
+ */
+export function existing(files: readonly string[]): string[] {
+  const missing = files.filter((file) => !existsSync(new URL(file, import.meta.url)));
+  if (missing.length > 0) throw new Error(`Named in a list of test files and not there: ${missing.join(', ')}. Change the list where the file was renamed.`);
+  return [...files];
+}

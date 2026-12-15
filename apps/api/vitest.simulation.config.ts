@@ -3,7 +3,7 @@ import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { setAsidePlugin } from '../../scripts/lib/vitest-set-aside.mjs';
 import { TEST_BINDINGS } from './tests/bindings.js';
 import { ON_CLOUDFLARE } from './tests/on-cloudflare.js';
-import { onBothRoutes } from './vitest.shared.js';
+import { existing, onBothRoutes } from './vitest.shared.js';
 
 /**
  * The API's tests on Cloudflare's own simulation, with its D1, Durable Object,
@@ -15,7 +15,7 @@ import { onBothRoutes } from './vitest.shared.js';
 export default defineConfig(({ mode }) => ({
   test: {
     ...onBothRoutes,
-    ...(mode === 'before-merge' ? { include: Object.values(ON_CLOUDFLARE).flat() } : {}),
+    ...(mode === 'before-merge' ? { include: existing(Object.values(ON_CLOUDFLARE).flat()) } : {}),
     /**
      * Takes the Workers AI binding off `env`, which `wrangler.jsonc` declares and
      * nothing simulates: left on, every file would open an authenticated session

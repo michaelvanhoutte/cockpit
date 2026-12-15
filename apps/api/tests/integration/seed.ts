@@ -19,7 +19,7 @@ import { issuerIsReachable, issuerWillIdentify } from './issuer.js';
  * finds them there, exactly as `pnpm dev` and a deployed environment do.
  *
  * Kept in step with seed.sql by hand - it is four rows, and importing a .sql
- * file into the workers pool costs more than it saves.
+ * file into the tests costs more than it saves.
  */
 export const ACCOUNT_NAME = 'tenant-default';
 export const USER_ID = 'user-michael';

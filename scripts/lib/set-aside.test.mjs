@@ -19,6 +19,7 @@ import {
   renderRound,
   renderTicket,
   usableList,
+  vitestPlaces,
   withNight,
 } from './set-aside.mjs';
 
@@ -211,6 +212,12 @@ describe('The nightly count', () => {
     const { packages, browserTests } = nightlyPlan(listed, (path) => path in files);
     assert.deepEqual([...packages].map(([folder, tests]) => [folder, tests.length]), [['apps/web', 2], ['apps/api', 1]]);
     assert.deepEqual(browserTests.map((test) => test.file), ['tests/e2e/capture.test.ts']);
+  });
+
+  it('counts the API’s tests on Node and on Cloudflare’s simulation apart, and every other package’s once', () => {
+    const exists = (path) => path === 'apps/api/vitest.simulation.config.ts';
+    assert.deepEqual(vitestPlaces('apps/api', exists).map((place) => [place.where, place.args.join(' ')]), [['Node', ''], ['Cloudflare simulation', '--config vitest.simulation.config.ts']]);
+    assert.deepEqual(vitestPlaces('apps/web', exists), [{ where: '', args: [] }]);
   });
 
   it('keeps one line to a night, the last fourteen, and finds its comment again by a hidden marker', () => {

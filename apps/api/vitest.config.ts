@@ -3,8 +3,9 @@ import { unstable_readConfig as readWranglerConfig } from 'wrangler';
 import { defineConfig } from 'vitest/config';
 import { setAsidePlugin } from '../../scripts/lib/vitest-set-aside.mjs';
 import { TEST_BINDINGS } from './tests/bindings.js';
+import { OPENS_EMPTY_ACCOUNTS } from './tests/node/opens-empty-accounts.js';
 import type { WorkerSettings } from './tests/node/worker-settings.js';
-import { onBothRoutes } from './vitest.shared.js';
+import { existing, onBothRoutes } from './vitest.shared.js';
 
 /**
  * How the API's tests run while work is going on and before a merge: L1
@@ -23,6 +24,8 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url).href
 const worker = readWranglerConfig({ config: here('./wrangler.jsonc') });
 const [consumer] = worker.queues.consumers ?? [];
 if (!consumer) throw new Error('wrangler.jsonc declares no queue consumer, which the queue on Node is read from');
+
+existing(OPENS_EMPTY_ACCOUNTS);
 
 const settings: WorkerSettings = {
   bindings: { ...(worker.vars as Record<string, string>), ...TEST_BINDINGS },

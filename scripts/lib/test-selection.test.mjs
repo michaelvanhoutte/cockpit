@@ -87,7 +87,7 @@ describe('planTestRun', () => {
   });
 
   it('forces only apps/api into full for what its whole suite runs on or against: its bindings, its other Vitest configs and its stand-in for Cloudflare', () => {
-    for (const path of ['apps/api/wrangler.jsonc', 'apps/api/vitest.shared.ts', 'apps/api/vitest.simulation.config.ts', 'apps/api/tests/node/files.ts']) {
+    for (const path of ['apps/api/wrangler.jsonc', 'apps/api/vitest.shared.ts', 'apps/api/vitest.simulation.config.ts', 'apps/api/tests/node/files.ts', 'apps/api/tests/bindings.ts']) {
       assert.deepEqual(allModes(forPR([path])), { 'packages/shared': 'changed', 'apps/api': 'full', 'apps/web': 'changed' }, path);
     }
   });

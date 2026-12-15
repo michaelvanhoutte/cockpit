@@ -42,8 +42,8 @@ export function isTsconfig(path) {
   return /^tsconfig.*\.json$/.test(basename(path));
 }
 
-/** The files under a package's own folder that its whole suite runs on or against: its Vitest configs, its dependencies, its bindings, its schema, its global setup and its stand-in for Cloudflare. */
-const RUNS_ITS_PACKAGE = /^(?:vitest\.[\w.]+\.ts|package\.json|wrangler\.jsonc|migrations\/.+|tests\/node\/.+|(?:.+\/)?global-setup\.ts)$/;
+/** The files under a package's own folder that its whole suite runs on or against: its Vitest configs, its dependencies, its bindings as deployed and as a test sees them, its schema, its global setup and its stand-in for Cloudflare. */
+const RUNS_ITS_PACKAGE = /^(?:vitest\.[\w.]+\.ts|package\.json|wrangler\.jsonc|migrations\/.+|tests\/node\/.+|tests\/bindings\.ts|(?:.+\/)?global-setup\.ts)$/;
 
 /**
  * Which packages run in full and which run only what changed: each of
