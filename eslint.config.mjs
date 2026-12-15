@@ -2,10 +2,11 @@
 // The lint layer, deliberately small ("Add the lint layer the code is already
 // written against", issue 282).
 //
-// It holds four things and nothing else: the React Hooks rules the code was
+// It holds these and nothing else: the React Hooks rules the code was
 // already written against, a ban on a focused test reaching `main`, the
-// testing skill's dependency table for L1/F1 as restricted imports, and a ban
-// on a component formatting a date itself (issue 1427). Everything
+// testing skill's dependency table for L1/F1 as restricted imports, a ban
+// on a component formatting a date itself (issue 1427), and which code may not
+// import which (product code its tests, the Harness Monitor Cockpit). Everything
 // else - formatting, naming, style, the hundreds of rules a recommended preset
 // brings - is out, because a lint layer that lands with three hundred findings
 // gets switched off and the point is a gate that stays on.
@@ -221,6 +222,29 @@ export default [
                 'A unit test may not touch the database. A test that needs a real query belongs in tests/integration.',
             },
           ],
+        },
+      ],
+    },
+  },
+
+  {
+    // What ships imports nothing of its tests. `apps/api/tests/node` imitates
+    // Cloudflare for them, so product code reaching it would run on an
+    // imitation.
+    //
+    // `http/app.ts` says why it breaks `no-explicit-any`, a rule this layer does
+    // not hold. Without the empty stand-in below, ESLint fails on the name.
+    files: ['apps/api/src/**/*.ts', 'packages/**/src/**/*.ts'],
+    ignores: ['**/tests/**'],
+    languageOptions,
+    linterOptions: { reportUnusedDisableDirectives: 'off' },
+    plugins: { '@typescript-eslint': { rules: { 'no-explicit-any': { create: () => ({}) } } } },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [{ name: 'cloudflare:test', message: 'Product code imports nothing that only exists in a test run.' }],
+          patterns: [{ group: ['**/tests/**'], message: 'Product code imports nothing from a tests folder.' }],
         },
       ],
     },

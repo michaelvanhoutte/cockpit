@@ -18,7 +18,7 @@ import { inStoreAsItIs, storeNamed } from '../seed.js';
  * user rather than whoever deployed.
  *
  * This is that gate, and it is a test rather than a script on purpose:
- * .github/workflows/deploy-staging.yml runs `pnpm test` before it deploys, so a
+ * .github/workflows/deploy-staging.yml runs `pnpm test:before-deploy` before it deploys, so a
  * red test here already stops the deploy, with no second mechanism to keep in
  * step with this one.
  *

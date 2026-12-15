@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { decideAlarms } from '../../src/alarm.js';
-import { anAlarm, bothForcedFull, e2eForcedFull, MISSED_FILE, modelOf, quiet, tooFew, withAMiss } from '../support/model.js';
+import { anAlarm, bothCrossed, e2eForcedFull, MISSED_FILE, modelOf, quiet, tooFew, withAMiss } from '../support/model.js';
 
 const decide = (pulls, alarms = []) => decideAlarms({ model: modelOf(pulls), alarms });
 const kinds = (actions) => actions.map((action) => action.kind);
@@ -65,18 +65,18 @@ describe('Test selection report', () => {
     });
 
     it('two crossed bars are two issues, one each', () => {
-      const actions = decide(bothForcedFull());
+      const actions = decide(bothCrossed());
       expect(kinds(actions)).toEqual(['create', 'create']);
-      expect(actions.map((action) => action.bar)).toEqual(['e2e-forced-full', 'test-forced-full']);
-      expect(actions[1].title).toBe('Selection: Test forced to run everything on 50% of pull requests');
+      expect(actions.map((action) => action.bar)).toEqual(['e2e-forced-full', 'misses']);
+      expect(actions[1].title).toBe('Selection: 1 miss in the 14-day window');
     });
 
     it('a bar within its threshold files nothing', () => {
       expect(decide(quiet())).toEqual([]);
     });
 
-    it('an open alarm of the retired most-selected bar is left alone: no comment, no edit, nothing filed, and a crossed bar beside it is handled as ever', () => {
-      const retired = [{ ...anAlarm({ number: 11, bar: 'most-selected' }), comments: ['an older comment'] }];
+    it('an open alarm of a retired bar is left alone: no comment, no edit, nothing filed, and a crossed bar beside it is handled as ever', () => {
+      const retired = ['most-selected', 'test-forced-full'].map((bar, at) => ({ ...anAlarm({ number: 11 + at, bar }), comments: ['an older comment'] }));
       expect(decide(quiet(), retired)).toEqual([]);
 
       const actions = decide(e2eForcedFull(), retired);
@@ -123,10 +123,10 @@ describe('Test selection report', () => {
     });
 
     it('an alarm for another bar is not edited for it: its own bar, within, only gets its own comment', () => {
-      const actions = decide(e2eForcedFull(), [anAlarm({ number: 7, bar: 'test-forced-full' })]);
+      const actions = decide(e2eForcedFull(), [anAlarm({ number: 7, bar: 'misses' })]);
       expect(actions.map((action) => [action.kind, action.bar, action.number])).toEqual([
         ['create', 'e2e-forced-full', undefined],
-        ['comment', 'test-forced-full', 7],
+        ['comment', 'misses', 7],
       ]);
     });
   });
@@ -184,11 +184,11 @@ describe('Test selection report', () => {
         alarms: [
           anAlarm({ number: 5, bar: 'e2e-forced-full' }),
           anAlarm({ number: 8, bar: 'e2e-forced-full' }),
-          anAlarm({ number: 9, bar: 'test-forced-full', state: 'closed' }),
+          anAlarm({ number: 9, bar: 'misses', state: 'closed' }),
         ],
       });
       const numbers = Object.fromEntries(model.bars.items.map((bar) => [bar.id, bar.alarmIssue]));
-      expect(numbers).toEqual({ 'e2e-forced-full': 8, 'test-forced-full': null, misses: null });
+      expect(numbers).toEqual({ 'e2e-forced-full': 8, misses: null });
     });
   });
 });

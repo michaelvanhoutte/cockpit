@@ -1,7 +1,7 @@
 //
-// Unit tests for how the Test job's work is dealt across its runners
-// (scripts/lib/test-shards.mjs) and for the workflow that runs them
-// (.github/workflows/ci.yml), the rows of issue 2228.
+// Unit tests for what the Test job runs and how it is dealt across its runners
+// (scripts/lib/test-shards.mjs), and for the workflow that runs them
+// (.github/workflows/ci.yml).
 //
 
 import assert from 'node:assert/strict';
@@ -9,58 +9,76 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { planTestRun } from './test-selection.mjs';
-import { API_PACKAGE, API_SHARDS, TEST_RUNNERS, dealPlan, parseRunner, runnersOf, shardArgs } from './test-shards.mjs';
+import { API_ON_CLOUDFLARE, API_PACKAGE, TEST_RUNNERS, dealPlan, parseRunner, planTests, runnersOf, shardArgs } from './test-shards.mjs';
 
 const PACKAGES = [
   { name: '@cockpit/shared', dir: 'packages/shared' },
   { name: API_PACKAGE, dir: 'apps/api' },
   { name: '@cockpit/web', dir: 'apps/web' },
+  { name: '@harness-monitor/worker', dir: 'apps/harness-monitor' },
   { name: '@cockpit/stability', dir: 'tools/ci-stability' },
 ];
 
-const push = planTestRun({ event: 'push', mergeBase: null, changedFiles: [], packages: PACKAGES });
-const pullRequest = (changedFiles, packages = PACKAGES) => planTestRun({ event: 'pull_request', mergeBase: 'abc1234', changedFiles, packages });
+const push = planTests({ event: 'push', packages: PACKAGES });
+const pullRequest = planTests({ event: 'pull_request', packages: PACKAGES });
 const runners = Array.from({ length: TEST_RUNNERS }, (_, at) => at + 1);
-const namesFor = (plan, runner) => dealPlan(plan, runner).packages.map((pkg) => pkg.name);
+/** Every suite of `plan` as the runners take it: `[suite, runner, part]`. */
+const dealt = (plan) => runners.flatMap((runner) => dealPlan(plan, runner).packages.map((pkg) => [pkg.suite, runner, pkg.shard ? `${pkg.shard.index}/${pkg.shard.count}` : 'whole']));
 
-describe('Every test a run selects runs on exactly one runner', () => {
-  it('a full run: the API goes to runners 1 to 3 in parts and every other package whole to the last, and together they are the single job\'s plan', () => {
-    const dealt = runners.flatMap((runner) => dealPlan(push, runner).packages.map((pkg) => ({ runner, pkg })));
-    const parts = dealt.filter(({ pkg }) => pkg.name === API_PACKAGE);
-    assert.deepEqual(parts.map(({ runner, pkg }) => [runner, pkg.shard]), [1, 2, 3].map((index) => [index, { index, count: API_SHARDS }]));
-    const others = dealt.filter(({ pkg }) => pkg.name !== API_PACKAGE);
-    assert.ok(others.every(({ runner }) => runner === TEST_RUNNERS));
-    assert.ok(others.every(({ pkg }) => pkg.shard === undefined));
-    assert.deepEqual([...new Set(dealt.map(({ pkg }) => pkg.name))].sort(), PACKAGES.map((pkg) => pkg.name).sort());
+describe('A run runs every test', () => {
+  it('on a pull request: every package\'s plain tests, and the API\'s on the simulation beside them', () => {
+    assert.deepEqual(pullRequest.packages.map((pkg) => [pkg.suite, pkg.script]), [...PACKAGES.map((pkg) => [pkg.name, 'test']), [API_ON_CLOUDFLARE, 'test:before-merge']]);
+    assert.ok(pullRequest.packages.every((pkg) => pkg.mode === 'full' && pkg.reason === null));
   });
 
-  it('a pull request\'s changed-only run: the same shares over the selection, each package keeping its mode and reason', () => {
-    const plan = pullRequest(['packages/shared/src/a.ts']);
-    assert.equal(plan.packages.every((pkg) => pkg.mode === 'changed'), true);
-    for (const runner of runners) {
-      for (const pkg of dealPlan(plan, runner).packages) {
-        const own = plan.packages.find((one) => one.name === pkg.name);
-        assert.equal(pkg.mode, own.mode);
-        assert.deepEqual(pkg.reason, own.reason);
-        assert.equal(pkg.script, own.script);
+  it('on a push to `main`: every package instrumented, the API\'s once, on the simulation', () => {
+    assert.deepEqual(push.packages.map((pkg) => [pkg.suite, pkg.script]), PACKAGES.map((pkg) => [pkg.name, 'test:coverage']));
+    const scripts = JSON.parse(readFileSync(fileURLToPath(new URL('../../apps/api/package.json', import.meta.url)), 'utf8')).scripts;
+    for (const script of ['test:coverage', 'test:before-merge']) assert.match(scripts[script], /--config vitest\.simulation\.config\.ts/, script);
+    assert.doesNotMatch(scripts.test, /simulation/);
+  });
+
+  it('refuses a run with no package list rather than running nothing', () => {
+    assert.throws(() => planTests({ event: 'push' }), /needs the workspace package list/);
+  });
+});
+
+describe('Every test a run runs, runs on exactly one runner', () => {
+  it('each suite is dealt whole to one runner, or in parts that together are all of it', () => {
+    for (const plan of [push, pullRequest]) {
+      const deal = dealt(plan);
+      assert.deepEqual([...new Set(deal.map(([suite]) => suite))].sort(), plan.packages.map((pkg) => pkg.suite).sort());
+      for (const { suite } of plan.packages) {
+        const parts = deal.filter(([name]) => name === suite).map(([, , part]) => part);
+        assert.deepEqual(parts, parts.length === 1 ? ['whole'] : parts.map((_, at) => `${at + 1}/${parts.length}`), suite);
+      }
+      for (const runner of runners) assert.ok(deal.some(([, on]) => on === runner), `runner ${runner} has nothing to run`);
+    }
+  });
+
+  it('a package added to the workspace runs on one runner, never on none', () => {
+    for (const event of ['push', 'pull_request']) {
+      const plan = planTests({ event, packages: [...PACKAGES, { name: '@cockpit/brand-new', dir: 'packages/brand-new' }] });
+      assert.equal(dealt(plan).filter(([suite]) => suite === '@cockpit/brand-new').length, 1);
+      assert.equal(runnersOf('@cockpit/brand-new', event).length, 1);
+    }
+  });
+
+  it('a package\'s runners are every one that runs any of its tests', () => {
+    for (const [event, plan] of [['push', push], ['pull_request', pullRequest]]) {
+      for (const { name } of PACKAGES) {
+        const on = runners.filter((runner) => dealPlan(plan, runner).packages.some((pkg) => pkg.name === name));
+        assert.deepEqual(runnersOf(name, event), on, `${event} ${name}`);
       }
     }
-    assert.deepEqual(namesFor(plan, 1), [API_PACKAGE]);
-  });
-
-  it('a package added to the workspace runs on the last runner, never on none', () => {
-    const plan = pullRequest(['pnpm-lock.yaml'], [...PACKAGES, { name: '@cockpit/brand-new', dir: 'packages/brand-new' }]);
-    assert.deepEqual(runners.filter((runner) => namesFor(plan, runner).includes('@cockpit/brand-new')), [TEST_RUNNERS]);
-    assert.deepEqual(runnersOf('@cockpit/brand-new'), [TEST_RUNNERS]);
   });
 
   it('a runner dealt nothing has an empty plan, which passes', () => {
-    const withoutApi = planTestRun({ event: 'push', mergeBase: null, changedFiles: [], packages: PACKAGES.filter((pkg) => pkg.name !== API_PACKAGE) });
+    const withoutApi = planTests({ event: 'push', packages: PACKAGES.filter((pkg) => pkg.name !== API_PACKAGE) });
     for (const runner of [1, 2, 3]) assert.deepEqual(dealPlan(withoutApi, runner).packages, []);
   });
 
-  it('no runner named, as in a local run: the whole plan, as before', () => {
+  it('no runner named, as in a local run: the whole plan', () => {
     assert.equal(dealPlan(push, parseRunner(undefined)), push);
     assert.equal(parseRunner(''), null);
   });
@@ -72,8 +90,8 @@ describe('Every test a run selects runs on exactly one runner', () => {
     assert.deepEqual(['1', '2', '3', '4'].map(parseRunner), [1, 2, 3, 4]);
   });
 
-  it('hands Vitest its own part of the API\'s suite and nothing to any package that runs whole', () => {
-    assert.deepEqual(shardArgs(dealPlan(push, 2).packages[0]), [`--shard=2/${API_SHARDS}`]);
+  it('hands Vitest the part that is this runner\'s, and nothing for a suite that runs whole', () => {
+    assert.deepEqual(shardArgs(dealPlan(push, 2).packages[0]), ['--shard=2/3']);
     assert.deepEqual(shardArgs(dealPlan(push, TEST_RUNNERS).packages[0]), []);
   });
 });

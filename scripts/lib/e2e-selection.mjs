@@ -2,8 +2,7 @@
 // What the `E2E (F3)` job in .github/workflows/ci.yml runs: every test (`full`)
 // or only the tests whose outer `describe` names a product area that owns a
 // changed file (`selected`) - "Run only the affected specs in CI's E2E (F3)
-// job on a pull request" (issue 347), the browser tier's counterpart to
-// scripts/lib/test-selection.mjs.
+// job on a pull request" (issue 347).
 //
 // The mapping is the area registry already in tools/test-explorer/concepts.json:
 // each area's `sourcePatterns` place a source file, and its key is the outer

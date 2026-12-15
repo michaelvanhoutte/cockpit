@@ -7,10 +7,10 @@ import { sessionRunReporter } from '../../scripts/lib/vitest-session-reporter.mj
 
 /**
  * The contract tier: the tests that talk to the real Claude API
- * (.claude/skills/testing/references/third-parties.md). A config of its own, and not the
- * workers pool, for two reasons - these need no binding, no store and no
- * Worker, and they must never be picked up by `pnpm test`, which runs
- * `vitest run` over everything under `tests/` with the other config.
+ * (.claude/skills/testing/references/third-parties.md). A config of its own
+ * for two reasons - these need no binding, no store and no Worker, and they must
+ * never be picked up by `pnpm test`, which runs `vitest run` over everything
+ * under `tests/` with the other config.
  *
  * **A behaviour suite runs only when it is named.** A run naming nothing - CI on
  * a pull request touching the AI layer, the weekly run, a bare

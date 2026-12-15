@@ -33,7 +33,7 @@ const DAY_MS = 86_400_000;
 export const BARS = Object.freeze({
   windowDays: 14,
   minPulls: 20,
-  /** A job forced to run everything on this share of the pull requests that ran it, Test and E2E apart. */
+  /** E2E forced to run every spec on this share of the pull requests that ran it. */
   forcedFull: 0.25,
   /** Misses: any one crosses. */
   misses: 1,
@@ -42,7 +42,6 @@ export const BARS = Object.freeze({
 /** Each bar with its name and the numbers it is read against: what the page draws, and what the Harness Monitor is sent so its verdicts are judged against the same ones. */
 export const BAR_DEFS = Object.freeze([
   { id: 'e2e-forced-full', name: 'E2E forced to run every spec', threshold: BARS.forcedFull, minOver: null },
-  { id: 'test-forced-full', name: 'Test forced to run everything', threshold: BARS.forcedFull, minOver: null },
   { id: 'misses', name: 'Misses', threshold: BARS.misses, minOver: null },
 ]);
 
@@ -272,12 +271,6 @@ function forcedFullTable(pulls, forcedOf = (pull) => pull.forcedFull) {
   return [...rows.values()].map((row) => ({ ...row, count: row.pulls.length })).sort((a, b) => b.count - a.count);
 }
 
-/** The two jobs this report reads, each with how to tell a pull request ran it, what forced it and whether it ran everything. `Vitest` is the Test job's name on the page. */
-const TIERS = [
-  { tier: 'Vitest', ran: (pull) => pull.status === 'ran', forcedOf: (pull) => pull.forcedFull, ranEverything: (pull) => pull.ranEverything },
-  { tier: 'E2E', ran: (pull) => pull.e2e.status === 'ran', forcedOf: (pull) => pull.e2e.forcedFull, ranEverything: (pull) => pull.e2e.ranEverything },
-];
-
 /** A share against its bar. Unread wherever the window is too small or the figure cannot be given, never within. The tolerance keeps 29 of 116 (exactly a quarter) on the right side of a float. */
 function verdictOf({ read, value, threshold }) {
   if (!read || value === null) return 'unread';
@@ -287,56 +280,48 @@ function verdictOf({ read, value, threshold }) {
 const share = (count, of) => (of > 0 ? count / of : null);
 
 /**
- * A row per rule that forced a full run, above the paths it caught. A pull
- * request is counted once per rule however many of its paths that rule caught,
- * and once for each of two rules that both caught it. Each row is read against
- * the forced-full bar by its own total (the pull requests it left running everything), because one rule spread over a hundred
- * new files is one cause that no single path reaches the bar for.
+ * A row per rule that forced every spec to run, above the paths it caught, each
+ * read against the forced-full bar by its own total, because one rule spread
+ * over a hundred new files is one cause that no single path reaches the bar for.
  *
  * Over `windowPulls` (the bar window), so a row's figures and the bar they
  * cross are counted over the same pull requests. Worst (most pull requests)
  * first, and each rule's paths worst first.
  */
 function forcedFullRules(windowPulls, read) {
-  const rows = [];
-  for (const { tier, ran, forcedOf, ranEverything } of TIERS) {
-    const ranPulls = windowPulls.filter(ran);
-    const byRule = new Map();
-    for (const pull of ranPulls) {
-      for (const reason of forcedOf(pull)) {
-        const entry = byRule.get(reason.rule) ?? { pulls: new Map(), everything: new Set(), paths: new Map() };
-        byRule.set(reason.rule, entry);
-        entry.pulls.set(pull.number, refOf(pull));
-        if (ranEverything(pull)) entry.everything.add(pull.number);
-        const pathEntry = entry.paths.get(reason.path) ?? { path: reason.path, pulls: [] };
-        entry.paths.set(reason.path, pathEntry);
-        pathEntry.pulls.push(refOf(pull));
-      }
+  const ran = windowPulls.filter((pull) => pull.e2e.status === 'ran');
+  const byRule = new Map();
+  for (const pull of ran) {
+    for (const reason of pull.e2e.forcedFull) {
+      const entry = byRule.get(reason.rule) ?? { pulls: new Map(), paths: new Map() };
+      byRule.set(reason.rule, entry);
+      entry.pulls.set(pull.number, refOf(pull));
+      const pathEntry = entry.paths.get(reason.path) ?? { path: reason.path, pulls: [] };
+      entry.paths.set(reason.path, pathEntry);
+      pathEntry.pulls.push(refOf(pull));
     }
-    for (const [rule, entry] of byRule) {
-      // The bar is about running everything: a rule that forced one package of several is listed, but only the pull requests it left running everything are read against the bar.
-      const value = share(entry.everything.size, ranPulls.length);
-      rows.push({
-        tier,
+  }
+  return [...byRule]
+    .map(([rule, entry]) => {
+      const value = share(entry.pulls.size, ran.length);
+      return {
         rule,
         count: entry.pulls.size,
-        of: ranPulls.length,
-        share: share(entry.pulls.size, ranPulls.length),
+        of: ran.length,
+        share: value,
         verdict: verdictOf({ read, value, threshold: BARS.forcedFull }),
         pulls: [...entry.pulls.values()],
         paths: [...entry.paths.values()].map((each) => ({ ...each, count: each.pulls.length })).sort((a, b) => b.count - a.count || String(a.path).localeCompare(String(b.path))),
-      });
-    }
-  }
-  const tierOrder = TIERS.map((each) => each.tier);
-  return rows.sort((a, b) => b.count - a.count || tierOrder.indexOf(a.tier) - tierOrder.indexOf(b.tier) || a.rule.localeCompare(b.rule));
+      };
+    })
+    .sort((a, b) => b.count - a.count || a.rule.localeCompare(b.rule));
 }
 
 /** Of the pull requests that ran everything, the rule that forced the most of them (a pull request counted once per rule), or null where none names one. */
-function leadingRule(pulls, forcedOf) {
+function leadingRule(pulls) {
   const tally = new Map();
   for (const pull of pulls) {
-    for (const rule of new Set(forcedOf(pull).map((reason) => reason.rule))) tally.set(rule, (tally.get(rule) ?? 0) + 1);
+    for (const rule of new Set(pull.e2e.forcedFull.map((reason) => reason.rule))) tally.set(rule, (tally.get(rule) ?? 0) + 1);
   }
   const [leader] = [...tally.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return leader ? { rule: leader[0], count: leader[1] } : null;
@@ -360,17 +345,7 @@ function barsOf(windowPulls, summary, alarmNumbers) {
     const verdict = verdictOf({ read, value, threshold });
     return { id, name, count, of, value, threshold, cause: null, ...extra, verdict, unread: verdict !== 'unread' ? null : read ? 'figure' : 'window', alarmIssue: alarmNumbers.get(id) ?? null };
   };
-  const forced = (id, name, figure, { forcedOf, ranEverything, ran }) =>
-    bar({
-      id,
-      name,
-      count: figure?.count ?? null,
-      of: figure?.of ?? null,
-      value: figure ? share(figure.count, figure.of) : null,
-      threshold: BARS.forcedFull,
-      cause: leadingRule(windowPulls.filter((pull) => ran(pull) && ranEverything(pull)), forcedOf),
-    });
-  const [test, e2e] = TIERS;
+  const forced = summary.e2e.forcedFull;
 
   return {
     windowDays: BARS.windowDays,
@@ -380,8 +355,15 @@ function barsOf(windowPulls, summary, alarmNumbers) {
     actualDays: summary.actualDays,
     read,
     items: [
-      forced('e2e-forced-full', barName('e2e-forced-full'), summary.e2e.forcedFull, e2e),
-      forced('test-forced-full', barName('test-forced-full'), summary.forcedFull, test),
+      bar({
+        id: 'e2e-forced-full',
+        name: barName('e2e-forced-full'),
+        count: forced?.count ?? null,
+        of: forced?.of ?? null,
+        value: forced ? share(forced.count, forced.of) : null,
+        threshold: BARS.forcedFull,
+        cause: leadingRule(windowPulls.filter((pull) => pull.e2e.status === 'ran' && pull.e2e.ranEverything)),
+      }),
       bar({ id: 'misses', name: barName('misses'), count: summary.misses, of: null, value: summary.misses, threshold: BARS.misses }),
     ],
   };
@@ -475,7 +457,7 @@ export function buildModel({ pulls: pullData, now, requestedDays, coveredSince, 
     },
     windows: windowSummaries,
     bars,
-    // A row per rule above its paths, over the bar window: the page's "What forced a full run".
+    // A row per rule that forced E2E above its paths, over the bar window: what an alarm names as the cause.
     forcedFullRules: forcedFullRules(barWindowPulls, bars.read),
     misses: pulls.flatMap((pull) => pull.misses.map((miss) => ({ ...miss, pull: refOf(pull) }))),
     forcedFull: forcedFullTable(pulls.filter((pull) => pull.status === 'ran')),

@@ -390,7 +390,7 @@ describe('Harness Monitor', () => {
       const html = await page(path);
 
       expect(leadOf(html)).toContain('Does CI run only the tests a change can affect?');
-      for (const words of ['selected a subset', 'ran everything', 'A test skipped, then failed on main', 'A bar is']) expect(leadOf(html)).toContain(words);
+      for (const words of ['selected a subset', 'ran everything', 'A test skipped, then failed on main', 'The bar is']) expect(leadOf(html)).toContain(words);
       expect(leadPlace(html)).toEqual({ afterTheSentence: true, beforeThePanels: true });
     });
 
@@ -440,7 +440,7 @@ describe('Harness Monitor', () => {
     });
 
     it.each([
-      { panel: 'What each job did', query: '', id: 'what-each-job-did', note: 'Selecting a subset is selection working' },
+      { panel: 'What each job did', query: '', id: 'what-each-job-did', note: 'selecting a subset is selection working' },
       { panel: 'Tests that were skipped, then failed on main', query: '?group=miss', id: 'misses', note: 'whether the change could have broken the test' },
     ])('Test selection: $panel no longer says it under its table, and its explanation does', async ({ query, id, note }) => {
       await selection();
@@ -451,14 +451,11 @@ describe('Harness Monitor', () => {
       expect(text(explanationOf(html, id))).toContain(note);
     });
 
-    it.each([
-      { situation: 'both jobs share one', thresholds: [0.3, 0.3], says: 'ran everything read against the 30% bar' },
-      { situation: 'each job has its own', thresholds: [0.3, 0.4], says: 'ran everything read against each job s bar, Test job 40%, E2E job 30%' },
-    ])('Test selection: what each job did reads the bar the send carried, where $situation', async ({ thresholds, says }) => {
+    it('Test selection: what each job did reads the bar the send carried, for E2E alone', async () => {
       await selection(
         selectionBars({}, [
-          { id: 'e2e-forced-full', name: 'E2E', threshold: thresholds[0], minOver: null, alarmIssue: null },
-          { id: 'test-forced-full', name: 'Test', threshold: thresholds[1], minOver: null, alarmIssue: null },
+          { id: 'e2e-forced-full', name: 'E2E', threshold: 0.3, minOver: null, alarmIssue: null },
+          { id: 'test-forced-full', name: 'Test', threshold: 0.4, minOver: null, alarmIssue: null },
           { id: 'misses', name: 'Misses', threshold: 1, minOver: null, alarmIssue: null },
           { id: 'most-selected', name: 'Most selected', threshold: 0.8, minOver: 10, alarmIssue: null },
         ]),
@@ -466,7 +463,7 @@ describe('Harness Monitor', () => {
 
       const html = await page('/selection');
 
-      expect(text(withoutExplanations(panelOf(html, 'what-each-job-did')))).toContain(says);
+      expect(text(withoutExplanations(panelOf(html, 'what-each-job-did')))).toContain('E2E s full runs read against the 30% bar');
     });
   });
 });

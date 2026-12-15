@@ -83,6 +83,8 @@ what it would have done.
   outcome) or by having run its whole package in full; a `docs-only` pull
   request explains none of `main`'s failures, so every one is a miss for it,
   tagged `docs only`.
+- **The Test job runs every test on every pull request**, so its record names no reason and a package of
+  its own is always `full`. The `changed` packages below are of pull requests merged when it still selected.
 - **What forced a full run** counts a pull request once per distinct rule and
   path, even where several of its packages were forced by the same one — a
   lockfile change forces every package identically, and that is one reason,
@@ -102,12 +104,11 @@ what it would have done.
   belongs to the product area whose browser tests it holds, which is what its row says in place of an import
   chain. A pull request whose run has no E2E record (merged before E2E recorded anything, or the
   artifact expired) is `no record` for E2E and counted in neither direction there. An E2E miss sits in
-  the misses table with level `e2e`; E2E's forced-full rules get their own rows, marked E2E, since one
-  path can force both jobs.
+  the misses table with level `e2e`.
 - **Bars** (`bars` in the model, numbers in `BARS` in `src/model.js`) give each headline figure a verdict
   on the 14-day window: `crossed`, `within`, or `unread` where the window holds fewer than 20 merged pull
-  requests or cannot give the figure. The bars: a job forced to run everything on 25% or more of the pull
-  requests that ran it (Test and E2E apart), and any miss. The 7-day column shows its figures uncoloured. Each bar has
+  requests or cannot give the figure. The bars: E2E forced to run every spec on 25% or more of the pull
+  requests that ran it, and any miss. The 7-day column shows its figures uncoloured. Each bar has
   an `alarmIssue`: the number of its open alarm issue, read before the model is built, so an alarm filed
   tonight is linked from tomorrow's page on the Monitor.
 - **The alarm** is the nightly job's last step (`src/alarm-cli.js`, after the send, so a refused write
@@ -125,11 +126,10 @@ what it would have done.
   | unread | any | nothing |
 
   It closes and reopens nothing: a person closes an alarm. An open alarm of a bar the model no longer carries
-  (the retired most-selected bar) is left alone: no comment, no edit. `node src/alarm-cli.js --model out/model.json
+  (a retired one) is left alone: no comment, no edit. `node src/alarm-cli.js --model out/model.json
   --dry-run` prints what a night would do and changes nothing.
-- **`forcedFullRules`** is a row per rule above its paths, over the same window, counting a pull request once
-  per rule and reading each rule's total against the forced-full bar, counting only the pull requests it left
-  running everything (a rule that forced one package of several shows its count but reads `within`). The
+- **`forcedFullRules`** is a row per rule that forced E2E above its paths, over the same window, counting a
+  pull request once per rule and reading each rule's total against the forced-full bar. The
   advice each alarm gives for a rule lives in `src/advice.js`; a rule it lacks gets a neutral line.
 - **"Is selection working?" is per window (7 and 14 days by default) and says
   "none" rather than inventing a number**: a window with no pull requests, or

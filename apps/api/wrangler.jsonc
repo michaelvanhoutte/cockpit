@@ -76,7 +76,7 @@
   // that has no binding at all and read meaning with the stand-in instead
   // (`EMBEDDINGS_STAND_IN`, src/embeddings/index.ts) - the same trade
   // `OIDC_ISSUER` records for signing in against Google. The test runner keeps
-  // this one and refuses to reach it (`remoteBindings: false`, vitest.config.ts).
+  // this one and refuses to reach it (`remoteBindings: false`, vitest.simulation.config.ts).
   //
   // **`remote: true` is what that binding already was**, written out only to
   // stop Wrangler warning about usage charges once per test file - fifty-eight

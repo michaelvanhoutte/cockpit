@@ -13,6 +13,21 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 /**
+ * How long the walks' web server keeps an idle connection open: longer than a
+ * run. Node closes one after 5 seconds by default (plus 1), and a walk that
+ * sends a command at that moment gets "socket hang up".
+ */
+export const WALK_KEEP_ALIVE_MS = 3 * 60 * 60 * 1000;
+
+/** What the walks' Vite is started with: the Worker to proxy to, and the idle limit (apps/web/vite.config.ts). */
+export function walkWebServerEnv(apiPort) {
+  return {
+    COCKPIT_API_ORIGIN: `http://127.0.0.1:${apiPort}`,
+    COCKPIT_KEEP_ALIVE_MS: String(WALK_KEEP_ALIVE_MS),
+  };
+}
+
+/**
  * What the test database template was built from: every migration, by name and
  * content, plus the seed. Any change produces a different digest and therefore
  * a rebuild — the failure this avoids is a template that predates a migration,
