@@ -251,7 +251,7 @@ test.describe('Whiteboard', () => {
     });
 
     test('scales a board of 100 cards and a free line far past them to show every one in its picture', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'the picture fits the same way at either width; the phone’s tap is walked above');
+      test.skip(isMobile, 'the picture fits the same way at either width; the phone’s tap is tested above');
       await signIn(page, ADA, isMobile);
       const { board, plan } = await aDashboardWith(page, []);
       const items = await giveToAPanelInBulk(page, board.panels[0]!, 100);
@@ -297,7 +297,7 @@ test.describe('Whiteboard', () => {
 
   test.describe('clicks select, toggle or open as agreed, a modifier never opens, a click on a selected title renames, and rows picked beside the board are kept by a pan and dropped by a click on its open space', () => {
     test('a click selects, Shift-click adds, a double-click opens, a row clicked in the column selects its card, a second click on its title or F2 renames it, and two picked rows are kept by a pan, a click on a card or a Shift-drag rectangle picks that card’s Item alone, and a plain click on open space drops it', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone’s board is only to look at, and its tap is walked above');
+      test.skip(isMobile, 'a phone’s board is only to look at, and its tap is tested above');
       await signIn(page, ADA, isMobile);
       const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
       const { board, plan } = await aDashboardWith(page, [ferry, storm]);

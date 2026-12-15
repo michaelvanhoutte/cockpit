@@ -7,7 +7,7 @@
 // are in scripts/lib/set-aside.mjs.
 //
 //   node scripts/set-aside-nightly.mjs            run the listed tests and write the counts
-//   node scripts/set-aside-nightly.mjs --plan     say how many Vitest tests and walks are listed (to $GITHUB_OUTPUT too), run nothing
+//   node scripts/set-aside-nightly.mjs --plan     say how many Vitest tests and browser tests are listed (to $GITHUB_OUTPUT too), run nothing
 //   node scripts/set-aside-nightly.mjs --dry-run  run, and print the comments instead of writing them
 //
 // Vitest: 20 runs of each package holding a listed test, COCKPIT_SET_ASIDE=only and the listed files as arguments.
@@ -37,8 +37,8 @@ const plan = nightlyPlan(entries, (path) => existsSync(join(repoRoot, path)));
 const vitestCount = [...plan.packages.values()].reduce((sum, listed) => sum + listed.length, 0);
 
 if (process.argv.includes('--plan')) {
-  console.log(`Set aside: ${vitestCount} Vitest tests and ${plan.walks.length} browser walks are listed.`);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `vitest=${vitestCount}\nplaywright=${plan.walks.length}\n`);
+  console.log(`Set aside: ${vitestCount} Vitest tests and ${plan.browserTests.length} browser tests are listed.`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `vitest=${vitestCount}\nplaywright=${plan.browserTests.length}\n`);
   process.exit(0);
 }
 if (entries.length === 0) {
@@ -123,17 +123,17 @@ for (const [folder, listed] of plan.packages) {
   write(listed);
 }
 
-if (plan.walks.length > 0) {
+if (plan.browserTests.length > 0) {
   const out = join(work, 'e2e.json');
-  const specs = [...new Set(plan.walks.map((entry) => entry.file))];
+  const specs = [...new Set(plan.browserTests.map((entry) => entry.file))];
   const result = pnpm(['playwright', 'test', `--repeat-each=${NIGHTLY_REPEATS}`, '--reporter=json', ...specs], repoRoot, { ...only, PLAYWRIGHT_JSON_OUTPUT_NAME: out });
   const report = readJson(out);
   if (!report) {
     couldNotRun += 1;
-    console.log(`::warning::The browser walks wrote no report (the stack may not have started), so they are counted as not run.\n${`${result.stdout ?? ''}${result.stderr ?? ''}`.split('\n').slice(-30).join('\n')}`);
+    console.log(`::warning::The browser tests wrote no report (the stack may not have started), so they are counted as not run.\n${`${result.stdout ?? ''}${result.stderr ?? ''}`.split('\n').slice(-30).join('\n')}`);
   }
-  countPlaywrightRun(plan.walks, report, ['desktop', 'phone'], NIGHTLY_REPEATS).forEach((count, index) => counts.set(plan.walks[index], count));
-  write(plan.walks);
+  countPlaywrightRun(plan.browserTests, report, ['desktop', 'phone'], NIGHTLY_REPEATS).forEach((count, index) => counts.set(plan.browserTests[index], count));
+  write(plan.browserTests);
 }
 rmSync(work, { recursive: true, force: true });
 

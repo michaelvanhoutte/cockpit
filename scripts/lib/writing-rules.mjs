@@ -11,7 +11,7 @@
 // requests in a row. Every one of them breaks a rule CLAUDE.md already
 // states, at eleven to sixteen minutes a review round, which is the repository's
 // own argument for a script: `constraints.test.ts` for the schema conventions,
-// `check-concepts` for the feature areas, `e2e-conventions.mjs` for the walks.
+// `check-concepts` for the feature areas, `e2e-conventions.mjs` for the tests.
 //
 // Here rather than in a package's suite for the reason `e2e-conventions.mjs`
 // gives: it is a read of source text, so it needs no browser, no stack and no

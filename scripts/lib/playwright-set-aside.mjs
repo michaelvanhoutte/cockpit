@@ -1,11 +1,11 @@
 //
 // The Playwright half of the set-aside list (set-aside.mjs): one auto fixture that tests/e2e/support/app.ts puts on the
-// `test` every walk imports. It skips a listed walk before the page opens or anything signs in, on both devices (a walk
+// `test` every browser test imports. It skips a listed test before the page opens or anything signs in, on both devices (a test
 // has no project in the list), or, where the run asked for `only` the listed tests (the nightly run), skips every other.
-// The sign-in setup project's own tests are never skipped, since the walks load what they save.
+// The sign-in setup project's own tests are never skipped, since the others load what they save.
 //
 // The fixture is a function here, not written out in app.ts, so the runners' own test (tests/runners/set-aside.test.mjs)
-// starts a real Playwright on the very function the walks use.
+// starts a real Playwright on the very function the tests use.
 //
 
 import { dirname } from 'node:path';
@@ -26,7 +26,7 @@ function listed(configFile) {
   return read;
 }
 
-/** A walk's full name as the failed-test record writes it: its describe titles and its own, joined by ` > `. */
+/** A test's full name as the failed-test record writes it: its describe titles and its own, joined by ` > `. */
 export function walkName(titlePath, file) {
   const base = String(file).replace(/\\/g, '/').split('/').pop();
   const at = titlePath.findIndex((title) => String(title).replace(/\\/g, '/').split('/').pop() === base);

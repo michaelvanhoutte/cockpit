@@ -191,7 +191,7 @@ Recorded because the reasons are the material for the skill's pruning pass.
    ordering would add both a model and a rule.
 4. **Is deleting confirmed, and can a delete or a move be undone?**
 5. **Can an action be created from the Inbox or the action list page?** That would
-   add cases to F1.
+   add cases to the screen tests.
 6. **Can Assign to target several panels at once?** That would add a case to the Assign to rule.
 7. **Are the three recent targets remembered per workspace, per dashboard, or across
    everything?** This decides whether the recent-target cases are frontend or backend.
@@ -203,7 +203,7 @@ Recorded because the reasons are the material for the skill's pruning pass.
 
 ## Counts
 
-20 rules and about 35 cases: 7 backend, 11 frontend, 2 browser walks.
+20 rules and about 35 cases: 7 backend, 11 frontend, 2 browser tests.
 
 Where it came from: 47 flat statements, then 55 once split by claim, then 22 rules and
 70 cases, then this. The rule count barely moved in the last pass; the case count

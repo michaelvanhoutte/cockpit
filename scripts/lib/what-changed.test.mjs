@@ -459,18 +459,12 @@ describe('diffRange', () => {
     assert.equal(range, `${sha('a')}...${sha('b')}`);
   });
 
-  it('asks a push to main for the commits that merge brought in', () => {
-    const range = diffRange({ eventName: 'push', event: { before: sha('c'), after: sha('d') } });
-    assert.equal(range, `${sha('c')}..${sha('d')}`);
-  });
-
-  it('gives up on a push with no earlier commit to diff against', () => {
-    assert.equal(diffRange({ eventName: 'push', event: { before: sha('0'), after: sha('d') } }), null);
+  it('places no range for a push to main, whose run also carries the merges of the waiting runs it replaced', () => {
+    assert.equal(diffRange({ eventName: 'push', event: { before: sha('c'), after: sha('d') } }), null);
   });
 
   it('gives up on anything that is not a pair of commits, rather than guessing a range', () => {
     assert.equal(diffRange({ eventName: 'workflow_dispatch', event: { after: sha('d') } }), null);
-    assert.equal(diffRange({ eventName: 'push', event: {} }), null);
     assert.equal(diffRange({ eventName: 'pull_request', event: { pull_request: { base: { sha: 'main' }, head: { sha: sha('b') } } } }), null);
     assert.equal(diffRange({ eventName: 'pull_request', event: {} }), null);
     assert.equal(diffRange(), null);
@@ -810,7 +804,7 @@ describe('the mechanical checks', () => {
   });
 
   it('leave the reports and the writing rules alone', () => {
-    // Publish and Stability skip every pull request already, Test Explorer does
+    // Red run summary runs on a push to main only, Test Explorer does
     // not gate, and Scripts and Concepts are the checks that read the prose and
     // the registry the gated steps skip on - see their comments in ci.yml.
     const yaml = workflow('ci.yml');
@@ -818,7 +812,7 @@ describe('the mechanical checks', () => {
     for (const step of ['Scripts', 'Concepts']) {
       assert.ok(!stepNamed(checks, step).includes(stepGate), `${step} should not be gated on what changed`);
     }
-    for (const id of ['stability', 'pages']) {
+    for (const id of ['red-run-summary']) {
       assert.doesNotMatch(job(yaml, id), /product_changed/, `${id} should not be gated on what changed`);
     }
   });

@@ -3,14 +3,14 @@
 // for the tier ("Bring the browser tier back inside a budget", issue 509).
 //
 // Per area, because the areas are what grow separately: `Item editing` reached
-// 33 walks while `Connector management` had one, and a single tier-wide number
+// 33 tests while `Connector management` had one, and a single tier-wide number
 // would have let either pay for the other. The ceilings live beside the areas
 // themselves, in tools/test-explorer/concepts.json, so there is one list of
 // areas rather than two that drift.
 //
 // **Counted from what the runner will run**, `playwright test --list`, not from
-// a read of the source: a walk whose cases come from a table is one `test()`
-// call in the file and two walks in the run (`tests/e2e/triage.test.ts`), and
+// a read of the source: a test whose cases come from a table is one `test()`
+// call in the file and two tests in the run (`tests/e2e/triage.test.ts`), and
 // the budget is about the run.
 //
 // Pure, so all of it is tested by `node --test` with no browser and no stack;
@@ -18,16 +18,16 @@
 //
 
 /**
- * Every walk the runner will run, once each.
+ * Every test the runner will run, once each.
  *
  * **Once each, and that is the whole reason this is not a `length`.** Every
  * spec runs under both projects (`playwright.config.ts`), and the listing
  * reports each project's copy as a separate entry with an id of its own - so
- * the obvious count is double, and a walk that runs on one project only
+ * the obvious count is double, and a test that runs on one project only
  * (`test.skip(!isMobile, …)`) is still listed twice and still counts once.
  *
  * `area` is the outer `describe` that names the product area, or `null` for a
- * walk with no `describe` around it at all.
+ * test with no `describe` around it at all.
  *
  * @param {{ suites?: unknown[] }} listing `playwright test --list --reporter=json`, parsed
  * @returns {{ area: string | null, where: string, walk: string }[]}
@@ -36,7 +36,7 @@ export function walksIn(listing) {
   const found = new Map();
   for (const file of listing.suites ?? []) {
     const path = file.file ?? file.title ?? '';
-    // Setup files are listed too, with no `describe` to place them under; only a `*.test.ts` holds walks.
+    // Setup files are listed too, with no `describe` to place them under; only a `*.test.ts` holds tests.
     if (!path.endsWith('.test.ts')) continue;
     // The file's own specs, which are the ones written under no `describe` at
     // all - taken without recursing, because everything deeper belongs to an
@@ -66,8 +66,8 @@ function specsUnder(suite, titles) {
 }
 
 /**
- * One walk, keyed by where it is written and what it is called - which is what
- * makes the two projects' copies of it one walk, and the two rows of a table
+ * One test, keyed by where it is written and what it is called - which is what
+ * makes the two projects' copies of it one test, and the two rows of a table
  * written on one line two.
  */
 function keep(found, path, area, spec) {
@@ -79,12 +79,12 @@ function keep(found, path, area, spec) {
  * What the tier holds against what it is allowed.
  *
  * Three ways to fail, and the last two matter as much as the first: a ceiling
- * for an area no walk declares would sit there passing vacuously while the
- * walks it was written for had gone, and a walk under an area with no ceiling
- * is a walk nothing budgets for.
+ * for an area no test declares would sit there passing vacuously while the
+ * tests it was written for had gone, and a test under an area with no ceiling
+ * is a test nothing budgets for.
  *
  * @param {{ suites?: unknown[] }} listing `playwright test --list --reporter=json`, parsed
- * @param {Record<string, number>} ceilings area key to the walks it may hold
+ * @param {Record<string, number>} ceilings area key to the tests it may hold
  */
 export function reviewTheTier(listing, ceilings) {
   const walks = walksIn(listing);
@@ -133,7 +133,7 @@ export const THE_REGISTRY = 'tools/test-explorer/concepts.json';
  * @returns {{ lines: string[], problems: string[] }}
  */
 export function asReport(review) {
-  const lines = [`${review.walks} walks in the browser tier`];
+  const lines = [`${review.walks} tests in the browser tier`];
   for (const [area, count] of [...review.counted].sort(([a], [b]) => a.localeCompare(b))) {
     lines.push(`  ${area}: ${count}`);
   }
@@ -144,12 +144,12 @@ export function asReport(review) {
   const problems = [];
   for (const { area, ceiling, count } of review.over) {
     problems.push(
-      `${area} holds ${count} walks, past its ceiling of ${ceiling}. Remove a walk whose behaviour a lower tier already proves, or raise the ceiling in ${THE_REGISTRY} in this same pull request.`,
+      `${area} holds ${count} tests, past its ceiling of ${ceiling}. Remove a test whose behaviour a lower tier already proves, or raise the ceiling in ${THE_REGISTRY} in this same pull request.`,
     );
   }
   for (const { area, ceiling } of review.empty) {
     problems.push(
-      `${area} has a ceiling of ${ceiling} in ${THE_REGISTRY} and no walk declares it. Take the entry out rather than lowering it: an area with no browser walk carries no ceiling, and 0 is a number nothing can satisfy.`,
+      `${area} has a ceiling of ${ceiling} in ${THE_REGISTRY} and no test declares it. Take the entry out rather than lowering it: an area with no browser test carries no ceiling, and 0 is a number nothing can satisfy.`,
     );
   }
   for (const { where, walk, area } of review.unbudgeted) {

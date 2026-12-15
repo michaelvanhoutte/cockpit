@@ -389,7 +389,7 @@ export function nameExistsIn(name, source) {
   return name !== '' && fits(0);
 }
 
-/** Whether a repo-relative path is a browser walk. */
+/** Whether a repo-relative path is a browser test. */
 export const isWalk = (file) => /^tests\/e2e\/.+\.test\.ts$/.test(file);
 
 /**
@@ -424,13 +424,13 @@ export function checkList(text, read) {
   return found;
 }
 
-/** Why a file's tests cannot be set aside, or `null`: only Vitest tests and browser walks can, as only they have a runner hook and a nightly run. */
+/** Why a file's tests cannot be set aside, or `null`: only Vitest tests and browser tests can, as only they have a runner hook and a nightly run. */
 export function cannotBeSetAside(file, read) {
   if (isWalk(file)) return null;
   if (!/\.test\.[cm]?[jt]sx?$/.test(file)) return 'which is not a test file';
   if (/(^|\/)tests\/contract\//.test(file)) return 'a contract test, which no round or nightly run could skip or count';
-  if (!/^(apps|packages|tools)\//.test(file)) return 'which no Vitest run covers: only Vitest tests and browser walks can be set aside';
-  if (vitestRoot(file, (path) => read(path) !== null) === null) return 'which is not run by Vitest: only Vitest tests and browser walks can be set aside';
+  if (!/^(apps|packages|tools)\//.test(file)) return 'which no Vitest run covers: only Vitest tests and browser tests can be set aside';
+  if (vitestRoot(file, (path) => read(path) !== null) === null) return 'which is not run by Vitest: only Vitest tests and browser tests can be set aside';
   return null;
 }
 
@@ -446,20 +446,20 @@ export function vitestRoot(file, exists) {
 
 /**
  * What the nightly run runs: the listed Vitest tests grouped by the package that runs them (`packages`, a Map from the
- * package's folder to its entries) and the listed browser walks (`walks`).
+ * package's folder to its entries) and the listed browser tests (`browserTests`).
  */
 export function nightlyPlan(entries, exists) {
   const packages = new Map();
-  const walks = [];
+  const browserTests = [];
   for (const entry of entries) {
     if (isWalk(entry.file)) {
-      walks.push(entry);
+      browserTests.push(entry);
       continue;
     }
     const root = vitestRoot(entry.file, exists);
     if (root !== null) packages.set(root, [...(packages.get(root) ?? []), entry]);
   }
-  return { packages, walks };
+  return { packages, browserTests };
 }
 
 /** The ticket's title and body for a test set aside with no ticket yet, and the comment for one that has a ticket. */

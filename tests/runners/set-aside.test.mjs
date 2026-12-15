@@ -130,8 +130,8 @@ describe('A test on the list does not count in a Vitest round, and every other t
 });
 
 /**
- * A Playwright project whose walks use the repository's fixture: two files hold the same failing walk. They are
- * TypeScript with no package.json beside them, as the real walks are, so Playwright loads them and the fixture as
+ * A Playwright project whose tests use the repository's fixture: two files hold the same failing test. They are
+ * TypeScript with no package.json beside them, as the real tests are, so Playwright loads them and the fixture as
  * CommonJS, while the reporter is an ES module: a module the two share must load both ways in one process.
  */
 function playwrightProject(dir) {
@@ -153,8 +153,8 @@ const shown = 'Capture > a thought is shown';
 const first = 'tests/first.pw.ts';
 const second = 'tests/second.pw.ts';
 
-describe('A walk on the list does not count in a Playwright round, and every other walk does', () => {
-  it('passes a round whose only failing walks are on the list, on both devices, and names them as set aside', async () => {
+describe('A test on the list does not count in a Playwright round, and every other test does', () => {
+  it('passes a round whose only failing tests are on the list, on both devices, and names them as set aside', async () => {
     const dir = scratch();
     playwrightProject(dir);
     const list = [line(first, kept, 21), line(first, shown, 22), line(second, kept, 23)].join('\n');
@@ -166,7 +166,7 @@ describe('A walk on the list does not count in a Playwright round, and every oth
     assert.match(result.output, /first\.pw\.ts: Capture > a thought is kept \(issue 21, since 2026-12-15\)/);
   });
 
-  it('fails a round when a failing walk beside the listed one is not on the list', async () => {
+  it('fails a round when a failing test beside the listed one is not on the list', async () => {
     const dir = scratch();
     playwrightProject(dir);
     const result = await run([playwrightCli, 'test'], dir, listOf(dir, [line(first, kept), line(second, kept)].join('\n')));
@@ -176,7 +176,7 @@ describe('A walk on the list does not count in a Playwright round, and every oth
     assert.doesNotMatch(result.output, /^\s+[x✘]\s+\d+ .*a thought is kept/m);
   });
 
-  it('still counts a walk of the same name in another file', async () => {
+  it('still counts a test of the same name in another file', async () => {
     const dir = scratch();
     playwrightProject(dir);
     const result = await run([playwrightCli, 'test'], dir, listOf(dir, [line(first, kept), line(first, shown)].join('\n')));
@@ -199,7 +199,7 @@ describe('A walk on the list does not count in a Playwright round, and every oth
     });
   }
 
-  it('runs only the listed walks where the run asks for them, as the nightly run does', async () => {
+  it('runs only the listed tests where the run asks for them, as the nightly run does', async () => {
     const dir = scratch();
     playwrightProject(dir);
     const result = await run([playwrightCli, 'test'], dir, { ...listOf(dir, line(second, kept)), COCKPIT_SET_ASIDE: 'only' });

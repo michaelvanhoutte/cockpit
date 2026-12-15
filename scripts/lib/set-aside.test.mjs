@@ -63,8 +63,8 @@ describe('The list stays true', () => {
       { situation: 'names its file with backslashes', text: line({ file: 'apps\\web\\tests\\unit\\a.test.tsx' }), problem: /line 1 names its file with backslashes/ },
       { situation: 'is older than two weeks', text: line({ since: '2026-11-01' }), problem: null },
       { situation: 'names a contract test', text: line({ file: 'apps/api/tests/contract/claude.test.ts' }), problem: /contract test/ },
-      { situation: 'names a test that only node --test runs', text: line({ file: 'scripts/lib/other.test.mjs' }), problem: /only Vitest tests and browser walks can be set aside/ },
-      { situation: 'names a browser walk', text: line({ file: 'tests/e2e/capture.test.ts', name: 'Capture > a thought is kept' }), problem: null },
+      { situation: 'names a test that only node --test runs', text: line({ file: 'scripts/lib/other.test.mjs' }), problem: /only Vitest tests and browser tests can be set aside/ },
+      { situation: 'names a browser test', text: line({ file: 'tests/e2e/capture.test.ts', name: 'Capture > a thought is kept' }), problem: null },
     ]) {
       it(`${situation} ${problem ? 'fails, naming the line' : 'passes'}`, () => {
         const found = checkList(text, read);
@@ -199,7 +199,7 @@ describe('What a round and a ticket say', () => {
 describe('The nightly count', () => {
   const entry = parseList(line()).entries[0];
 
-  it('runs the listed Vitest tests by the package that runs them, and the browser walks together', () => {
+  it('runs the listed Vitest tests by the package that runs them, and the browser tests together', () => {
     const listed = parseList(
       [
         line(),
@@ -208,9 +208,9 @@ describe('The nightly count', () => {
         line({ file: 'tests/e2e/capture.test.ts', name: 'Capture > a thought is kept' }),
       ].join('\n'),
     ).entries;
-    const { packages, walks } = nightlyPlan(listed, (path) => path in files);
+    const { packages, browserTests } = nightlyPlan(listed, (path) => path in files);
     assert.deepEqual([...packages].map(([folder, tests]) => [folder, tests.length]), [['apps/web', 2], ['apps/api', 1]]);
-    assert.deepEqual(walks.map((walk) => walk.file), ['tests/e2e/capture.test.ts']);
+    assert.deepEqual(browserTests.map((test) => test.file), ['tests/e2e/capture.test.ts']);
   });
 
   it('keeps one line to a night, the last fourteen, and finds its comment again by a hidden marker', () => {
@@ -242,16 +242,16 @@ describe('The nightly count', () => {
     assert.deepEqual(counted, [{ failed: 1, passed: 1, notRun: 3, of: 5 }]);
   });
 
-  it('counts a walk per device, and a device that never ran it as not run', () => {
-    const walk = parseList(JSON.stringify({ file: 'tests/e2e/capture.test.ts', name: 'Capture > a thought is kept', issue: 5, since: '2026-12-15' })).entries[0];
+  it('counts a test per device, and a device that never ran it as not run', () => {
+    const listed = parseList(JSON.stringify({ file: 'tests/e2e/capture.test.ts', name: 'Capture > a thought is kept', issue: 5, since: '2026-12-15' })).entries[0];
     const result = (projectName, status) => ({ projectName, status, results: [] });
     const report = { suites: [{ title: 'capture.test.ts', file: 'capture.test.ts', suites: [{ title: 'Capture', specs: [{ title: 'a thought is kept', tests: [result('desktop', 'expected'), result('desktop', 'unexpected'), result('desktop', 'skipped'), result('phone', 'unexpected')] }] }] }] };
-    assert.deepEqual(countPlaywrightRun([walk], report, ['desktop', 'phone'], 3), [
+    assert.deepEqual(countPlaywrightRun([listed], report, ['desktop', 'phone'], 3), [
       [
         { where: 'desktop', failed: 1, passed: 1, notRun: 1, of: 3 },
         { where: 'phone', failed: 1, passed: 0, notRun: 2, of: 3 },
       ],
     ]);
-    assert.deepEqual(countPlaywrightRun([walk], null, ['desktop'], 3), [[{ where: 'desktop', failed: 0, passed: 0, notRun: 3, of: 3 }]]);
+    assert.deepEqual(countPlaywrightRun([listed], null, ['desktop'], 3), [[{ where: 'desktop', failed: 0, passed: 0, notRun: 3, of: 3 }]]);
   });
 });

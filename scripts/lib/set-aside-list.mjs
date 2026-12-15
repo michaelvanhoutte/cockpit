@@ -12,7 +12,7 @@ import { join } from 'node:path';
 
 import { LIST_PATH, listWarnings, usableList } from './set-aside.mjs';
 
-// No `import.meta` in this file, and the repository root is passed in: Playwright transpiles what a walk imports to
+// No `import.meta` in this file, and the repository root is passed in: Playwright transpiles what a test imports to
 // CommonJS, where `import.meta` is a syntax error (playwright.config.ts says the same).
 
 /** Where the list is: the variable's path, else the repository's own under `root`. */

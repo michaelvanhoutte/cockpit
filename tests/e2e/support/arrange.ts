@@ -110,7 +110,7 @@ export async function putBackWorkspaces(baseURL: string): Promise<void> {
       await api.dispose();
     }
   }
-  expect(failures, 'workspaces this walk made could not be put back').toEqual([]);
+  expect(failures, 'workspaces this test made could not be put back').toEqual([]);
 }
 
 /** A minimal, valid 1x1 PNG - small enough to embed, real enough to decode. */

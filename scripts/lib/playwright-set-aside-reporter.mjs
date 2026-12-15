@@ -1,18 +1,18 @@
 //
-// A Playwright reporter that ends a run by saying how long the set-aside list is and which walks it left out
+// A Playwright reporter that ends a run by saying how long the set-aside list is and which tests it left out
 // (set-aside.mjs). Listed in playwright.config.ts and in the `--reporter=` list of scripts/ci-e2e.mjs, which overrides
 // the configuration's. It prints nothing for `--list`, whose JSON ci-e2e.mjs parses, and never fails the run.
 //
-// It imports nothing the walks load: Playwright loads a reporter as an ES module and what a walk imports as CommonJS,
-// and a file loaded both ways in one process fails whichever comes second, every walk included. So it reads the note
-// the fixture leaves on a walk it skipped (`skipNote`), and counts the list's lines itself.
+// It imports nothing the tests load: Playwright loads a reporter as an ES module and what a test imports as CommonJS,
+// and a file loaded both ways in one process fails whichever comes second, every test included. So it reads the note
+// the fixture leaves on a test it skipped (`skipNote`), and counts the list's lines itself.
 //
 
 import { readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 
 export default class PlaywrightSetAsideReporter {
-  // A map, since a walk is left out once on each device.
+  // A map, since a test is left out once on each device.
   left = new Map();
 
   onBegin(config) {
@@ -39,7 +39,7 @@ export default class PlaywrightSetAsideReporter {
       // The fixture has already warned that the list could not be read.
     }
     if (listed === 0) console.log('\nSet aside: nothing is on the list.');
-    else console.log([`\nSet aside: ${listed} on the list, ${this.left.size} left out of this run.`, ...[...this.left].map(([walk, note]) => `  ${walk} (${note})`)].join('\n'));
+    else console.log([`\nSet aside: ${listed} on the list, ${this.left.size} left out of this run.`, ...[...this.left].map(([test, note]) => `  ${test} (${note})`)].join('\n'));
   }
 
   printsToStdio() {

@@ -15,7 +15,7 @@ export const WHAT = {
   slowest: {
     shows: 'The job with the longest median duration in the period.',
     read: '<b>p90</b> is the slow end: one run in ten took longer. Only runs that passed or failed are timed, since a cancelled one was cut short, and a job run as shards is timed from the first shard&rsquo;s start to the last one&rsquo;s end. Its name opens where its time goes.',
-    look: 'The slowest job sets how long every merge waits for its verdict, and the slower it is, the more often a newer push cancels it before it finishes.',
+    look: 'The slowest job sets how long every merge waits for its verdict, and how long the merges that land meanwhile wait for a run of their own.',
   },
   ended: {
     shows: 'Every job run on <code>main</code> in the period, by how it ended: every workflow&rsquo;s together, or only the one the Workflow filter picks.',

@@ -102,7 +102,7 @@ const noteIn = (info: TestInfo) => join(info.project.outputDir, NOTE);
  * something has already failed.
  */
 export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: void; setAside: void }>({
-  // Skips a walk on the set-aside list (tests/set-aside.jsonl) before anything below opens a page: first, so a listed walk never signs in.
+  // Skips a test on the set-aside list (tests/set-aside.jsonl) before anything below opens a page: first, so a listed test never signs in.
   setAside: setAsideFixture,
   // Puts back every workspace the walk made (`recordWorkspace`), passed or
   // failed: a shard runs both projects' walks on one stack, and a workspace
@@ -135,7 +135,7 @@ export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: vo
       if (await answering(request)) return;
 
       const gone =
-        'the test stack exited during this run, so this walk was not run against a live server ' +
+        'the test stack exited during this run, so this test was not run against a live server ' +
         '— read the [test api] and [test web] output above for why it went';
       mkdirSync(dirname(note), { recursive: true });
       writeFileSync(note, gone);
