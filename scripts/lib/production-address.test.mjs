@@ -42,5 +42,11 @@ describe('Production address', () => {
     it('gives the local stack no routes, stated in its own block', () => {
       assert.deepEqual(wrangler.env.local.routes, []);
     });
+
+    it('gives every other environment no routes, stated in its own block, so none takes the domain from production', () => {
+      for (const [name, block] of Object.entries(wrangler.env)) {
+        assert.deepEqual(block.routes, [], `env.${name} states routes: []`);
+      }
+    });
   });
 });

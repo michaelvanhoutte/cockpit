@@ -1087,8 +1087,10 @@ store holds no workspace already.
 Then, by hand (no API, or deliberately not automated):
 
 1. **A scoped API token** for CI (Workers Scripts: Edit, D1: Edit, Account
-   Settings: Read, Workers AI: Read), stored as the `CLOUDFLARE_API_TOKEN`
-   GitHub secret. The last scope is the contract run's, not a deploy's:
+   Settings: Read, Workers AI: Read, and on the `conselit.be` zone Workers
+   Routes: Edit and DNS: Edit), stored as the `CLOUDFLARE_API_TOKEN`
+   GitHub secret. The zone scopes are what let a production deploy attach
+   `cockpit.conselit.be`; without them that deploy goes red at the domain. The last scope is the contract run's, not a deploy's:
    it calls the model that reads what a note means by its own address, a tier
    with no Worker having no binding to reach it through ("Flag a captured note
    that says what another one already said", issue 407).
