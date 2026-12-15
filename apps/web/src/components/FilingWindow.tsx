@@ -293,6 +293,12 @@ export default function FilingWindow({
         <Dialog.Content
           data-sheet=""
           onKeyDown={onKeyDown}
+          // A phone keeps focus on the window itself: neither the keyboard nor a first button takes it.
+          onOpenAutoFocus={(event) => {
+            if (typeof window === 'undefined' || !isPhoneWidth(window.innerWidth)) return;
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).focus();
+          }}
           onCloseAutoFocus={(event) => {
             if (!returnFocusTo) return;
             event.preventDefault();

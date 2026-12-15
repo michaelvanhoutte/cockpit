@@ -577,16 +577,6 @@ html[data-app-dark] .milled {
     font-size: 1rem;
     padding-inline: 0.5rem;
   }
-  /* Anything that is not a button (a line of problems) goes under the bar's buttons. */
-  [data-sheet] [data-sheet-actions] > :not(button) {
-    order: 2;
-    flex-basis: 100%;
-    margin: 0 0 0.25rem !important;
-    padding-inline: 0.5rem;
-  }
-  [data-sheet] [data-sheet-actions] > :not(button):empty {
-    display: none;
-  }
   /* Capture's own button sits in the header bar, where the profile is on other screens. */
   [data-capture] [data-header-action] {
     position: fixed;
@@ -598,8 +588,10 @@ html[data-app-dark] .milled {
     padding-inline: 1.25rem;
     font-size: 1rem !important;
   }
+  /* Where the profile would be, so the saving and offline marks stay to the left of the button. */
   body:has([data-capture] [data-header-action]) [aria-label='Profile'] {
     visibility: hidden;
+    width: 6.5rem !important;
   }
 }
 /* Settings is a full screen only below 640px (its own sections row), and there its Close is the way out at the left. */
