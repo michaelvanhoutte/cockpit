@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from 'react';
-
 /**
  * The Item page a phone has open, as far as the bottom bar needs to know it
  * ("Phone shell: tap opens an Item, long press picks it, the Item page edits in
@@ -18,31 +16,13 @@ export interface ItemPage {
 }
 
 let page: ItemPage | null = null;
-const listeners = new Set<() => void>();
-
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
 
 /** The page says what it holds now, or that it is gone. */
 export function publishItemPage(next: ItemPage | null) {
   page = next;
-  listeners.forEach((listener) => listener());
 }
 
 /** Read where a press is handled, which needs the answer now rather than a render later. */
 export function openItemPage(): ItemPage | null {
   return page;
-}
-
-/** Whether a phone's Item page is open, for a control that does something else while it is. */
-export function useItemPageOpen(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => page !== null,
-    () => false,
-  );
 }

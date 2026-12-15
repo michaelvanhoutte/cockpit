@@ -511,7 +511,7 @@ html[data-app-dark] .milled {
  * while writing in it. Its row stays where it is, hidden, so that nothing moves
  * under a finger when the caret comes or goes. `data-item-page` is on the form only where it is a page.
  */
-[data-item-page] .bg-field.border {
+[data-item-page] [data-description-box] {
   border-color: transparent !important;
   background: transparent !important;
   box-shadow: none !important;

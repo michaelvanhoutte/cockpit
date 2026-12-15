@@ -1163,13 +1163,19 @@ function TheForm({
   const changeCount = editing ? changesOnThePage(editing.was, editing.now, onPanels.pending) : 0;
   const pageChanged = changeCount > 0;
   /** The bar's question "Discard N changes?", and what to do once it is answered Discard (issue 2330). */
-  const [asking, setAsking] = useState<{ leave: () => void } | null>(null);
+  const [asking, setAsking] = useState<{ leave: () => void; count: number } | null>(null);
+  /** The count the question was last asked with, which it keeps saying while it fades out after Discard. */
+  const askedAbout = useRef(0);
   const pageForTheBar = useRef<ItemPage | null>(null);
   const onCloseNow = useRef(onClose);
   onCloseNow.current = onClose;
   useEffect(() => {
     if (!onAPage) return;
-    const mine: ItemPage = { changes: changeCount, close: () => onCloseNow.current(), ask: (leave) => setAsking({ leave }) };
+    const mine: ItemPage = { changes: changeCount, close: () => onCloseNow.current(), ask: (leave) => {
+        askedAbout.current = changeCount;
+        setAsking({ leave, count: changeCount });
+      },
+    };
     pageForTheBar.current = mine;
     publishItemPage(mine);
     return () => {
@@ -1398,7 +1404,8 @@ function TheForm({
       // After the fields, so a refusal here leaves them saved; the hook says which Panel failed.
       if ((await onPanels.save()) !== null) return;
       // A phone's page stays open, now holding what was saved; a desk's form closes.
-      if (onAPage) changeEditing((held) => (held ? { was: { ...held.now }, now: held.now } : held));
+      // The baseline takes what was typed, but keeps the Item's own times as `landed` settled them: `now` never carried those.
+      if (onAPage) changeEditing((held) => (held ? { was: { ...held.now, started: held.was.started, waiting: held.was.waiting, ...(held.was.ending !== undefined && { ending: held.was.ending }) }, now: held.now } : held));
       else onClose();
     } catch (failure) {
       // The form stays open and says why, so nothing typed is lost to a
@@ -2918,7 +2925,7 @@ function TheForm({
       </Dialog.Portal>
       {/* A press on the phone's bottom bar with changes unsaved: asked, since leaving gives them up (issue 2330). */}
       <DeleteQuestion
-        question={`Discard ${changeCount === 1 ? '1 change' : `${changeCount} changes`}?`}
+        question={`Discard ${askedAbout.current === 1 ? '1 change' : `${askedAbout.current} changes`}?`}
         confirmLabel="Discard changes"
         confirmText="Discard"
         cancelText="Keep editing"

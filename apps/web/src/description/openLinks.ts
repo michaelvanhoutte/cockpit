@@ -27,6 +27,8 @@ const OPENS = 'opens-on-click';
 export function openLinks(options: {
   /** The platform's name for the modifier, so the tooltip names the key that works. */
   modifier: () => string;
+  /** True where a plain tap opens a link, as on a phone, which has no key to hold. */
+  tapOpens?: () => boolean;
   /** Replaceable so a test can see what was asked for. */
   open?: (href: string) => void;
 }): Plugin {
@@ -46,7 +48,8 @@ export function openLinks(options: {
   // Ctrl and Alt together on Windows.
   const holdsTheKey = (event: MouseEvent | KeyboardEvent) =>
     options.modifier() === 'Cmd' ? event.metaKey : event.ctrlKey && !event.altKey;
-  const asksToOpen = (event: MouseEvent) => event.button === 0 && holdsTheKey(event);
+  const asksToOpen = (event: MouseEvent) =>
+    event.button === 0 && (holdsTheKey(event) || (options.tapOpens?.() ?? false));
 
   return new Plugin({
     key: new PluginKey('cockpit-description-open-links'),
@@ -83,7 +86,7 @@ export function openLinks(options: {
           if (!href) return;
           found.push(
             Decoration.inline(pos, pos + node.nodeSize, {
-              title: `${href}\n${options.modifier()}+click to open`,
+              title: options.tapOpens?.() ? href : `${href}\n${options.modifier()}+click to open`,
               class: OPENS,
             }),
           );

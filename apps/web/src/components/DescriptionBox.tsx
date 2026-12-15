@@ -191,7 +191,7 @@ export function DescriptionBox({
         // (above) kept its (found in review). Supplied here instead, so
         // `Arriving` below drops the matching border/background it used to
         // carry on its own rather than drawing two.
-        <div className="mt-1 flex min-h-0 flex-1 flex-col rounded-md border border-shade/10 bg-field focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft/40">
+        <div data-description-box="" className="mt-1 flex min-h-0 flex-1 flex-col rounded-md border border-shade/10 bg-field focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft/40">
           <WhateverTheEditorDoes onFailure={() => setFailed(true)}>
             <Suspense
               fallback={
@@ -209,6 +209,7 @@ export function DescriptionBox({
                 uploadImage={uploadImage}
                 endOfToolbar={onAPage ? toggle : undefined}
                 newSection={newSection}
+                tapOpensLinks={onAPage}
                 outline={onAPage || compact ? 'menu' : 'column'}
                 onExpand={canExpand ? () => setExpanded(true) : undefined}
                 fill

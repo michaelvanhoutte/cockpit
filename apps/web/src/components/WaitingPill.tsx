@@ -8,7 +8,7 @@ import { MenuContent, menuItemClass } from './Menu';
  * is set and ended from the Status menu though it is not a status", issue 1953):
  * a click opens *Wait again…* and *Stop waiting*. The wait is no status, so
  * Status offers neither; on a row, on the form's line and chips, and on a phone's
- * read-only page this pill is where they are. What either does is the caller's.
+ * page whose chips could not load this pill is where they are. What either does is the caller's.
  */
 export const WaitingPill = forwardRef<
   HTMLButtonElement,

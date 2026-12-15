@@ -459,7 +459,7 @@ test.describe('Item editing', () => {
    * for reply…* from its fields line, says how long, saves, and finds the wait on its
    * row beside the status it has - which an In progress Item keeps - and ends it
    * with *Stop waiting* from the *Waiting since* pill, which a phone's
-   * read-only page carries too ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953),
+   * page carries too ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953),
    * due tomorrow ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952). What the form sends on Save is
    * apps/web/tests/unit/components/ItemForm.test.tsx and what the server keeps
    * apps/api/tests/integration/http/waiting-for-reply.test.ts; neither can say
@@ -1347,8 +1347,8 @@ test.describe('Item editing', () => {
    */
   /**
    * F3, because a real click on editable text and a real new tab exist only in
-   * a browser. A phone has no Ctrl and no middle button, and its read view
-   * opens a link on a tap, so this is the desk's walk.
+   * a browser. A phone has no Ctrl and no middle button, and its page
+   * opens a link on a tap (RichDescription's unit test), so this is the desk's walk.
    */
   test.describe('a link in a description opens in a new tab from the form, which stays open', () => {
     test('opens on Ctrl+click and on a middle-click', async ({ page, isMobile }) => {

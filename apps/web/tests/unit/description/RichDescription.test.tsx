@@ -405,6 +405,16 @@ describe('Item editing', () => {
       expect(open).not.toHaveBeenCalled();
     });
 
+    it('opens a link on a plain tap where asked to, as a phone has no key to hold', async () => {
+      const open = opened();
+      render(<RichDescription initial="See [the spec](https://example.com/spec)" onChange={() => {}} editable tapOpensLinks />);
+      const link = await screen.findByText('the spec');
+
+      fireEvent.click(link);
+
+      expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/spec', '_blank', 'noopener');
+    });
+
     it('opens an email address', async () => {
       const open = opened();
       const { link } = await withLink(true, 'Ask [Ana](mailto:ana@example.com)', 'Ana');

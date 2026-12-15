@@ -105,6 +105,8 @@ export interface RichDescriptionProps {
    * midnight dates it by the day it is pressed.
    */
   newSection?: { place: NewSectionPlace; heading: () => string } | undefined;
+  /** A plain tap on a link opens it, where there is no key to hold: a phone's page for an Item. */
+  tapOpensLinks?: boolean;
   /**
    * Lists the description's headings once there are two ("Description
    * notebook: a long description has no room to write and no way to jump
@@ -145,6 +147,7 @@ export default function RichDescription({
   endOfToolbar,
   focusWhenReady = false,
   newSection,
+  tapOpensLinks = false,
   outline,
   onExpand,
   expandedAs,
@@ -179,6 +182,8 @@ export default function RichDescription({
    * The current handlers, reached from an editor that is built once. Rebuilding
    * it to pick up a new render's closures would throw away the document in it.
    */
+  const tapOpens = useRef(tapOpensLinks);
+  tapOpens.current = tapOpensLinks;
   const changed = useRef(onChange);
   changed.current = onChange;
   const askForAnAddress = useRef(() => {});
@@ -265,7 +270,7 @@ export default function RichDescription({
       )
       .use($prose(() => imagesFromTheDevice))
       // Ctrl+click and middle-click open a link in a new tab; see openLinks.
-      .use($prose(() => openLinks({ modifier: modifierName })))
+      .use($prose(() => openLinks({ modifier: modifierName, tapOpens: () => tapOpens.current })))
       // A file pasted or dropped into the text, where this editor takes images
       // at all. A clipboard holding the file beside the HTML a browser copied
       // with it gets the file and not the HTML: the HTML's `<img>` points at

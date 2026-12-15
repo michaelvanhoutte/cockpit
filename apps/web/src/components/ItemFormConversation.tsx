@@ -13,7 +13,7 @@ import { EmailButton } from './EmailButton';
  * the conversation an Item follows in its form", issue 1706), *Draft started*
  * from a click on *Write…* or *Reply…* on. At a desk and while editing on a
  * phone those buttons are on the fields line (`ItemFormEmail`, issue 1935);
- * only a read-only phone page, or one whose chips could not load, keeps **Reply…** by the conversation, or
+ * only a phone page whose chips could not load keeps **Reply…** by the conversation, or
  * **Write…** where the Item follows none ("Email… makes a Gmail draft the Item
  * then follows", issue 1708). Fetched the first time a form is opened, apart
  * from the initial bundle; nothing where the Item follows no conversation and
@@ -37,7 +37,7 @@ export function ItemFormConversation({
   mailboxes: readonly Mailbox[] | undefined;
   sourceNames: SourceNames;
   phoneLinks?: PhoneLinks;
-  /** *Write…* or *Reply…* by the conversation: only a read-only phone page, or one whose chips could not load, which have no fields line to hold it. */
+  /** *Write…* or *Reply…* by the conversation: only a phone page whose chips could not load, which has no fields line to hold it. */
   withButton: boolean;
   /** A save is in flight. */
   disabled?: boolean;
