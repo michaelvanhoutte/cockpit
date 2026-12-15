@@ -284,8 +284,9 @@
     "staging": {
       "name": "cockpit-staging",
       "preview_urls": false,
-      // No domain, and workers.dev on: both are inherited from the top level, so
-      // the domain would otherwise be reassigned to staging on its deploy.
+      // No domain, and workers.dev on, stated here because both are inherited:
+      // the top level's domain would be reassigned to staging on its deploy, and
+      // its `workers_dev: false` would take staging's only address away.
       "routes": [],
       "workers_dev": true,
       // Repeated because `ai` is not inheritable, for the reason the block

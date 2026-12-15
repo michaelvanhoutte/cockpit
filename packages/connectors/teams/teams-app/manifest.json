@@ -1,7 +1,7 @@
 {
   "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.17/MicrosoftTeams.schema.json",
   "manifestVersion": "1.17",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "id": "REPLACE_WITH_THE_AZURE_BOT_APP_ID",
   "developer": {
     "name": "Cockpit",

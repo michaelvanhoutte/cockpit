@@ -524,7 +524,7 @@ pnpm backup:export --env production --out ./backups/latest --force
 
 `--out` has to be new or empty. `--dated` writes into a new `<env>-<UTC time>` folder inside it (`<env>-<user>-<UTC time>` with `--user`), so one folder holds every environment's backups, sorted by environment and then date. `--force` replaces an earlier backup there, and refuses a folder holding anything else; the earlier one is set aside as `<out>.replaced` and removed only once the new one is in place. A leftover `<out>.partial` or `<out>.replaced` is a run that did not finish, and refuses the next run until it is looked at.
 
-Each reads that environment's own `BACKUP_TOKEN` from `backup-tokens.json`, along with the subdomain the address is built from — see "Secrets and access" below.
+Each reads that environment's own `BACKUP_TOKEN` from `backup-tokens.json`, and for staging the subdomain its address is built from; production's is its `APP_ORIGIN` — see "Secrets and access" below.
 
 And `pnpm backup:restore` puts one back, an environment or one user at a time:
 
@@ -813,7 +813,8 @@ console:
    Gmail offers nothing narrower that can take a label off, so touching only the
    `Cockpit` label is Cockpit's own rule. Under *Branding*, the home page
    `<APP_ORIGIN>`, the privacy policy `<APP_ORIGIN>/privacy`, and the authorised
-   domain `conselit.be`, because *Publish app* stays disabled
+   domain `<APP_ORIGIN>`'s own (`conselit.be` for production,
+   `vanhoutte-michael.workers.dev` for staging), because *Publish app* stays disabled
    without a privacy policy. That page is `apps/web/public/privacy.html`, served
    before the sign-in gate; change it whenever what Cockpit does with Gmail
    changes.

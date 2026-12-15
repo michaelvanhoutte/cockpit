@@ -12,13 +12,18 @@
 // rather than a filter.
 //
 
+import { readFileSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { productionOrigin } from './local-recording.mjs';
 import { readAnswer, readEnvironment, readFlags } from './operator.mjs';
 
-/** Production's custom domain: it answers nowhere else, so no subdomain is needed to reach it. */
-const PRODUCTION_ADDRESS = 'https://cockpit.conselit.be';
+/**
+ * Production's address is its `APP_ORIGIN`, read from `apps/api/wrangler.jsonc` so the origin
+ * is written in one place; it answers nowhere else, so no subdomain is needed to reach it.
+ */
+const PRODUCTION_ADDRESS = productionOrigin(readFileSync(new URL('../../apps/api/wrangler.jsonc', import.meta.url), 'utf8'));
 
 /** The Worker staging is served from, on the account's workers.dev subdomain. */
 const STAGING_WORKER = 'cockpit-staging';

@@ -22,8 +22,14 @@ const ROOT = new URL('../../', import.meta.url);
 const SUBDOMAIN = ['vanhoutte', 'michael'].join('-');
 const OLD_PRODUCTION = ['cockpit', SUBDOMAIN, 'workers', 'dev'].join('.');
 const STAGING = ['cockpit-staging', SUBDOMAIN, 'workers', 'dev'].join('.');
-// Not preceded by a word character or hyphen, so `cockpit-staging.<...>` is not a match.
-const OLD_PRODUCTION_RULE = new RegExp(`(?<![\\w-])${OLD_PRODUCTION.replaceAll('.', '\\.')}`);
+// The old host anywhere, percent-encoded inside a URL included, and production's workers.dev
+// address built from a template: `cockpit.`, a `${...}` or `${{ ... }}` placeholder, then
+// `.workers.dev`. Staging's host never contains either, so it needs no exclusion. The examples
+// below are built from parts, so this file does not match its own rule.
+const OLD_PRODUCTION_RULE = new RegExp(
+  `${OLD_PRODUCTION.replaceAll('.', '\\.')}|(?<![\\w-])cockpit\\.\\$\\{\\{?[^}]*\\}\\}?\\s*\\.workers\\.dev`,
+  'i',
+);
 
 describe('Production address', () => {
   describe('production answers only on cockpit.conselit.be', () => {
@@ -83,6 +89,10 @@ describe('Production address', () => {
     it('does not match staging\'s own address, which stays', () => {
       assert.equal(OLD_PRODUCTION_RULE.test(`https://${STAGING}`), false);
       assert.equal(OLD_PRODUCTION_RULE.test(`https://${OLD_PRODUCTION}`), true);
+      assert.equal(OLD_PRODUCTION_RULE.test(`resource=https%3A%2F%2F${OLD_PRODUCTION}%2Fapps`), true);
+      const placeholder = ['$', '{{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}'].join('');
+      assert.equal(OLD_PRODUCTION_RULE.test(`https://${['cockpit', placeholder, 'workers', 'dev'].join('.')}`), true);
+      assert.equal(OLD_PRODUCTION_RULE.test(`https://cockpit-staging.${placeholder}.workers.dev`), false);
       assert.ok(
         tracked.some((file) => {
           try {
