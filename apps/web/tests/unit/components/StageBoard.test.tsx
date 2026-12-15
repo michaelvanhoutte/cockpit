@@ -324,12 +324,11 @@ describe('Panels', () => {
       held.children = [];
     });
 
-    it('leaves the column’s own name out of a card’s pill: a stage column’s says only since when, and a board without stages draws none', async () => {
+    it('draws no pill on a card in a stage column, and none on plain In progress on a board without stages', async () => {
       await showBoard({ rows: [NORTHWIND, ACME, LOOSE] });
 
-      const applied = within(column('Applied'));
-      expect(applied.getByText(/^since \S/)).toBeTruthy();
-      expect(applied.queryByText(/Applied since/)).toBeNull();
+      expect(within(column('Applied')).getByText('Acme')).toBeTruthy();
+      expect(cardOf('Acme').querySelector('[data-status-pill]')).toBeNull();
       // Wingtip is In progress at no stage: the plain pill is not drawn on a card.
       expect(within(cardOf('Wingtip')).queryByText('In progress')).toBeNull();
     });
@@ -730,8 +729,9 @@ describe('Panels', () => {
       await screen.findByRole('region', { name: 'In progress' });
 
       expect(screen.getAllByRole('region').map((one) => one.getAttribute('aria-label'))).toEqual(['To do', 'In progress', 'Done']);
-      // No column of this board names the stage, but a card's pill still leaves it out (issue 2167).
-      expect(await within(column('In progress')).findByText(/^since \S/)).toBeTruthy();
+      // No column of this board names the stage, and a card in progress still draws no pill (issue 2167).
+      expect(await within(column('In progress')).findByText('Offsite')).toBeTruthy();
+      expect(cardOf('Offsite').querySelector('[data-status-pill]')).toBeNull();
       expect(within(column('In progress')).queryByText(/Applied/)).toBeNull();
       // Status offers the stages of the Panels the card is filed on, as its row does in a list: none for one filed on a Panel without.
       await userEvent.click(within(cardOf('Northwind')).getByRole('button', { name: 'Item actions' }));
