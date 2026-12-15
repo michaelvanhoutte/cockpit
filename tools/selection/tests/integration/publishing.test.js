@@ -33,10 +33,10 @@ describe('the nightly selection job, as nightly.yml assembles it', () => {
       expect(selection.slice(alarm)).toContain('HARNESS_MONITOR_URL: ${{ vars.HARNESS_MONITOR_URL }}');
     });
 
-    it('is granted write on issues on the Selection job alone', () => {
-      const writers = ['cycle-time', 'selection', 'architecture', 'publish'].filter((key) => /issues:\s*write/.test(job(key)));
-      expect(writers).toEqual(['selection']);
-      expect(nightly.match(/issues:\s*write/g)).toHaveLength(1);
+    it('is granted write on issues on the Selection job and the Set aside job alone', () => {
+      const writers = ['cycle-time', 'selection', 'set-aside', 'architecture', 'publish'].filter((key) => /issues:\s*write/.test(job(key)));
+      expect(writers).toEqual(['selection', 'set-aside']);
+      expect(nightly.match(/issues:\s*write/g)).toHaveLength(2);
     });
 
     it('gains no other permission than that one', () => {

@@ -125,6 +125,43 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HARNESS_MONITOR_URL: ${{ vars.HARNESS_MONITOR_URL }}
 
+  # How often each test set aside fails ("Tests: an unreliable test keeps turning
+  # main red until someone fixes it: set it aside the same day, and delete it
+  # after two weeks without a fix", issue 2354). Runs only the tests on
+  # tests/set-aside.jsonl, each 20 times (scripts/set-aside-nightly.mjs), and
+  # edits one comment a test on its ticket to add the night's line. A test that
+  # fails fails nothing here; the job fails where nothing could be run or a
+  # comment could not be written. Comments are written on `main` only, so a manual
+  # run on a branch prints them. An empty list stops after the first step: no
+  # install and no Chromium.
+  set-aside:
+    name: Set aside
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # Reads the checkout and writes comments on the tickets of the tests set aside.
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+      - name: See what is set aside
+        id: listed
+        run: node scripts/set-aside-nightly.mjs --plan
+      - uses: ./.github/actions/setup
+        if: ${{ steps.listed.outputs.vitest != '0' || steps.listed.outputs.playwright != '0' }}
+      - name: Install Chromium
+        if: ${{ steps.listed.outputs.playwright != '0' }}
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run each set-aside test 20 times and write the count on its ticket
+        if: ${{ steps.listed.outputs.vitest != '0' || steps.listed.outputs.playwright != '0' }}
+        run: node scripts/set-aside-nightly.mjs
+
   # Every attempt of every run on a branch other than `main`'s - a pull request's
   # run, or a push to another branch - sent to the Harness Monitor with its
   # verdict, its branch and pull request and, where it failed, its failed jobs
