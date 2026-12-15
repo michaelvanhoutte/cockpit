@@ -7,7 +7,8 @@
 //
 // A changed test file is its own command. A changed source file runs the test
 // files of its name in the same package: the same name, or the name and a dot
-// (`x.v3.test.ts` for `x.ts`). Files outside every package (`scripts/`,
+// (`x.v3.test.ts` for `x.ts`), whatever its capitals and dashes (`item-form.test.ts`
+// for `ItemForm.tsx`). Files outside every package (`scripts/`,
 // `tests/lint/`, `tests/runners/`) are one group run by `pnpm test:node`. A source
 // file is never matched to a `tests/e2e/` or `tests/contract/` file, which are
 // slow or cost money: those run only when they are the changed file.
@@ -19,6 +20,7 @@
 
 import { basename } from 'node:path';
 
+import { nameOf } from './e2e-selection.mjs';
 import { isNonProduct, printable } from './what-changed.mjs';
 import { SPECS } from './test-selection.mjs';
 
@@ -53,14 +55,11 @@ function word(path) {
 /** The package `path` lives in, or null. No package holds another. */
 const packageOf = (path, packages) => packages.find((pkg) => path.startsWith(`${pkg.dir}/`)) ?? null;
 
-/** `name` less its last extension. */
-const stemOf = (file) => basename(file).replace(/\.[^.]+$/, '');
+/** A file's name compared as CI's browser tests compare it, for JavaScript as well, which `nameOf` does not read. */
+const plainName = (path) => nameOf(path.replace(/\.(?:js|jsx|mjs|cjs)$/, '.ts'));
 
-/** The part of a test file's name before `.test.`. */
-const testStem = (file) => basename(file).replace(TEST_FILE, '');
-
-/** Whether a test file's name is `stem`'s, or `stem` and a dot first. */
-const isNamedFor = (test, stem) => testStem(test) === stem || testStem(test).startsWith(`${stem}.`);
+/** Whether a test file has `source`'s name, or that name and a dot first. */
+const isNamedFor = (test, source) => plainName(test) === plainName(source) || plainName(test).startsWith(`${plainName(source)}.`);
 
 /** The prompt a contract suite is named by, `clean-up-a-note` for `clean-up-a-note.v25.test.ts`, which is what `test:contract` takes. */
 const contractName = (file) => basename(file).replace(/(?:\.v\d+)?\.test\.[^.]+$/, '');
@@ -127,9 +126,8 @@ export function testsToRun({ paths, files, packages }) {
       }
 
       // A source file: the test files of its name in the same package.
-      const stem = stemOf(path);
       const found = exists.filter(
-        (other) => TEST_FILE.test(other) && packageOf(other, known) === pkg && (pkg !== null || inRootGroup(other)) && !isContract(other, pkg) && isNamedFor(other, stem),
+        (other) => TEST_FILE.test(other) && packageOf(other, known) === pkg && (pkg !== null || inRootGroup(other)) && !isContract(other, pkg) && isNamedFor(other, path),
       );
       if (found.length === 0) missing.push(path);
       for (const test of found) (pkg ? forPackage(pkg) : node).add(test);

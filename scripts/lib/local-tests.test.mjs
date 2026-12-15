@@ -24,6 +24,8 @@ const FILES = [
   'apps/api/tests/contract/lonely.test.ts',
   'apps/web/src/Panel.tsx',
   'apps/web/tests/unit/components/Panel.test.tsx',
+  'apps/web/src/ItemForm.tsx',
+  'apps/web/tests/unit/item-form.test.ts',
   'apps/web/tests/unit/sort.test.ts',
   'packages/shared/src/sort.ts',
   'packages/shared/tests/unit/sort.test.ts',
@@ -71,7 +73,8 @@ describe('what to run for what changed', () => {
 });
 
 describe('which test files belong to a source file', () => {
-  it('matches a name followed by a dot, and not one that merely begins with the same letters', () => {
+  it('matches a name followed by a dot or written in dashes, and not one that merely begins with the same letters', () => {
+    assert.deepEqual(run(['apps/web/src/ItemForm.tsx']), ['pnpm --filter @cockpit/web test tests/unit/item-form.test.ts']);
     assert.deepEqual(run(['apps/api/src/domain/versioned.ts']), ['pnpm --filter @cockpit/api test tests/unit/domain/versioned.v3.test.ts']);
   });
 
