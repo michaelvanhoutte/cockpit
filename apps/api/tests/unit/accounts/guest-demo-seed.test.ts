@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GRID_COLUMNS, demoAddress, demoPageOf, panelFilterFrom, type FilterCondition, type PanelFilter } from '@cockpit/shared';
+import { BOX_PADDING_TOP, CARD_HEIGHT, GRID_COLUMNS, MIN_ROW_HEIGHT, cardWidthFor, demoAddress, demoPageOf, panelFilterFrom, type FilterCondition, type PanelFilter } from '@cockpit/shared';
 import {
   accountChanges,
   checkedGuestDemo,
@@ -404,6 +404,38 @@ describe('Accounts', () => {
     });
   });
 
+  describe('on every whiteboard of the demo, no card covers another and each card is inside its box', () => {
+    const whiteboards = GUEST_DEMO.flatMap((workspace) => workspace.dashboards.flatMap((dashboard) => dashboard.rows.flatMap((row) => row.panels.filter(isWhiteboard))));
+    /** Every card as a rectangle on the board, by the product's own card size; a card in a box is placed from the box's corner. */
+    const placed = (whiteboard: SeedWhiteboardPanel['whiteboard']) =>
+      whiteboard.cards.map((card) => {
+        const box = whiteboard.boxes.find((one) => one.label === card.box);
+        return { title: card.item, box, x: (box?.x ?? 0) + card.x, y: (box?.y ?? 0) + card.y, w: cardWidthFor(null), h: CARD_HEIGHT };
+      });
+
+    it('has a whiteboard to check', () => {
+      expect(whiteboards.length).toBeGreaterThan(0);
+    });
+
+    it.each(whiteboards.map((one) => [one.name, one.whiteboard] as const))('does not draw one card over another on "%s"', (_name, whiteboard) => {
+      const cards = placed(whiteboard);
+      for (const [index, one] of cards.entries()) {
+        for (const other of cards.slice(index + 1)) {
+          const apart = one.x + one.w <= other.x || other.x + other.w <= one.x || one.y + one.h <= other.y || other.y + other.h <= one.y;
+          expect(apart, `"${one.title}" and "${other.title}" overlap`).toBe(true);
+        }
+      }
+    });
+
+    it.each(whiteboards.map((one) => [one.name, one.whiteboard] as const))('keeps each card of "%s" below its box\'s header and inside its other edges', (_name, whiteboard) => {
+      for (const card of placed(whiteboard)) {
+        if (!card.box) continue;
+        const inside = card.x >= card.box.x && card.y - card.box.y >= BOX_PADDING_TOP && card.x + card.w <= card.box.x + card.box.w && card.y + card.h <= card.box.y + card.box.h;
+        expect(inside, `"${card.title}" does not fit "${card.box.label}"`).toBe(true);
+      }
+    });
+  });
+
   /** An Item from Gmail or Teams names who it is from and opens at an address the app turns into its own page. */
   describe('a seeded item from Gmail or Teams is written with its source, its sender and a demo address', () => {
     it.each([
@@ -594,6 +626,16 @@ describe('Accounts', () => {
         why: 'a row holds no panel at all',
         demo: [workspace('Personal', [[]])],
         says: 'holds 0 panels',
+      },
+      {
+        why: 'a row is given a height under the least a row may be',
+        demo: [{ ...workspace('Personal', [[panel('Errands')]]), dashboards: [{ name: 'Day to day', rows: [{ height: MIN_ROW_HEIGHT - 1, panels: [panel('Errands')] }] }] }],
+        says: 'has the height',
+      },
+      {
+        why: 'a row is given a height that is not a whole number',
+        demo: [{ ...workspace('Personal', [[panel('Errands')]]), dashboards: [{ name: 'Day to day', rows: [{ height: 380.5, panels: [panel('Errands')] }] }] }],
+        says: 'has the height',
       },
       {
         why: 'an inbox item suggests a panel its workspace does not have',
