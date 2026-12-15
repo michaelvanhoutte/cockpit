@@ -410,6 +410,20 @@ function applyingWhatIsSent() {
   }) as never);
 }
 
+/**
+ * The window's width is what makes the form a page, read at the width
+ * Capture becomes a page at (`ROOM_FOR_THE_INBOX_PX`), so each case sets it.
+ */
+async function atWidth<T>(width: number, run: () => Promise<T>): Promise<T> {
+  const original = window.innerWidth;
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+  try {
+    return await run();
+  } finally {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: original });
+  }
+}
+
 /** A phone's page for an Item as it opens: editable in place, with Close in the header and nothing focused. */
 async function thePhonePage(item: Item = anItem(), alsoInTheInbox: Item[] = [], withUndo = false) {
   held.items = [item, ...alsoInTheInbox];
@@ -2101,20 +2115,6 @@ describe('Item editing', () => {
       expect(held.close).toHaveBeenCalledTimes(1);
     });
   });
-
-  /**
-   * The window's width is what makes the form a page, read at the width
-   * Capture becomes a page at (`ROOM_FOR_THE_INBOX_PX`), so each case sets it.
-   */
-  async function atWidth<T>(width: number, run: () => Promise<T>): Promise<T> {
-    const original = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
-    try {
-      return await run();
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: original });
-    }
-  }
 
   describe('on a phone, an Item’s form is a page of its own, saved from its header', () => {
     it.each([
@@ -6559,6 +6559,33 @@ describe('Item editing', () => {
 
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(descriptionBox()).toHaveValue(WORDS);
+    });
+
+    it('keeps a reading you chose, where it says the words the rewrite replaced', async () => {
+      held.itemFormPresentation = 'docked';
+      held.history = [THE_REWRITE];
+      const readings = [{ title: 'As it was said', description: WORDS, meaning: 'the note, untouched' }];
+      const { user } = await openForm(anItem({ description: REWRITTEN, readings }));
+      await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
+
+      await user.click(screen.getByRole('button', { name: /As it was said/ }));
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(descriptionBox()).toHaveValue(WORDS);
+    });
+
+    it('shows the rewritten words on a phone, where what you typed was cancelled before they arrived', async () => {
+      await atWidth(390, async () => {
+        held.history = [THE_REWRITE];
+        const { user, theItemNowSays } = await openForm(anItem({ description: WORDS }));
+        await user.type(descriptionBox(), ' And this.');
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        await waitFor(() => expect(descriptionBox()).toHaveValue(WORDS));
+
+        theItemNowSays(REWRITTEN);
+
+        await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
+      });
     });
 
     it('shows the rewritten words once they arrive, where the history said rewritten first', async () => {
