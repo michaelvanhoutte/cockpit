@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: production
-      url: https://cockpit.${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev
+      url: https://cockpit.conselit.be
     env:
       # Where each Vitest run leaves the tests that failed in it
       # (scripts/lib/vitest-session-reporter.mjs), absolute because pnpm runs
@@ -127,7 +127,7 @@ jobs:
         # answers without a sign-in"), so this assertion is a real one. It
         # covers the register and an account store, not the register alone —
         # see the same step in deploy-staging.yml.
-        run: node scripts/health-check.mjs "https://cockpit.${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev"
+        run: node scripts/health-check.mjs "https://cockpit.conselit.be"
 
       - name: Summarise
         run: |
@@ -135,5 +135,5 @@ jobs:
             echo "### Promoted to production"
             echo
             echo "**Commit:** \`$(git rev-parse --short HEAD)\` $(git log -1 --pretty=%s)"
-            echo "**URL:** https://cockpit.${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev"
+            echo "**URL:** https://cockpit.conselit.be"
           } >> "$GITHUB_STEP_SUMMARY"

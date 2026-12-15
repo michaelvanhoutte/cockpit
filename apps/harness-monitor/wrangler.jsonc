@@ -30,7 +30,7 @@
   "vars": {
     "GITHUB_REPOSITORY": "michaelvanhoutte/cockpit",
     "PAGE_CACHE_SECONDS": "300",
-    "COCKPIT_URL": "https://cockpit.vanhoutte-michael.workers.dev"
+    "COCKPIT_URL": "https://cockpit.conselit.be"
   },
 
   "d1_databases": [

@@ -17,11 +17,11 @@ import { dirname, join } from 'node:path';
 
 import { readAnswer, readEnvironment, readFlags } from './operator.mjs';
 
-/** Where each environment answers. Production and staging are Workers of their own. */
-const WORKERS = Object.freeze({
-  production: 'cockpit',
-  staging: 'cockpit-staging',
-});
+/** Production's custom domain: it answers nowhere else, so no subdomain is needed to reach it. */
+const PRODUCTION_ADDRESS = 'https://cockpit.conselit.be';
+
+/** The Worker staging is served from, on the account's workers.dev subdomain. */
+const STAGING_WORKER = 'cockpit-staging';
 
 /**
  * The address to back up.
@@ -40,14 +40,14 @@ export function addressOf(environment, { subdomain, apiPort } = {}) {
   // wherever it arrives, and calling the same function so there is one message
   // rather than two that drift.
   readEnvironment(environment);
-  const worker = WORKERS[environment];
+  if (environment === 'production') return PRODUCTION_ADDRESS;
   if (!subdomain) {
     throw new Error(
       `reaching ${environment} needs the workers.dev subdomain it is served from: put it in ` +
         'backup-tokens.json as "subdomain", or set CLOUDFLARE_WORKERS_SUBDOMAIN',
     );
   }
-  return `https://${worker}.${subdomain}.workers.dev`;
+  return `https://${STAGING_WORKER}.${subdomain}.workers.dev`;
 }
 
 /**

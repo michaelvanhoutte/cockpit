@@ -1,13 +1,16 @@
 //
-// Unit test over apps/api/wrangler.jsonc: production answers on
-// cockpit.conselit.be as well as on its workers.dev address, while staging and
-// the local stack take no domain ("Production address, step 1", issue 2348).
-// Attaching a domain exists only on Cloudflare's network, so what a test can
-// hold is the configuration that asks for it. Wrangler inherits `routes` and
+// Unit tests over apps/api/wrangler.jsonc and the tracked files: production
+// answers only on cockpit.conselit.be, and nothing outside staging names its
+// old workers.dev address ("Production address, step 2", issue 2349). Attaching
+// a domain exists only on Cloudflare's network, so what a test can hold is the
+// configuration that asks for it. Wrangler inherits `routes` and
 // `workers_dev`, so staging and local must state their own.
+//
+// The old address is built from parts so that this file does not name it.
 //
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
@@ -15,18 +18,25 @@ import { withoutComments } from './teams-package.mjs';
 
 const wrangler = JSON.parse(withoutComments(readFileSync(new URL('../../apps/api/wrangler.jsonc', import.meta.url), 'utf8')));
 
+const ROOT = new URL('../../', import.meta.url);
+const SUBDOMAIN = ['vanhoutte', 'michael'].join('-');
+const OLD_PRODUCTION = ['cockpit', SUBDOMAIN, 'workers', 'dev'].join('.');
+const STAGING = ['cockpit-staging', SUBDOMAIN, 'workers', 'dev'].join('.');
+// Not preceded by a word character or hyphen, so `cockpit-staging.<...>` is not a match.
+const OLD_PRODUCTION_RULE = new RegExp(`(?<![\\w-])${OLD_PRODUCTION.replaceAll('.', '\\.')}`);
+
 describe('Production address', () => {
-  describe('production answers on cockpit.conselit.be as well as on its workers.dev address, with its origin unchanged', () => {
+  describe('production answers only on cockpit.conselit.be', () => {
+    it('takes cockpit.conselit.be as its origin', () => {
+      assert.equal(wrangler.vars.APP_ORIGIN, 'https://cockpit.conselit.be');
+    });
+
+    it('has its workers.dev address off', () => {
+      assert.equal(wrangler.workers_dev, false);
+    });
+
     it('attaches exactly one domain, cockpit.conselit.be, as a custom domain', () => {
       assert.deepEqual(wrangler.routes, [{ pattern: 'cockpit.conselit.be', custom_domain: true }]);
-    });
-
-    it('keeps answering on its workers.dev address', () => {
-      assert.equal(wrangler.workers_dev, true);
-    });
-
-    it('keeps its origin on the workers.dev address', () => {
-      assert.equal(wrangler.vars.APP_ORIGIN, 'https://cockpit.vanhoutte-michael.workers.dev');
     });
   });
 
@@ -47,6 +57,42 @@ describe('Production address', () => {
       for (const [name, block] of Object.entries(wrangler.env)) {
         assert.deepEqual(block.routes, [], `env.${name} states routes: []`);
       }
+    });
+
+    it('sends staging usage records to production at its custom domain', () => {
+      assert.equal(wrangler.env.staging.vars.USAGE_RECORDING_URL, 'https://cockpit.conselit.be');
+    });
+  });
+
+  describe('nothing outside staging names production\'s old address', () => {
+    const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+      .split('\0')
+      .filter((file) => file && !file.startsWith('poc/'));
+
+    it('is named by no tracked file outside poc/', () => {
+      const named = tracked.filter((file) => {
+        try {
+          return OLD_PRODUCTION_RULE.test(readFileSync(new URL(file, ROOT), 'utf8'));
+        } catch {
+          return false; // deleted in the working tree, or not a regular file
+        }
+      });
+      assert.deepEqual(named, []);
+    });
+
+    it('does not match staging\'s own address, which stays', () => {
+      assert.equal(OLD_PRODUCTION_RULE.test(`https://${STAGING}`), false);
+      assert.equal(OLD_PRODUCTION_RULE.test(`https://${OLD_PRODUCTION}`), true);
+      assert.ok(
+        tracked.some((file) => {
+          try {
+            return readFileSync(new URL(file, ROOT), 'utf8').includes(STAGING);
+          } catch {
+            return false;
+          }
+        }),
+        'staging address still present in the repository',
+      );
     });
   });
 });
