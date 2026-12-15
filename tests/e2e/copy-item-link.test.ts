@@ -62,7 +62,13 @@ test.describe('Item editing', () => {
 
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open', exact: true }), isMobile);
-      await press(page.getByRole('dialog').getByRole('button', { name: 'Copy link' }), isMobile);
+      if (isMobile) {
+        // A phone's page keeps Copy link under ⋯.
+        await press(page.getByRole('dialog').getByRole('button', { name: 'More', exact: true }), isMobile);
+        await press(page.getByRole('menuitem', { name: 'Copy link' }), isMobile);
+      } else {
+        await press(page.getByRole('dialog').getByRole('button', { name: 'Copy link' }), isMobile);
+      }
       await expect(page.getByText('Link copied')).toBeVisible();
 
       const link = await copiedLink(page);
@@ -70,10 +76,7 @@ test.describe('Item editing', () => {
 
       const fresh = await page.context().newPage();
       await fresh.goto(link);
-      // A phone's page opens to be read, so its title is text rather than a box
-      // (and the captured message, which says the same, is text beside it).
-      if (isMobile) await expect(fresh.getByRole('dialog').getByText(title, { exact: true }).first()).toBeVisible();
-      else await expect(fresh.getByRole('dialog').getByRole('textbox', { name: 'Title' })).toHaveValue(title);
+      await expect(fresh.getByRole('dialog').getByRole('textbox', { name: 'Title' })).toHaveValue(title);
       await fresh.close();
     });
   });

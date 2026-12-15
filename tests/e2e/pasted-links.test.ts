@@ -18,6 +18,8 @@ import {
   switchTo,
   test,
   uniqueTitle,
+  openItemTab,
+  leaveTheItem,
 } from './support/app';
 
 /**
@@ -80,13 +82,13 @@ test.describe('Capture', () => {
       await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open', exact: true }), isMobile);
       const form = page.getByRole('dialog');
-      await press(form.getByRole('tab', { name: 'Details' }), isMobile);
+      await openItemTab(form, 'Details', isMobile);
       // The captured message: hers, then your words as its note, and the link no longer in it.
       const captured = form.getByRole('tabpanel').locator('dd').first();
       await expect(captured).toContainText(ELS_SAID);
       await expect(captured).toContainText(yours);
       await expect(captured).not.toContainText('teams.microsoft.com');
-      await press(form.getByRole('button', { name: 'Cancel' }), isMobile);
+      await leaveTheItem(page, isMobile);
 
       if (!isMobile) {
         await openSettings(page, 'Connections', isMobile);

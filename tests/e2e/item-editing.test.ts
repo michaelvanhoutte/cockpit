@@ -21,15 +21,18 @@ import {
   panelInPicker,
   phoneBar,
   press,
+  leaveTheItem,
   saveTheItem,
   setFormDueDate,
   setFormStatus,
   signIn,
-  startEditingTheItem,
   STARTING_WORKSPACE,
   switchTo,
   test,
   uniqueTitle,
+  backToTheItem,
+  openItemTab,
+  showAllTheChips,
 } from './support/app';
 
 /**
@@ -46,23 +49,10 @@ async function openInboxHolding(page: Page, isMobile: boolean, titles: string[])
   await expect(inbox(page)).toBeVisible();
 }
 
-/**
- * Opens one row's form the way both devices can: from the row's own menu.
- * A phone's page opens to be read, so it is taken on to editing with Edit;
- * a desk's form is always editing.
- */
+/** Opens one row's form the way both devices can: from the row's own menu. Both are editing as they open. */
 async function openItem(page: Page, row: string, isMobile: boolean): Promise<void> {
   await press(itemRow(page, row).getByRole('button', { name: 'Item actions' }), isMobile);
   await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
-  await startEditingTheItem(page, isMobile);
-}
-
-/** Cancel, which on a phone's editing page only goes back to reading: a second ← closes it. */
-async function cancelItem(page: Page, isMobile: boolean): Promise<void> {
-  await press(page.getByRole('dialog').getByRole('button', { name: 'Cancel' }), isMobile);
-  if (!isMobile) return;
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Edit' })).toBeVisible();
-  await press(page.getByRole('dialog').getByRole('button', { name: 'Cancel' }), isMobile);
 }
 
 const form = (page: Page) => page.getByRole('dialog');
@@ -84,19 +74,19 @@ async function togglePriority(page: Page, level: string, isMobile: boolean): Pro
     await priorityFlag(page, level).click();
     return;
   }
-  await press(chips(page).nth(3), isMobile);
+  await press(chips(page).nth(2), isMobile);
   await press(page.getByRole('menuitemradio', { name: level, exact: true }), isMobile);
 }
 
 /** Priority set to none, as the device draws it: the lit flag pressed again at a desk, *No priority* in the chip's picker on a phone. */
 async function clearPriority(page: Page, level: string, isMobile: boolean): Promise<void> {
   if (!isMobile) return togglePriority(page, level, isMobile);
-  await press(chips(page).nth(3), isMobile);
+  await press(chips(page).nth(2), isMobile);
   await press(page.getByRole('menuitemradio', { name: 'No priority', exact: true }), isMobile);
 }
 
 async function expectPriority(page: Page, level: string, isMobile: boolean): Promise<void> {
-  if (isMobile) await expect(chips(page).nth(3)).toHaveAccessibleName(`${level} priority`);
+  if (isMobile) await expect(chips(page).nth(2)).toHaveAccessibleName(`${level} priority`);
   else await expect(priorityFlag(page, level)).toHaveAttribute('aria-pressed', 'true');
 }
 
@@ -114,6 +104,12 @@ async function expectPriority(page: Page, level: string, isMobile: boolean): Pro
  */
 async function theEditorIsThere(page: Page): Promise<void> {
   const toolbar = form(page).getByRole('toolbar', { name: 'Formatting' });
+  // A phone's page draws the toolbar only while the description has the caret, so there it is attached, not visible.
+  if ((await form(page).getAttribute('data-item-page')) !== null) {
+    await expect(form(page).locator('[role="toolbar"]')).toBeAttached();
+    await expect(form(page).locator('[role="toolbar"] button[title^="bold"]')).toBeEnabled();
+    return;
+  }
   await expect(toolbar).toBeVisible();
   await expect(toolbar.getByRole('button', { name: 'bold' })).toBeEnabled();
 }
@@ -140,12 +136,21 @@ async function putTheCaretInTheDescription(page: Page, isMobile: boolean): Promi
 const other = { Source: 'Formatted', Formatted: 'Source' } as const;
 
 async function show(page: Page, which: 'Source' | 'Formatted', isMobile: boolean): Promise<void> {
-  const toggle = form(page).getByRole('button', { name: which });
-  if ((await toggle.count()) > 0) await press(toggle, isMobile);
+  const toggle = isMobile ? form(page).locator('button', { hasText: which }) : form(page).getByRole('button', { name: which });
+  const there = isMobile ? form(page).locator('button', { hasText: other[which] }) : form(page).getByRole('button', { name: other[which] });
+  if ((await there.count()) === 0) {
+    // On a phone's page the toolbar holding the toggle is drawn only while the description has the caret.
+    if (isMobile) {
+      await expect(toggle).toBeAttached();
+      if (!(await toggle.isVisible())) await descriptionBox(page).focus();
+    }
+    await press(toggle, isMobile);
+  }
   // Named for the view it goes to, so the control now offering the other one is
   // the proof the switch happened rather than the press having been skipped.
   if (which === 'Formatted') await theEditorIsThere(page);
-  await expect(form(page).getByRole('button', { name: other[which] })).toBeVisible();
+  if (isMobile) await expect(there).toBeAttached();
+  else await expect(there).toBeVisible();
 }
 
 /** An item of this walk's own, opened with its form on the description. */
@@ -200,10 +205,10 @@ test.describe('Item editing', () => {
       // The description stands for the panel: the files line is not drawn while nothing is attached.
       const files = descriptionBox(page);
       await expect(files).toBeVisible();
-      await press(form(page).getByRole('tab', { name: 'Details' }), isMobile);
+      await openItemTab(form(page), 'Details', isMobile);
       await expect(form(page).getByRole('tabpanel').getByText(thought)).toBeVisible();
       await expect(files).toBeHidden();
-      await press(form(page).getByRole('tab', { name: 'Item' }), isMobile);
+      await backToTheItem(form(page), isMobile);
       await expect(files).toBeVisible();
 
       const named = uniqueTitle('Part 11');
@@ -230,7 +235,11 @@ test.describe('Item editing', () => {
         const screen = page.viewportSize()!;
         const pageBox = (await form(page).boundingBox())!;
         expect(pageBox.width).toBe(screen.width);
-        expect(pageBox.height).toBe(screen.height);
+        // The bottom bar stays under the page, so the page fills what is above it.
+        const bar = (await phoneBar(page).boundingBox())!;
+        expect(pageBox.y).toBe(0);
+        expect(Math.round(pageBox.y + pageBox.height)).toBeLessThanOrEqual(Math.round(bar.y) + 1);
+        expect(pageBox.height).toBeGreaterThan(screen.height - bar.height - 24);
 
         // The description is the tallest field: it takes the height that is left.
         const heightOf = async (locator: Locator) => (await locator.boundingBox())!.height;
@@ -245,7 +254,7 @@ test.describe('Item editing', () => {
         // Source at its end - is scrolled sideways rather than wrapped.
         await page.setViewportSize({ width: 320, height: 400 });
         await putTheCaretInTheDescription(page, isMobile);
-        await expect(form(page).getByRole('button', { name: 'Save' })).toBeInViewport();
+        await expect(form(page).getByRole('button', { name: /^(Save|Close)$/ })).toBeInViewport();
         await expect(descriptionBox(page)).toBeInViewport();
         const toolbar = form(page).getByRole('toolbar', { name: 'Formatting' });
         const tops = await toolbar.getByRole('button').evaluateAll((buttons) =>
@@ -271,7 +280,7 @@ test.describe('Item editing', () => {
       await openItem(page, thought, isMobile);
       await theEditorIsThere(page);
       await descriptionBox(page).fill('Typed and then abandoned');
-      await cancelItem(page, isMobile);
+      await leaveTheItem(page, isMobile);
 
       // No question asked on the way out, and nothing kept: Cancel means cancel.
       await expect(descriptionBox(page)).toHaveCount(0);
@@ -314,7 +323,7 @@ test.describe('Item editing', () => {
       // on it: Back after Cancel leaves the page rather than putting the form
       // straight back up.
       await openItem(page, thought, isMobile);
-      await cancelItem(page, isMobile);
+      await leaveTheItem(page, isMobile);
       await expect(titleBox(page)).toHaveCount(0);
       await page.goBack();
       await expect(titleBox(page)).toHaveCount(0);
@@ -322,9 +331,7 @@ test.describe('Item editing', () => {
       // The address on its own opens it, which is what makes it a link rather
       // than a state only this tab knows about.
       await page.goto(openAt);
-      // A phone's page opens to be read, so it is Edit that says the form is up.
-      if (isMobile) await expect(form(page).getByRole('button', { name: 'Edit' })).toBeVisible();
-      else await expect(titleBox(page)).toBeVisible();
+      await expect(titleBox(page)).toBeVisible();
     });
   });
 
@@ -379,11 +386,11 @@ test.describe('Item editing', () => {
       await expect(itemRow(page, marked).getByTitle('Due Sep 30, 2099')).toBeVisible();
 
       await openItem(page, marked, isMobile);
-      if (isMobile) await expect(chips(page).nth(4)).toHaveText('Due Sep 30, 2099');
+      if (isMobile) await expect(chips(page).nth(3)).toHaveText('Due Sep 30, 2099');
       else await expect(dueDateBox(page)).toHaveValue('2099-09-30');
       await clearPriority(page, 'High', isMobile);
       if (isMobile) {
-        await press(chips(page).nth(4), isMobile);
+        await press(chips(page).nth(3), isMobile);
         await press(page.getByRole('button', { name: 'Clear' }), isMobile);
       } else {
         await form(page).getByRole('button', { name: 'Clear the due date' }).click();
@@ -402,10 +409,10 @@ test.describe('Item editing', () => {
       // (its Panels are the *On panels* field, issue 1106), and finishing it
       // takes it off the list.
       await openItem(page, marked, isMobile);
-      await press(form(page).getByRole('tab', { name: 'Details' }), isMobile);
+      await openItemTab(form(page), 'Details', isMobile);
       await expect(form(page).getByText('Last changed')).toBeVisible();
       await expect(form(page).getByText('Shown on')).toHaveCount(0);
-      await press(form(page).getByRole('tab', { name: 'Item' }), isMobile);
+      await backToTheItem(form(page), isMobile);
       await setFormStatus(page, 'done', isMobile);
       await saveTheItem(page, isMobile);
       await expect(form(page)).toHaveCount(0);
@@ -484,8 +491,8 @@ test.describe('Item editing', () => {
       await expect(row.getByText('Tomorrow', { exact: true })).toBeVisible();
     });
 
-    test('a phone ends the wait from the Waiting since pill on the Item’s page, without tapping Edit', async ({ page, isMobile }) => {
-      test.skip(!isMobile, 'a desk’s form is always editing; this is the phone’s read-only page');
+    test('a phone ends the wait from the Waiting since pill behind More… on the Item’s page', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'the desk’s own form has the pill on its fields line; this is the phone’s chips');
       const thought = uniqueTitle('Reply from Jan about the audit trail');
       await openFirstWorkspace(page, isMobile);
       const [itemId] = await giveToTheInbox(page, [thought]);
@@ -496,12 +503,13 @@ test.describe('Item editing', () => {
 
       await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
-      await expect(form(page).getByRole('button', { name: 'Edit' })).toBeVisible();
+      await press(form(page).getByRole('button', { name: 'More…' }), isMobile);
       await press(form(page).getByRole('button', { name: /^Waiting since/ }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
 
       await expect(form(page).getByRole('button', { name: /^Waiting since/ })).toHaveCount(0);
-      await press(form(page).getByRole('button', { name: 'Cancel' }), isMobile);
+      // Stopping the wait is written at once, so there is nothing to cancel: Close leaves the page.
+      await press(form(page).getByRole('button', { name: 'Close' }), isMobile);
       await expect(itemRow(page, thought).getByText(/^Waiting since/)).toHaveCount(0);
       // Due the days to answer a reply, 1 until chosen ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
       await expect(itemRow(page, thought).getByText('Tomorrow', { exact: true })).toBeVisible();
@@ -523,6 +531,7 @@ test.describe('Item editing', () => {
       await openItem(page, title, isMobile);
       const fields = form(page).getByRole('group', { name: 'Fields' });
 
+      await showAllTheChips(page, isMobile);
       await press(fields.getByRole('button', { name: 'Repeats' }), isMobile);
       await page.getByRole('combobox', { name: 'How often' }).selectOption('Quarterly');
       await page.getByRole('combobox', { name: 'Day of the month' }).selectOption({ label: 'the last day' });
@@ -548,6 +557,7 @@ test.describe('Item editing', () => {
 
       // The next Item is due a quarter on, still on the last day of a 3rd month.
       await openItem(page, title, isMobile);
+      await showAllTheChips(page, isMobile);
       const next = form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: /^↻ Quarterly · / });
       await expect(next).toBeVisible();
       expect(await next.textContent()).not.toBe(first);
@@ -573,6 +583,7 @@ test.describe('Item editing', () => {
       await page.reload();
       await openDashboard(page, dashboard.name, isMobile);
       await openItem(page, title, isMobile);
+      await showAllTheChips(page, isMobile);
       await press(form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Repeats' }), isMobile);
       await page.getByRole('combobox', { name: 'How often' }).selectOption('Quarterly');
       await press(page.getByRole('button', { name: 'Repeat', exact: true }), isMobile);
@@ -620,6 +631,7 @@ test.describe('Item editing', () => {
       await expect(mark).toHaveAttribute('title', /^Recurring weekly on \w+$/);
 
       await openItem(page, title, isMobile);
+      await showAllTheChips(page, isMobile);
       await expect(form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: /Weekly/ })).toBeVisible();
       await expect(form(page).getByText(/From recurring item/)).toHaveCount(0);
       await page.keyboard.press('Escape');
@@ -656,7 +668,7 @@ test.describe('Item editing', () => {
       const after = Date.now(); // clock-ok: the other side of the same bracket
       await openItem(page, dated, isMobile);
 
-      await press(form(page).getByRole('tab', { name: 'Details' }), isMobile);
+      await openItemTab(form(page), 'Details', isMobile);
 
       const inBrussels = new Intl.DateTimeFormat('en-BE', {
         dateStyle: 'medium',
@@ -857,7 +869,7 @@ test.describe('Item editing', () => {
       // that lists it, its count beside the tab's name.
       const line = form(page).getByRole('group', { name: 'Attachments' });
       await expect(line.getByRole('img', { name: 'receipt.png' })).toBeVisible();
-      await expect(form(page).getByRole('tab', { name: 'Attachments 1' })).toBeVisible();
+      if (!isMobile) await expect(form(page).getByRole('tab', { name: 'Attachments 1' })).toBeVisible();
       await press(line.getByRole('button', { name: '1 attachment' }), isMobile);
       const list = form(page).getByRole('tabpanel', { name: /^Attachments/ });
       await expect(list.getByText('receipt.png')).toBeVisible();
@@ -879,8 +891,8 @@ test.describe('Item editing', () => {
       expect((await removed).status()).toBe(200);
       await expect(list.getByText('receipt.png')).toHaveCount(0);
       // The count goes with the last file, and so does the Item tab's line.
-      await expect(form(page).getByRole('tab', { name: 'Attachments', exact: true })).toBeVisible();
-      await press(form(page).getByRole('tab', { name: 'Item' }), isMobile);
+      if (!isMobile) await expect(form(page).getByRole('tab', { name: 'Attachments', exact: true })).toBeVisible();
+      await backToTheItem(form(page), isMobile);
       await expect(form(page).getByRole('group', { name: 'Attachments' })).toHaveCount(0);
 
       // Removal is sent the moment it happens, not batched into Save - so a
@@ -912,7 +924,7 @@ test.describe('Item editing', () => {
         await attachmentInput(page).setInputFiles({ name, mimeType: 'image/png', buffer: A_PNG });
         expect((await uploaded).status()).toBe(201);
       }
-      await press(form(page).getByRole('tab', { name: /^Attachments/ }), isMobile);
+      await openItemTab(form(page), /^Attachments/, isMobile);
       const list = form(page).getByRole('tabpanel', { name: /^Attachments/ });
 
       // The button sits under each picture, inside the screen's width.
@@ -934,9 +946,8 @@ test.describe('Item editing', () => {
 
       // The form is still open on the Item's address, so it is read again from the server.
       await page.reload();
-      await startEditingTheItem(page, isMobile);
       await expect(titleBox(page)).toHaveValue(thought);
-      await press(form(page).getByRole('tab', { name: /^Attachments/ }), isMobile);
+      await openItemTab(form(page), /^Attachments/, isMobile);
       const after = form(page).getByRole('tabpanel', { name: /^Attachments/ });
       await expect(after.getByRole('button', { name: 'Thumbnail', exact: true })).toBeVisible();
       await expect(after.getByRole('button', { name: 'Use as thumbnail' })).toHaveCount(1);
@@ -980,26 +991,29 @@ test.describe('Item editing', () => {
         await expect(line.getByRole('link')).toHaveCount(4);
 
         // The tabs on one row, each on one line, inside the form: Relations (issue 1825) made them five.
-        const tabs = form(page).getByRole('tab');
-        await expect(tabs).toHaveText(['Item', 'Attachments 8', 'Details', 'Relations', 'Suggestions']);
-        const boxes = (await Promise.all([0, 1, 2, 3, 4].map((at) => tabs.nth(at).boundingBox()))).map((box) => box!);
-        const tops = boxes.map((box) => box.y);
-        expect(Math.max(...tops) - Math.min(...tops), 'the tabs share a row').toBeLessThan(4);
-        expect(Math.max(...boxes.map((box) => box.height)), 'each tab is one line').toBeLessThan(40);
-        const strip = (await form(page).getByRole('tablist').boundingBox())!;
-        // At a desk they fit; on a phone the five are wider than the page, and the strip scrolls sideways instead.
+        // A phone's page has no tabs: they sit under ⋯, so the form itself is the strip.
+        let strip = (await form(page).boundingBox())!;
         if (!isMobile) {
+          const tabs = form(page).getByRole('tab');
+          await expect(tabs).toHaveText(['Item', 'Attachments 8', 'Details', 'Relations', 'Suggestions']);
+          const boxes = (await Promise.all([0, 1, 2, 3, 4].map((at) => tabs.nth(at).boundingBox()))).map((box) => box!);
+          const tops = boxes.map((box) => box.y);
+          expect(Math.max(...tops) - Math.min(...tops), 'the tabs share a row').toBeLessThan(4);
+          expect(Math.max(...boxes.map((box) => box.height)), 'each tab is one line').toBeLessThan(40);
+          strip = (await form(page).getByRole('tablist').boundingBox())!;
           expect(boxes[4]!.x + boxes[4]!.width, 'the last tab ends inside the form').toBeLessThanOrEqual(strip.x + strip.width + 1);
+          expect(
+            await form(page).getByRole('tablist').evaluate((element) => element.scrollWidth <= element.clientWidth),
+            'the tabs need no scrolling',
+          ).toBe(true);
         }
-        expect(
-          await form(page).getByRole('tablist').evaluate((element) => element.scrollWidth <= element.clientWidth),
-          'the tabs need no scrolling',
-        ).toBe(!isMobile);
 
         // The description is the form's whole width, with nothing beside it.
-        const description = (await form(page).getByRole('toolbar', { name: 'Formatting' }).boundingBox())!;
-        expect(Math.abs(description.x - strip.x), 'from the form’s left edge').toBeLessThan(4);
-        expect(Math.abs(description.width - strip.width), 'to its right edge').toBeLessThan(4);
+        if (!isMobile) {
+          const description = (await form(page).getByRole('toolbar', { name: 'Formatting' }).boundingBox())!;
+          expect(Math.abs(description.x - strip.x), 'from the form’s left edge').toBeLessThan(4);
+          expect(Math.abs(description.width - strip.width), 'to its right edge').toBeLessThan(4);
+        }
 
         // Under On panels: four icons and the count, on one row, inside the form.
         const panels = (await form(page).getByRole('group', { name: 'On panels' }).boundingBox())!;
@@ -1039,6 +1053,7 @@ test.describe('Item editing', () => {
         }
         await openItem(page, thought, isMobile);
         await theEditorIsThere(page);
+        await showAllTheChips(page, isMobile);
 
         const fields = form(page).getByRole('group', { name: 'Fields' });
         const attach = fields.getByRole('button', { name: '+ Attach' });
@@ -1064,7 +1079,7 @@ test.describe('Item editing', () => {
         // Nothing but the form's gap between the description and what is under it.
         // The description's own box, which holds the toolbar and the editor and takes the height left.
         const description = (await form(page)
-          .getByRole('toolbar', { name: 'Formatting' })
+          .locator('[role="toolbar"]')
           .locator('xpath=ancestor::div[contains(@class, "min-h-0")][1]')
           .boundingBox())!;
         const panels = (await form(page).getByRole('group', { name: 'On panels' }).boundingBox())!;
@@ -1469,7 +1484,7 @@ test.describe('Item editing', () => {
       const { grip: oneAxis } = await takeHold();
       await page.mouse.move(oneAxis.x - 150, oneAxis.y, { steps: 8 });
       await page.mouse.up();
-      await cancelItem(page, isMobile);
+      await leaveTheItem(page, isMobile);
 
       // Back on a screen tall enough for the full default, the height this
       // never touched is the default, not the short screen's own clamp of
@@ -1490,7 +1505,7 @@ test.describe('Item editing', () => {
       const dragged = (await form(page).boundingBox())!;
       expect(dragged.width, 'the drag moved the handle in by 150px').toBeLessThan(before.width - 50);
       expect(dragged.height, 'the drag moved the handle up by 100px').toBeLessThan(before.height - 50);
-      await cancelItem(page, isMobile);
+      await leaveTheItem(page, isMobile);
 
       // The same item, reopened by address rather than through the Inbox -
       // this walk goes on to change the viewport, which is free to change how
@@ -1499,7 +1514,7 @@ test.describe('Item editing', () => {
       const reopened = (await form(page).boundingBox())!;
       expect(Math.round(reopened.width)).toBe(Math.round(dragged.width));
       expect(Math.round(reopened.height)).toBe(Math.round(dragged.height));
-      await cancelItem(page, isMobile);
+      await leaveTheItem(page, isMobile);
 
       // A different item, opened for the first time - the size belongs to the
       // browser, not to whichever item was open when it was dragged.
@@ -1508,7 +1523,7 @@ test.describe('Item editing', () => {
       const otherItem = (await form(page).boundingBox())!;
       expect(Math.round(otherItem.width)).toBe(Math.round(dragged.width));
       expect(Math.round(otherItem.height)).toBe(Math.round(dragged.height));
-      await cancelItem(page, isMobile);
+      await leaveTheItem(page, isMobile);
 
       // A screen too small for the dragged size clamps it down without
       // touching what was remembered.
@@ -1517,7 +1532,7 @@ test.describe('Item editing', () => {
       const clamped = (await form(page).boundingBox())!;
       expect(clamped.width, 'clamped to the small screen, not overflowing it').toBeLessThanOrEqual(500);
       expect(clamped.height, 'clamped to the small screen, not overflowing it').toBeLessThanOrEqual(500);
-      await cancelItem(page, isMobile);
+      await leaveTheItem(page, isMobile);
 
       // Back on a screen big enough for it, the original drag is what comes
       // back - not the size the small screen clamped it down to.
@@ -1536,7 +1551,7 @@ test.describe('Item editing', () => {
       expect(reclamped.width, 'the still-open dialog reclamped to the smaller window').toBeLessThan(
         dragged.width,
       );
-      await cancelItem(page, isMobile);
+      await leaveTheItem(page, isMobile);
 
       await page.setViewportSize(full);
       await page.goto(secondUrl);

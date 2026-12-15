@@ -1107,21 +1107,24 @@ describe('Item editing', () => {
       return userEvent.setup();
     }
 
-    it.each([
-      { situation: 'another dashboard', goingTo: 'Research', desk: true },
-      { situation: 'the Inbox, where it is a button of the phone’s bar', goingTo: 'Inbox', desk: false },
-    ])('stays open, showing the same item, going to $situation and back', async ({ goingTo, desk }) => {
-      const user = await dockedOverTheFirstDashboard(desk);
-      const bar = () => within(screen.getByRole('navigation', { name: 'Phone' }));
-      const go = (name: string) => (desk ? tab('Dashboards', name) : bar().getByRole('link', { name: new RegExp(name) }));
+    it('stays open, showing the same item, going to another dashboard and back', async () => {
+      const user = await dockedOverTheFirstDashboard();
 
-      await user.click(go(goingTo));
+      await user.click(tab('Dashboards', 'Research'));
       await screen.findByRole('dialog');
       expect(within(theForm()!).getByDisplayValue('Part 11')).toBeVisible();
 
-      await user.click(go(desk ? 'Dashboard 1' : 'Dashboard'));
+      await user.click(tab('Dashboards', 'Dashboard 1'));
       await screen.findByRole('dialog');
       expect(within(theForm()!).getByDisplayValue('Part 11')).toBeVisible();
+    });
+
+    it('on a phone, an Item page is left by the bar’s Inbox, which carries no Item', async () => {
+      const user = await dockedOverTheFirstDashboard(false);
+
+      await user.click(within(screen.getByRole('navigation', { name: 'Phone' })).getByRole('link', { name: /Inbox/ }));
+
+      await waitFor(() => expect(theForm()).toBeNull());
     });
 
     it('still closes from its own control after moving to another dashboard', async () => {

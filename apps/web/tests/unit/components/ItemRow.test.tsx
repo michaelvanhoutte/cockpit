@@ -2813,7 +2813,11 @@ describe('Selection', () => {
    * in `selection.test.ts` - what is asked here is which call the row's click
    * handler makes, and when it ends a selection instead.
    */
-  describe('a click anywhere on the row picks it, or ends a selection, but never opens it', () => {
+  describe('a click anywhere on the row picks it, or ends a selection, and opens it only on a phone’s touch tap', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
     it('picks an unpicked row alone on a ctrl-click, nothing yet selected', () => {
       const onPick = vi.fn();
       aRow({ selecting: { picked: false, revealed: false, held: false, onPickAlone: () => {}, onPick, onEndSelection: vi.fn() } });
@@ -2891,17 +2895,35 @@ describe('Selection', () => {
       expect(onPickAlone).not.toHaveBeenCalled();
     });
 
-    it('opens and picks nothing on a plain touch tap, nothing yet selected', () => {
+    it.each([
+      { where: 'a phone', width: A_PHONE, opens: 1 },
+      { where: 'a screen with room for the Inbox beside the Dashboard', width: A_DESK, opens: 0 },
+    ])('on a plain touch tap, nothing yet selected, opens the Item on $where only, and picks nothing', ({ width, opens }) => {
+      onAScreen(width);
       const onOpen = vi.fn();
       const onPick = vi.fn();
-      aRow({ onOpen, selecting: { picked: false, revealed: false, held: false, onPickAlone: () => {}, onPick, onEndSelection: vi.fn() } });
+      const onPickAlone = vi.fn();
+      aRow({ onOpen, selecting: { picked: false, revealed: false, held: false, onPickAlone, onPick, onEndSelection: vi.fn() } });
+      const row = screen.getByRole('listitem');
+
+      fireEvent.pointerDown(row, { pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
+      fireEvent.click(row);
+
+      expect(onOpen).toHaveBeenCalledTimes(opens);
+      expect(onPick).not.toHaveBeenCalled();
+      expect(onPickAlone).not.toHaveBeenCalled();
+    });
+
+    it('does not open the Item on the tap that ends a long press, which picked it', () => {
+      onAScreen(A_PHONE);
+      const onOpen = vi.fn();
+      aRow({ onOpen, selecting: { picked: true, revealed: true, held: true, onPickAlone: () => {}, onPick: vi.fn(), onEndSelection: vi.fn() } });
       const row = screen.getByRole('listitem');
 
       fireEvent.pointerDown(row, { pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
       fireEvent.click(row);
 
       expect(onOpen).not.toHaveBeenCalled();
-      expect(onPick).not.toHaveBeenCalled();
     });
 
     it('extends a single pick on a plain touch tap, which a phone has in place of ctrl', () => {

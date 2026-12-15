@@ -503,3 +503,31 @@ html[data-app-dark] .milled {
   font-size: 0.75rem;
   color: var(--color-ink-faint);
 }
+
+/*
+ * The Item page on a phone reads as a page ("Phone shell: tap opens an Item,
+ * long press picks it, the Item page edits in place", issue 2330): no boxes
+ * round the description, and its toolbar - bold, italic and the rest - drawn only
+ * while writing in it. Its row stays where it is, hidden, so that nothing moves
+ * under a finger when the caret comes or goes. `data-item-page` is on the form only where it is a page.
+ */
+[data-item-page] .bg-field.border {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+[data-item-page] [role='toolbar'] {
+  visibility: hidden;
+}
+[data-item-page] :focus-within > [role='toolbar'],
+[data-item-page] [role='toolbar']:focus-within {
+  visibility: visible;
+}
+/* An empty description still says it is there to be written in. */
+[data-item-page] .description-prose > p:only-child:has(> br:only-child)::before {
+  content: 'Add a description';
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--color-ink-faint);
+}

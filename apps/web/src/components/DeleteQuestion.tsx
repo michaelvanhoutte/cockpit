@@ -44,6 +44,7 @@ export function DeleteQuestion({
   question,
   confirmLabel,
   confirmText = 'Delete',
+  cancelText = 'Cancel',
   variant = 'destructive',
   open,
   onCancel,
@@ -59,6 +60,8 @@ export function DeleteQuestion({
   confirmLabel: string;
   /** What the confirming button reads on screen - "Delete" where nothing more specific is given. */
   confirmText?: string;
+  /** What the way out reads - "Cancel" unless the question is about leaving something open, as "Keep editing" is. */
+  cancelText?: string;
   /** The red of a deletion, or the ordinary accent of a question that is not one. */
   variant?: 'destructive' | 'affirmative';
   open: boolean;
@@ -99,7 +102,7 @@ export function DeleteQuestion({
           )}
           <div className="flex justify-end gap-2 pt-5">
             <AlertDialog.Cancel className="shrink-0 rounded-md border border-shade/10 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep">
-              Cancel
+              {cancelText}
             </AlertDialog.Cancel>
             <button
               type="button"

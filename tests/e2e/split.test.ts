@@ -12,6 +12,7 @@ import {
   signIn,
   test,
   uniqueTitle,
+  openItemTab,
 } from './support/app';
 
 /**
@@ -116,7 +117,7 @@ test.describe('Triage', () => {
       // Opened, the original lists them as its children, as titled in the window and left as cut: no clean-up rewrote them.
       await press(itemRow(page, first).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
-      await press(page.getByRole('dialog').getByRole('tab', { name: /^Relations/ }), isMobile);
+      await openItemTab(page.getByRole('dialog'), /^Relations/, isMobile);
       const children = page.getByRole('dialog').getByRole('region', { name: 'Relations' });
       for (const title of ['Book the ferry', 'Ask Sam', 'Plan the offsite']) await expect(children.getByRole('button', { name: title, exact: true })).toBeVisible();
     });

@@ -10,6 +10,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { MenuContent, menuItemClass } from './Menu';
 import { useParams } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -57,10 +59,7 @@ import { useSnapshotWithFinishedItems } from '../api/finishedItems';
 import { useWorkspaceHolding } from '../api/useWorkspaceHolding';
 import { checkAttachmentFiles, formatFileSize, takesFiles } from '../attachmentQueue';
 import { ItemFormLine } from './ItemFormLine';
-import { WaitingPill } from './WaitingPill';
 import { useItemPanels } from '../useItemPanels';
-import { dueDateLabel } from '../dueDate';
-import { PRIORITY_LABELS } from '../priority';
 import { DescriptionBox } from './DescriptionBox';
 import { DESCRIPTION_TEXT_CLASS } from '../description/textClass';
 import { possibleDuplicatesOf } from '../duplicates';
@@ -102,6 +101,8 @@ import {
 import { useScreenWidth } from '../panels/useScreenWidth';
 import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
+import { DeleteQuestion } from './DeleteQuestion';
+import { publishItemPage, type ItemPage } from '../phoneItemPage';
 import { useCockpitChanges } from '../useCockpitChanges';
 import { useRewriting } from './useRewriting';
 
@@ -111,7 +112,6 @@ const WhatCockpitChangedList = lazy(() => import('./WhatCockpitChangedList'));
 const ItemRelationsTab = lazy(() => import('./ItemRelationsTab'));
 /** The Relations count and where a held Item is, fetched with the form's first draw (issue 1825). */
 const RelationCount = lazy(() => import('./ItemFormHeld').then((loaded) => ({ default: loaded.RelationCount })));
-const InsideOrInbox = lazy(() => import('./ItemFormHeld').then((loaded) => ({ default: loaded.InsideOrInbox })));
 
 /** The *On panels* field, loaded behind the form like the editor, so the initial bundle does not carry it (issue 1106). */
 const FileOnLine = lazy(() => import('./FileOnLine').then((loaded) => ({ default: loaded.FileOnLine })));
@@ -121,13 +121,11 @@ const KeepWhichNote = lazy(() => import('./KeepWhichNote').then((loaded) => ({ d
 
 /** The phone page's chips, loaded only where the form is a page (issue 787). */
 const ItemFormChips = lazy(() => import('./ItemFormChips'));
-/** The wait's question, opened from the *Waiting since* pill on a phone's read-only page (issue 1953). */
-const WaitPopover = lazy(() => import('./WaitForReply').then((loaded) => ({ default: loaded.WaitPopover })));
-/** *Split…* with its window (issue 1828), on the fields line or the chips, or under the description of a read-only phone page: fetched with the form, not in the initial bundle. */
+/** *Split…* with its window (issue 1828), on the fields line or the chips, or, where the chips could not load, under the description of a phone page: fetched with the form, not in the initial bundle. */
 const ItemFormSplit = lazy(() => import('./ItemFormSplit'));
 /** *Email…* or *Reply…* among the fields' buttons (issue 1935): fetched with the form, not in the initial bundle. */
 const ItemFormEmail = lazy(() => import('./ItemFormEmail'));
-/** The conversation an Item follows (issue 1706), with *Draft started* after a click on Email… or Reply…; a read-only phone page also keeps Reply…, or Email… where it follows none (issue 1708), there: fetched the first time a form opens. */
+/** The conversation an Item follows (issue 1706), with *Draft started* after a click on Email… or Reply…; a phone page whose chips could not load also keeps Reply…, or Email… where it follows none (issue 1708), there: fetched the first time a form opens. */
 const ItemFormConversation = lazy(() => import('./ItemFormConversation').then((loaded) => ({ default: loaded.ItemFormConversation })));
 
 const DESCRIPTION_LIMIT = 60_000;
@@ -221,6 +219,15 @@ function isATextBox(target: EventTarget | null): boolean {
 interface PendingAttachment {
   id: string;
   filename: string;
+}
+
+/**
+ * How many changes the phone's Item page says it holds ("N changes", issue 2330): the fields `whatChanged` finds
+ * against what the page opened with, plus one for any change to the Panels it is filed on. A field typed back to
+ * what it was is no change, so the header is back to *Close*.
+ */
+export function changesOnThePage(was: Draft, now: Draft, panelsChanged: boolean): number {
+  return Object.keys(whatChanged(was, now)).length + (panelsChanged ? 1 : 0);
 }
 
 /**
@@ -1152,8 +1159,26 @@ function TheForm({
   const { data: workspaceList } = useWorkspaces();
   /** The *On panels* field: written at once docked, held for Save otherwise (issue 1106). */
   const onPanels = useItemPanels({ item, workspaceId, data, docked });
+  /** What the phone's page header counts: the fields changed against what it opened with, and the Panels filed on. */
+  const changeCount = editing ? changesOnThePage(editing.was, editing.now, onPanels.pending) : 0;
+  const pageChanged = changeCount > 0;
+  /** The bar's question "Discard N changes?", and what to do once it is answered Discard (issue 2330). */
+  const [asking, setAsking] = useState<{ leave: () => void } | null>(null);
+  const pageForTheBar = useRef<ItemPage | null>(null);
+  const onCloseNow = useRef(onClose);
+  onCloseNow.current = onClose;
+  useEffect(() => {
+    if (!onAPage) return;
+    const mine: ItemPage = { changes: changeCount, close: () => onCloseNow.current(), ask: (leave) => setAsking({ leave }) };
+    pageForTheBar.current = mine;
+    publishItemPage(mine);
+    return () => {
+      pageForTheBar.current = null;
+      publishItemPage(null);
+    };
+  }, [onAPage, changeCount]);
   /**
-   * Bumped every time a reading is chosen, and handed to `DescriptionBox` as
+   * Bumped every time a reading is chosen or a phone page's Cancel puts the text back, and handed to `DescriptionBox` as
    * its `resetKey` below - the editor owns its document once it is made and
    * ignores a new `value` fed into the same instance, so replacing the
    * description wholesale (a reading, not a keystroke) needs the editor
@@ -1171,6 +1196,9 @@ function TheForm({
    */
   const [tab, setTab] = useState<(typeof TABS)[number]>('item');
   const formId = useId();
+  /** How a tab's panel is named: by its tab, or by its own name where a page draws no tabs (they are under ⋯). */
+  const panelNamed = (which: (typeof TABS)[number]) =>
+    onAPage ? { 'aria-label': TAB_NAMES[which] } : { 'aria-labelledby': `${formId}-${which}-tab` };
   /** Opening the tab is seeing what Cockpit changed, so the note under the tabs goes, and stays gone for that change. */
   const seeChanges = cockpit.markSeen;
   useEffect(() => {
@@ -1192,51 +1220,14 @@ function TheForm({
     }
   }, [item, editing]);
 
-  /**
-   * On a phone the page opens to be read, and editing is a step behind Edit or
-   * a tap on the title or the description ("Read an Item before editing it on a
-   * phone", issue 1246): nothing is focused, so no keyboard comes up over the
-   * text it was opened for. A form that is a desk's is always editing, and
-   * stays editing if the window narrows to a page, so what was typed is not
-   * thrown away by the width changing.
-   */
-  const [reading, setReading] = useState(onAPage);
-  useEffect(() => {
-    if (!onAPage) setReading(false);
-  }, [onAPage]);
-  const readView = onAPage && reading;
-  /**
-   * What the Item holds, as a value that changes only when something about it
-   * does. While reading, the boxes follow it, so a change made elsewhere shows
-   * - and a Save does not wait on the read-back to be seen, `was` being moved
-   * to what landed.
-   */
-  const stored = item ? JSON.stringify(draftOf(item)) : '';
-  useEffect(() => {
-    if (!readView || !item) return;
-    const from = draftOf(item);
-    changeEditing(() => ({ was: from, now: { ...from } }));
-    // Only when the stored values move, not when reading begins: a Save has
-    // just put `was` on what landed, which the cached Item may not yet say.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stored]);
-  /** The field a tap asked to write in, focused as editing opens; none for Edit itself. */
-  const [focusOnEdit, setFocusOnEdit] = useState<'title' | 'nextAction' | 'description' | null>(null);
-  /** Editing starts from what was being read, so there is nothing typed to carry over. */
-  const startEditing = (field: 'title' | 'nextAction' | 'description' | null) => {
-    if (!item) return;
-    changeEditing((held) => (held ? { was: held.was, now: { ...held.was } } : held));
-    setRefusal(null);
-    setFocusOnEdit(field);
-    setReading(false);
-  };
+  /** Cancel on the page: every field back to what the Item holds now, which a change made elsewhere while editing may have moved. */
   const stopEditing = () => {
     onPanels.discard();
-    // Back to what the Item holds now, which a change made elsewhere while editing may have moved.
     const from = item ? draftOf(item) : null;
     changeEditing((held) => (held ? { was: from ?? held.was, now: { ...(from ?? held.was) } } : held));
+    // The description's editor keeps the document it was typed into, so it is rebuilt from the text put back.
+    setReadingPicked((was) => was + 1);
     setRefusal(null);
-    setReading(true);
   };
 
   /**
@@ -1406,8 +1397,8 @@ function TheForm({
       }
       // After the fields, so a refusal here leaves them saved; the hook says which Panel failed.
       if ((await onPanels.save()) !== null) return;
-      // A phone's page goes back to reading what it saved; a desk's form closes.
-      if (onAPage) setReading(true);
+      // A phone's page stays open, now holding what was saved; a desk's form closes.
+      if (onAPage) changeEditing((held) => (held ? { was: { ...held.now }, now: held.now } : held));
       else onClose();
     } catch (failure) {
       // The form stays open and says why, so nothing typed is lost to a
@@ -1730,28 +1721,6 @@ function TheForm({
         }
       : undefined;
   /**
-   * The wait asked again from the pill on a phone's read-only page, where nothing
-   * is held for Save: written at once, as a row's is (issue 1953).
-   */
-  const [readWaitOpen, setReadWaitOpen] = useState(false);
-  const [readWaitFailed, setReadWaitFailed] = useState(false);
-  const stillWaiting = waitChoice?.waitingSince != null;
-  // The pill gone, what it said went with it.
-  useEffect(() => {
-    if (stillWaiting) return;
-    setReadWaitFailed(false);
-    setReadWaitOpen(false);
-  }, [stillWaiting]);
-  const readPill = useRef<HTMLButtonElement>(null);
-  const waitAtOnce = (days: number) => {
-    send({ name: 'wait_for_reply', payload: { ...envelope(), days, timeZone: deviceTimeZone() ?? 'UTC' } }).then(
-      (answer) => {
-        if (!answer.applied) setRefusal(CHANGED_ELSEWHERE);
-      },
-      (failure: unknown) => setRefusal(failure instanceof Error ? failure.message : 'The wait for a reply was not moved.'),
-    );
-  };
-  /**
    * *Stop waiting* ("Board view: setting an Item waiting takes it out of In
    * progress", issue 1893): written at once, docked or not, as the row's is -
    * the wait ends, the status stays, and the Item is due the reply delay from
@@ -1912,10 +1881,13 @@ function TheForm({
   return (
     <Dialog.Root
       open
-      // Non-modal only while docked: the whole point of that presentation is
+      // Non-modal while docked: the whole point of that presentation is
       // that the page behind it stays usable, which Radix's own modal
-      // behaviour (an inert background, a focus trap) would undo.
-      modal={!docked}
+      // behaviour (an inert background, a focus trap) would undo. A phone's
+      // page is non-modal for the bottom bar under it, which has to stay
+      // pressable: a press on the bar asks "Discard N changes?" first, where
+      // a modal's outside press would have closed the page without asking.
+      modal={!docked && !onAPage}
       onOpenChange={(stillOpen) => {
         // Escape, the close control and a press outside all land here, and all
         // three discard: Cancel means cancel (functional definition, "Editing
@@ -1931,7 +1903,7 @@ function TheForm({
             clickable, which a dimming overlay over it would contradict. */}
         {/* A file let go just outside the form lands here, and is kept from
             the browser for the reason the form's own drop is. */}
-        {!docked && (
+        {!docked && !onAPage && (
           <Dialog.Overlay
             className="fixed inset-0 z-floating bg-scrim/30"
             onDragOver={(event) => {
@@ -1946,6 +1918,7 @@ function TheForm({
           ref={setContentEl}
           // Marks the one window that leaves the list its keys (`inboxKeys.ts`).
           data-docked-form={docked ? '' : undefined}
+          data-item-page={onAPage ? '' : undefined}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             // A switch that keeps the keyboard where it is (`show`, `keepFocus`).
@@ -1955,8 +1928,9 @@ function TheForm({
             // Non-modal already keeps a press on the page behind from
             // reaching it; this stops Radix reading that same press as a
             // request to close the *form*, which is the one part "non-modal"
-            // does not already cover on its own.
-            if (docked) event.preventDefault();
+            // does not already cover on its own. The same on a phone's page,
+            // whose bar answers a press itself (`phoneItemPage.ts`).
+            if (docked || onAPage) event.preventDefault();
           }}
           // Files dragged anywhere over the form are the form's, never left to
           // the browser - which would open the file in Cockpit's place. Outside
@@ -2049,7 +2023,7 @@ function TheForm({
           // and the modality below it are its own.
           className={`${
             onAPage
-              ? 'fixed z-floating flex flex-col overflow-hidden bg-surface left-[var(--edge-left)] right-[var(--edge-right)] top-[var(--edge-top)] bottom-[var(--edge-bottom)]'
+              ? 'fixed z-floating flex flex-col overflow-hidden bg-surface left-[var(--edge-left)] right-[var(--edge-right)] top-[var(--edge-top)] bottom-[calc(var(--phone-bar-h,0px)+var(--edge-bottom))]'
               : docked
               ? 'fixed z-floating right-0 top-0 flex h-full flex-col overflow-hidden rounded-l-lg border border-shade/10 bg-surface p-5 shadow-lg'
               : 'fixed z-floating left-1/2 top-1/2 flex h-[var(--item-form-h)] max-h-[var(--item-form-max-h)] min-h-[min(18rem,var(--item-form-max-h))] w-[var(--item-form-w)] max-w-[var(--item-form-max-w)] min-w-[min(20rem,var(--item-form-max-w))] -translate-x-1/2 -translate-y-1/2 flex-col resize-none overflow-hidden rounded-lg border border-shade/10 bg-surface p-5 shadow-lg sm:resize'
@@ -2087,57 +2061,51 @@ function TheForm({
               floated over a corner, which the title box below would
               otherwise run under - full width, like the row it sits above. */}
           {onAPage ? (
-            // ← is Cancel, by the same close; Save is the form's one Save.
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-shade/10 px-2 py-2">
-              {readView ? (
-                <Dialog.Close
-                  aria-label="Cancel"
-                  title="Cancel"
-                  className="flex size-10 shrink-0 items-center justify-center rounded-md text-xl text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
-                >
-                  <span aria-hidden="true">←</span>
-                </Dialog.Close>
+            // The way out on the left (Close, or Cancel once something changed), how many changes in the middle, and
+            // Save once there is something to save. ⋯ holds what the desk's tabs hold, and stays beside Save.
+            <div className="flex min-h-14 shrink-0 items-center justify-between gap-1 border-b border-shade/10 px-2">
+              {tab !== 'item' ? (
+                <button type="button" onClick={() => setTab('item')} className="min-h-11 shrink-0 px-2 text-base text-ink-soft">
+                  ‹ Item
+                </button>
+              ) : pageChanged ? (
+                <button type="button" disabled={saving} onClick={stopEditing} className="min-h-11 shrink-0 px-2 text-base text-ink-soft disabled:opacity-50">
+                  Cancel
+                </button>
               ) : (
-                // Editing: ← gives up the changes and goes back to reading.
+                <Dialog.Close className="min-h-11 shrink-0 px-2 text-base text-ink-soft">Close</Dialog.Close>
+              )}
+              <span className="min-w-0 flex-1 truncate text-center text-sm text-ink-faint">
+                {pageChanged ? (changeCount === 1 ? '1 change' : `${changeCount} changes`) : tab !== 'item' ? TAB_NAMES[tab] : ''}
+              </span>
+              {pageChanged && (
                 <button
                   type="button"
-                  disabled={saving}
-                  aria-label="Cancel"
-                  title="Cancel"
-                  onClick={stopEditing}
-                  className="flex size-10 shrink-0 items-center justify-center rounded-md text-xl text-ink-soft hover:bg-accent-tint hover:text-accent-deep disabled:opacity-50"
+                  disabled={!item || saving || tooLong}
+                  onClick={() => void save()}
+                  className="milled min-h-10 shrink-0 rounded-md bg-accent px-4 text-base font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
                 >
-                  <span aria-hidden="true">←</span>
+                  Save
                 </button>
               )}
-              <span className="text-base font-semibold text-ink">Item</span>
-              {/* Copy link sits left of whichever of Edit and Save holds the corner. */}
-              <div className="flex shrink-0 items-center gap-2">
-                {filedOnAPanel && (
-                  <button type="button" onClick={copyLink} className={headerButtonClass}>
-                    Copy link
-                  </button>
-                )}
-                {readView ? (
-                  <button
-                    type="button"
-                    disabled={!item}
-                    onClick={() => startEditing(null)}
-                    className="shrink-0 rounded-md border border-shade/10 px-4 py-2 text-sm font-medium text-ink hover:border-accent hover:bg-accent-tint disabled:opacity-50"
-                  >
-                    Edit
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!item || saving || tooLong}
-                    onClick={() => void save()}
-                    className="milled shrink-0 rounded-md bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50"
-                  >
-                    Save
-                  </button>
-                )}
-              </div>
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger aria-label="More" className="min-h-11 min-w-11 shrink-0 px-2 text-xl text-ink-soft">
+                  ⋯
+                </DropdownMenu.Trigger>
+                <MenuContent>
+                  {TABS.filter((which) => which !== 'item').map((which) => (
+                    <DropdownMenu.Item key={which} onSelect={() => setTab(which)} className={menuItemClass}>
+                      {TAB_NAMES[which]}
+                      {which === 'attachments' && anyFiles ? ` (${fileCount})` : ''}
+                    </DropdownMenu.Item>
+                  ))}
+                  {filedOnAPanel && (
+                    <DropdownMenu.Item onSelect={copyLink} className={menuItemClass}>
+                      Copy link
+                    </DropdownMenu.Item>
+                  )}
+                </MenuContent>
+              </DropdownMenu.Root>
             </div>
           ) : (
             <div className="flex shrink-0 items-center justify-end gap-2">
@@ -2200,19 +2168,11 @@ function TheForm({
                     : '-mx-1 mt-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-1'
                 }
               >
-                {readView ? (
-                  <p
-                    onClick={() => startEditing('title')}
-                    className="shrink-0 whitespace-pre-wrap break-words py-2 text-xl font-semibold text-ink"
-                  >
-                    {editing!.was.title}
-                  </p>
-                ) : (
                 <label className="block shrink-0 text-xs font-semibold uppercase tracking-wide text-ink-faint">
                   <span className={onAPage ? 'sr-only' : undefined}>Title</span>
                   <input
-                    // A page opens to be read, and a tap that asked to write in the title is the only thing that puts the cursor here.
-                    autoFocus={onAPage ? focusOnEdit === 'title' : !(openedQuietly && docked)}
+                    // A page opens with nothing focused, so no keyboard comes up over what it was opened for.
+                    autoFocus={onAPage ? false : !(openedQuietly && docked)}
                     // Both boxes are closed while a save is in flight, for the
                     // reason Cancel and Save are: what is sent is worked out
                     // before the round trip, so a keystroke landing during it
@@ -2224,41 +2184,34 @@ function TheForm({
                     onBlur={() => {
                       if (docked) void commitFields(['title']);
                     }}
-                    className={`w-full rounded-md border border-shade/10 bg-field px-3 py-2 normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40 ${
-                      onAPage ? 'text-xl font-semibold' : 'mt-1 text-sm font-normal'
-                    }`}
+                    className={
+                      onAPage
+                        ? 'w-full border-0 bg-transparent px-0 py-1 text-xl font-semibold normal-case tracking-normal text-ink outline-none'
+                        : 'mt-1 w-full rounded-md border border-shade/10 bg-field px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40'
+                    }
                   />
                 </label>
-                )}
 
                 {/* The Next action, one line directly under the title: written as the title is
                     (at once docked, on Save otherwise), emptied to clear it. */}
-                {readView ? (
-                  editing!.was.nextAction.trim() && (
-                    <p
-                      onClick={() => startEditing('nextAction')}
-                      className="shrink-0 whitespace-pre-wrap break-words pb-2 text-sm text-ink"
-                    >
-                      <span className="font-semibold text-accent-deep">Next:</span> {editing!.was.nextAction}
-                    </p>
-                  )
-                ) : (
-                  <label className="mt-3 block shrink-0 text-xs font-semibold uppercase tracking-wide text-ink-faint">
-                    <span className={onAPage ? 'sr-only' : undefined}>Next action</span>
-                    <input
-                      autoFocus={onAPage && focusOnEdit === 'nextAction'}
-                      disabled={saving}
-                      maxLength={NEXT_ACTION_LENGTH}
-                      placeholder="What happens next"
-                      value={draft.nextAction}
-                      onChange={(e) => setDraft({ ...draft, nextAction: e.target.value })}
-                      onBlur={() => {
-                        if (docked) void commitFields(['nextAction']);
-                      }}
-                      className="mt-1 w-full rounded-md border border-shade/10 bg-field px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
-                    />
-                  </label>
-                )}
+                <label className="mt-3 block shrink-0 text-xs font-semibold uppercase tracking-wide text-ink-faint">
+                  <span className={onAPage ? 'sr-only' : undefined}>Next action</span>
+                  <input
+                    disabled={saving}
+                    maxLength={NEXT_ACTION_LENGTH}
+                    placeholder="What happens next"
+                    value={draft.nextAction}
+                    onChange={(e) => setDraft({ ...draft, nextAction: e.target.value })}
+                    onBlur={() => {
+                      if (docked) void commitFields(['nextAction']);
+                    }}
+                    className={
+                      onAPage
+                        ? 'w-full border-0 bg-transparent px-0 py-1 text-base font-normal normal-case tracking-normal text-ink outline-none placeholder:text-ink-faint'
+                        : 'mt-1 w-full rounded-md border border-shade/10 bg-field px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40'
+                    }
+                  />
+                </label>
 
                 {/* Where this came from, and - where the source gave a link -
                     the way back to it ("Open an Item at its source", issue
@@ -2306,61 +2259,59 @@ function TheForm({
                     form's panel stays mounted while another shows, only
                     hidden, so the editor and whatever is half typed are still
                     there when the person comes back. */}
-                <div
-                  role="tablist"
-                  aria-label="Item"
-                  // On a phone the five tabs are wider than the page, so the
-                  // strip scrolls sideways, as the description's toolbar does,
-                  // rather than breaking a tab's name across two lines. A
-                  // scrolling strip clips what hangs below it, so there a tab's
-                  // line sits on the strip's rather than over it.
-                  className={`mt-3 flex shrink-0 border-b border-shade/10 ${onAPage ? 'gap-3 overflow-x-auto overflow-y-hidden' : 'gap-4'}`}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-                    e.preventDefault();
-                    const at = TABS.indexOf(tab);
-                    const next = TABS[(at + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]!;
-                    setTab(next);
-                    document.getElementById(`${formId}-${next}-tab`)?.focus();
-                  }}
-                >
-                  {TABS.map((which) => (
-                    <button
-                      key={which}
-                      id={`${formId}-${which}-tab`}
-                      type="button"
-                      role="tab"
-                      aria-selected={tab === which}
-                      aria-controls={tab === which ? `${formId}-${which}` : undefined}
-                      tabIndex={tab === which ? 0 : -1}
-                      onClick={() => setTab(which)}
-                      className={`${onAPage ? '' : '-mb-px '}shrink-0 whitespace-nowrap border-b-2 px-1 pb-1.5 text-sm font-medium ${
-                        tab === which
-                          ? 'border-accent text-ink'
-                          : 'border-transparent text-ink-faint hover:text-ink'
-                      }`}
-                    >
-                      {TAB_NAMES[which]}
-                      {/* Titled with how many, as the POC's (issue 1825). */}
-                      {which === 'relations' && item && (
-                        <Suspense fallback={null}>
-                          <RelationCount workspaceId={workspaceId} item={item} />
-                        </Suspense>
-                      )}
-                      {which === 'attachments' && anyFiles && (
-                        <>
-                          {' '}
-                          <span className="ml-0.5 text-xs text-ink-faint">{fileCount}</span>
-                        </>
-                      )}
-                    </button>
-                  ))}
-                </div>
+                {/* A phone's page has no strip of tabs: the others open from ⋯ in its header, and ‹ Item comes back (issue 2330). */}
+                {!onAPage && (
+                  <div
+                    role="tablist"
+                    aria-label="Item"
+                    className="mt-3 flex shrink-0 gap-4 border-b border-shade/10"
+                    onKeyDown={(e) => {
+                      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                      e.preventDefault();
+                      const at = TABS.indexOf(tab);
+                      const next = TABS[(at + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]!;
+                      setTab(next);
+                      document.getElementById(`${formId}-${next}-tab`)?.focus();
+                    }}
+                  >
+                    {TABS.map((which) => (
+                      <button
+                        key={which}
+                        id={`${formId}-${which}-tab`}
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === which}
+                        aria-controls={tab === which ? `${formId}-${which}` : undefined}
+                        tabIndex={tab === which ? 0 : -1}
+                        onClick={() => setTab(which)}
+                        className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-1 pb-1.5 text-sm font-medium ${
+                          tab === which
+                            ? 'border-accent text-ink'
+                            : 'border-transparent text-ink-faint hover:text-ink'
+                        }`}
+                      >
+                        {TAB_NAMES[which]}
+                        {/* Titled with how many, as the POC's (issue 1825). */}
+                        {which === 'relations' && item && (
+                          <Suspense fallback={null}>
+                            <RelationCount workspaceId={workspaceId} item={item} />
+                          </Suspense>
+                        )}
+                        {which === 'attachments' && anyFiles && (
+                          <>
+                            {' '}
+                            <span className="ml-0.5 text-xs text-ink-faint">{fileCount}</span>
+                          </>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 <div
                   role="tabpanel"
                   id={`${formId}-item`}
-                  aria-labelledby={`${formId}-item-tab`}
+                  {...panelNamed('item')}
                   className={
                     tab === 'item' ? `flex flex-1 flex-col${onAPage ? '' : ' min-h-0'}` : 'hidden'
                   }
@@ -2408,8 +2359,6 @@ function TheForm({
                                 type="button"
                                 disabled={saving}
                                 onClick={() => {
-                                  // Chosen while reading: editing opens with it in the boxes, still to be saved.
-                                  if (readView) startEditing(null);
                                   setDraft({
                                     ...draft,
                                     title: reading.title,
@@ -2501,9 +2450,7 @@ function TheForm({
                       implicit row, and not drawn at all with no files. */}
                     <div
                       className={
-                        readView
-                          ? 'grid flex-1 grid-cols-1 grid-rows-[auto_auto_auto] content-start gap-4'
-                          : onAPage
+                        onAPage
                           ? 'grid flex-1 grid-cols-1 grid-rows-[auto_minmax(16rem,1fr)_auto] gap-4'
                           : 'grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(10rem,1fr)_auto] gap-4'
                       }
@@ -2538,65 +2485,17 @@ function TheForm({
                           split={splitAndRewrite}
                         />
                       )}
-                      {readView && (
-                        // The same values as text; they change through Edit, so every change still waits for Save.
-                        <p className="text-sm text-ink-soft">
-                          {[
-                            statusLabel({ ...editing!.was, stage: insideAnother ? null : editing!.was.stage }, data?.stageLists),
-                            editing!.was.category,
-                            editing!.was.priority ? `${PRIORITY_LABELS[editing!.was.priority]} priority` : null,
-                            dueDateLabel(editing!.was.dueDate) ? `Due ${dueDateLabel(editing!.was.dueDate)}` : null,
-                            editing!.was.repeat ? `Repeats ${editing!.was.repeat.frequency}` : null,
-                          ]
-                            .filter((part) => part !== null)
-                            .join(' · ')}
-                        </p>
-                      )}
-                      {readView && waitChoice?.waitingSince && stopWaiting && (
-                        // The wait's own control, with no Edit tapped: both entries write at once (issue 1953).
-                        <div className="flex">
-                          <WaitingPill
-                            ref={readPill}
-                            waitingSince={waitChoice.waitingSince}
-                            className="inline-flex h-9 items-center rounded-full border border-transparent bg-shade/5 px-3 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent-soft/60"
-                            onWaitAgain={() => setReadWaitOpen(true)}
-                            onStopWaiting={stopWaiting}
-                          />
-                          {readWaitFailed && (
-                            <span role="alert" className="ml-2 self-center text-sm text-over-ink">
-                              Wait for reply could not load. Reload Cockpit to try again.
-                            </span>
-                          )}
-                          {readWaitOpen && (
-                            <WhateverTheQuestionDoes
-                              onFailure={() => {
-                                setReadWaitOpen(false);
-                                setReadWaitFailed(true);
-                              }}
-                            >
-                              <Suspense fallback={null}>
-                                <WaitPopover
-                                  anchor={readPill}
-                                  onClose={() => setReadWaitOpen(false)}
-                                  workspaceId={workspaceId}
-                                  waitingSince={waitChoice.waitingSince}
-                                  onWait={waitAtOnce}
-                                />
-                              </Suspense>
-                            </WhateverTheQuestionDoes>
-                          )}
-                        </div>
-                      )}
-                      {onAPage && !readView && chipsFailed && (
+                      {onAPage && chipsFailed && (
                         <p role="alert" className="text-sm text-over-ink">
                           The fields could not load. Reload Cockpit to try again.
                         </p>
                       )}
-                      {onAPage && !readView && !chipsFailed && (
+                      {onAPage && !chipsFailed && (
                         // Chips, one row, each opening its own picker; a choice is held in the draft until Save ("Edit an Item's status, priority and due date from chips on a phone", issue 787). Fetched only here, so a desk never loads it.
                         <WhateverTheQuestionDoes onFailure={() => setChipsFailed(true)}>
                         <Suspense fallback={<div className="h-9" aria-hidden="true" />}>
                           <ItemFormChips
+                            foldTheRest={onAPage}
                             status={pickOf(draft)}
                             stages={stageChoices}
                             statusName={statusName}
@@ -2642,13 +2541,8 @@ function TheForm({
                         }}
                       >
                         <DescriptionBox
-                          // A new editor for each of reading and editing, built from the text that mode holds.
-                          key={readView ? `reading:${editing!.was.description}` : 'editing'}
-                          reading={readView}
-                          onReadingTap={() => startEditing('description')}
-                          focusWhenReady={focusOnEdit === 'description'}
                           resetKey={readingPicked}
-                          value={readView ? editing!.was.description : draft.description}
+                          value={draft.description}
                           onChange={(description) => {
                             if (!onScreen.current) return;
                             setDraft({ ...draft, description });
@@ -2677,8 +2571,8 @@ function TheForm({
                         />
                       </div>
 
-                      {/* *Split…* is on the fields line and among the chips; a read-only phone page has neither, nor has a page whose chips could not load, so it sits under the words it takes apart (issues 1828 and 1935). */}
-                      {(readView || (onAPage && chipsFailed)) && item && !item.completedAt && (
+                      {/* *Split…* is on the fields line and among the chips; a page whose chips could not load has neither, so it sits under the words it takes apart (issues 1828 and 1935). */}
+                      {onAPage && chipsFailed && item && !item.completedAt && (
                         <Suspense fallback={null}>
                           <ItemFormSplit workspaceId={workspaceId} item={item} unwritten={Object.keys(changing).length > 0} onSplit={onClose} buttonClass={headerButtonClass} disabled={saving} />
                         </Suspense>
@@ -2686,8 +2580,8 @@ function TheForm({
 
                       {/* The conversation this Item follows, from the row the Workspace
                         read carries ("Show the conversation an Item follows in its
-                        form", issue 1706); none for an Item that follows none. A read-only
-                        phone page, or one whose chips could not load, also holds
+                        form", issue 1706); none for an Item that follows none. A phone
+                        page whose chips could not load also holds
                         Reply… here, or Email… where it follows none (issue 1708). */}
                       <Suspense fallback={null}>
                         <ItemFormConversation
@@ -2698,25 +2592,14 @@ function TheForm({
                           mailboxes={data?.mailboxes}
                           sourceNames={data?.sourceNames}
                           phoneLinks={data?.phoneLinks}
-                          withButton={readView || (onAPage && chipsFailed)}
+                          withButton={onAPage && chipsFailed}
                           disabled={saving}
                         />
                       </Suspense>
 
                       {/* The Panels it is filed on, each with ✕, and the search that adds more - Capture's *File on* in the Item's own Workspace (issue 1106). Docked a change is written at once with Undo; otherwise it waits for Save. */}
                       <div>
-                        {readView ? (
-                          <p className="text-sm text-ink-soft">
-                            {onPanels.shown.length > 0
-                              ? `On ${onPanels.shown.map((one) => one.name).join(', ')}`
-                              : (
-                                  // Held by an Item is out of the Inbox too (issue 1825).
-                                  <Suspense fallback={null}>
-                                    <InsideOrInbox workspaceId={workspaceId} itemId={itemId} />
-                                  </Suspense>
-                                )}
-                          </p>
-                        ) : onPanelsFailed ? (
+                        {onPanelsFailed ? (
                           <p role="alert" className="text-sm text-over-ink">
                             The Panels could not load. Reload Cockpit to try again.
                           </p>
@@ -2835,7 +2718,7 @@ function TheForm({
                   <div
                     role="tabpanel"
                     id={`${formId}-attachments`}
-                    aria-labelledby={`${formId}-attachments-tab`}
+                    {...panelNamed('attachments')}
                     className="mt-4 min-h-0 flex-1 overflow-y-auto"
                   >
                     <div
@@ -2876,7 +2759,7 @@ function TheForm({
                   <div
                     role="tabpanel"
                     id={`${formId}-relations`}
-                    aria-labelledby={`${formId}-relations-tab`}
+                    {...panelNamed('relations')}
                     className="mt-4 min-h-0 flex-1 overflow-y-auto"
                   >
                     <Suspense fallback={null}>
@@ -2889,7 +2772,7 @@ function TheForm({
                   <div
                     role="tabpanel"
                     id={`${formId}-details`}
-                    aria-labelledby={`${formId}-details-tab`}
+                    {...panelNamed('details')}
                     className="mt-4 min-h-0 flex-1 overflow-y-auto"
                   >
                     <dl className="flex flex-col gap-4 text-sm">
@@ -2972,7 +2855,7 @@ function TheForm({
                   <div
                     role="tabpanel"
                     id={`${formId}-changes`}
-                    aria-labelledby={`${formId}-changes-tab`}
+                    {...panelNamed('changes')}
                     className="mt-4 min-h-0 flex-1 overflow-y-auto text-sm"
                   >
                     <p className="mb-3 text-ink-faint">
@@ -3033,6 +2916,23 @@ function TheForm({
           )}
         </Dialog.Content>
       </Dialog.Portal>
+      {/* A press on the phone's bottom bar with changes unsaved: asked, since leaving gives them up (issue 2330). */}
+      <DeleteQuestion
+        question={`Discard ${changeCount === 1 ? '1 change' : `${changeCount} changes`}?`}
+        confirmLabel="Discard changes"
+        confirmText="Discard"
+        cancelText="Keep editing"
+        open={asking !== null}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          const leave = asking?.leave;
+          setAsking(null);
+          stopEditing();
+          // Given up already, so the press the bar replays leaves without asking again.
+          if (pageForTheBar.current) pageForTheBar.current.changes = 0;
+          leave?.();
+        }}
+      />
     </Dialog.Root>
   );
 }

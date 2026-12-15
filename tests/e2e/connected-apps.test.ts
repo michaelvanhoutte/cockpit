@@ -17,6 +17,7 @@ import {
   closeSettings,
   openSettings,
   showPanel,
+  openItemTab,
 } from './support/app';
 import { arrange, giveADashboard, giveAPanel, giveAWorkspace, giveToAPanel, giveToTheInbox } from './support/arrange';
 
@@ -184,14 +185,14 @@ test.describe('MCP connections', () => {
       await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       const form = page.getByRole('dialog');
-      await expect(form.getByRole('tab', { name: 'Attachments', exact: true })).toBeVisible();
+      if (!isMobile) await expect(form.getByRole('tab', { name: 'Attachments', exact: true })).toBeVisible();
       const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n');
       await callTool(page, token, 'update_item', {
         id: itemId,
         add_files: [{ name: 'quote.pdf', content_type: 'application/pdf', content_base64: pdf.toString('base64') }],
       });
-      await expect(form.getByRole('tab', { name: 'Attachments 1' })).toBeVisible();
-      await press(form.getByRole('tab', { name: 'Attachments 1' }), isMobile);
+      if (!isMobile) await expect(form.getByRole('tab', { name: 'Attachments 1' })).toBeVisible();
+      await openItemTab(form, /^Attachments/, isMobile);
       const list = form.getByRole('tabpanel', { name: /^Attachments/ });
       // A browser may hand a PDF to its viewer or to a download rather than a page, so the chip's own address is fetched.
       const chip = list.getByRole('link', { name: /quote\.pdf/ });

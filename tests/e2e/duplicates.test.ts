@@ -29,10 +29,9 @@ async function openItem(page: Page, row: string, isMobile: boolean): Promise<voi
 }
 
 const form = (page: Page) => page.getByRole('dialog');
-/** The title the form shows: a box at a desk, text on a phone, where the page opens to be read. */
-async function expectTitle(page: Page, title: string, isMobile: boolean): Promise<void> {
-  if (isMobile) await expect(form(page).locator('p.text-xl', { hasText: title })).toHaveText(title);
-  else await expect(form(page).getByRole('textbox', { name: 'Title' })).toHaveValue(title);
+/** The title the form shows, in its box on both devices. */
+async function expectTitle(page: Page, title: string): Promise<void> {
+  await expect(form(page).getByRole('textbox', { name: 'Title' })).toHaveValue(title);
 }
 
 /** The card the warning draws for the note with this title, as the other one of a pair. */
@@ -131,7 +130,7 @@ test.describe('Triage', () => {
       // The chip's hover names the other note (the open form hides the rows).
       await expect(itemRow(page, one).getByText('Duplicate?')).toHaveAttribute('title', new RegExp(again));
       await openItem(page, one, isMobile);
-      await expectTitle(page, one, isMobile);
+      await expectTitle(page, one);
       await expect(form(page).getByText('Possible duplicate · keep which one?')).toBeVisible();
       // The phone project shares the desktop's account, so it can be flagged against
       // the desktop's leftovers too: the block that names `again` is the one looked at.
@@ -139,7 +138,7 @@ test.describe('Triage', () => {
 
       // Open lands on the other note's own form...
       await press(theOtherNote(page, again).getByRole('button', { name: 'Open' }), isMobile);
-      await expectTitle(page, again, isMobile);
+      await expectTitle(page, again);
       // ...which names the first one back, a pair being one pair whichever of
       // the two you are looking at.
       await expect(theOtherNote(page, one)).toBeVisible();
@@ -147,11 +146,11 @@ test.describe('Triage', () => {
       // And the way back is the browser's own, because opening one is a change
       // of address rather than something only this tab knows.
       await page.goBack();
-      await expectTitle(page, one, isMobile);
+      await expectTitle(page, one);
 
       // The warning's answer "this one is the copy": it goes, and the other note's form opens.
       await press(theOtherNote(page, again).getByRole('button', { name: 'Keep this one' }), isMobile);
-      await expectTitle(page, again, isMobile);
+      await expectTitle(page, again);
       await expect(itemRow(page, one)).toHaveCount(0);
       // The open form hides the bar from the accessibility tree, so it is found hidden too.
       await expect(page.getByRole('status', { includeHidden: true })).toContainText('dismissed');
