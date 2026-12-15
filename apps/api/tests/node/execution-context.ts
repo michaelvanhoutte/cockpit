@@ -20,10 +20,15 @@ export const LONGEST_MS = 30_000;
 
 /** Waits for what is still running behind an answer, and for what that leaves running in turn. */
 export async function whatIsStillRunning(): Promise<void> {
-  const started = performance.now();
-  while (running.size > 0 && performance.now() - started < LONGEST_MS) {
-    await Promise.race([Promise.all(running), new Promise((resolve) => setTimeout(resolve, LONGEST_MS).unref())]);
-  }
+  let outOfTime = false;
+  // One timer for the whole wait, so work that ends late and leaves more running does not start it again.
+  const limit = new Promise<void>((resolve) => {
+    setTimeout(() => {
+      outOfTime = true;
+      resolve();
+    }, LONGEST_MS).unref();
+  });
+  while (running.size > 0 && !outOfTime) await Promise.race([Promise.all(running), limit]);
 }
 
 export function executionContext(): ExecutionContext {

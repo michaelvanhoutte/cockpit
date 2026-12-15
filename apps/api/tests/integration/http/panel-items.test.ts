@@ -640,8 +640,8 @@ describe('Panels', () => {
       }
 
       expect(await inOrderOn(panelId)).toEqual(titles);
-      // Thirty captures plus the move, which on Cloudflare's simulation is past
-      // the limit every other case has.
+      // Thirty captures and thirty moves: seconds on Cloudflare's simulation
+      // alone, and several times that beside the other suites.
     }, 30_000);
   });
 });
