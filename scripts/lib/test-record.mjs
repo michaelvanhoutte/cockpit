@@ -1,18 +1,17 @@
 //
-// What CI's Test job selected, and why ("Record what CI's Test job selected,
-// and why, on every run", issue 539): the record scripts/ci-test.mjs writes
-// beside the run, uploads as an artifact and summarises on the run's own page.
+// What CI's Test job ran ("Record what CI's Test job selected, and why, on
+// every run", issue 539): the record scripts/ci-test.mjs writes beside the run,
+// uploads as an artifact and summarises on the run's own page.
 //
-// Every package's mode and its reason come straight from planTestRun's own
-// decision (scripts/lib/test-selection.mjs), so the record cannot disagree with
-// what ran. What Vitest did with that mode comes from the report each package's
-// process writes (scripts/lib/vitest-record-reporter.mjs): every test file it
-// knows of, which ones ran and how they ended, and the import edges it walked
-// from the ones it ran. A package whose process died before writing one has no
-// report, and the record says so rather than guessing which files ran.
+// Every suite's mode and its reason come straight from the plan that ran it
+// (planTests, scripts/lib/test-shards.mjs), so the record cannot disagree with
+// what ran. What Vitest did comes from the report each suite's process writes
+// (scripts/lib/vitest-record-reporter.mjs): every test file it knows of, which
+// ones ran and how they ended. A suite whose process died before writing one
+// has no report, and the record says so rather than guessing which files ran.
 //
-// Pure: no git, no filesystem, no process.env - the same split test-selection.mjs
-// keeps, so each rule here is asserted by `node --test` without a checkout.
+// Pure: no git, no filesystem, no process.env, so each rule here is asserted by
+// `node --test` without a checkout.
 //
 
 import { mergeFailedTests } from './failed-tests.mjs';
@@ -26,69 +25,36 @@ export function testLevel(path) {
 }
 
 /**
- * Why `testFile` was selected, given `edges` - file to the files it imports,
- * the graph Vitest walked - and the `changed` paths: `{ kind: 'itself' }` where
- * the test file is one of them, else the shortest import chain from the test
- * file to a changed one, `{ kind: 'chain', chain }`. `null` where no path
- * reaches one - Vitest selected it on a trigger this graph does not carry.
+ * One suite's entry. `report` is what its Vitest process wrote -
+ * `{ all, ran: [{ file, state }] }` - or null where it wrote none.
  */
-export function selectionChain({ edges, changed, testFile }) {
-  const changedSet = new Set(changed);
-  if (changedSet.has(testFile)) return { kind: 'itself' };
-  const previous = new Map([[testFile, null]]);
-  const queue = [testFile];
-  for (let head = 0; head < queue.length; head++) {
-    const file = queue[head];
-    for (const dep of edges[file] ?? []) {
-      if (previous.has(dep)) continue;
-      previous.set(dep, file);
-      if (changedSet.has(dep)) {
-        const chain = [];
-        for (let step = dep; step !== null; step = previous.get(step)) chain.unshift(step);
-        return { kind: 'chain', chain };
-      }
-      queue.push(dep);
-    }
-  }
-  return null;
-}
-
-/**
- * One package's entry. `report` is what its Vitest process wrote -
- * `{ all, ran: [{ file, state }], edges }` - or null where it wrote none.
- * A `full` package runs everything it lists, so no file in it carries a chain:
- * the package's own reason stands for all of them.
- */
-function packageEntry(pkg, report, changed) {
+function packageEntry(pkg, report) {
   const base = { name: pkg.name, dir: pkg.dir, mode: pkg.mode, reason: pkg.reason };
   if (!report) return { ...base, report: 'none', files: [] };
 
   const outcomes = new Map(report.ran.map(({ file, state }) => [file, state]));
   const files = [...new Set([...report.all, ...outcomes.keys()])].sort().map((path) => {
     const state = outcomes.get(path);
-    const entry = { path, level: testLevel(path), status: state === undefined ? 'not run' : state === 'failed' ? 'failed' : 'passed' };
-    if (state !== undefined && pkg.mode === 'changed') entry.selectedBy = selectionChain({ edges: report.edges ?? {}, changed, testFile: path });
-    return entry;
+    return { path, level: testLevel(path), status: state === undefined ? 'not run' : state === 'failed' ? 'failed' : 'passed' };
   });
   return { ...base, report: 'written', files };
 }
 
 /**
- * The whole record. `plan` is planTestRun's answer, `reports` maps a package's
- * name to its report (absent for a package that wrote none), `changedFiles`
- * what the diff named - empty where it could not be read.
+ * One run's record. `plan` is planTests' answer or a runner's share of it,
+ * `reports` maps a suite to its report (absent for one that wrote none),
+ * `changedFiles` what the diff named - empty where it could not be read.
  */
 export function buildRecord({ event, baseCommit, changedFiles, plan, reports, runner = null }) {
-  const changed = changedFiles.filter((path) => !isNonProduct(path));
   return {
     event,
     baseCommit: baseCommit ?? null,
     changedFiles: changedFiles.map((path) => ({ path, ignored: isNonProduct(path) })),
-    packages: plan.packages.map((pkg) => packageEntry(pkg, reports[pkg.name] ?? null, changed)),
-    // Every package's failed tests, capped together (failed-tests.mjs).
-    ...mergeFailedTests(plan.packages.map((pkg) => reports[pkg.name])),
+    packages: plan.packages.map((pkg) => packageEntry(pkg, reports[pkg.suite] ?? null)),
+    // Every suite's failed tests, capped together (failed-tests.mjs).
+    ...mergeFailedTests(plan.packages.map((pkg) => reports[pkg.suite])),
     // A runner of the Test matrix (test-shards.mjs) says which it is and what was slow in it, for mergeTestRecords.
-    ...(runner === null ? {} : { runner, slowTests: slowTests(plan.packages.map((pkg) => pkg.name), reports) }),
+    ...(runner === null ? {} : { runner, slowTests: slowTests(plan.packages.map((pkg) => pkg.suite), reports) }),
   };
 }
 
@@ -97,10 +63,10 @@ const RANK = { 'not run': 0, passed: 1, failed: 2 };
 /**
  * The runners' records as the one record the selection report, the cycle-time
  * report and Test Explorer read: a test file ran if any runner ran it and failed
- * if any failed, so the API across its parts is one package entry whose test
- * files count once. The event, the base commit and the changed files are
+ * if any failed, so the API, across its parts and its run on the simulation, is
+ * one package entry whose test files count once. The event, the base commit and the changed files are
  * carried once, from the first runner's, and a runner whose own differs is named
- * in `disagreements`, since every runner plans the same diff.
+ * in `disagreements`, since every runner reads the same diff.
  *
  * A runner that left no record makes the packages it owns (`runnersOf`) say so,
  * `report: 'none'` as a run with no report does, rather than say nothing ran:
@@ -135,17 +101,14 @@ export function mergeTestRecords(records, total = TEST_RUNNERS) {
     const entries = ordered.flatMap(([index, record]) => record.packages.filter((pkg) => pkg.name === name).map((pkg) => ({ index, pkg })));
     const [{ pkg: head }] = entries;
     if (entries.some(({ pkg }) => pkg.mode !== head.mode || JSON.stringify(pkg.reason) !== JSON.stringify(head.reason)) && !disagreements.includes(`${name} mode`)) disagreements.push(`${name} mode`);
-    const complete = runnersOf(name).every((index) => entries.some((entry) => entry.index === index && entry.pkg.report === 'written'));
+    const complete = entries.every(({ pkg }) => pkg.report === 'written') && runnersOf(name, first.event).every((index) => entries.some((entry) => entry.index === index));
     const merged = new Map();
     if (complete) {
       for (const { pkg } of entries) {
         for (const file of pkg.files) {
           const known = merged.get(file.path);
           if (!known) merged.set(file.path, { ...file });
-          else {
-            if (RANK[file.status] > RANK[known.status]) known.status = file.status;
-            if (!known.selectedBy && file.selectedBy) known.selectedBy = file.selectedBy;
-          }
+          else if (RANK[file.status] > RANK[known.status]) known.status = file.status;
         }
       }
     }
@@ -168,12 +131,6 @@ export function mergeTestRecords(records, total = TEST_RUNNERS) {
 function reasonText(reason) {
   if (!reason) return '';
   return reason.path ? `${reason.rule} (\`${reason.path}\`)` : reason.rule;
-}
-
-function chainText(selectedBy) {
-  if (!selectedBy) return 'selected by Vitest; no import chain found';
-  if (selectedBy.kind === 'itself') return 'itself changed';
-  return selectedBy.chain.map((path) => `\`${path}\``).join(' → ');
 }
 
 /** The record as Markdown for a run's step summary. */
@@ -199,14 +156,6 @@ export function renderSummary(record) {
   }
   lines.push('');
 
-  for (const pkg of record.packages) {
-    const ran = pkg.files.filter((file) => file.status !== 'not run');
-    if (pkg.mode !== 'changed' || ran.length === 0) continue;
-    lines.push(`<details><summary>${pkg.name}: why each file ran</summary>`, '');
-    for (const file of ran) lines.push(`- \`${file.path}\` (${file.level}${file.status === 'failed' ? ', failed' : ''}): ${chainText(file.selectedBy)}`);
-    lines.push('', '</details>', '');
-  }
-
   return lines.join('\n');
 }
 
@@ -220,10 +169,10 @@ export function renderSummary(record) {
  *
  * Listed whatever the outcome and never a failure: runner load swings durations.
  */
-export function slowTests(packageNames, reports) {
+export function slowTests(suites, reports) {
   const slow = [];
   const unread = [];
-  for (const pkg of packageNames) {
+  for (const pkg of suites) {
     const report = reports[pkg];
     if (!report || !Array.isArray(report.timings)) {
       unread.push(pkg);

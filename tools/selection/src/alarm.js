@@ -14,7 +14,7 @@
  *
  * Nothing is closed or reopened: a person closes an alarm, and a bar that
  * crosses after that gets a new issue. An alarm whose bar the model no longer
- * carries (the retired most-selected one) is not read at all: no comment, no
+ * carries (a retired one) is not read at all: no comment, no
  * edit, nothing filed.
  */
 
@@ -25,9 +25,6 @@ export const ALARM_LABEL = 'selection-alarm';
 const DAY_MS = 86_400_000;
 const MAX_LISTED = 10;
 const WORST_PATHS = 3;
-
-/** The tier whose rules a forced-full bar is read against, in `forcedFullRules`' own words. */
-const TIER_OF = { 'e2e-forced-full': 'E2E', 'test-forced-full': 'Vitest' };
 
 const MARKER = /<!--\s*selection-alarm bar=([\w-]+) first=(\d{4}-\d{2}-\d{2}) last=(\d{4}-\d{2}-\d{2})\s*-->/;
 const WITHIN = /<!--\s*selection-alarm-within bar=([\w-]+) since=(\d{4}-\d{2}-\d{2})\s*-->/;
@@ -92,13 +89,12 @@ function missLines(model) {
 function causeLines(model, bar) {
   if (bar.id === 'misses') return ['- **Missed files**', ...missLines(model)];
 
-  const tier = TIER_OF[bar.id];
   if (!bar.cause) return ['- **Cause** no single rule leads: the pull requests that ran everything were forced by different ones.'];
-  const rule = model.forcedFullRules.find((row) => row.tier === tier && row.rule === bar.cause.rule);
+  const rule = model.forcedFullRules.find((row) => row.rule === bar.cause.rule);
   const worst = (rule?.paths ?? []).slice(0, WORST_PATHS).map((each) => `\`${each.path}\` (${each.count})`);
   return [
     `- **Cause** the leading rule, "${bar.cause.rule}", forced ${bar.cause.count} of the ${bar.count}.${worst.length > 0 ? ` Worst paths: ${worst.join(', ')}.` : ''}`,
-    `- **The rule's advice** ${adviceFor(tier, bar.cause.rule)}`,
+    `- **The rule's advice** ${adviceFor(bar.cause.rule)}`,
   ];
 }
 

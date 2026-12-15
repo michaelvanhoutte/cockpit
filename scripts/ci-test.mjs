@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 //
 // The Test job's own step (.github/workflows/ci.yml): works out which
-// packages exist and what changed, decides what each one runs with
-// testablePackages (scripts/lib/workspace.mjs) and planTestRun
-// (scripts/lib/test-selection.mjs), takes the share TEST_RUNNER names of it
-// (dealPlan, scripts/lib/test-shards.mjs; the whole plan where it is unset),
-// and runs it. Both decisions are tested
-// there without a checkout or a real workspace; this is orchestration only,
-// the same split bundle-budget.mjs and dev.mjs use.
+// packages exist (testablePackages, scripts/lib/workspace.mjs) and what runs
+// for each (planTests, scripts/lib/test-shards.mjs), takes the share
+// TEST_RUNNER names of it (dealPlan, beside it; the whole plan where it is
+// unset), and runs it. Those decisions are tested there without a checkout or
+// a real workspace; this is orchestration only, the same split
+// bundle-budget.mjs and dev.mjs use.
 //
-// The merge-base is placed by scripts/lib/merge-base.mjs, which needs enough
-// history for HEAD's first parent to be present: what the Test job's checkout
-// step asks for with fetch-depth: 0. A git command failing there falls back to
-// running every package in full.
+// What changed decides nothing here: every run runs every test. The merge-base
+// and the changed files are read for the record alone, by
+// scripts/lib/merge-base.mjs, which needs enough history for HEAD's first
+// parent to be present: what the Test job's checkout step asks for with
+// fetch-depth: 0.
 //
 // Packages run concurrently, up to a limit, all of them always to completion
 // rather than one at a time stopping at the first failure: `pnpm -r test`,
@@ -35,8 +35,7 @@ import { spawnSync } from 'node:child_process';
 
 import { placeMergeBase } from './lib/merge-base.mjs';
 import { buildRecord, renderSlowTests, renderSummary, slowTests, slowTestsWarning } from './lib/test-record.mjs';
-import { planTestRun } from './lib/test-selection.mjs';
-import { TEST_RUNNERS, dealPlan, parseRunner, shardArgs } from './lib/test-shards.mjs';
+import { TEST_RUNNERS, dealPlan, parseRunner, planTests, shardArgs } from './lib/test-shards.mjs';
 import { testablePackages } from './lib/workspace.mjs';
 import { paint, pnpmWorkspaceList, start } from './lib/processes.mjs';
 
@@ -45,7 +44,7 @@ const reporter = join(root, 'scripts', 'lib', 'vitest-record-reporter.mjs');
 
 // Where the record of this run goes (test-record.mjs), uploaded by the Test job.
 const recordDir = process.env.TEST_RECORD_DIR ?? join(root, 'test-record');
-const reportFor = (pkg) => join(recordDir, 'reports', `${pkg.name.replace(/[^\w.-]/g, '_')}.json`);
+const reportFor = (pkg) => join(recordDir, 'reports', `${pkg.suite.replace(/[^\w.-]/g, '_')}.json`);
 
 /** Trimmed stdout from `file args...`, run in `root`. Throws with its stderr on a non-zero exit or a spawn failure. */
 function capture(file, args) {
@@ -77,44 +76,22 @@ try {
 
 const event = process.env.GITHUB_EVENT_NAME ?? '';
 const { mergeBase, changedFiles } = place(event);
-// Every runner works out the same plan, then takes its own share of it; with no
-// runner named the whole plan runs here, as a local run does.
-const plan = dealPlan(planTestRun({ event, mergeBase, changedFiles, packages }), runner);
+const plan = dealPlan(planTests({ event, packages }), runner);
 
 if (runner !== null) console.log(paint('2', `Runner ${runner} of ${TEST_RUNNERS}:`));
-console.log(
-  plan.packages.some((pkg) => pkg.mode === 'changed')
-    ? paint('2', `Selecting tests against the merge-base with main, ${mergeBase.slice(0, 7)}:`)
-    : paint('2', 'Running every package’s tests in full:'),
-);
-for (const pkg of plan.packages) console.log(paint('2', `  ${pkg.name}: ${pkg.mode}${pkg.shard ? ` (part ${pkg.shard.index} of ${pkg.shard.count})` : ''}`));
+for (const pkg of plan.packages) console.log(paint('2', `  ${pkg.suite}${pkg.shard ? ` (part ${pkg.shard.index} of ${pkg.shard.count})` : ''}`));
 
 const COLORS = ['36', '35', '33', '32', '31', '34'];
 
-/** Runs one package's suite; resolves with its exit code, never rejects. */
+/** Runs one suite; resolves with its exit code, never rejects. */
 function runOne(pkg, index) {
-  // pkg.script is test:coverage on a push to main, so the suite runs once for
-  // both this gate and test-explorer's coverage columns ("Run the suite once
-  // in CI, not once to gate and once to measure", issue 289), and plain test
-  // on a pull request, where that report is not published ("Stop
-  // instrumenting coverage on a pull request's test run", issue 508).
-  const args = ['--filter', pkg.name, pkg.script];
-  // --passWithNoTests: a package the PR never touches routinely has zero
-  // files left once --changed narrows it. Vitest 4's own default already
-  // exits 0 for that (confirmed by hand against this repo's pinned version -
-  // "No test files found, exiting with code 0"), but nothing pins that
-  // default, and the one time it changes upstream is not a moment to
-  // discover a package the PR never touched failing the job on its behalf.
-  if (pkg.mode === 'changed') args.push('--changed', mergeBase, '--passWithNoTests');
-  // A part of the package's suite, dealt by Vitest after the selection above
-  // narrows it (scripts/lib/test-shards.mjs).
-  args.push(...shardArgs(pkg));
+  const args = ['--filter', pkg.name, pkg.script, ...shardArgs(pkg)];
   // Our own reporter beside Vitest's usual ones (github-actions only where
   // GITHUB_ACTIONS is set, which is what Vitest itself adds by default), so
   // the record of what ran is written by the process that ran it.
   args.push('--reporter=default', ...(process.env.GITHUB_ACTIONS ? ['--reporter=github-actions'] : []), `--reporter=${reporter}`);
-  const env = { COCKPIT_TEST_REPORT: reportFor(pkg), COCKPIT_REPO_ROOT: root, ...(pkg.mode === 'changed' ? { COCKPIT_TEST_GRAPH: '1' } : {}) };
-  const child = start(args, `${pkg.name} (${pkg.mode})`, COLORS[index % COLORS.length], root, env);
+  const env = { COCKPIT_TEST_REPORT: reportFor(pkg), COCKPIT_REPO_ROOT: root };
+  const child = start(args, pkg.suite, COLORS[index % COLORS.length], root, env);
 
   return new Promise((resolve) => {
     let settled = false;
@@ -156,7 +133,7 @@ async function runAll(allPackages) {
   async function worker() {
     for (let pkg = queue.shift(); pkg; pkg = queue.shift()) {
       const code = await runOne(pkg, allPackages.indexOf(pkg));
-      if (code !== 0) failed.push(pkg.name);
+      if (code !== 0) failed.push(pkg.suite);
     }
   }
 
@@ -178,7 +155,7 @@ function writeRecord() {
     const reports = {};
     for (const pkg of plan.packages) {
       try {
-        reports[pkg.name] = JSON.parse(readFileSync(reportFor(pkg), 'utf8'));
+        reports[pkg.suite] = JSON.parse(readFileSync(reportFor(pkg), 'utf8'));
       } catch {
         // No report: that package's process died before writing one, and the record says so.
       }
@@ -188,7 +165,7 @@ function writeRecord() {
     writeFileSync(join(recordDir, 'record.json'), `${JSON.stringify(record, null, 2)}\n`);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${renderSummary(record)}\n`);
     // Beside the record, never into the job's result: a slow test is listed and warned about, not failed.
-    const slow = slowTests(plan.packages.map((pkg) => pkg.name), reports);
+    const slow = slowTests(plan.packages.map((pkg) => pkg.suite), reports);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${renderSlowTests(slow)}\n`);
     const warning = slowTestsWarning(slow);
     if (warning) console.log(warning);

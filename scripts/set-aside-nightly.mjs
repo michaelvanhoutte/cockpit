@@ -10,7 +10,8 @@
 //   node scripts/set-aside-nightly.mjs --plan     say how many Vitest tests and browser tests are listed (to $GITHUB_OUTPUT too), run nothing
 //   node scripts/set-aside-nightly.mjs --dry-run  run, and print the comments instead of writing them
 //
-// Vitest: 20 runs of each package holding a listed test, COCKPIT_SET_ASIDE=only and the listed files as arguments.
+// Vitest: 20 runs of each package holding a listed test, COCKPIT_SET_ASIDE=only and the listed files as arguments; the
+// API's on Node and 20 more on Cloudflare's simulation, counted apart.
 // Playwright: one run with --repeat-each=20 and the listed spec files, on desktop and phone, counted apart.
 //
 // A test that fails fails nothing here. The job fails only where nothing could be run or a comment could not be
@@ -26,14 +27,15 @@ import { fileURLToPath } from 'node:url';
 import { isoDate } from './lib/belgian-time.mjs';
 import { gh } from './lib/gh.mjs';
 import { readSetAside } from './lib/set-aside-list.mjs';
-import { NIGHTLY_REPEATS, countPlaywrightRun, countVitestRuns, nightlyMarker, nightlyPlan, nightsIn, renderNightly, withNight } from './lib/set-aside.mjs';
+import { NIGHTLY_REPEATS, countPlaywrightRun, countVitestRuns, nightlyMarker, nightlyPlan, nightsIn, renderNightly, vitestPlaces, withNight } from './lib/set-aside.mjs';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const shell = process.platform === 'win32';
 const dryRun = process.argv.includes('--dry-run');
 const today = isoDate(Date.now());
 const { entries } = readSetAside({ root: repoRoot });
-const plan = nightlyPlan(entries, (path) => existsSync(join(repoRoot, path)));
+const exists = (path) => existsSync(join(repoRoot, path));
+const plan = nightlyPlan(entries, exists);
 const vitestCount = [...plan.packages.values()].reduce((sum, listed) => sum + listed.length, 0);
 
 if (process.argv.includes('--plan')) {
@@ -107,19 +109,23 @@ function write(listed) {
 
 for (const [folder, listed] of plan.packages) {
   const files = [...new Set(listed.map((entry) => entry.file.slice(folder.length + 1)))];
-  const reports = [];
-  for (let run = 1; run <= NIGHTLY_REPEATS; run += 1) {
-    const out = join(work, `${folder.replace(/[^\w.-]+/g, '_')}-${run}.json`);
-    const result = pnpm(['vitest', 'run', ...files, '--reporter=json', `--outputFile=${out}`], join(repoRoot, folder), only);
-    const report = readJson(out);
-    if (!report && run === 1) console.error(`${folder}: the first run wrote no report.\n${`${result.stdout ?? ''}${result.stderr ?? ''}`.split('\n').slice(-30).join('\n')}`);
-    reports.push(report);
+  for (const entry of listed) counts.set(entry, []);
+  for (const { where, args } of vitestPlaces(folder, exists)) {
+    const place = where ? `${folder} on ${where}` : folder;
+    const reports = [];
+    for (let run = 1; run <= NIGHTLY_REPEATS; run += 1) {
+      const out = join(work, `${place.replace(/[^\w.-]+/g, '_')}-${run}.json`);
+      const result = pnpm(['vitest', 'run', ...args, ...files, '--reporter=json', `--outputFile=${out}`], join(repoRoot, folder), only);
+      const report = readJson(out);
+      if (!report && run === 1) console.error(`${place}: the first run wrote no report.\n${`${result.stdout ?? ''}${result.stderr ?? ''}`.split('\n').slice(-30).join('\n')}`);
+      reports.push(report);
+    }
+    if (reports.every((report) => report === null)) {
+      couldNotRun += 1;
+      console.log(`::warning::${place}: none of ${NIGHTLY_REPEATS} runs wrote a report, so its set-aside tests are counted as not run.`);
+    }
+    countVitestRuns(listed, reports).forEach((count, index) => counts.get(listed[index]).push({ where, ...count }));
   }
-  if (reports.every((report) => report === null)) {
-    couldNotRun += 1;
-    console.log(`::warning::${folder}: none of ${NIGHTLY_REPEATS} runs wrote a report, so its set-aside tests are counted as not run.`);
-  }
-  countVitestRuns(listed, reports).forEach((count, index) => counts.set(listed[index], [{ where: '', ...count }]));
   write(listed);
 }
 

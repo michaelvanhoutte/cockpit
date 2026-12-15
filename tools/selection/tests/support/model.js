@@ -41,14 +41,11 @@ export const quiet = () =>
 export const e2eForcedFull = () =>
   times(20, (index) => aPull({ test: [pkg({ mode: 'changed' })], e2e: [e2eTier(forced('owned by no concept', `apps/api/src/f${index % 2}.ts`))] }));
 
-/** The same, with Test forced to run everything on half of them too: two bars crossed. */
-export const bothForcedFull = () =>
-  times(20, (index) =>
-    aPull({
-      test: [index < 10 ? forced('outside every package', 'scripts/x.mjs') : pkg({ mode: 'changed' })],
-      e2e: [e2eTier(forced('owned by no concept', `apps/api/src/f${index % 2}.ts`))],
-    }),
-  );
+/** The same, and a test file the last of them skipped failed on main's run of its merge: two bars crossed. */
+export const bothCrossed = () => [
+  ...e2eForcedFull().slice(1),
+  aPull({ test: [pkg({ files: [file({ path: MISSED_FILE, status: 'not run' })] })], e2e: [e2eTier(forced('owned by no concept', 'apps/api/src/f0.ts'))], mainFailed: MISSED_FILE }),
+];
 
 /** A quiet window in which the last pull request merged a test file its own run skipped and main's run of the merge failed. */
 export const withAMiss = () => [...quiet().slice(1), aPull({ test: [pkg({ files: [file({ path: MISSED_FILE, status: 'not run' })] })], e2e: [e2eTier({ mode: 'changed' })], mainFailed: MISSED_FILE })];
