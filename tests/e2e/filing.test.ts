@@ -19,6 +19,7 @@ import {
   signIn,
   test,
   uniqueTitle,
+  showPanel,
 } from './support/app';
 
 /**
@@ -71,6 +72,7 @@ async function ownDashboardWithAPanel(
   await giveToTheInbox(page, given.inTheInbox ?? []);
   await page.reload();
   await goToTheDashboard(page, dashboard, isMobile);
+  await showPanel(page, panel, isMobile);
   await expect(page.getByRole('region', { name: panel })).toBeVisible();
   return { dashboard, panel };
 }
@@ -135,12 +137,14 @@ test.describe('Panels', () => {
       await expect(inbox(page).getByText(title)).toHaveCount(0);
 
       await goToTheDashboard(page, dashboard, isMobile);
+      await showPanel(page, panel, isMobile);
       await expect(page.getByRole('region', { name: panel }).getByText(title)).toBeVisible();
 
       // And it is really stored, rather than only drawn: the same two lists
       // after the page has been thrown away and read again.
       await page.reload();
       await goToTheDashboard(page, dashboard, isMobile);
+      await showPanel(page, panel, isMobile);
       await expect(page.getByRole('region', { name: panel }).getByText(title)).toBeVisible();
       await goToTheInbox(page, isMobile);
       await expect(inbox(page).getByText(title)).toHaveCount(0);
@@ -608,6 +612,7 @@ test.describe('Triage', () => {
         morePanels: [second],
         inTheInbox: [title],
       });
+      await showPanel(page, second, isMobile);
       await expect(page.getByRole('region', { name: second })).toBeVisible();
 
       await goToTheInbox(page, isMobile);
@@ -624,7 +629,9 @@ test.describe('Triage', () => {
       await expect(inbox(page)).toBeVisible();
       await expect(offer).toContainText(`added to ${second}`);
       await goToTheDashboard(page, dashboard, isMobile);
+      await showPanel(page, panel, isMobile);
       await expect(page.getByRole('region', { name: panel }).getByText(title)).toBeVisible();
+      await showPanel(page, second, isMobile);
       await expect(page.getByRole('region', { name: second }).getByText(title)).toBeVisible();
     });
   });
@@ -1025,8 +1032,10 @@ test.describe('Panels', () => {
       await press((await moveFrom(onPanel)).getByRole('button', { name: errands, exact: true }), isMobile);
       expect((await moved).status()).toBe(200);
       await expect(falcon.getByText(onPanel)).toHaveCount(0);
+      await showPanel(page, errands, isMobile);
       await expect.poll(() => itemsOn(page, errands)).toEqual([onPanel]);
       await undo();
+      await showPanel(page, panel, isMobile);
       await expect(falcon.getByText(onPanel)).toBeVisible();
 
       // Child of an Item: the Item holding it counts it, off this list as a row of its own, and Undo files it back.

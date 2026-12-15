@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { arrange, giveADashboard, giveAnEmptyDashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
-import { ADA, captureBox, expect, itemRow, openDashboard, press, pressInSubmenu, signIn, test, uniqueTitle } from './support/app';
+import { ADA, captureBox, expect, itemRow, openDashboard, press, pressInSubmenu, signIn, test, uniqueTitle, showPanel } from './support/app';
 
 /**
  * F3, because Capture's window at a desk and its page on a phone, the row menu
@@ -26,6 +26,7 @@ test.describe('Panels', () => {
       await arrange(page, 'add_children', { parentId: panel.itemIds[0], childIds: children });
       await page.reload();
       await openDashboard(page, dashboard.name, isMobile);
+      await showPanel(page, panel.name, isMobile);
 
       await press(itemRow(page, parent).getByRole('button', { name: 'Item actions' }), isMobile);
       await pressInSubmenu(page, /^Children/, 'Add a child item…', isMobile);

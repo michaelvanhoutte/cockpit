@@ -6,6 +6,7 @@ import type { WorkspaceSnapshot } from '@cockpit/shared';
 import { PhoneShell } from '../../../src/components/PhoneShell';
 import { PhoneTitle } from '../../../src/components/PhoneDashboards';
 import type { PanelListing } from '../../../src/panelList';
+import { phoneFocused, setPhoneFocus } from '../../../src/phoneFocus';
 import { setDashboardsSheet } from '../../../src/phoneSheet';
 
 /**
@@ -178,6 +179,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => setPhoneFocus(null));
   act(() => setDashboardsSheet(false));
   cleanup();
 });
@@ -430,6 +432,35 @@ describe('Phone shell', () => {
 
       expect(find()).toBeNull();
       expect(sheet()).toBeNull();
+    });
+  });
+  describe('a Panel opened from the cards belongs to its Dashboard (issue 2329)', () => {
+    it('goes back to the cards from Dashboard in the bar, and only then opens the sheet', async () => {
+      const user = userEvent.setup();
+      shell({ dashboardId: 'today' });
+      await screen.findByRole('button', { name: /Today/ });
+      act(() => setPhoneFocus({ dashboardId: 'today', panelId: 'falcon' }));
+
+      await user.click(within(bar()).getByRole('link', { name: /Dashboard/ }));
+      expect(phoneFocused()).toBeNull();
+      expect(sheet()).toBeNull();
+
+      await user.click(within(bar()).getByRole('link', { name: /Dashboard/ }));
+      expect(sheet()).not.toBeNull();
+    });
+
+    it('is forgotten once the screen is the Inbox or another Dashboard, and kept on its own Dashboard', async () => {
+      const { redraw } = shell({ dashboardId: 'today' });
+      act(() => setPhoneFocus({ dashboardId: 'today', panelId: 'falcon' }));
+      redraw({ dashboardId: 'today' });
+      expect(phoneFocused()).toEqual({ dashboardId: 'today', panelId: 'falcon' });
+
+      redraw({ dashboardId: 'later' });
+      expect(phoneFocused()).toBeNull();
+
+      act(() => setPhoneFocus({ dashboardId: 'later', panelId: 'notes' }));
+      redraw({});
+      expect(phoneFocused()).toBeNull();
     });
   });
 });

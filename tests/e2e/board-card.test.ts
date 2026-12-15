@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import { arrange, giveADashboard, giveAnArrangement, giveToAPanel } from './support/arrange';
-import { ADA, expect, openDashboard, press, signIn, test, uniqueTitle } from './support/app';
+import { ADA, expect, openDashboard, press, showPanel, signIn, test, uniqueTitle } from './support/app';
 
 /**
  * F3: a card on a Panel's board always shows its title ("Guest demo: a board
@@ -25,6 +25,7 @@ test.describe('Panels', () => {
       await arrange(page, 'set_panel_settings', { panelId: board.panels[0]!.id, view: 'board' });
       await page.reload();
       await openDashboard(page, board.name, isMobile);
+      await showPanel(page, board.panels[0]!.name, isMobile);
 
       const card = page.locator(`[data-board="${board.panels[0]!.id}"] [data-item-row]`).first();
       await expect(card).toBeVisible();
@@ -59,6 +60,7 @@ test.describe('Panels', () => {
       await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'board' });
       await page.reload();
       await openDashboard(page, board.name, isMobile);
+      await showPanel(page, panel.name, isMobile);
       // A board of a Panel this narrow is one column at a time, opened on To do: the card is under its stage's tab.
       await press(page.getByRole('tab', { name: /^Researching/ }), isMobile);
       const row = page.locator('[data-item-row]', { hasText: title }).first();

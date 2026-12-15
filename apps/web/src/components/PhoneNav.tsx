@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react';
 
 import { captureStateFor } from '../captureState';
 import { keepingTheOpenItem } from '../itemForm';
+import { phoneFocused, setPhoneFocus } from '../phoneFocus';
 import { setDashboardsSheet } from '../phoneSheet';
 
 /**
@@ -109,10 +110,11 @@ export function PhoneNav({
           params={dashboardId ? { workspaceId, dashboardId } : { workspaceId }}
           search={keepingTheOpenItem}
           onClick={(event) => {
-            // Already on a Dashboard: Dashboard again opens the sheet that switches it.
+            // On a Panel opened from the cards: Dashboard goes back to the cards; on the cards, it opens the sheet that switches the Dashboard.
             if (on === 'dashboard' && sheetOpens) {
               event.preventDefault();
-              setDashboardsSheet(true);
+              if (phoneFocused()) setPhoneFocus(null);
+              else setDashboardsSheet(true);
             }
           }}
           className={`${cell} ${tone(on === 'dashboard')}`}

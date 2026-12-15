@@ -1,6 +1,6 @@
 import type { Page, Response } from '@playwright/test';
 import { arrange, giveADashboard, giveToAPanel } from './support/arrange';
-import { ADA, expect, openDashboard, press, signIn, test, uniqueTitle } from './support/app';
+import { ADA, expect, openDashboard, press, signIn, test, uniqueTitle, showPanel } from './support/app';
 
 /**
  * F3: a Panel drawn as a board by due date ("Panels: tasks can't be seen or
@@ -34,6 +34,7 @@ test.describe('Panels', () => {
       await arrange(page, 'set_due_date', { itemId: panel.itemIds[0], dueDate: today });
       await page.reload();
       await openDashboard(page, board.name, isMobile);
+      await showPanel(page, panel.name, isMobile);
       const region = page.getByRole('region', { name: panel.name });
 
       const saved = answerToSettings(page);
@@ -42,6 +43,7 @@ test.describe('Panels', () => {
 
       await page.reload();
       await openDashboard(page, board.name, isMobile);
+      await showPanel(page, panel.name, isMobile);
 
       await expect(region.getByRole('group', { name: `${panel.name} as a board by due date` })).toBeVisible();
       await expect(region.getByRole('button', { name: `Show ${panel.name} as a board by due date`, exact: true })).toHaveAttribute('aria-pressed', 'true');

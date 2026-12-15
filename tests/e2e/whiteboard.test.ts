@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Page } from '@playwright/test';
 import { arrange, giveADashboard, giveAPanel, giveAThumbnail, giveToAPanel, giveToTheInbox, type ArrangedDashboard, type ArrangedPanel } from './support/arrange';
-import { ADA, expect, expectNoSidewaysScroll, openDashboard, pressInSubmenu, signIn, test, uniqueTitle } from './support/app';
+import { ADA, expect, expectNoSidewaysScroll, openDashboard, pressInSubmenu, signIn, test, uniqueTitle, showPanel } from './support/app';
 
 /**
  * F3: a whiteboard ("Brainstorming: give every Dashboard a whiteboard of its
@@ -106,7 +106,8 @@ test.describe('Whiteboard', () => {
         await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: itemsOf(board)[0], boxId: null, x: 40, y: 40 });
         await page.reload();
         await openDashboard(page, board.name, isMobile);
-        // Stacked with the Panels, a picture of the board, and no view icons or Panels | Whiteboard toggle.
+        // A card on the Dashboard; open, a picture of the board, and no view icons or Panels | Whiteboard toggle.
+        await showPanel(page, plan.name, isMobile);
         const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
         await picture.scrollIntoViewIfNeeded();
         await expect(picture.locator(`[data-card="${ferry}"]`)).toBeVisible();
@@ -267,6 +268,7 @@ test.describe('Whiteboard', () => {
       await page.reload();
       // Below the line the shell is a phone's, so the Dashboard is opened from its sheet.
       await openDashboard(page, board.name, true);
+      await showPanel(page, plan.name, true);
       const picture = page.locator(`[data-whiteboard-picture="${plan.id}"]`);
       await picture.scrollIntoViewIfNeeded();
       await expect(picture.locator('.react-flow__node-card')).toHaveCount(100);

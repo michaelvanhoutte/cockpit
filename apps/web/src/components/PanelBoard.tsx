@@ -84,7 +84,11 @@ import {
 } from '../panels/dragging';
 import type { DrawnRow } from '../panels/dragging';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
-import { forgetPanelsCollapsed, usePanelsCollapsed } from '../panelsCollapsed';
+import { usePhoneFocus } from '../phoneFocus';
+import { panelCardFacts } from '../phoneDashboard';
+import { PhoneDashboardList, type PhoneListRow } from './PhoneDashboardList';
+import { PhonePanelNav } from './PhonePanelNav';
+import { AddPanel } from './DashboardBar';
 import { DashboardSelection } from './DashboardSelection';
 import { PANEL_GAP, PanelCard } from './PanelCard';
 import { drawnWidthOf } from '../panelColumns';
@@ -98,9 +102,6 @@ const JUMP_OUTLINE_MS = 1200;
 
 /** How long an Item's row stays highlighted after Show brings the screen to it, in milliseconds. */
 const SHOWN_ROW_MS = 2500;
-
-/** How close two taps on a header are to be a double-tap, in milliseconds. */
-const DOUBLE_TAP_MS = 350;
 
 /**
  * What a Section in hand is named by where a Panel's id would go (the drag's
@@ -240,6 +241,15 @@ export function PanelBoard({
   const filteringOn = isFiltering(dashboardFilter);
   const phone = isPhoneWidth(screenWidth);
   const arrangeable = !phone && !filteringOn;
+  /**
+   * **On a phone a Dashboard is a list of Panel cards, and a tap opens one
+   * Panel alone** ("Phone shell: Panel cards that open a Panel full screen",
+   * issue 2329). Which is open is held in memory (`phoneFocus.ts`); one that is
+   * no longer on the Dashboard is no Panel to open, so the cards show.
+   */
+  const focus = usePhoneFocus(dashboard.id);
+  const focusedId = phone && panels.some((one) => one.id === focus.panelId) ? focus.panelId : null;
+  const phoneList = phone && focusedId === null;
   const send = useSendCommand();
   const offerToUndo = useUndo();
   /**
@@ -326,41 +336,19 @@ export function PanelBoard({
    */
   const sectionInHand = useRef<{ from: number; at: number } | null>(null);
   /**
-   * **And on a phone, every Panel is its header alone for as long as the person
-   * asks** - a double-tap on a header, or *Collapse panels* on the Dashboard's
-   * "…" ("Collapse every Panel to its header on a phone", issue 784), so a
-   * Panel near the bottom can be seen and jumped to without scrolling past
-   * every Item above it. The same drawing, a second reason for it. Never
-   * remembered (`panelsCollapsed.ts`), and never on a wider screen.
-   */
-  const asked = usePanelsCollapsed(dashboard.id);
-  const collapsedOnPhone = phone && asked.collapsed;
-  /**
    * **Every Panel is its header alone while one is in the air**, so the whole
    * arrangement is in view at once and a Panel can be taken to any row without
    * riding the edge-scroll past screens of Items. Only a Panel drag does it: a
    * size is set against what is in the Panels, so a line being dragged
    * collapses nothing.
    */
-  const collapsed = dragging !== null || collapsedOnPhone;
-  // Widening past the phone line opens every Panel, rather than leaving it
-  // remembered for the next time the window narrows; leaving the board
-  // forgets it, so coming back to this Dashboard opens every Panel too.
-  const { open: openPanels } = asked;
-  useEffect(() => {
-    if (!phone) openPanels();
-  }, [phone, openPanels]);
-  useEffect(() => () => forgetPanelsCollapsed(dashboard.id), [dashboard.id]);
-  /** The last tap on a header, so a second one close behind it is a double-tap. */
-  const lastTap = useRef<{ at: number; opened: boolean; panelId: string } | null>(null);
-  /** Whether the last layout had the Panels collapsed by the person, so an opening of any kind can be told from a drag ending. */
-  const wasCollapsedOnPhone = useRef(false);
+  const collapsed = dragging !== null;
   /**
    * The header that must stay where it is while the board changes shape: the
    * Panel and where its top was the moment before - grabbed when the board
    * collapses, dropped when it opens.
    */
-  const anchor = useRef<{ panelId: string; top: number; toTop?: boolean } | null>(null);
+  const anchor = useRef<{ panelId: string; top: number } | null>(null);
   /**
    * What the Dashboard could not scroll to keep the anchor while a Panel is in
    * the air: room above the board where positive, the board pulled up where
@@ -562,7 +550,8 @@ export function PanelBoard({
   // a row hidden above would otherwise move every row under it to a new key
   // and remount the panels on them.
   // A Section is drawn while a Panel under it is, and is no Panel to count.
-  const drawn = rowsDrawnWithout(shown, hidden);
+  // An open Panel is drawn whatever the filter hides: its card read 0, and a tap on it opens it empty.
+  const drawn = rowsDrawnWithout(shown, focusedId !== null ? null : hidden);
   const hiddenCount = hidden ? hidden.size : 0;
 
   /**
@@ -787,6 +776,12 @@ export function PanelBoard({
   const jumpRef = useRef<(panelId: string) => void>(() => undefined);
   const outlined = useRef<{ cell: HTMLElement; timer: number } | null>(null);
   jumpRef.current = (panelId) => {
+    // On a phone going to a Panel is opening it: there is no page of Panels to scroll along.
+    if (phone) {
+      focus.open(panelId);
+      dashboardScroller()?.scrollTo({ top: 0 });
+      return;
+    }
     const cell = rowsRef.current?.querySelector<HTMLElement>(`[data-panel-cell="${panelId}"]`);
     if (!cell) return;
     const scroller = dashboardScroller();
@@ -872,6 +867,11 @@ export function PanelBoard({
       clearDashboardFilter(browserStore(), dashboard.id);
       return;
     }
+    // On a phone only the open Panel is drawn: open the one asked for first.
+    if (phone && focusedId !== panelId) {
+      focus.open(panelId);
+      return;
+    }
     const cell = rowsRef.current?.querySelector<HTMLElement>('[data-panel-cell="' + panelId + '"]');
     if (!cell) return;
     if (jumpedFor.current !== showRequest) {
@@ -915,6 +915,10 @@ export function PanelBoard({
       settleLanding(landing);
       return;
     }
+    if (phone && focusedId !== panelId) {
+      focus.open(panelId);
+      return;
+    }
     const cell = rowsRef.current?.querySelector<HTMLElement>('[data-panel-cell="' + panelId + '"]');
     const row = rowOf(cell ?? null, landing.itemId);
     // Or a child row unfolded under one of its rows, which Find unfolds before
@@ -950,53 +954,6 @@ export function PanelBoard({
   };
 
   /**
-   * Notes the top of the screen as where this header is wanted once the board
-   * opens: scrolled there as far as the page can be, which for a short last
-   * Panel is short of the top.
-   */
-  const anchorAtTop = (panelId: string) => {
-    anchor.current = {
-      panelId,
-      top: dashboardScroller()?.getBoundingClientRect().top ?? 0,
-      toTop: true,
-    };
-  };
-
-  /**
-   * A tap on a header, which collapsed or open means two different things:
-   * open, a second tap close behind the first collapses the board; collapsed,
-   * any tap opens it with that Panel's header at the top, and the second tap of
-   * a double-tap - the first having opened it already - is let go by rather
-   * than collapsing it again.
-   */
-  const tappedHeader = (panelId: string, at: number) => {
-    const before = lastTap.current;
-    const close = before !== null && at - before.at < DOUBLE_TAP_MS;
-    // A double-tap is two taps on one header, close together.
-    const second = close && before.panelId === panelId;
-    if (collapsedOnPhone) {
-      lastTap.current = { at, opened: true, panelId };
-      anchorAtTop(panelId);
-      asked.open();
-      return;
-    }
-    // The second half of the double-tap that just opened the board, on
-    // whichever header it lands: the first tap moved the page under the finger.
-    if (close && before.opened) {
-      lastTap.current = null;
-      return;
-    }
-    if (second) {
-      lastTap.current = null;
-      // The header tapped stays where it is as the rest of the board folds.
-      anchorOn(panelId);
-      asked.collapse();
-      return;
-    }
-    lastTap.current = { at, opened: false, panelId };
-  };
-
-  /**
    * Puts the anchored header back under the pointer once the board has
    * collapsed or opened: the Dashboard scrolls by the difference, and what it
    * cannot scroll becomes room above the board or the board pulled up while a
@@ -1007,30 +964,7 @@ export function PanelBoard({
   useLayoutEffect(() => {
     const held = anchor.current;
     anchor.current = null;
-    // **Opened by the person, by any route**: the room above the board was
-    // only there to hold a header in place while it was collapsed, so it goes.
-    const openedByPerson = wasCollapsedOnPhone.current && !collapsedOnPhone;
-    wasCollapsedOnPhone.current = collapsedOnPhone;
     const scroller = dashboardScroller();
-    if (openedByPerson && scroller && rowsRef.current) {
-      // The room goes now, in the page itself, so what is measured and scrolled
-      // next already reflects it; the scroll takes back what it moved, so what
-      // was on screen stays put unless a header is wanted at the top.
-      const was = scroller.scrollTop;
-      rowsRef.current.style.marginTop = '';
-      setRoom(0);
-      scroller.scrollTop = was - room;
-      const top = held?.toTop ? headerTop(held.panelId) : null;
-      if (held && top !== null) {
-        scroller.scrollTop = anchored({
-          wanted: held.top,
-          now: top,
-          scrollTop: scroller.scrollTop,
-          maxScrollTop: scroller.scrollHeight - scroller.clientHeight,
-        }).scrollTop;
-      }
-      return;
-    }
     // The room above, or the pull-up, goes as the board opens, in the page
     // itself so what is measured next reflects it.
     const opening = !collapsed;
@@ -1190,6 +1124,14 @@ export function PanelBoard({
     sectionInHand.current = null;
     setDragging(null);
   };
+
+  // A gesture in the air when the window shrank past the phone line has nothing
+  // to keep: the cards have no rows to drop it on, and its release would
+  // otherwise be heard by the window alone, by a closure from before the shrink.
+  useEffect(() => {
+    if (phone && draggingNow.current) abandon();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone]);
 
   /**
    * The two ends of a drag the board cannot hear on its own.
@@ -1387,7 +1329,27 @@ export function PanelBoard({
         </p>
       )}
 
-      {shown.length === 0 ? (
+      {phoneList ? (
+        <PhoneDashboardList
+          onOpen={(panelId) => {
+            focus.open(panelId);
+            dashboardScroller()?.scrollTo({ top: 0 });
+          }}
+          addPanel={<AddPanel workspaceId={workspaceId} dashboardId={dashboard.id} locked={filteringOn} phone />}
+          // Every Panel, whatever the filter leaves undrawn: its card reads 0 rather than going.
+          rows={shown.flatMap((row): PhoneListRow[] =>
+            rowIsSection(row)
+              ? [{ section: row.title }]
+              : row.cells.flatMap((cell) => {
+                  const panel = panels.find((one) => one.id === cell.panelId);
+                  if (!panel) return [];
+                  const read = rowsByPanel.get(panel.id);
+                  const cards = panelIsAWhiteboard(panel) ? (boardCards ?? []).filter((card) => card.panelId === panel.id).length : null;
+                  return [{ panel, facts: panelCardFacts(read?.rows ?? [], read?.later ?? 0, cards, Date.now()) }];
+                }),
+          )}
+        />
+      ) : shown.length === 0 ? (
         // An invitation rather than an apology: it says the next step (issue 2239), and *+ Add a Panel* presses the bar's own *Add Panel*.
         <Suspense fallback={null}>
           <EmptyDashboard workspaceId={workspaceId} filtered={filteringOn} />
@@ -1406,7 +1368,18 @@ export function PanelBoard({
           style={room !== 0 ? { marginTop: room } : undefined}
           className="flex min-w-0 flex-col"
         >
+          {focusedId !== null && (
+            <PhonePanelNav
+              order={shown.flatMap((row) => (rowIsSection(row) ? [] : row.cells.map((cell) => cell.panelId)))}
+              at={focusedId}
+              names={new Map(panels.map((one) => [one.id, one.name]))}
+              dashboardName={dashboard.name}
+              onGo={focus.open}
+              onBack={focus.back}
+            />
+          )}
           {drawn.map(({ row, place: rowIndex }) => {
+            if (focusedId !== null && (rowIsSection(row) || !row.cells.some((cell) => cell.panelId === focusedId))) return null;
             if (rowIsSection(row)) {
               const nth = sectionNth.get(rowIndex)!;
               const title = row.title;
@@ -1546,6 +1519,7 @@ export function PanelBoard({
                   {row.cells.map((cell, at) => {
                     const panel = panels.find((one) => one.id === cell.panelId);
                     if (!panel) return null;
+                    if (focusedId !== null && panel.id !== focusedId) return null;
                     return (
                       <Fragment key={panel.id}>
                         {at > 0 && !arrangeable && !wrapped && <div aria-hidden="true" />}
@@ -1642,7 +1616,6 @@ export function PanelBoard({
                               : dragging?.id === panel.id
                           }
                           collapsed={collapsed}
-                          onTap={phone ? (at) => tappedHeader(panel.id, at) : null}
                           onPickUp={arrangeable ? (pointerId) => pickUp(panel.id, pointerId) : null}
                         />
                         </div>

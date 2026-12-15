@@ -12,6 +12,9 @@ import {
   signIn,
   test,
   uniqueTitle,
+  addPanelButton,
+  showPanel,
+  showTheCards,
 } from './support/app';
 
 /**
@@ -42,9 +45,11 @@ test.describe('Item editing', () => {
       await page.getByLabel('Name of the new dashboard').fill(dashboard);
       await page.getByLabel('Name of the new dashboard').press('Enter');
       await expect(dashboardBar(page).getByRole('link', { name: dashboard })).toBeVisible();
-      await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
+      await showTheCards(page, isMobile);
+      await press(addPanelButton(page, isMobile), isMobile);
       await page.getByLabel('Name of the new panel').fill(panel);
       await page.getByLabel('Name of the new panel').press('Enter');
+      await showPanel(page, panel, isMobile);
       await expect(page.getByRole('region', { name: panel })).toBeVisible();
 
       // A phone shows the Inbox as a screen of its own, which capture waits on and filing starts from.
@@ -52,6 +57,7 @@ test.describe('Item editing', () => {
       await capture(page, title, isMobile);
       await fileOnto(page, title, panel, isMobile);
       if (isMobile) await press(phoneBar(page).getByRole('link', { name: /^Dashboard/ }), isMobile);
+      await showPanel(page, panel, isMobile);
       await expect(page.getByRole('region', { name: panel }).getByText(title)).toBeVisible();
 
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);

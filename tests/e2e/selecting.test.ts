@@ -16,6 +16,7 @@ import {
   tapRow,
   test,
   uniqueTitle,
+  showPanel,
 } from './support/app';
 
 /**
@@ -65,6 +66,7 @@ async function ownDashboardWithAPanel(
   await page.reload();
   await goToTheDashboard(page, board.name, isMobile);
   const panel = board.panels[0]!.name;
+  await showPanel(page, panel, isMobile);
   await expect(page.getByRole('region', { name: panel })).toBeVisible();
   return { dashboard: board.name, panel };
 }
@@ -122,10 +124,13 @@ async function picksOnTwoPanels(page: Page, isMobile: boolean) {
   await goToTheDashboard(page, board.name, isMobile);
   const [falcon, reading, done] = [falconPanel.name, readingPanel.name, donePanel.name];
   for (const panel of [falcon, reading, done]) {
+    await showPanel(page, panel, isMobile);
     await expect(page.getByRole('region', { name: panel })).toBeVisible();
+    if (panel === falcon) await expect.poll(() => itemsOn(page, falcon)).toEqual([first, second]);
+    if (panel === reading) await expect.poll(() => itemsOn(page, reading)).toEqual([third]);
   }
-  await expect.poll(() => itemsOn(page, falcon)).toEqual([first, second]);
-  await expect.poll(() => itemsOn(page, reading)).toEqual([third]);
+  // A phone draws one Panel at a time: Falcon is the one left open.
+  await showPanel(page, falcon, isMobile);
   // Beside the dashboard at a desk: the row left in the Inbox is there, and the filed three are not.
   if (!isMobile) {
     await expect(inbox(page).getByText(inInbox)).toBeVisible();
@@ -331,6 +336,7 @@ test.describe('Selection', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'a phone draws one Panel at a time, so a pick across two Panels has no one screen to be made on');
       const { first, third } = await picksOnTwoPanels(page, isMobile);
       await startSelecting(page, first, isMobile);
       await addToSelection(page, third, isMobile);
@@ -345,6 +351,7 @@ test.describe('Selection', () => {
     });
 
     test('selects all of a panel, and all of the dashboard from its own menu', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone draws one Panel at a time, so a pick across two Panels has no one screen to be made on');
       const { dashboard, falcon, first, third } = await picksOnTwoPanels(page, isMobile);
       await startSelecting(page, first, isMobile);
       await addToSelection(page, third, isMobile);
@@ -373,6 +380,7 @@ test.describe('Selection', () => {
     });
 
     test('moves every pick with Move to…, and one Undo puts each back where it was', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone draws one Panel at a time, so a pick across two Panels has no one screen to be made on');
       const { falcon, reading, done, first, second, third } = await picksOnTwoPanels(page, isMobile);
       await startSelecting(page, first, isMobile);
       await addToSelection(page, third, isMobile);
@@ -431,6 +439,7 @@ test.describe('Selection', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'a phone draws one Panel at a time, so a pick across two Panels has no one screen to be made on');
       const { first, third } = await picksOnTwoPanels(page, isMobile);
       // Both rows take the priority, the selection is still held, and the
       // field now reads what both share.
@@ -464,6 +473,7 @@ test.describe('Selection', () => {
     });
 
     test('dismisses every pick after a question, and one Undo brings all three back', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone draws one Panel at a time, so a pick across two Panels has no one screen to be made on');
       const { falcon, reading, first, second, third } = await picksOnTwoPanels(page, isMobile);
       await startSelecting(page, first, isMobile);
       await addToSelection(page, second, isMobile);

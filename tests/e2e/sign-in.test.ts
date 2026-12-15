@@ -24,6 +24,7 @@ import {
   whatTheBrowserStillHolds,
   workspaceTab,
   workspaceTabs,
+  showPanel,
 } from './support/app';
 
 /**
@@ -184,6 +185,7 @@ test.describe('Sign-in', () => {
       expect(await workspaceTabs(page, isMobile)).toEqual(['Halcyon Health', 'Personal']);
 
       await switchTo(page, 'Personal', isMobile);
+      await showPanel(page, 'Errands', isMobile);
       await expect(itemRow(page, 'Reply to Mum about the weekend').getByText('Needs you ↗')).toBeVisible();
       await expect(page.getByRole('toolbar', { name: 'Agents' })).toHaveCount(0);
 

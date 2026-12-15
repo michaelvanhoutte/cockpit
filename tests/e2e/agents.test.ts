@@ -103,6 +103,7 @@ test.describe('Agents', () => {
       await anItemOnPanel1(page, asked, isMobile);
       // Sent through the command the window sends, since a phone has no window
       // to send it from; what Open sends is the walk below's.
+      await expect(itemRow(page, asked)).toBeVisible();
       const itemId = await itemRow(page, asked).getAttribute('data-item-id');
       expect(itemId).not.toBeNull();
       const workspaceId = new URL(page.url()).pathname.split('/')[2]!;

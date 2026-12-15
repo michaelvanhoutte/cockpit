@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 
 import { useSnapshot } from '../api/useSnapshot';
+import { phoneFocused, setPhoneFocus } from '../phoneFocus';
 import { phoneDashboardOf, publishWorkspaceMenu, rememberPhoneDashboard } from '../phoneSheet';
 import { clearDashboardFilter } from '../dashboardFilter';
 import { browserStore } from '../lastVisited';
@@ -51,6 +52,10 @@ export function PhoneShell({
   useEffect(() => {
     if (workspaceId && dashboardId) rememberPhoneDashboard(workspaceId, dashboardId);
   }, [workspaceId, dashboardId]);
+  // An open Panel belongs to its Dashboard: going to another screen or Dashboard shows the cards again when you come back.
+  useEffect(() => {
+    if (phoneFocused() && phoneFocused()?.dashboardId !== dashboardId) setPhoneFocus(null);
+  }, [dashboardId]);
 
   /** The Panel Find was asked to go to, held until its Dashboard's board has drawn and published. */
   const going = useRef<{ dashboardId: string; panelId: string } | null>(null);

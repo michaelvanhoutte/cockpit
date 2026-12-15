@@ -40,7 +40,7 @@ import { CommandRefused } from '../../../src/api/client';
 import { UndoWhatJustHappened } from '../../../src/undo';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { landItem, liftItem } from '../../../src/itemInTheAir';
-import { setPanelsCollapsed } from '../../../src/panelsCollapsed';
+import { setPhoneFocus } from '../../../src/phoneFocus';
 import { forgetEveryLaterShown, isLaterShown, setLaterShown } from '../../../src/laterItems';
 import { dashboardScope, shownOn } from '../../../src/selection';
 import { useCommand, useSendCommand } from '../../../src/api/queries';
@@ -589,6 +589,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  setPhoneFocus(null);
   // `aTabElement` appends straight to `document.body`, outside anything RTL's
   // own cleanup unmounts - so it is not there to leak into the next case.
   document.querySelectorAll('[data-dashboard-tab-id]').forEach((tab) => tab.remove());
@@ -1576,21 +1577,19 @@ describe('Panels', () => {
     });
   });
 
-  describe('a phone is drawn one panel across and offers nothing to rearrange with', () => {
+  /** "Phone shell: Panel cards that open a Panel full screen" (issue 2329). */
+  describe('a phone is drawn as a card for each Panel and offers nothing to rearrange with', () => {
     const rowsDrawn = () => document.querySelectorAll('[data-panel-row]').length;
+    const cardNames = () => [...document.querySelectorAll('[data-phone-panel]')].map((card) => card.getAttribute('data-phone-panel'));
+    afterEach(() => act(() => setPhoneFocus(null)));
 
-    it('draws the layout made for a wider screen one panel to a row, however near it is', () => {
-      screenIs(375);
-      showBoard({ layouts: [aLayout('laptop', ['falcon', 'reading'])] });
-
-      expect(rowsDrawn()).toBe(2);
-    });
-
-    it('stacks the panels in the order the layout is read on a wider screen', () => {
+    it('draws a card for each Panel in the order the layout is read on a wider screen, and no Panel', () => {
       screenIs(375);
       showBoard({ layouts: [aLayout('laptop', ['reading', 'falcon'])] });
 
-      expect(panelOrderOnScreen()).toEqual(['To read', 'Project Falcon']);
+      expect(cardNames()).toEqual(['To read', 'Project Falcon']);
+      expect(screen.queryAllByRole('region')).toHaveLength(0);
+      expect(rowsDrawn()).toBe(0);
     });
 
     it('takes away every line and the grab that rearranging is done with', () => {
@@ -1599,10 +1598,7 @@ describe('Panels', () => {
 
       expect(screen.queryAllByTestId('row-line')).toHaveLength(0);
       expect(screen.queryAllByTestId('column-line')).toHaveLength(0);
-
-      // The header is no handle: pressing it picks nothing up, so no seam opens.
-      fireEvent.pointerDown(handleOf('To read'), { button: 0, pointerId: 1, pointerType: 'mouse' });
-      expect(screen.queryAllByTestId('row-seam')[0]).not.toHaveStyle({ height: '22px' });
+      expect(screen.queryAllByTestId('row-seam')).toHaveLength(0);
     });
 
     it('keeps nothing of a drag the window was shrunk to a phone in the middle of', () => {
@@ -1614,12 +1610,12 @@ describe('Panels', () => {
         screenIs(375);
         window.dispatchEvent(new Event('resize'));
       });
-      fireEvent.pointerUp(handleOf('To read'), { pointerId: 1, clientX: point.x, clientY: point.y });
+      fireEvent.pointerUp(document.body, { pointerId: 1, clientX: point.x, clientY: point.y });
 
       expect(mutate).not.toHaveBeenCalled();
     });
 
-    it('switches between the layout and one panel across as the window crosses the line, without a reload', () => {
+    it('switches between the layout and the cards as the window crosses the line, without a reload', () => {
       screenIs(1280);
       showBoard({ layouts: [aLayout('laptop', ['falcon', 'reading'])] });
       expect(rowsDrawn()).toBe(1);
@@ -1629,8 +1625,8 @@ describe('Panels', () => {
         screenIs(767);
         window.dispatchEvent(new Event('resize'));
       });
-      expect(rowsDrawn()).toBe(2);
-      expect(screen.queryAllByTestId('column-line')).toHaveLength(0);
+      expect(cardNames()).toEqual(['Project Falcon', 'To read']);
+      expect(rowsDrawn()).toBe(0);
 
       act(() => {
         screenIs(768);
@@ -1638,8 +1634,74 @@ describe('Panels', () => {
       });
       // The arrangement is back: at 768 two Panels each have 384px side by
       // side, so the row holds both with its divider.
+      expect(cardNames()).toEqual([]);
       expect(rowsDrawn()).toBe(1);
       expect(screen.queryAllByTestId('column-line')).toHaveLength(1);
+    });
+
+    it('draws a Section as a heading among the cards, and the cards end with Add a Panel', () => {
+      screenIs(375);
+      showBoard({
+        layouts: [
+          {
+            ...aLayout('mine', []),
+            rows: [
+              { height: null, cells: [{ panelId: 'falcon', span: 12 }] },
+              { height: null, title: 'This week', cells: [] },
+              { height: null, cells: [{ panelId: 'reading', span: 12 }] },
+            ],
+          },
+        ],
+      });
+
+      const list = document.querySelector('[data-phone-list]')!;
+      expect([...list.children].map((one) => one.getAttribute('data-phone-panel') ?? one.textContent)).toEqual([
+        '2 Panels · 0 items',
+        'Project Falcon',
+        'This week',
+        'To read',
+        '+ Add a Panel',
+      ]);
+      expect(within(list as HTMLElement).getByRole('heading', { name: 'This week' })).toBeVisible();
+    });
+
+    it('opens the Panel alone from its card, steps to the next and the previous in the layout’s order, and goes back to the cards', async () => {
+      screenIs(375);
+      const { user } = showBoard({ layouts: [aLayout('laptop', ['falcon', 'reading', 'later'])], panels: [aPanel('falcon', 'Project Falcon'), aPanel('reading', 'To read'), aPanel('later', 'Later on')] });
+
+      await user.click(document.querySelector<HTMLElement>('[data-phone-panel="To read"]')!);
+      expect(panelOrderOnScreen()).toEqual(['To read']);
+      expect(screen.getByRole('button', { name: /Project Falcon/ })).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: /Later on/ }));
+      expect(panelOrderOnScreen()).toEqual(['Later on']);
+      // The last Panel has no next.
+      expect(screen.queryByRole('button', { name: /›$/ })).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: /To read/ }));
+      expect(panelOrderOnScreen()).toEqual(['To read']);
+
+      await user.click(screen.getByRole('button', { name: /Today/ }));
+      expect(cardNames()).toEqual(['Project Falcon', 'To read', 'Later on']);
+    });
+
+    it('draws a Panel the Dashboard filter hides as a card reading 0, and opens it empty', async () => {
+      screenIs(375);
+      const BART = anItem('11111111-1111-7111-8111-000000000001', 'Reply to Bart');
+      writeDashboardFilter(localStorage, 'today', { ...NO_DASHBOARD_FILTER, text: 'bart' });
+      const { user } = showBoard({
+        panels: [aPanel('falcon', 'Project Falcon'), aPanel('reading', 'To read')],
+        items: [BART],
+        filings: [{ panelId: 'falcon', itemId: BART.id, position: 0 }],
+      });
+
+      const hidden = document.querySelector<HTMLElement>('[data-phone-panel="To read"]')!;
+      expect(hidden).toHaveTextContent(/^To read0/);
+      expect(document.querySelector('[data-phone-panel="Project Falcon"]')).toHaveTextContent('1');
+      expect(document.querySelector('[data-phone-list]')).toHaveTextContent('2 Panels · 1 item');
+
+      await user.click(hidden);
+      expect(panelOrderOnScreen()).toEqual(['To read']);
     });
   });
 
@@ -4369,238 +4431,6 @@ describe('Panels', () => {
   });
 });
 
-describe('Panels', () => {
-  describe('on a phone every panel collapses to its header on a double-tap, and a tap opens them again', () => {
-    const BART = anItem('11111111-1111-7111-8111-000000000001', 'Reply to Bart');
-    const board = (extra: Parameters<typeof showBoard>[0] = {}) =>
-      showBoard({
-        panels: [aPanel('falcon', 'Project Falcon'), aPanel('reading', 'To read')],
-        items: [BART],
-        filings: [{ panelId: 'falcon', itemId: BART.id, position: 0 }],
-        ...extra,
-      });
-    /** A press and release on a header, `at` milliseconds on the page's own clock. */
-    const tap = (target: Element, at: number, { pressFor = 40 } = {}) => {
-      const down = createEvent.pointerDown(target, { button: 0, pointerId: 1, pointerType: 'touch' });
-      Object.defineProperty(down, 'timeStamp', { value: at });
-      fireEvent(target, down);
-      const up = createEvent.pointerUp(target, { button: 0, pointerId: 1, pointerType: 'touch' });
-      Object.defineProperty(up, 'timeStamp', { value: at + pressFor });
-      fireEvent(target, up);
-    };
-    const doubleTap = (name: string, at = 1000) => {
-      tap(handleOf(name), at);
-      tap(handleOf(name), at + 150);
-    };
-    // Read off the page rather than the accessibility tree, which an open
-    // menu empties of everything behind it.
-    const itemsShown = () =>
-      [...document.querySelectorAll('[data-item-row]')].filter(
-        (row) => !row.closest('[style*="display: none"]'),
-      ).length;
-    const everyPanelIsItsHeaderAlone = (panelsDrawn = 2) => {
-      expect(itemsShown()).toBe(0);
-      expect(document.querySelectorAll('[data-panel-cell] h3')).toHaveLength(panelsDrawn);
-    };
-    const everyPanelIsOpen = () => expect(itemsShown()).toBe(1);
-
-    beforeEach(() => screenIs(390));
-    afterEach(() => act(() => setPanelsCollapsed(null)));
-
-    it.each([
-      {
-        situation: 'a double-tap on a panel’s header',
-        collapse: () => doubleTap('To read'),
-      },
-      {
-        situation: 'collapsing from the dashboard’s menu',
-        collapse: () => act(() => setPanelsCollapsed('today')),
-      },
-    ])('draws every panel as its header alone on $situation', ({ collapse }) => {
-      board();
-      everyPanelIsOpen();
-
-      collapse();
-
-      everyPanelIsItsHeaderAlone();
-    });
-
-    it('keeps a collapsed panel’s rows out of what Select all items picks, and puts them back on opening', () => {
-      board();
-      expect([...shownOn(dashboardScope('today'), true)]).toEqual([BART.id]);
-
-      act(() => setPanelsCollapsed('today'));
-      expect([...shownOn(dashboardScope('today'), true)]).toEqual([]);
-      expect([...shownOn(dashboardScope('today'))]).toEqual([BART.id]);
-
-      act(() => setPanelsCollapsed(null));
-      expect([...shownOn(dashboardScope('today'), true)]).toEqual([BART.id]);
-    });
-
-    it('draws a filtered dashboard’s panels as their headers alone the same way', () => {
-      writeDashboardFilter(localStorage, 'today', { ...NO_DASHBOARD_FILTER, text: 'bart' });
-      board();
-      everyPanelIsOpen();
-
-      doubleTap('Project Falcon');
-
-      // Only the panel with a matching item is drawn while filtered.
-      everyPanelIsItsHeaderAlone(1);
-    });
-
-    it.each([
-      { situation: 'a single tap', taps: [0] },
-      { situation: 'two taps too far apart to be one gesture', taps: [0, 800] },
-    ])('collapses nothing on $situation on an open header', ({ taps }) => {
-      board();
-
-      for (const at of taps) tap(handleOf('To read'), 1000 + at);
-
-      everyPanelIsOpen();
-    });
-
-    it('collapses nothing for a press that is held, which is the menu’s long press', () => {
-      board();
-
-      tap(handleOf('To read'), 1000, { pressFor: 700 });
-      tap(handleOf('To read'), 1150, { pressFor: 700 });
-
-      everyPanelIsOpen();
-    });
-
-    it('opens the panel’s menu, and collapses nothing, on a double-tap of its menu button', () => {
-      board();
-      const button = within(screen.getByRole('region', { name: 'To read' })).getByRole('button', {
-        name: 'Actions for To read',
-      });
-
-      tap(button, 1000);
-      tap(button, 1150);
-      fireEvent.click(button, { detail: 2 });
-
-      everyPanelIsOpen();
-    });
-
-    it.each([
-      { situation: 'a tap', taps: [0] },
-      { situation: 'a double-tap, the second tap not collapsing it again', taps: [0, 150] },
-    ])('opens every panel on $situation on a collapsed header, and leaves them open', ({ taps }) => {
-      board();
-      act(() => setPanelsCollapsed('today'));
-
-      for (const at of taps) tap(handleOf('To read'), 5000 + at);
-
-      everyPanelIsOpen();
-    });
-
-    it('leaves the board collapsed when the panel’s own menu is what is pressed', async () => {
-      board();
-      act(() => setPanelsCollapsed('today'));
-      const button = within(screen.getByRole('region', { name: 'To read' })).getByRole('button', {
-        name: 'Actions for To read',
-      });
-
-      tap(button, 5000);
-      fireEvent.click(button, { detail: 1 });
-      await screen.findByRole('menuitem', { name: 'Settings…' });
-
-      everyPanelIsItsHeaderAlone();
-    });
-
-    it('opens its menu on a right-click of a collapsed header, and stays collapsed', async () => {
-      board();
-      act(() => setPanelsCollapsed('today'));
-
-      fireEvent.contextMenu(handleOf('To read'));
-
-      expect(await screen.findByRole('menuitem', { name: 'Settings…' })).toBeVisible();
-      everyPanelIsItsHeaderAlone();
-    });
-
-    it('opens every panel from the dashboard’s menu without anything being tapped', () => {
-      board();
-      act(() => setPanelsCollapsed('today'));
-      everyPanelIsItsHeaderAlone();
-
-      act(() => setPanelsCollapsed(null));
-
-      everyPanelIsOpen();
-    });
-
-    it('does not remember it: another dashboard opens every panel, and so does coming back', () => {
-      const first = board();
-      doubleTap('To read');
-      everyPanelIsItsHeaderAlone();
-
-      first.unmount();
-      board();
-
-      everyPanelIsOpen();
-    });
-
-    it('opens every panel when the window widens past the phone', () => {
-      board();
-      doubleTap('To read');
-      everyPanelIsItsHeaderAlone();
-
-      act(() => {
-        screenIs(768);
-        window.dispatchEvent(new Event('resize'));
-      });
-
-      everyPanelIsOpen();
-      act(() => {
-        screenIs(390);
-        window.dispatchEvent(new Event('resize'));
-      });
-      everyPanelIsOpen();
-    });
-
-    it('collapses nothing for quick taps on two different headers', () => {
-      board();
-
-      tap(handleOf('Project Falcon'), 1000);
-      tap(handleOf('To read'), 1100);
-
-      everyPanelIsOpen();
-    });
-
-    it('leaves the board open after an opening double-tap, even when its second tap lands on another header', () => {
-      board();
-      act(() => setPanelsCollapsed('today'));
-
-      tap(handleOf('Project Falcon'), 5000);
-      tap(handleOf('To read'), 5100);
-
-      everyPanelIsOpen();
-    });
-
-    it('collapses nothing from 768 px up, on a double-click or on a double-tap', () => {
-      screenIs(1280);
-      board();
-
-      fireEvent.doubleClick(handleOf('To read'));
-      doubleTap('To read');
-
-      everyPanelIsOpen();
-    });
-
-    it('keeps the header a tap leaves on the page free to be dragged on a wider screen', () => {
-      screenIs(1280);
-      board({ layouts: [aLayout('laptop', ['falcon', 'reading'])] });
-
-      expect(handleOf('To read').className).not.toContain('touch-manipulation');
-    });
-
-    it('stops a double-tap zooming the page on a phone’s header, leaving the finger to scroll', () => {
-      board();
-
-      expect(handleOf('To read').className).toContain('touch-manipulation');
-      expect(handleOf('To read').className).not.toContain('touch-none');
-    });
-  });
-});
-
 describe('Dashboards', () => {
   /** What the board hands the Panel list, read the way the shell reads it. */
   function listed() {
@@ -5184,13 +5014,12 @@ describe('Layouts', () => {
       expect(seamsAreOpen()).toBe(false);
     });
 
-    it('is not picked up on a phone', () => {
+    it('is a heading among a phone’s Panel cards, with no band to pick up', () => {
       screenIs(375);
       showBoard({ layouts: [withASection] });
 
-      fireEvent.pointerDown(bandOf('This week'), { button: 0, pointerId: 1, pointerType: 'mouse' });
-
-      expect(seamsAreOpen()).toBe(false);
+      expect(screen.getByRole('heading', { name: 'This week' }).closest('header')).toBeNull();
+      expect(screen.queryAllByTestId('row-seam')).toHaveLength(0);
     });
   });
 });
@@ -5384,6 +5213,13 @@ describe('Panels', () => {
       screenIs(width);
       onAScreen(width);
       showBoard(withARow([coloured, aPanel('reading', 'To read')]));
+      // A phone draws a Panel when its card is opened: its card carries the colour, and the Panel is then drawn as on a desk.
+      if (width === A_PHONE) {
+        const card = document.querySelector<HTMLElement>('[data-phone-panel="Project Falcon"]')!;
+        expect(card.style.borderLeft).toContain('var(--color-cat-teal)');
+        expect(document.querySelector<HTMLElement>('[data-phone-panel="To read"]')!.style.borderLeft).toBe('');
+        act(() => card.click());
+      }
 
       expect(header('Project Falcon').style.background).toBe('var(--color-cat-teal-tint)');
       // Its faint text is drawn soft, so it holds its contrast on the tint.
@@ -5399,6 +5235,7 @@ describe('Panels', () => {
         expect((inside as HTMLElement).style.borderColor).toBe('');
       }
       // A Panel with none is drawn as it always was.
+      if (width === A_PHONE) act(() => screen.getByRole('button', { name: /To read/ }).click());
       expect(header('To read').style.background).toBe('');
       expect(region('To read').style.borderColor).toBe('');
       expect(region('To read').outerHTML).not.toMatch(/--color-cat-/);

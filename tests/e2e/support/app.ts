@@ -113,7 +113,8 @@ export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: vo
     },
     { auto: true },
   ],
-  page: async ({ page }, use) => {
+  page: async ({ page, isMobile }, use) => {
+    if (isMobile) await openACardWhenTheWalkWaitsOnAPanel(page);
     await use(page);
     await holdWorkspacesToPutBack();
   },
@@ -144,6 +145,76 @@ export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: vo
     { auto: true },
   ],
 });
+
+/**
+ * **A phone's Dashboard is Panel cards, and a Panel is opened to see its Items**
+ * ("Phone shell: Panel cards that open a Panel full screen", issue 2329). Most
+ * walks are about an Item and meet the Dashboard on the way to it, so on a
+ * phone a walk that waits on something while the cards are on screen has a card
+ * opened for it, as the person it stands in for would tap one: the Panel the walk
+ * last named with `showPanel`, else the first. Playwright runs the handler before
+ * the check that was about to fail, and only where the cards are drawn; a walk
+ * about the cards themselves turns this off with `seeingTheCards`.
+ */
+const firstCards = new WeakMap<Page, Locator>();
+const panelsShown = new WeakMap<Page, string>();
+async function openACardWhenTheWalkWaitsOnAPanel(page: Page): Promise<void> {
+  const first = page.locator('[data-phone-list] [data-phone-panel]').first();
+  firstCards.set(page, first);
+  await page.addLocatorHandler(first, async () => {
+    // In the page: a locator press would be answered by this same handler again.
+    await page.evaluate((wanted) => {
+      const cards = [...document.querySelectorAll<HTMLElement>('[data-phone-panel]')];
+      (cards.find((card) => card.dataset.phonePanel === wanted) ?? cards[0])?.click();
+    }, panelsShown.get(page) ?? null);
+  });
+}
+
+/** Leaves the cards alone for the rest of the walk, which is about them. */
+export async function seeingTheCards(page: Page): Promise<void> {
+  const first = firstCards.get(page);
+  if (first) await page.removeLocatorHandler(first);
+  firstCards.delete(page);
+}
+
+/** Puts the cards on screen and leaves them alone: back out of an open Panel, and no card opened for the walk after. */
+export async function showTheCards(page: Page, isMobile: boolean): Promise<void> {
+  if (!isMobile) return;
+  await seeingTheCards(page);
+  const nav = page.locator('[data-phone-panel-nav]');
+  if (await nav.isVisible()) await nav.getByRole('button').first().click();
+  await expect(page.locator('[data-phone-list]')).toBeVisible();
+}
+
+/** The button that adds a Panel to the open Dashboard: on the bar at a desk, the last card of the list on a phone. */
+export function addPanelButton(page: Page, isMobile: boolean): Locator {
+  return page.getByRole('button', { name: isMobile ? '+ Add a Panel' : 'Add Panel', exact: true });
+}
+
+/**
+ * Shows one Panel's Items. A desk draws every Panel, so there is nothing to do;
+ * a phone opens the Panel from its card, or steps to it from the Panel open, or
+ * goes back to the cards first where it is not next to it.
+ */
+export async function showPanel(page: Page, name: string, isMobile: boolean): Promise<void> {
+  if (!isMobile) return;
+  panelsShown.set(page, name);
+  // Under a window the Panel cannot be steered to, and is what the window was opened on.
+  if (await page.locator('[role="dialog"]').count()) return;
+  const region = page.getByRole('region', { name, exact: true });
+  for (let attempt = 0; attempt < 3 && !(await region.isVisible()); attempt += 1) {
+    // In the page, so the press is not a locator action that the first card's handler would answer first.
+    await page.evaluate((panel) => {
+      const card = [...document.querySelectorAll<HTMLElement>('[data-phone-panel]')].find((one) => one.dataset.phonePanel === panel);
+      if (card) return card.click();
+      const buttons = [...(document.querySelector('[data-phone-panel-nav]')?.querySelectorAll('button') ?? [])];
+      const step = buttons.slice(1).find((one) => (one.textContent ?? '').replace(/[‹›]/g, '').trim() === panel);
+      (step ?? buttons[0])?.click();
+    }, name);
+    await region.waitFor({ state: 'visible', timeout: 1_500 }).catch(() => undefined);
+  }
+  await expect(region).toBeVisible();
+}
 
 /**
  * Whether the stack still answers. Anything but a plain yes counts as gone —
@@ -914,6 +985,8 @@ export async function choosePanelAction(
   entry: string,
   isMobile: boolean,
 ): Promise<void> {
+  // A phone's menu is on the Panel's own header, so the Panel is opened first.
+  await showPanel(page, panelName, isMobile);
   const header = page.getByRole('region', { name: panelName }).locator('header');
   if (isMobile) {
     await holdPanelHeader(page, header);
@@ -1497,6 +1570,8 @@ export async function fileOnto(
  * which of them happened to be flagged.
  */
 export async function itemsOn(page: Page, panel: string): Promise<string[]> {
+  // A phone draws the Panel it has open, so the one asked about is opened.
+  await showPanel(page, panel, (page.viewportSize()?.width ?? 1280) < 768);
   return page
     .getByRole('region', { name: panel })
     .getByRole('listitem')

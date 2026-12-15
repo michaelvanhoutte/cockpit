@@ -8,6 +8,8 @@ import {
   switchTo,
   test,
   uniqueTitle,
+  addPanelButton,
+  showTheCards,
 } from './support/app';
 
 /**
@@ -31,7 +33,8 @@ test.describe('Onboarding', () => {
       await expect(dashboardTab(page, dashboard)).toBeVisible();
 
       const name = uniqueTitle('Beds');
-      await press(page.getByRole('button', { name: 'Add Panel' }), isMobile);
+      await showTheCards(page, isMobile); // a walk about the new Panel's name, from the card that adds it
+      await press(addPanelButton(page, isMobile), isMobile);
       await page.getByLabel('Name of the new panel').fill(name);
       await press(page.getByRole('button', { name: /Show me how Cockpit is organised/ }), isMobile);
 
