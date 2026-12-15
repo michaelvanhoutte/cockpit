@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const pluginUrl = pathToFileURL(join(repoRoot, 'scripts/lib/vitest-set-aside.mjs')).href;
-const fixtureUrl = pathToFileURL(join(repoRoot, 'scripts/lib/playwright-set-aside.mjs')).href;
+const fixturePath = join(repoRoot, 'scripts/lib/playwright-set-aside.mjs');
 const reporterPath = join(repoRoot, 'scripts/lib/playwright-set-aside-reporter.mjs');
 const vitestCli = join(createRequire(join(repoRoot, 'packages/shared/package.json')).resolve('vitest/package.json'), '..', 'vitest.mjs');
 const playwrightCli = join(repoRoot, 'node_modules/@playwright/test/cli.js');
@@ -128,25 +128,29 @@ describe('A test on the list does not count in a Vitest round, and every other t
   });
 });
 
-/** A Playwright project whose walks use the repository's fixture: two files hold the same failing walk. */
+/**
+ * A Playwright project whose walks use the repository's fixture: two files hold the same failing walk. They are
+ * TypeScript with no package.json beside them, as the real walks are, so Playwright loads them and the fixture as
+ * CommonJS, while the reporter is an ES module: a module the two share must load both ways in one process.
+ */
 function playwrightProject(dir) {
   mkdirSync(join(dir, 'node_modules'));
   symlinkSync(join(repoRoot, 'node_modules', '@playwright'), join(dir, 'node_modules', '@playwright'), 'junction');
   writeFileSync(
     join(dir, 'playwright.config.mjs'),
-    `export default { testDir: 'tests', testMatch: '*.pw.mjs', projects: [{ name: 'desktop' }, { name: 'phone' }], reporter: [['list'], [${JSON.stringify(reporterPath)}]] };`,
+    `export default { testDir: 'tests', testMatch: '*.pw.ts', projects: [{ name: 'desktop' }, { name: 'phone' }], reporter: [['list'], [${JSON.stringify(reporterPath)}]] };`,
   );
   mkdirSync(join(dir, 'tests'));
-  const head = ["import { test as base } from '@playwright/test';", `import { setAsideFixture } from ${JSON.stringify(fixtureUrl)};`, 'const test = base.extend({ setAside: setAsideFixture });'];
+  const head = ["import { test as base } from '@playwright/test';", `import { setAsideFixture } from ${JSON.stringify(fixturePath)};`, 'const test = base.extend({ setAside: setAsideFixture });'];
   const failing = ["test.describe('Capture', () => {", "  test('a thought is kept', async () => { throw new Error('boom'); });"];
-  writeFileSync(join(dir, 'tests', 'first.pw.mjs'), [...head, ...failing, "  test('a thought is shown', async () => { throw new Error('boom'); });", "  test('a thought is fine', async () => {});", '});'].join('\n'));
-  writeFileSync(join(dir, 'tests', 'second.pw.mjs'), [...head, ...failing, '});'].join('\n'));
+  writeFileSync(join(dir, 'tests', 'first.pw.ts'), [...head, ...failing, "  test('a thought is shown', async () => { throw new Error('boom'); });", "  test('a thought is fine', async () => {});", '});'].join('\n'));
+  writeFileSync(join(dir, 'tests', 'second.pw.ts'), [...head, ...failing, '});'].join('\n'));
 }
 
 const kept = 'Capture > a thought is kept';
 const shown = 'Capture > a thought is shown';
-const first = 'tests/first.pw.mjs';
-const second = 'tests/second.pw.mjs';
+const first = 'tests/first.pw.ts';
+const second = 'tests/second.pw.ts';
 
 describe('A walk on the list does not count in a Playwright round, and every other walk does', () => {
   it('passes a round whose only failing walks are on the list, on both devices, and names them as set aside', async () => {
@@ -158,7 +162,7 @@ describe('A walk on the list does not count in a Playwright round, and every oth
     assert.match(result.output, /2 passed/);
     assert.match(result.output, /6 skipped/);
     assert.match(result.output, /Set aside: 3 on the list, 3 left out of this run/);
-    assert.match(result.output, /first\.pw\.mjs: Capture > a thought is kept \(issue 21, since 2026-12-15\)/);
+    assert.match(result.output, /first\.pw\.ts: Capture > a thought is kept \(issue 21, since 2026-12-15\)/);
   });
 
   it('fails a round when a failing walk beside the listed one is not on the list', async () => {
@@ -176,8 +180,8 @@ describe('A walk on the list does not count in a Playwright round, and every oth
     playwrightProject(dir);
     const result = await run([playwrightCli, 'test'], dir, listOf(dir, [line(first, kept), line(first, shown)].join('\n')));
     assert.equal(result.status, 1, result.output);
-    assert.match(result.output, /^\s+x\s+\d+ .*second\.pw\.mjs.*a thought is kept/m);
-    assert.doesNotMatch(result.output, /^\s+x\s+\d+ .*first\.pw\.mjs/m);
+    assert.match(result.output, /^\s+x\s+\d+ .*second\.pw\.ts.*a thought is kept/m);
+    assert.doesNotMatch(result.output, /^\s+x\s+\d+ .*first\.pw\.ts/m);
   });
 
   for (const { situation, text } of [

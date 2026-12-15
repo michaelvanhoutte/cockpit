@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import {
+  LIST_PATH,
   checkList,
   countPlaywrightRun,
   countVitestRuns,
@@ -40,7 +42,14 @@ const files = {
 };
 const read = (path) => files[path] ?? null;
 
+const repoFile = (path) => new URL(`../../${path}`, import.meta.url);
+
 describe('The list stays true', () => {
+  it('holds for the repository’s own list, so a renamed test cannot stay hidden', () => {
+    const inRepo = (path) => (existsSync(repoFile(path)) ? readFileSync(repoFile(path), 'utf8') : null);
+    assert.deepEqual(checkList(readFileSync(repoFile(LIST_PATH), 'utf8'), inRepo), []);
+  });
+
   describe('each line of the list is judged', () => {
     for (const { situation, text, problem } of [
       { situation: 'names a test that exists, with a ticket and a date', text: line(), problem: null },

@@ -113,8 +113,8 @@ export function findEntry(entries, file, name) {
   return entries.find((entry) => entry.name === name && sameFile(file, entry.file));
 }
 
-/** The text a runner gives for skipping `entry`. */
-export const skipNote = (entry) => `${SET_ASIDE_NOTE}${entry.issue}`;
+/** The text a runner gives for skipping `entry`, which playwright-set-aside-reporter.mjs prints as it stands. */
+export const skipNote = (entry) => `${SET_ASIDE_NOTE}${entry.issue}, since ${entry.since}`;
 
 /** The entries that are two weeks old on `today`: their delete date has come. */
 export function pastTwoWeeks(entries, today) {
