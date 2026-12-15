@@ -2,6 +2,7 @@ import { lazy, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useWorkspaces } from '../api/useWorkspaces';
 import type { ConnectOutcome, RefusedBecause } from '../connections';
+import { kindOfDevice, type DeviceReading } from '../phoneDevice';
 import { SettingsModal } from './SettingsModal';
 
 // One chunk each, fetched when its section is first shown: only the modal is
@@ -10,9 +11,10 @@ const ManageConnections = lazy(() => import('./ManageConnections'));
 const ManageConnectedApps = lazy(() => import('./ManageConnectedApps'));
 const ManageAppearance = lazy(() => import('./ManageAppearance'));
 const ManageFollowUps = lazy(() => import('./ManageFollowUps'));
+const ManageAndroidWidget = lazy(() => import('./ManageAndroidWidget'));
 
 /** The sections of Settings. */
-export type SettingsKey = 'connections' | 'mcp' | 'followups' | 'appearance';
+export type SettingsKey = 'connections' | 'mcp' | 'followups' | 'appearance' | 'widget';
 
 /** How a trip out to Microsoft or Google ended, and the workspace it was made from. */
 export interface ConnectOutcomeFor {
@@ -39,6 +41,7 @@ export default function SettingsWindow({
   connection,
   onConnectionShown,
   onAPhone,
+  device,
   onClose,
   returnFocusTo,
 }: {
@@ -56,9 +59,12 @@ export default function SettingsWindow({
   onConnectionShown?: (() => void) | undefined;
   /** On a phone, which holds Appearance and Connections (a phone can be the only device someone has): the rest of Settings is for a desk. */
   onAPhone?: boolean | undefined;
+  /** What the browser says of the device, which decides who is offered the Android widget; this device's own where absent. */
+  device?: DeviceReading | undefined;
   onClose: () => void;
   returnFocusTo?: HTMLElement | null | undefined;
 }) {
+  const kind = kindOfDevice(device);
   const appearance = { key: 'appearance', label: 'Appearance', content: <ManageAppearance /> };
   const connections = {
     key: 'connections',
@@ -71,11 +77,17 @@ export default function SettingsWindow({
       initial={on}
       onClose={onClose}
       returnFocusTo={returnFocusTo}
-      sections={onAPhone ? [appearance, connections] : [
+      sections={[
         appearance,
         connections,
-        { key: 'mcp', label: 'MCP connections', content: <ManageConnectedApps open onClose={onClose} /> },
-        { key: 'followups', label: 'Follow-ups', content: <FollowUpsOf startsIn={startsIn} /> },
+        ...(onAPhone
+          ? []
+          : [
+              { key: 'mcp', label: 'MCP connections', content: <ManageConnectedApps open onClose={onClose} /> },
+              { key: 'followups', label: 'Follow-ups', content: <FollowUpsOf startsIn={startsIn} /> },
+            ]),
+        // Last, for the device that can install it or be told where to: an iPhone has no such widget.
+        ...(kind === 'other-phone' ? [] : [{ key: 'widget', label: 'Android widget', content: <ManageAndroidWidget on={kind} /> }]),
       ]}
     />
   );

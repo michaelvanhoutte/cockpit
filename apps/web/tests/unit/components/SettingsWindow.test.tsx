@@ -74,6 +74,10 @@ vi.mock('../../../src/api/client', () => ({
 
 vi.mock('../../../src/undo', () => ({ useUndo: () => () => undefined }));
 
+const ANDROID_PHONE = { userAgentData: { mobile: true }, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/126.0 Mobile Safari/537.36' };
+const IPHONE = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15' };
+const COMPUTER = { userAgentData: { mobile: false }, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0 Safari/537.36' };
+
 const account = (id: string, connectorId: string, displayName: string): SourceAccount => ({
   id,
   connectorId,
@@ -148,7 +152,7 @@ describe('Across the app', () => {
   });
 
   describe('each section of Settings is headed by the name of its entry', () => {
-    it.each(['Connections', 'MCP connections', 'Follow-ups', 'Appearance'])('heads %s with its own name', async (name) => {
+    it.each(['Connections', 'MCP connections', 'Follow-ups', 'Appearance', 'Android widget'])('heads %s with its own name', async (name) => {
       const user = userEvent.setup();
       open('connections');
       await user.click(entry(name));
@@ -177,13 +181,49 @@ describe('Across the app', () => {
         .filter((name) => name !== 'Close');
 
     it.each([
-      { situation: 'a desk', on: false, listed: ['Appearance', 'Connections', 'MCP connections', 'Follow-ups'] },
-      { situation: 'a phone', on: true, listed: ['Appearance', 'Connections'] },
+      { situation: 'a desk', on: false, listed: ['Appearance', 'Connections', 'MCP connections', 'Follow-ups', 'Android widget'] },
+      { situation: 'a phone', on: true, listed: ['Appearance', 'Connections', 'Android widget'] },
     ])('lists no Email to Cockpit, nor Types or Agent settings, on $situation', async ({ on, listed }) => {
       open('connections', { onAPhone: on });
       await screen.findByRole('heading', { name: 'Connections' });
 
       expect(sectionsListed()).toEqual(listed);
+    });
+
+    it.each([
+      { situation: 'an Android phone', device: ANDROID_PHONE, listed: ['Appearance', 'Connections', 'Android widget'] },
+      { situation: 'an iPhone, which has no such widget', device: IPHONE, listed: ['Appearance', 'Connections'] },
+      {
+        situation: 'a computer whose window is as narrow as a phone, since the device decides and not the width',
+        device: COMPUTER,
+        listed: ['Appearance', 'Connections', 'Android widget'],
+      },
+    ])('offers the Android widget last, to $situation', async ({ device, listed }) => {
+      open('connections', { onAPhone: true, device });
+      await screen.findByRole('heading', { name: 'Connections' });
+
+      expect(sectionsListed()).toEqual(listed);
+    });
+  });
+
+  describe('the Android widget section gives each device what it can use', () => {
+    it('gives an Android phone Download to the newest release’s file, with no version in it, and the four steps', async () => {
+      open('widget', { onAPhone: true, device: ANDROID_PHONE });
+
+      const download = await screen.findByRole('link', { name: 'Download' });
+      expect(download).toHaveAttribute('href', 'https://github.com/michaelvanhoutte/cockpit/releases/latest/download/cockpit-widget.apk');
+      const steps = within(screen.getByRole('group', { name: 'Put it on your home screen' })).getAllByRole('listitem');
+      expect(steps).toHaveLength(4);
+      expect(screen.getByRole('img', { name: /showing a Panel named This week with three Items/ })).toBeVisible();
+    });
+
+    it('tells a computer to open Cockpit on the phone, with this Cockpit’s own address, and offers no Download or steps', async () => {
+      open('widget', { device: COMPUTER });
+
+      expect(await screen.findByText(/Open Cockpit on your Android phone to install it/)).toBeVisible();
+      expect(screen.getByText(window.location.origin)).toBeVisible();
+      expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
+      expect(screen.queryByRole('group', { name: 'Put it on your home screen' })).toBeNull();
     });
   });
 

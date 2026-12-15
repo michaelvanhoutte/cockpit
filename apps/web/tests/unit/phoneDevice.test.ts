@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { onAPhoneDevice, phoneLinksOnThisDevice } from '../../src/phoneDevice';
+import { kindOfDevice, onAPhoneDevice, phoneLinksOnThisDevice } from '../../src/phoneDevice';
 
 /**
  * F1, with the browser's device reading replaced: a phone is what the device
@@ -34,6 +34,21 @@ describe('Connector management', () => {
     ])('$situation', ({ device, phone }) => {
       expect(onAPhoneDevice(device)).toBe(phone);
       expect(phoneLinksOnThisDevice(DECLARED, device)).toBe(phone ? DECLARED : undefined);
+    });
+  });
+
+  describe('an Android phone is told apart from an iPhone and from a computer', () => {
+    const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36';
+    it.each([
+      { situation: 'an Android phone', device: { userAgentData: { mobile: true }, userAgent: ANDROID }, kind: 'android-phone' },
+      { situation: 'an Android phone that only gives its user agent', device: { userAgent: ANDROID }, kind: 'android-phone' },
+      { situation: 'an iPhone', device: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15' }, kind: 'other-phone' },
+      { situation: 'a phone that says it is mobile and nothing more', device: { userAgentData: { mobile: true } }, kind: 'other-phone' },
+      { situation: 'a desk browser in a window as narrow as a phone', device: { userAgentData: { mobile: false }, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0 Safari/537.36' }, kind: 'computer' },
+      { situation: 'an Android tablet asking for the desktop site, which reads as a computer', device: { userAgentData: { mobile: false }, userAgent: ANDROID }, kind: 'computer' },
+      { situation: 'a device that says nothing', device: {}, kind: 'computer' },
+    ])('$situation', ({ device, kind }) => {
+      expect(kindOfDevice(device)).toBe(kind);
     });
   });
 });

@@ -20,6 +20,19 @@ export function onAPhoneDevice(device: DeviceReading = typeof navigator === 'und
   return /android.+mobile|iphone|ipod|windows phone/i.test(device.userAgent ?? '');
 }
 
+/** Which device this is: an Android phone, any other phone (an iPhone, say) or a computer, which a tablet reads as. */
+export type KindOfDevice = 'android-phone' | 'other-phone' | 'computer';
+
+/**
+ * What the device is, from the same reading as `onAPhoneDevice`, so the two
+ * never disagree on whether it is a phone ("Settings: an Android widget section
+ * with Download", issue 2367). A phone is Android where its user agent says so.
+ */
+export function kindOfDevice(device: DeviceReading = typeof navigator === 'undefined' ? {} : navigator): KindOfDevice {
+  if (!onAPhoneDevice(device)) return 'computer';
+  return /android/i.test(device.userAgent ?? '') ? 'android-phone' : 'other-phone';
+}
+
 /**
  * The declared phone addresses where this is a phone, undefined on a computer:
  * what every surface passes on to ask where an Item opens, so it is decided
