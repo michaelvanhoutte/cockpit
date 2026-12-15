@@ -61,7 +61,7 @@ function walksDealt(report) {
 }
 
 /**
- * The whole record. `plan` is planE2eRun's answer, `tests` the tier's listing
+ * The whole record. `plan` is planE2eRun's answer, `walks` the tier's listing
  * (walksIn), `report` what Playwright's JSON reporter wrote - null where the
  * process died before writing one - and `changedFiles` what the diff named.
  *

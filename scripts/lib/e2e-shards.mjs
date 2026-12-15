@@ -43,10 +43,10 @@ export function projectWalksIn(listing) {
   return [...byProject.values()].flat();
 }
 
-/** `test` as one `--test-list` line. */
+/** `walk` as one `--test-list` line. */
 const lineOf = ({ project, file, titles }) => [`[${project}]`, file, ...titles].join(` ${TEST_LIST_DELIMITER} `);
 
-/** Whether Playwright would run `test` for `line`: it reads the file a line at a time, splits each on the delimiter, trims each part, and matches a test whose titles start with the line's. */
+/** Whether Playwright would run `walk` for `line`: it reads the file a line at a time, splits each on the delimiter, trims each part, and matches a test whose titles start with the line's. */
 function selects(line, walk) {
   if (line.includes('\n')) return false;
   const [project, file, ...titles] = line.split(TEST_LIST_DELIMITER).map((part) => part.trim());

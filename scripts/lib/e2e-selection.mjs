@@ -148,7 +148,7 @@ export function grepFor(areas) {
  * @param {string | null} input.mergeBase
  * @param {string[]} input.changedFiles repo-relative, as `git diff --name-only` prints them
  * @param {{ key: string, sourcePatterns: string[] }[]} input.concepts the registry
- * @param {{ area: string | null, where: string }[]} input.tests the tier's listing (`walksIn`); `where` is relative to tests/e2e
+ * @param {{ area: string | null, where: string }[]} input.walks the tier's listing (`walksIn`); `where` is relative to tests/e2e
  * @param {{ importersOf: (path: string) => string[] }} input.graph who imports a file (scripts/lib/import-graph.mjs)
  * @returns {{ mode: 'full', reason: string, forced: { rule: string, path: string | null } } | { mode: 'selected', areas: string[], grep: string | null, changedBy: Record<string, string>, via: Record<string, string>, unplaced: string[] }}
  *   `grep` is null when the areas own no test at all, so there is nothing to run;
