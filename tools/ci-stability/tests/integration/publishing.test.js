@@ -1,6 +1,6 @@
 /**
  * The wiring between this generator and the published site, asserted by reading
- * `ci.yml` and `nightly.yml` rather than by running anything, as the `Scripts`
+ * `ci.yml`, `main-after-ci.yml` and `nightly.yml` rather than by running anything, as the `Scripts`
  * job's own tests do for the conventions no runnable test can reach.
  */
 
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const ci = readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8');
+const after = readFileSync(path.join(repo, '.github/workflows/main-after-ci.yml'), 'utf8');
 
 describe("the nightly send of the branches' attempts, as nightly.yml wires it", () => {
   const nightly = readFileSync(path.join(repo, '.github/workflows/nightly.yml'), 'utf8');
@@ -35,17 +35,17 @@ describe("the nightly send of the branches' attempts, as nightly.yml wires it", 
   });
 });
 
-describe('the stability job, as ci.yml assembles it', () => {
-  const job = ci.slice(ci.indexOf('  stability:'), ci.indexOf('  pages:'));
+describe('the stability job, as main-after-ci.yml assembles it', () => {
+  const job = after.slice(after.indexOf('  stability:'), after.indexOf('  pages:'));
 
   it('works the model out and sends it, and draws and uploads no page', () => {
     expect(job).toContain('node tools/ci-stability/src/cli.js $send');
-    expect(ci).not.toContain('tools/ci-stability/out/index.html');
-    expect(ci).not.toContain('ci-stability-report');
+    expect(after).not.toContain('tools/ci-stability/out/index.html');
+    expect(after).not.toContain('ci-stability-report');
   });
 
   it('grants the stability job no write anywhere, since it only reads', () => {
-    const permissions = job.slice(job.indexOf('permissions:'), job.indexOf('continue-on-error'));
+    const permissions = job.slice(job.indexOf('permissions:'), job.indexOf('steps:'));
     expect(permissions).toContain('actions: read');
     expect(permissions).not.toContain('write');
   });

@@ -219,7 +219,7 @@ function normalizeJob(raw) {
  * They are also not this repository's automation, which is the honest reason to
  * leave them out. A `workflow_run` run is left out too, uncounted and without
  * spending the budget: GitHub files it under `main` whatever it reports on, and
- * pr-tests.yml's reports on a pull request.
+ * pr-tests.yml's reports on a pull request and main-after-ci.yml's on a run of CI.
  *
  * @returns {Promise<{ runs: Run[], truncated: boolean, ignored: number,
  *   reachedWindowEdge: boolean, dependabot: Run[] }>} `dependabot` is the ignored runs that are

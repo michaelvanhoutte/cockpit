@@ -28,7 +28,7 @@ android {
     productFlavors {
         create("production") {
             dimension = "environment"
-            buildConfigField("String", "ORIGIN", "\"https://cockpit.vanhoutte-michael.workers.dev\"")
+            buildConfigField("String", "ORIGIN", "\"https://cockpit.conselit.be\"")
             buildConfigField("String", "REDIRECT_URI", "\"cockpit-widget://oauth\"")
             manifestPlaceholders["redirectScheme"] = "cockpit-widget"
             resValue("string", "app_name", "Cockpit widget")

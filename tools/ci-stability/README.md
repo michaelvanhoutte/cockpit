@@ -11,8 +11,8 @@ The options considered and rejected, and the measured baseline, are in
 ## Reading it without running it
 
 On the Harness Monitor, at `/stability` (`?format=json` answers the same view as JSON). The `Stability`
-job in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) works the model out and sends it on
-every merge to `main`. [deployment.md](../../docs/deployment.md), "The environments", says where the Monitor
+job in [`.github/workflows/main-after-ci.yml`](../../.github/workflows/main-after-ci.yml) works the model out and sends it after
+every finished run of CI on `main`. [deployment.md](../../docs/deployment.md), "The environments", says where the Monitor
 is and what became of the old `/stability/` address on GitHub Pages and its `model.json`.
 
 ## Running it
@@ -38,7 +38,7 @@ node src/cli.js --send --from 2026-07-25 --to 2026-08-24   # sends that window o
 
 `--send` needs `HARNESS_MONITOR_URL` and `HARNESS_WRITE_KEY`, and sends each run with its jobs
 and steps, counted as this page counts them, from the newest run the Monitor holds less two
-days. The `Stability` job does it on every merge; the backfill is the *Stability backfill*
+days. The `Stability` job does it after every finished run of CI on `main`; the backfill is the *Stability backfill*
 workflow ([deployment.md](../../docs/deployment.md), "The Harness Monitor").
 
 It also sends every attempt of those runs, a re-run's each its own, from the newest attempt the
