@@ -41,7 +41,8 @@ function run(args, cwd, env = {}) {
     let output = '';
     child.stdout.on('data', (chunk) => (output += chunk));
     child.stderr.on('data', (chunk) => (output += chunk));
-    child.on('close', (status) => resolve({ status, output }));
+    // CI colours what a runner prints, which would split the words the cases look for.
+    child.on('close', (status) => resolve({ status, output: output.replace(/\u001b\[[0-9;]*m/g, '') }));
   });
 }
 
@@ -172,7 +173,7 @@ describe('A walk on the list does not count in a Playwright round, and every oth
     assert.equal(result.status, 1, result.output);
     assert.match(result.output, /a thought is shown/);
     assert.match(result.output, /2 failed/);
-    assert.doesNotMatch(result.output, /^\s+x\s+\d+ .*a thought is kept/m);
+    assert.doesNotMatch(result.output, /^\s+[x✘]\s+\d+ .*a thought is kept/m);
   });
 
   it('still counts a walk of the same name in another file', async () => {
@@ -180,8 +181,8 @@ describe('A walk on the list does not count in a Playwright round, and every oth
     playwrightProject(dir);
     const result = await run([playwrightCli, 'test'], dir, listOf(dir, [line(first, kept), line(first, shown)].join('\n')));
     assert.equal(result.status, 1, result.output);
-    assert.match(result.output, /^\s+x\s+\d+ .*second\.pw\.ts.*a thought is kept/m);
-    assert.doesNotMatch(result.output, /^\s+x\s+\d+ .*first\.pw\.ts/m);
+    assert.match(result.output, /^\s+[x✘]\s+\d+ .*second\.pw\.ts.*a thought is kept/m);
+    assert.doesNotMatch(result.output, /^\s+[x✘]\s+\d+ .*first\.pw\.ts/m);
   });
 
   for (const { situation, text } of [
