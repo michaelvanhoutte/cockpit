@@ -585,9 +585,10 @@ jobs:
           overwrite: true
           retention-days: 30
 
-  # The Android widget (apps/android-widget): built and tested only when a file
-  # it reads changed (scripts/lib/what-changed.mjs, `widgetChanged`), so the
-  # many pull requests that never touch it pay for no Gradle run. Its own job
+  # The Android widget (apps/android-widget): built and tested on every push to
+  # `main`, and on a pull request only when a file it reads changed
+  # (scripts/lib/what-changed.mjs, `widgetChanged`), so the many that never
+  # touch it pay for no Gradle run. Its own job
   # because it needs Java and the Android SDK where the rest need Node, and
   # because it is the one place a Kotlin test can run
   # (.claude/skills/testing/references/android-widget.md).

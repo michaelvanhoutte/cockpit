@@ -9,6 +9,20 @@ plugins {
 val widgetVersionName = (findProperty("widgetVersionName") as String?) ?: "0.0.0-dev"
 val widgetVersionCode = ((findProperty("widgetVersionCode") as String?) ?: "1").toInt()
 
+// The simulated Android the tests run on (robolectric.properties, sdk 34), and the
+// one of the app's compileSdk, which Robolectric reads beside it. Gradle fetches
+// them before the tests, retrying and caching them as any dependency, because
+// Robolectric's own download runs inside each test and fails all of them when the
+// repository refuses one request. A newer Robolectric names the version it needs
+// in the failure.
+// Two versions of one module resolve to the newer alone, so each has its own.
+val simulatedAndroid: Configuration by configurations.creating { isTransitive = false }
+val simulatedCompileSdk: Configuration by configurations.creating { isTransitive = false }
+val copySimulatedAndroid by tasks.registering(Sync::class) {
+    from(simulatedAndroid, simulatedCompileSdk)
+    into(layout.buildDirectory.dir("simulated-android"))
+}
+
 android {
     namespace = "com.conselit.cockpit.widget"
     compileSdk = 35
@@ -92,6 +106,9 @@ android {
                 // The tests answer from the sample files the server's own tests hold
                 // its real answers to, read from the repository and never copied.
                 it.systemProperty("cockpit.samples", rootProject.projectDir.resolve("../../packages/shared/samples").canonicalPath)
+                it.dependsOn(copySimulatedAndroid)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("simulated-android").get().asFile.path)
             }
         }
     }
@@ -106,6 +123,8 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+    simulatedAndroid("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    simulatedCompileSdk("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("androidx.work:work-testing:2.9.1")
