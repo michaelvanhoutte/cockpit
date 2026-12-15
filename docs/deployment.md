@@ -1290,7 +1290,7 @@ mail provider.
 - **Per-tier CI jobs.** Architecture wants the fast tiers split one job per tier
   so a misplaced test is visible; the split lands with the tiers.
 - **Tests across services on merge, and the contract runs**: they land with the suites they
-  would run. the browser tests no longer wait — the browser tier runs as its own `E2E (F3)` check, four shards under one fan-in,
+  would run. The browser tests no longer wait — the browser tier runs as its own `E2E (F3)` check, four shards under one fan-in,
   on every pull request and on `main`, against its own isolated local stack.
 - **Browser tests against a deployed environment.** The suite already takes `E2E_BASE_URL`,
   so pointing it at one is configuration rather than code — and with nothing

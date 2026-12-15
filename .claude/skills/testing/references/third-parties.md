@@ -1,6 +1,6 @@
 # Third parties
 
-Open this for a test that touches an outside service or a Claude prompt. What every test follows are in [SKILL.md](../SKILL.md). Third-party APIs are the hardest horizontal dependency: their sandboxes are often missing, slow, rate-limited or flaky.
+Open this for a test that touches an outside service or a Claude prompt. What every test follows is in [SKILL.md](../SKILL.md). Third-party APIs are the hardest horizontal dependency: their sandboxes are often missing, slow, rate-limited or flaky.
 
 ## The three principles
 

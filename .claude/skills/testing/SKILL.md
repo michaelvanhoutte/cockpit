@@ -29,7 +29,7 @@ There are four kinds of test, and **a behaviour is checked in one of them only**
 | **Backend test** | the behaviour is about data: what is allowed, refused, changed or undone | `tests/unit` and `tests/integration` of `apps/api`, `packages/shared` and the connectors: without the service's own real storage, or with it |
 | **Screen test** | the behaviour is about what you see: labels, what is greyed out, what opens | `apps/web/tests` |
 | **Browser test** | one per feature: the normal way you use it, from start to finish | `tests/e2e` |
-| **Cloudflare test** | only what depends on Cloudflare itself | none yet; today it is the look at staging before promoting |
+| **Cloudflare test** | only what depends on Cloudflare itself | no folder of its own yet |
 
 Within a kind, climb only as far as the behaviour needs, and cover *only* what the lower step could not: nothing real first, then the service's own real storage, then other services (unbuilt). **Duplicating coverage upward is a violation.** If a unit test proves the calculation, the test with storage proves only that it is reachable and wired.
 
@@ -68,7 +68,7 @@ A backend test with storage that starts two services is a test across services, 
 ## What each level is for
 
 - **Correctness lives at the bottom.** Exhaustive inputs, boundary values and failure behaviour belong in a test with nothing real. New behaviour normally gets a backend or screen test, not a browser test.
-- **A browser test is one per feature, the normal way you use it, from start to finish.** A feature is the outer describe, a product area. Further checks on that way are assertions in the same test. A browser test never re-tests business logic, enumerates edge cases or asserts what a lower test proves.
+- **A browser test is one per feature, the normal way you use it, from start to finish.** A feature is something a person does, such as snoozing an Item, and an area holds several. Further checks on that way are assertions in the same test. A browser test never re-tests business logic, enumerates edge cases or asserts what a lower test proves.
 - **A second browser test for a feature is only for what exists only in a real browser**, such as dragging, scrolling or the layout on a phone. Its title or a plain comment says which.
 - **A browser test runs on the phone as well only where the phone looks or behaves differently**; otherwise it skips the phone with `test.skip(isMobile, '<why>')`.
 - **If a browser test fails and the fix is in pure logic, a lower test was missing.** Add it there too.

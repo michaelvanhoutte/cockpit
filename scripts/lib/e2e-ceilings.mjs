@@ -30,7 +30,7 @@
  * test with no `describe` around it at all.
  *
  * @param {{ suites?: unknown[] }} listing `playwright test --list --reporter=json`, parsed
- * @returns {{ area: string | null, where: string, test: string }[]}
+ * @returns {{ area: string | null, where: string, walk: string }[]}
  */
 export function walksIn(listing) {
   const found = new Map();

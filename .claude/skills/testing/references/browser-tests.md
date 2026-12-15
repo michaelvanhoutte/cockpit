@@ -6,7 +6,7 @@ Open this when writing, changing or debugging a browser test under `tests/e2e/`.
 
 - **One per feature: the normal way you use it, from start to finish.** Further checks on that way are assertions in the same test. A second test for a feature is only for what exists only in a real browser (dragging, scrolling, the layout on a phone), and its title or a plain comment says which. New behaviour normally gets a backend or screen test instead.
 - **Before adding one, read the screen tests for that area.** Where the behaviour is already stated there, the browser test is duplication; where only part of it is, add the rest as assertions to the test already standing.
-- **It runs on the phone as well only where the phone looks or behaves differently.** Otherwise it skips the phone with `test.skip(isMobile, '<why>')`. A phone-only or desk-only interaction (a swipe, a hover-revealed control) is a different feature of its own.
+- **It runs on the phone as well only where the phone looks or behaves differently.** Otherwise it skips the phone with `test.skip(isMobile, '<why>')`. An interaction only one of them has (a swipe, a hover-revealed control) is tested there alone.
 - **Keep the shape SKILL.md's "Name it after the product, not the mechanism" gives**: an outer describe naming the area, a describe inside it saying what must hold, then the test. An area straight to a test is a missing describe, not a badly named one.
 - **Name a file `*.test.ts`**, not Playwright's `.spec.ts`, or `tools/test-explorer` will not count it.
 - **Take `test` from `./support/app`**, never `@playwright/test`: one imported directly opts out, silently, of the guard that tells "the stack went away" from "this test is broken".

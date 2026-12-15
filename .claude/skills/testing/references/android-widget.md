@@ -1,6 +1,6 @@
 # The Android widget
 
-Open this for a test of the home-screen widget (`apps/android-widget`, Kotlin, built by Gradle, no pnpm package), the one part of Cockpit that is not TypeScript. What every test follows are in [SKILL.md](../SKILL.md).
+Open this for a test of the home-screen widget (`apps/android-widget`, Kotlin, built by Gradle, no pnpm package), the one part of Cockpit that is not TypeScript. What every test follows is in [SKILL.md](../SKILL.md).
 
 It has two kinds of test of its own, both run by `./gradlew testStagingDebugUnitTest` in CI's `Widget` job, which runs only when a file it reads changes:
 
