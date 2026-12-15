@@ -114,9 +114,9 @@ export function testsToRun({ paths, files, packages }) {
         continue;
       }
 
-      const pkg = packageOf(path, known);
       // No test covers a root config or `poc/`.
-      if (pkg === null && !inRootGroup(path)) continue;
+      if (!path.includes('/') || path.startsWith('poc/')) continue;
+      const pkg = packageOf(path, known);
 
       if (TEST_FILE.test(path)) {
         if (isContract(path, pkg)) {

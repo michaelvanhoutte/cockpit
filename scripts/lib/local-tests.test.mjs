@@ -27,6 +27,7 @@ const FILES = [
   'apps/web/tests/unit/sort.test.ts',
   'packages/shared/src/sort.ts',
   'packages/shared/tests/unit/sort.test.ts',
+  'packages/connector-sdk/src/index.ts',
   'poc/idea/main.ts',
   'eslint.config.mjs',
   'tools/selection/README.md',
@@ -97,6 +98,11 @@ describe('which test files belong to a source file', () => {
     assert.deepEqual(run(['scripts/lib/thing.mjs', 'tests/lint/rule.test.mjs']), ['pnpm test:node scripts/lib/thing.test.mjs tests/lint/rule.test.mjs']);
     assert.deepEqual(run(['scripts/local-changes.mjs']).length, 1);
     assert.match(run(['scripts/lib/bare.mjs'])[0], /^scripts\/lib\/bare\.mjs: no test file has its name/);
+  });
+
+  it('names a source file of a package with no tests of its own', () => {
+    assert.deepEqual(run(['packages/connector-sdk/src/index.ts']).length, 1);
+    assert.match(run(['packages/connector-sdk/src/index.ts'])[0], /^packages\/connector-sdk\/src\/index\.ts: no test file has its name/);
   });
 });
 
