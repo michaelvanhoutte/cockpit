@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { configDefaults, type ViteUserConfig } from 'vitest/config';
 import { sessionRunReporter } from '../../scripts/lib/vitest-session-reporter.mjs';
 
@@ -47,7 +48,7 @@ export const onBothRoutes = {
  * leave its list unnoticed.
  */
 export function existing(files: readonly string[]): string[] {
-  const missing = files.filter((file) => !existsSync(new URL(file, import.meta.url)));
+  const missing = files.filter((file) => !existsSync(fileURLToPath(new URL(file, import.meta.url).href)));
   if (missing.length > 0) throw new Error(`Named in a list of test files and not there: ${missing.join(', ')}. Change the list where the file was renamed.`);
   return [...files];
 }
