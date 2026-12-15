@@ -3,17 +3,17 @@
 // is a rule that lived in a comment and is now something that fails.
 //
 // 1. A workspace tab is pressed through `switchTo` (tests/e2e/support/app.ts).
-//    A walk that presses the tab and carries straight on acts on the workspace
+//    A test that presses the tab and carries straight on acts on the workspace
 //    it just left, because the old one stays on screen while the router reads
 //    the new one. It passes on a fast machine every time, so the suite cannot
 //    catch it.
-// 2. Only the sign-in walks drive the issuer. The run signs in once per person
-//    per project and every other walk takes that through `signIn`; a walk that
+// 2. Only the sign-in tests drive the issuer. The run signs in once per person
+//    per project and every other test takes that through `signIn`; a test that
 //    signs in again by hand pays the seconds the shared sign-in exists to save.
-// 3. Only Capture's own walks capture through the UI. Any other walk puts the
+// 3. Only Capture's own tests capture through the UI. Any other test puts the
 //    items it needs there through the commands API as the signed-in person
 //    (tests/e2e/support/arrange.ts), because capturing through the capture box
-//    is seconds of arrangement before the walk reaches what it proves.
+//    is seconds of arrangement before the test reaches what it proves.
 //
 // Here rather than in the suite: it is a read of source text, so it needs no
 // browser, no stack and no install, and the checkout-only Scripts step already
@@ -30,7 +30,7 @@ export const THE_WAY = 'switchTo';
  * Text rather than a path, so the shapes below can be asserted without a file.
  *
  * **Both shapes, because both have shipped**: the tab pressed where it is
- * found, and the tab held in a variable first - which is what the walk that
+ * found, and the tab held in a variable first - which is what the test that
  * failed in CI did, and what a check written against the obvious shape alone
  * would have missed.
  */
@@ -58,9 +58,9 @@ export const THE_SIGN_IN_SPEC = 'sign-in.test.ts';
  *
  * **Every line naming the link, not only one that presses it on the spot**: a
  * locator held in a variable and pressed later, or a press wrapped over several
- * lines, still names the link on the line the walk takes hold of it, so this is
+ * lines, still names the link on the line the test takes hold of it, so this is
  * the one line both shapes share. The exceptions are a line that asserts on the
- * link, since the logon page is looked at by walks that never sign in, and a
+ * link, since the logon page is looked at by tests that never sign in, and a
  * comment, which presses nothing.
  */
 export function issuerDrivenByHand(source) {
@@ -72,17 +72,17 @@ export function issuerDrivenByHand(source) {
   return found;
 }
 
-/** The feature area whose walks capture through the UI because capturing is what they prove. */
+/** The feature area whose tests capture through the UI because capturing is what they prove. */
 export const THE_CAPTURING_AREA = 'Capture';
 
 /**
- * The walks that have not yet been rewritten to arrange through the API, each
+ * The tests that have not yet been rewritten to arrange through the API, each
  * held at the number of UI captures it makes today.
  *
  * **The list only shrinks.** A file captures no more than its number, and
  * drops off the list in the pull request that removes its last one: the check
  * fails on an entry that is stale, naming the number to write, so a rewrite
- * cannot leave its file exempt. A walk not named here has none to make.
+ * cannot leave its file exempt. A test not named here has none to make.
  */
 export const STILL_CAPTURING_BY_HAND = {
   'agents.test.ts': { calls: 2, rewrittenWhen: 'next touched' },
@@ -97,11 +97,11 @@ export const STILL_CAPTURING_BY_HAND = {
 
 /**
  * Every use of the `capture(...)` helper in one file's source that sits outside
- * the walks of the `Capture` area, as `{ line, text }`.
+ * the tests of the `Capture` area, as `{ line, text }`.
  *
  * **The helper is the one door**: it fills the capture box and waits for the
- * Inbox, so a walk calling it spends its seconds there and not on what it
- * proves. The walks about capturing fill the capture box themselves, since
+ * Inbox, so a test calling it spends its seconds there and not on what it
+ * proves. The tests about capturing fill the capture box themselves, since
  * that is the behaviour they drive, and a read of source text cannot tell that
  * from arranging - so it is the helper that is named.
  *

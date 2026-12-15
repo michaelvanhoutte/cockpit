@@ -4,7 +4,7 @@
 // defect of the product's.
 //
 // A branch may not ADD a real-clock read - `Date.now()` or `new Date()` with
-// no argument - to a test at any tier: a vitest file, a browser walk under
+// no argument - to a test at any tier: a vitest file, a browser test under
 // tests/e2e, a script's `node --test` file. The reads already in the
 // repository stay until someone touches the line, so only added lines are
 // judged (scripts/lib/writing-rules.mjs's linesAdded, against the same

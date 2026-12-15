@@ -141,7 +141,7 @@ Staging needs no backup before an update (a merge, a store change, a command tha
 rewrites rows), since a lost staging row costs a test fixture, not anyone's work;
 nothing may still delete, wipe or restore over it. This is about the
 work: three things may still remove *that*, and each is named where it is
-argued — a recovery, in "Migrations and rollback", the F3 suite deleting its
+argued — a recovery, in "Migrations and rollback", the browser tests deleting its
 own, under "Deferred, with reasons", and an admin deleting somebody, which takes
 that person's account with them by design (the functional definition's "Admin
 pages"; "Delete a user, and the account they owned with them", issue 234).
@@ -1289,10 +1289,10 @@ mail provider.
 
 - **Per-tier CI jobs.** Architecture wants the fast tiers split one job per tier
   so a misplaced test is visible; the split lands with the tiers.
-- **L3 on merge, and the contract runs**: they land with the suites they
-  would run. F3 no longer waits — the browser tier runs as its own `E2E (F3)` check, four shards under one fan-in,
+- **Tests across services on merge, and the contract runs**: they land with the suites they
+  would run. the browser tests no longer wait — the browser tier runs as its own `E2E (F3)` check, four shards under one fan-in,
   on every pull request and on `main`, against its own isolated local stack.
-- **F3 against a deployed environment.** The suite already takes `E2E_BASE_URL`,
+- **Browser tests against a deployed environment.** The suite already takes `E2E_BASE_URL`,
   so pointing it at one is configuration rather than code — and with nothing
   standing in front of a deployment there is no credential to arrange either. What
   is missing is keeping test data out of real data: the only candidate is staging,
@@ -1302,7 +1302,7 @@ mail provider.
   deleting rows in staging is agreed**, on the one condition that they are its
   own: workspaces nobody works in, so what somebody is testing by hand beside it
   is never what the suite just deleted. It is the only deletion in a deployed
-  environment that is not a recovery. Until then the local stack is what F3 drives,
+  environment that is not a recovery. Until then the local stack is what the browser tests drive,
   which leaves the Worker's asset routing, and which navigations the service
   worker answers, proven by nothing but a manual look. The worker's update
   lifecycle is the exception: `tests/e2e/updating.test.ts` drives it against the

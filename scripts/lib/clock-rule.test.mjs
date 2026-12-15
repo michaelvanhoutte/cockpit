@@ -50,7 +50,7 @@ describe('findClockReads', () => {
     assert.deepEqual(check('poc/drag/tests/a.test.ts', [`const t = ${NOW};`]), []);
   });
 
-  it('refuses a read added in a browser walk', () => {
+  it('refuses a read added in a browser test', () => {
     assert.equal(check('tests/e2e/inbox.test.ts', [`const t = ${NOW};`]).length, 1);
   });
 

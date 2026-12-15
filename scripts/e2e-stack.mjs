@@ -228,7 +228,7 @@ const api = start(
     'wrangler',
     'dev',
     // The same Worker with one fake pulled connector registered beside the
-    // registry's own, so a walk can reach a connection's one choice
+    // registry's own, so a test can reach a connection's one choice
     // (apps/api/tests/e2e-worker.ts; `pnpm dev` registers none).
     'tests/e2e-worker.ts',
     // The environment with no Workers AI binding, for the reason scripts/dev.mjs
@@ -263,7 +263,7 @@ const api = start(
     // The bot a saved Teams message is signed for, and the stub's own keys to
     // check it against - scripts/dev.mjs passes the same pair for the same
     // reason ("Save a Teams message to Cockpit", issue 486). It is what lets a
-    // walk have an Item that came from Teams to open at its source ("Open an
+    // test have an Item that came from Teams to open at its source ("Open an
     // Item at its source", issue 487).
     '--var',
     'MS_BOT_APP_ID:cockpit-e2e-bot',
@@ -275,7 +275,7 @@ const api = start(
     // Outlook's Graph is its stand-in mailbox too, never Microsoft's (issue 1048).
     '--var',
     `GRAPH_API_ORIGIN:${issuer.origin}`,
-    // Set, because a walk about continuing as a guest needs the environment to
+    // Set, because a test about continuing as a guest needs the environment to
     // offer it. That it is *absent* somewhere - which is what refuses the route
     // on staging - is held one tier down, where taking a variable away is a
     // line rather than a second stack
@@ -290,12 +290,12 @@ const api = start(
      * **Empty on purpose, and it is a correctness property rather than a
      * saving.** Wrangler reads `apps/api/.dev.vars` here as it does for
      * `pnpm dev`, so a developer's own Anthropic key would otherwise reach this
-     * stack - and every note the walks capture would be rewritten by a real
+     * stack - and every note the tests capture would be rewritten by a real
      * model, for real money, into text that differs on every run. That is not
      * hypothetical: it turned `filing.test.ts` red on "Chase the invoice…"
      * having become "Chase invoice…" between the capture and the assertion.
      *
-     * Empty means `enqueueCleanUp` puts nothing on the queue, so the walks see
+     * Empty means `enqueueCleanUp` puts nothing on the queue, so the tests see
      * exactly what capture wrote. What Cockpit does with a note it *can* read
      * is held one tier down, against a model faked at the network boundary
      * (apps/api/tests/integration/http/note-cleanup.test.ts), and against the
@@ -306,11 +306,11 @@ const api = start(
     /**
      * **Set on purpose, where the key above is emptied on purpose**, and for
      * the same reason read the other way round. Workers AI has no local
-     * simulator, so a walk that needed it would need Cloudflare credentials -
+     * simulator, so a test that needed it would need Cloudflare credentials -
      * which a CI runner does not have - and would be answered differently on
      * every run. The stand-in counts words instead
      * (apps/api/src/embeddings/index.ts): same answer every run, no network,
-     * and enough for a walk to reach a flagged row and follow it. *What* the
+     * and enough for a test to reach a flagged row and follow it. *What* the
      * real model flags is held one tier down against a faked binding
      * (apps/api/tests/integration/http/duplicate-notes.test.ts) and against
      * the real one in the contract run (apps/api/tests/contract/).
@@ -319,7 +319,7 @@ const api = start(
     'EMBEDDINGS_STAND_IN:true',
     /**
      * And Whisper, for the same reason: a recording is answered with fixed text
-     * (apps/api/src/transcription/index.ts), so the dictation walk gets the same
+     * (apps/api/src/transcription/index.ts), so the dictation test gets the same
      * words every run with no network and no Cloudflare account.
      */
     '--var',
@@ -393,7 +393,7 @@ try {
 
 /**
  * The Harness Monitor, with its seeding entry in place of the deployed one
- * (apps/harness-monitor/tests/e2e-worker.ts): a walk has no GitHub to link
+ * (apps/harness-monitor/tests/e2e-worker.ts): a test has no GitHub to link
  * branches from, so it hands the Worker the pull requests and the requests
  * directly. The edge cache is off, as it is for `pnpm dev:harness`, so a page
  * shows what was just seeded.

@@ -1,6 +1,6 @@
 //
-// What the `E2E (F3)` job in .github/workflows/ci.yml runs: every walk (`full`)
-// or only the walks whose outer `describe` names a product area that owns a
+// What the `E2E (F3)` job in .github/workflows/ci.yml runs: every test (`full`)
+// or only the tests whose outer `describe` names a product area that owns a
 // changed file (`selected`) - "Run only the affected specs in CI's E2E (F3)
 // job on a pull request" (issue 347), the browser tier's counterpart to
 // scripts/lib/test-selection.mjs.
@@ -22,7 +22,7 @@
 //    registered file is a full run, owned by no area. Where a root and a
 //    registered file sit at the same depth neither is first, and the root wins:
 //    over-running is the safe side.
-// 4. Nothing reached selects no walk, which is what another tier's test file,
+// 4. Nothing reached selects no test, which is what another tier's test file,
 //    markdown anywhere and tooling the job never runs come to. The plan names
 //    such a file in `unplaced`, so a miss through a computed import is readable.
 //
@@ -32,10 +32,10 @@
 // - a workflow or action, the lockfile, any package.json, any tsconfig, the
 //   registry, the specs' own support code, the Playwright config and a stack
 //   input (what the stack starts from that no import names);
-// - a changed spec file whose walks the listing cannot place.
+// - a changed spec file whose tests the listing cannot place.
 //
-// A changed spec file selects the areas its own walks are written under, so
-// adding a walk to `capture.test.ts` runs Capture without every other area.
+// A changed spec file selects the areas its own tests are written under, so
+// adding a test to `capture.test.ts` runs Capture without every other area.
 //
 // Pure: no git, no filesystem, no process. scripts/ci-e2e.mjs reads all of that.
 //
@@ -59,12 +59,12 @@ const WORKFLOWS = '.github/';
  * there instead of quietly turning a root into a file nothing reaches.
  */
 export const ROOTS = [
-  SPECS, // the walks
+  SPECS, // the tests
   CONFIG,
   'scripts/ci-e2e.mjs', // the job's own step
-  'scripts/e2e-ceilings.mjs', // the job's walks-per-area step
+  'scripts/e2e-ceilings.mjs', // the job's tests-per-area step
   'scripts/e2e-budget.mjs', // the job's time-budget step
-  'scripts/e2e-stack.mjs', // the stack the walks drive
+  'scripts/e2e-stack.mjs', // the stack the tests drive
   'apps/web/src/main.tsx', // the web entry
   'apps/api/tests/e2e-worker.ts', // the Worker entries scripts/e2e-stack.mjs hands Wrangler
   'apps/harness-monitor/tests/e2e-worker.ts',
@@ -89,7 +89,7 @@ export const STACK_INPUTS = [
 
 const within = (path, list) => list.some((entry) => (entry.endsWith('/') ? path.startsWith(entry) : path === entry));
 
-/** The rule that makes `path`, changed, useless as an answer to "which walks does this touch", or null where it forces nothing. */
+/** The rule that makes `path`, changed, useless as an answer to "which tests does this touch", or null where it forces nothing. */
 function ruleForcingFull(path) {
   if (path.startsWith(SUPPORT) || path === REGISTRY || path === CONFIG) return 'e2e support, registry or config';
   if (path.startsWith(WORKFLOWS)) return 'workflow or action';
@@ -136,7 +136,7 @@ function placeByImporters(path, ownersOf, graph) {
   return { areas: null };
 }
 
-/** `--grep` for a set of areas: Playwright matches it against a walk's title path joined with spaces - project, file, then the outer `describe` - so an area is what follows the file. */
+/** `--grep` for a set of areas: Playwright matches it against a test's title path joined with spaces - project, file, then the outer `describe` - so an area is what follows the file. */
 export function grepFor(areas) {
   const escaped = areas.map((area) => area.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   return `\\.test\\.ts (?:${escaped.join('|')}) `;
@@ -148,13 +148,13 @@ export function grepFor(areas) {
  * @param {string | null} input.mergeBase
  * @param {string[]} input.changedFiles repo-relative, as `git diff --name-only` prints them
  * @param {{ key: string, sourcePatterns: string[] }[]} input.concepts the registry
- * @param {{ area: string | null, where: string }[]} input.walks the tier's listing (`walksIn`); `where` is relative to tests/e2e
+ * @param {{ area: string | null, where: string }[]} input.tests the tier's listing (`walksIn`); `where` is relative to tests/e2e
  * @param {{ importersOf: (path: string) => string[] }} input.graph who imports a file (scripts/lib/import-graph.mjs)
  * @returns {{ mode: 'full', reason: string, forced: { rule: string, path: string | null } } | { mode: 'selected', areas: string[], grep: string | null, changedBy: Record<string, string>, via: Record<string, string>, unplaced: string[] }}
- *   `grep` is null when the areas own no walk at all, so there is nothing to run;
+ *   `grep` is null when the areas own no test at all, so there is nothing to run;
  *   `changedBy` names, per selected area, the first changed file that selected it;
  *   `via` names, for an area a changed file reached through its importers, the registered file that placed it;
- *   `unplaced` lists the changed files that selected no walk because nothing imports them
+ *   `unplaced` lists the changed files that selected no test because nothing imports them
  */
 export function planE2eRun({ event, mergeBase, changedFiles = [], concepts, walks, graph }) {
   if (!concepts || !walks || !graph) throw new Error('planE2eRun needs the registry, the tier’s listing and the import graph.');
@@ -185,7 +185,7 @@ export function planE2eRun({ event, mergeBase, changedFiles = [], concepts, walk
 
     if (path.startsWith(SPECS)) {
       const own = walks.filter((walk) => `${SPECS}${walk.where}` === path);
-      if (own.length === 0 || own.some((walk) => walk.area === null)) return full('spec with no area', path, `${path} has no area to place its walks under`);
+      if (own.length === 0 || own.some((walk) => walk.area === null)) return full('spec with no area', path, `${path} has no area to place its tests under`);
       for (const walk of own) take(walk.area, path, null);
       continue;
     }

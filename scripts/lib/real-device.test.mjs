@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 
 import { realDeviceGate } from './real-device.mjs';
 
-const walk = (...lines) => ['## Walk', '', ...lines, '', '## Review'].join('\n');
+const walk = (...lines) => ['## Steps', '', ...lines, '', '## Review'].join('\n');
 
 describe('a pull request is not marked ready while a real-device line has no result', () => {
   it('allows a body with no real-device line', () => {
