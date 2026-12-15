@@ -80,7 +80,8 @@ jobs:
       # commit when it landed on main, but the toolchain and dependencies
       # resolve fresh here, and a promotion may be days later.
       - run: pnpm typecheck
-      - run: pnpm test
+      # Every test, the API's on Cloudflare's simulation.
+      - run: pnpm test:before-deploy
       # The failed tests by name, for CI stability: a record only where some
       # failed, and it can only add - the job stays what the tests made it.
       - name: Gather the failed tests

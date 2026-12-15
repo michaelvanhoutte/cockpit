@@ -36,7 +36,8 @@ jobs:
       - uses: ./.github/actions/setup
 
       - run: pnpm typecheck
-      - run: pnpm test
+      # Every test, the API's on Cloudflare's simulation.
+      - run: pnpm test:before-deploy
       # The failed tests by name, for CI stability: a record only where some
       # failed, and it can only add - the job stays what the tests made it.
       - name: Gather the failed tests
@@ -87,5 +88,5 @@ jobs:
         # a store belonging to no account that has to open and come up to date.
         # An update that will not apply fails here rather than in front of a
         # user — though the gate that stops one being deployed at all is
-        # `pnpm test` above, which is where it is cheap to fix.
+        # `pnpm test:before-deploy` above, which is where it is cheap to fix.
         run: node scripts/health-check.mjs "https://cockpit-staging.${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev"

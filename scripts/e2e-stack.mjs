@@ -34,8 +34,8 @@
 // `pnpm dev` uses. It worked, and it meant test rows accumulating in the
 // database being used to develop, tests that could never assert exact state,
 // and a suite whose behaviour depended on what had been clicked earlier. The
-// backend's own integration tests get a fresh database per file from the
-// Workers pool; this is the browser tier being consistent with that.
+// backend's own integration tests get a fresh database per file; this is the
+// browser tier being consistent with that.
 //
 // This file is orchestration only. The decisions it makes on the way up — is
 // the template current, is the port free, is the Worker really answering — are

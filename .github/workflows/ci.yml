@@ -187,24 +187,16 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm bundle:budget
 
-  # On a pull request this runs only the tests that depend on what changed
-  # since the merge-base with `main` (scripts/ci-test.mjs, scripts/lib/test-selection.mjs,
-  # scripts/lib/workspace.mjs) - the point being proved is that affected-selection scales as the suite
-  # grows, not that any one run is faster today ("Run only the affected tests
-  # in CI's Test job on a pull request", issue 346).
+  # Every run runs every test of every package; none is picked by what changed.
+  # What differs is where `@cockpit/api`'s tests run (scripts/lib/test-shards.mjs
+  # decides it): on a pull request on Node, with the few that lean on Cloudflare
+  # itself on its simulation as well (apps/api/tests/on-cloudflare.ts), which is
+  # what keeps the round in minutes; on a push to `main`, the gate before
+  # staging, all of them on the simulation.
   #
-  # The testing skill's "Definition of done" requires
-  # the fast tiers in full, with no selection - unaffected by this, since that
-  # rule is about what an agent runs *locally* before claiming a change works
-  # (`pnpm test`, untouched here) and is backstopped by CI regardless of what
-  # was run by hand. That backstop is this job, and it still has to actually
-  # run everything at some point rather than trust a diff - which is why a push
-  # to `main` runs every package in full unconditionally: it is the actual gate
-  # before staging, and a diff computed there against its own squash-merge
-  # parent would just reproduce the same small set the pull request already ran.
-  #
-  # fetch-depth: 0 is what makes the merge-base computable at all - see
-  # ci-test.mjs's own comment for why no other ref is needed.
+  # fetch-depth: 0 is what makes the merge-base computable, which the record
+  # names beside what changed - see ci-test.mjs's own comment for why no other
+  # ref is needed.
   #
   # Instrumented (`test:coverage`) on a push to `main` only, so the suite runs
   # once for both the gate and `test-explorer`'s coverage columns rather than
@@ -212,17 +204,15 @@ jobs:
   # once to measure", issue 289). A pull request runs plain `test`: its report
   # is never published and nothing gates on the numbers, so instrumenting it
   # was cost for nobody ("Stop instrumenting coverage on a pull request's test
-  # run", issue 508). scripts/lib/test-selection.mjs makes the choice, and a
-  # pull request's `test-explorer` renders "unknown" coverage columns, its own
-  # designed fallback. Uploaded because Actions jobs share no filesystem - this
-  # artifact is the explicit hop `test-explorer` downloads instead of
-  # re-running the suite.
+  # run", issue 508), and its `test-explorer` renders "unknown" coverage
+  # columns, its own designed fallback. Uploaded because Actions jobs share no
+  # filesystem - this artifact is the explicit hop `test-explorer` downloads
+  # instead of re-running the suite.
   #
-  # **Four runners, and a fan-in that is the required check** ("CI: the Test job times out at 25 minutes whenever every package runs in full, so main and full pull request runs fail with every test passed", issue 2228). `@cockpit/api` alone
-  # needs about twenty minutes of a full run, so this job is the matrix: runners
-  # 1 to 3 each run one third of the API's test files, dealt by Vitest's own
-  # `--shard`, and runner 4 runs every other package (scripts/ci-test.mjs,
-  # TEST_RUNNER). Each works out the same plan and takes only its share. Their
+  # **Four runners, and a fan-in that is the required check** ("CI: the Test job times out at 25 minutes whenever every package runs in full, so main and full pull request runs fail with every test passed", issue 2228). No
+  # one runner finishes everything in time, so this job is the matrix: each works
+  # out the same plan and takes its share (scripts/ci-test.mjs, TEST_RUNNER),
+  # the big suites cut by Vitest's own `--shard`. Their
   # names, `Test (1)` to `(4)`, are what the cycle-time and stability reports
   # read as one family with the fan-in below, which is named for the family and
   # is what branch protection requires, so neither it nor the deployment
@@ -255,18 +245,18 @@ jobs:
         continue-on-error: true
       - uses: ./.github/actions/setup
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
-      # A runner's share is expected to take under ten minutes. The cap turns a
-      # suite that has passed and then never exits into a failure in minutes
-      # rather than GitHub's six hours (apps/api/vitest.config.ts,
-      # `disableConsoleIntercept`). A share that nears it is answered by one more
-      # part of the API's suite (`API_SHARDS` in scripts/lib/test-shards.mjs),
+      # A runner's share is expected to take under six minutes on a pull request
+      # and ten on `main`. The cap turns a suite that has passed and then never
+      # exits into a failure in minutes rather than GitHub's six hours
+      # (apps/api/vitest.shared.ts, `disableConsoleIntercept`). A share that nears
+      # it is answered by dealing the suites again (scripts/lib/test-shards.mjs),
       # not a longer cap.
       - run: node scripts/ci-test.mjs
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
         env:
           TEST_RUNNER: ${{ matrix.shard }}
         timeout-minutes: 15
-      # What this runner selected and why (scripts/lib/test-record.mjs), on every
+      # What this runner ran (scripts/lib/test-record.mjs), on every
       # run and whatever the tests did. It can only add: the step is allowed to fail
       # without failing the job, and it runs after the tests have decided the
       # job's result, so recording never changes the outcome (issue 539). Under a
