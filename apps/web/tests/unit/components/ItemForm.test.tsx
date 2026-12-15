@@ -6448,7 +6448,7 @@ describe('Item editing', () => {
   });
 
   /**
-   * "Tests: a typical change waits 54 minutes for them…" (issue 2341): a form opened from a copy of the Workspace taken before a
+   * "Item form: opened just after Claude rewrote the description…" (issue 2341): a form opened from a copy of the Workspace taken before a
    * rewrite, whose first read of what Cockpit changed already says it was rewritten, never saw the rewrite under way. The order of
    * the two reads is the whole bug, which a browser cannot be made to produce on demand.
    */
@@ -6522,6 +6522,15 @@ describe('Item editing', () => {
 
       await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
       expect(screen.queryByText('The description was rewritten')).toBeNull();
+    });
+
+    it('shows the words Claude gave a captured note, once they arrive', async () => {
+      held.history = [{ ...THE_REWRITE, looksAt: 'texts-and-panel' }];
+      const { theItemNowSays } = await openForm(anItem({ description: WORDS }));
+
+      theItemNowSays(REWRITTEN);
+
+      await waitFor(() => expect(descriptionBox()).toHaveValue(REWRITTEN));
     });
 
     it('shows what you typed, where you typed before the history was read', async () => {

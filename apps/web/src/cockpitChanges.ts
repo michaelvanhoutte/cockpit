@@ -89,15 +89,14 @@ export function putBackOffer(entries: readonly RewriteHistoryEntry[], descriptio
 }
 
 /**
- * The words of a finished rewrite for an open form's box ("Tests: a typical change waits 54 minutes for them…", issue 2341), for
- * a rewrite the form never saw under way: it landed before the history was first read. Shown when the Item now says the rewritten
+ * The words of a finished rewrite for an open form's box ("Item form: opened just after Claude rewrote the description…", issue
+ * 2341), for a rewrite the form never saw under way: it landed before the history was first read. Shown when the Item now says the rewritten
  * words and the box still holds the ones the rewrite replaced. After *Put back* the Item no longer says them, so the row, which
  * the history still lists, shows nothing. Whether the person typed is the form's to say.
  */
 export function rewriteToShow(entries: readonly RewriteHistoryEntry[], description: string | null | undefined, box: string): string | null {
   const row = changesOn(entries).find(
     (entry) =>
-      (entry.looksAt === 'rewrite' || entry.looksAt === 'description') &&
       changedFields(entry).includes('description') &&
       entry.descriptionAfter === (description ?? '') &&
       (entry.descriptionBefore ?? '') === box,
@@ -105,7 +104,7 @@ export function rewriteToShow(entries: readonly RewriteHistoryEntry[], descripti
   return row?.descriptionAfter ?? null;
 }
 
-export type TextField ='title' | 'description';
+export type TextField = 'title' | 'description';
 
 /** The newest change that touched a text, which is what the note is about and what seeing it is recorded against. */
 export function latestTextChange(entries: readonly RewriteHistoryEntry[]): {
