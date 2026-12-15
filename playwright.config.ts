@@ -45,12 +45,10 @@ import { signInProjectOf } from './tests/e2e/support/projects';
  *    (issue 64), which has to provision that account and sign in as it. Until
  *    then E2E_BASE_URL starts no server and points the specs at a URL, which is
  *    enough to try it by hand but is deliberately not wired into CI.
- * 2. WHICH SCREENS. Every spec runs under both projects, because "the actions
- *    work on that device" is a claim about each device, not about the code.
- *    Both are Chromium — this is a viewport and input matrix, not a browser
- *    matrix. A test that only makes sense on one device (a swipe, a
- *    hover-revealed control) belongs in its own spec guarded by `isMobile`,
- *    not in a third project.
+ * 2. WHICH SCREENS. Two projects, a desk and a phone. A test skips the phone
+ *    (`test.skip(isMobile, …)`) unless the phone looks or behaves differently
+ *    ("Writing a browser test", references/browser-tests.md). Both are Chromium:
+ *    this is a viewport and input matrix, not a browser matrix.
  */
 
 // Asked of the same function scripts/e2e-stack.mjs asks, rather than holding a
@@ -71,6 +69,7 @@ import { signInProjectOf } from './tests/e2e/support/projects';
 const root = __dirname;
 // A path rather than an import: this file is loaded as CommonJS, the reporter is an ES module.
 const playwrightSessionReporter = join(root, 'scripts', 'lib', 'playwright-session-reporter.mjs');
+const playwrightSetAsideReporter = join(root, 'scripts', 'lib', 'playwright-set-aside-reporter.mjs');
 const ports = portsFor(root, { linked: isLinkedWorktree(root), env: process.env });
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${ports.e2eWeb}`;
 const drivingLocalStack = !process.env.E2E_BASE_URL;
@@ -119,8 +118,10 @@ export default defineConfig({
   // its file having run: that is a bug under the testing skill's flakiness rules.
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  // The last records the run on the branch's session record, where it has one.
-  reporter: process.env.CI ? [['github'], ['list'], [playwrightSessionReporter]] : [['list'], [playwrightSessionReporter]],
+  // The set-aside one says which tests the list left out; the last records the run on the branch's session record, where it has one.
+  reporter: process.env.CI
+    ? [['github'], ['list'], [playwrightSetAsideReporter], [playwrightSessionReporter]]
+    : [['list'], [playwrightSetAsideReporter], [playwrightSessionReporter]],
 
   use: {
     baseURL,

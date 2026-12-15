@@ -14,6 +14,7 @@ import {
 // before the row is picked out. Read rather than repeated, so a change to the
 // gesture cannot leave the walk holding for the old length and passing anyway.
 import { HOLD_MS } from '../../../apps/web/src/hold';
+import { setAsideFixture } from '../../../scripts/lib/playwright-set-aside.mjs';
 import { giveAWorkspace, holdWorkspacesToPutBack, putBackWorkspaces, recordWorkspace } from './arrange';
 import { signInProjectOf } from './projects';
 
@@ -100,7 +101,9 @@ const noteIn = (info: TestInfo) => join(info.project.outputDir, NOTE);
  * ordering is what makes a green run impossible here: nothing is skipped until
  * something has already failed.
  */
-export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: void }>({
+export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: void; setAside: void }>({
+  // Skips a test on the set-aside list (tests/set-aside.jsonl) before anything below opens a page: first, so a listed test never signs in.
+  setAside: setAsideFixture,
   // Puts back every workspace the walk made (`recordWorkspace`), passed or
   // failed: a shard runs both projects' walks on one stack, and a workspace
   // left behind changes what every later walk sees. Auto, so it is set up
@@ -132,7 +135,7 @@ export const test = base.extend<{ againstALiveStack: void; workspacesPutBack: vo
       if (await answering(request)) return;
 
       const gone =
-        'the test stack exited during this run, so this walk was not run against a live server ' +
+        'the test stack exited during this run, so this test was not run against a live server ' +
         '— read the [test api] and [test web] output above for why it went';
       mkdirSync(dirname(note), { recursive: true });
       writeFileSync(note, gone);

@@ -157,9 +157,6 @@ export function pathsFromDiff(stdout) {
 /** A commit GitHub will name in an event payload. */
 const SHA = /^[0-9a-f]{40}$/i;
 
-/** What `before` is on a push that has no previous commit to diff against. */
-const NO_COMMIT = '0'.repeat(40);
-
 /**
  * What to hand `git diff`, or null where this run cannot work one out - which
  * the caller reads as "run everything".
@@ -173,9 +170,9 @@ const NO_COMMIT = '0'.repeat(40);
  *   added rather than what `main` has moved on by since. Both commits are
  *   parents of the merge commit the runner checked out, so a full-history
  *   checkout has them.
- * - **A push**, which ci.yml only ever takes on `main`, diffs `before..after`:
- *   the commits that merge actually brought in. A first push has no `before` and
- *   a force push may have left it unreachable, so both fall back to null.
+ * - **A push**, which ci.yml only ever takes on `main`, is null: its run also
+ *   carries the merges of the waiting runs it replaced, which the event does not
+ *   name, so a documentation merge would otherwise pass them untested.
  *
  * Anything else - a re-run dispatched by hand, a schedule - is null as well. A
  * range that is not a pair of real commits is not one to guess at.
@@ -186,12 +183,6 @@ export function diffRange({ eventName, event } = {}) {
     const base = payload.pull_request?.base?.sha;
     const head = payload.pull_request?.head?.sha;
     return SHA.test(String(base ?? '')) && SHA.test(String(head ?? '')) ? `${base}...${head}` : null;
-  }
-  if (eventName === 'push') {
-    const before = String(payload.before ?? '');
-    const after = String(payload.after ?? '');
-    if (before === NO_COMMIT || !SHA.test(before) || !SHA.test(after)) return null;
-    return `${before}..${after}`;
   }
   return null;
 }

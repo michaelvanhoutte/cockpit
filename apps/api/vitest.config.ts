@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { unstable_readConfig as readWranglerConfig } from 'wrangler';
 import { defineConfig } from 'vitest/config';
+import { setAsidePlugin } from '../../scripts/lib/vitest-set-aside.mjs';
 import { TEST_BINDINGS } from './tests/bindings.js';
 import type { WorkerSettings } from './tests/node/worker-settings.js';
 import { onBothRoutes } from './vitest.shared.js';
@@ -39,4 +40,5 @@ export default defineConfig({
     // Its own code imports `cloudflare:workers`, which only the aliases above can answer.
     server: { deps: { inline: [/workers-oauth-provider/] } },
   },
+  plugins: [setAsidePlugin()],
 });

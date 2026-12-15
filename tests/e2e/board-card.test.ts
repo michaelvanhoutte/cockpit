@@ -134,7 +134,7 @@ test.describe('Panels', () => {
 
     for (const width of ['desk', 'phone'] as const) {
       test(`a due-date column with more cards than fit scrolls, its cards as tall as a lone one, at ${width} width`, async ({ page, isMobile }) => {
-        test.skip((width === 'phone') !== !!isMobile, `${width} width is walked on the ${width} project`);
+        test.skip((width === 'phone') !== !!isMobile, `${width} width is tested on the ${width} project`);
         test.skip(width === 'phone', 'a phone is drawn one Panel across at its content’s height (from 768 px up the Layout’s row heights apply), so no Panel is short there');
         const { board, panel } = await aShortPanel(page, isMobile, 9);
         // One card has a date today, so it stands alone in its column; the rest are under No date.

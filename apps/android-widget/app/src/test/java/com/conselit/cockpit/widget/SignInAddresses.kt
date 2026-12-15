@@ -11,7 +11,7 @@ import org.junit.Test
  * did not start the sign-in (A1).
  */
 class SignInAddresses {
-    private val origin = "https://cockpit.vanhoutte-michael.workers.dev"
+    private val origin = "https://cockpit.conselit.be"
     private val redirect = "cockpit-widget://oauth"
 
     @Test
@@ -35,7 +35,7 @@ class SignInAddresses {
         assertEquals(
             "$origin/oauth/authorize?response_type=code&client_id=client-1" +
                 "&redirect_uri=cockpit-widget%3A%2F%2Foauth&state=state-1&code_challenge=challenge-1" +
-                "&code_challenge_method=S256&resource=https%3A%2F%2Fcockpit.vanhoutte-michael.workers.dev%2Fapps",
+                "&code_challenge_method=S256&resource=https%3A%2F%2Fcockpit.conselit.be%2Fapps",
             address,
         )
         assertTrue("scope" !in address)

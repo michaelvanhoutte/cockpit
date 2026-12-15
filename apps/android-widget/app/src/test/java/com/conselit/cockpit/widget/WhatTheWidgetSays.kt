@@ -13,7 +13,7 @@ import java.time.ZoneOffset
  */
 class WhatTheWidgetSays {
     private val today = LocalDate.parse("2026-10-23")
-    private val origin = "https://cockpit.vanhoutte-michael.workers.dev"
+    private val origin = "https://cockpit.conselit.be"
 
     @Test
     fun `a Panel of items is its rows in the server's order, with no heading`() {

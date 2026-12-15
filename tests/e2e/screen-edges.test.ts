@@ -102,7 +102,7 @@ async function expectClearOfTheEdges(
   edges: Edges,
 ): Promise<void> {
   const screen = page.viewportSize();
-  if (!screen) throw new Error('this walk needs a viewport to measure against');
+  if (!screen) throw new Error('this test needs a viewport to measure against');
   const box = await what.boundingBox();
   expect(box, `${name} is not on screen at all`).not.toBeNull();
   const { x, y, width, height } = box!;

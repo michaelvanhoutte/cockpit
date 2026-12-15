@@ -101,7 +101,7 @@ what it would have done.
   `e2e-selection-record-1` to `-4`, so this report meets one record per run). It has the Test record's shape — the whole browser tier as one package,
   each spec file one of its files — so misses, forced-full rows and the per-pull-request table read
   it with the functions they read the Test record with. A spec was selected because a changed file
-  belongs to the product area whose walks it holds, which is what its row says in place of an import
+  belongs to the product area whose browser tests it holds, which is what its row says in place of an import
   chain. A pull request whose run has no E2E record (merged before E2E recorded anything, or the
   artifact expired) is `no record` for E2E and counted in neither direction there. An E2E miss sits in
   the misses table with level `e2e`.

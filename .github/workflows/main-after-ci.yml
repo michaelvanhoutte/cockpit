@@ -1,0 +1,176 @@
+name: After CI on main
+
+# What follows a finished run of CI on `main`: the tests sent to the Harness
+# Monitor, the CI stability measurement, and the GitHub Pages publish ("Tests:
+# main's full run is cancelled by the next merge and goes red when a report
+# cannot be published: let it always finish, and publish separately", issue 2353). They are a run of
+# their own, started when CI completes, so CI's run on `main` ends on the answer
+# its tests gave and is never red because a report could not be published. A
+# failure here fails this workflow, where it can be seen.
+#
+# **Only for a push to `main` of this repository.** A `workflow_run` workflow
+# runs as `main` defines it, with the write key and the right to publish, so
+# each job checks that the CI run it follows was a push, on the branch `main`,
+# from this repository: a pull request from a fork whose branch is called `main`
+# is a different event and a different repository, and starts nothing. Nothing
+# here runs a branch's code: each job checks out the default branch.
+#
+# **Nothing for a run that was cancelled.** CI keeps one run waiting for `main`
+# and replaces it with the newest, and the replaced run ends `cancelled` with no
+# jobs; the newer run tests what it held. A red run still publishes and still
+# measures stability, which is when the stability page is worth reading.
+#
+# **`github.sha` is the tip of the default branch here, not the commit CI
+# tested**, so everything that means the tested commit reads the event's
+# `head_sha`.
+#
+# Sends nothing, with a notice, until both the secret HARNESS_WRITE_KEY and the
+# variable HARNESS_MONITOR_URL are set (docs/deployment.md, "The Harness
+# Monitor").
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+# Every scope `none`; each job grants itself what it reads.
+permissions: {}
+
+# One at a time, so two sends never interleave their parts. A run that waits
+# while another is going is replaced by a newer one, which loses at most one
+# commit's tests: stability and the publish read what is newest, and the next
+# green run of CI sends its own tests.
+concurrency:
+  group: main-after-ci
+  cancel-in-progress: false
+
+jobs:
+  # Sends `main`'s model, which CI's `Test Explorer` built, to the Harness
+  # Monitor as its tests: the tree, each area's source lines, then the switch
+  # that shows them, which deletes the ones before. It runs no package code:
+  # it reads the model and sends it. A run whose tests failed built no
+  # model, which is normal and sends nothing.
+  tests-snapshot:
+    name: Tests snapshot
+    if: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'cancelled' }}
+    runs-on: ubuntu-latest
+    permissions:
+      # main's own sender.
+      contents: read
+      # The CI run's artifacts, and the compare of two commits.
+      actions: read
+    # A Monitor that accepts and never answers would otherwise hold the job for six hours.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # Asked by name: an unfiltered list is one page of 30, which a run's artifacts can outgrow.
+      - name: Find the model CI built
+        id: model
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=test-explorer-model" \
+            --jq '[.artifacts[] | select(.name == "test-explorer-model" and .expired == false)] | .[0].id // empty')
+          if [ -z "$artifact" ]; then
+            echo "::notice title=Tests not sent::CI's run $RUN_ID built no test explorer model (its tests failed, or the model expired), so nothing was sent."
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: ${{ steps.model.outputs.found == 'true' }}
+        with:
+          name: test-explorer-model
+          path: tools/test-explorer/model/
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Send main's tests to the Harness Monitor
+        if: ${{ steps.model.outputs.found == 'true' }}
+        env:
+          HARNESS_WRITE_KEY: ${{ secrets.HARNESS_WRITE_KEY }}
+          HARNESS_MONITOR_URL: ${{ vars.HARNESS_MONITOR_URL }}
+          GH_TOKEN: ${{ github.token }}
+          # The commit CI tested: GITHUB_SHA is the default branch's tip here.
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ -z "$HARNESS_WRITE_KEY" ] || [ -z "$HARNESS_MONITOR_URL" ]; then
+            echo "::notice title=Tests not sent::The secret HARNESS_WRITE_KEY or the variable HARNESS_MONITOR_URL is not set, so main's tests did not reach the Harness Monitor. See docs/deployment.md, \"The Harness Monitor\"."
+            exit 0
+          fi
+          # A re-run of an older commit would otherwise show its tests over newer
+          # ones, and a re-run of the shown one would rewrite them part by part
+          # while shown. Either read failing sends anyway, as a send before this did.
+          shown=$(curl -fsS --max-time 30 "${HARNESS_MONITOR_URL%/}/v1/tests/main" | jq -r '.current // empty') || shown=
+          if [ -n "$shown" ]; then
+            order=$(gh api "repos/$GITHUB_REPOSITORY/compare/$shown...$HEAD_SHA" --jq .status) || order=
+            if [ "$order" = behind ] || [ "$order" = identical ]; then
+              echo "::notice title=Tests not sent::The Harness Monitor already shows main's tests at $shown, this commit or a newer one, so this run sent nothing."
+              exit 0
+            fi
+          fi
+          node tools/test-explorer/src/cli.js --send tools/test-explorer/model/model.json
+
+  # How reliable each job on `main` has been: pass rates over 7 and 30 days with
+  # cancellations counted apart from failures, durations, how long `main` stayed
+  # red, and the recent failures linked to the step they died on. It sends the
+  # runs to the Harness Monitor, which draws the CI stability page from them
+  # (tools/ci-stability/README.md). It runs after CI, so the run it follows is
+  # complete when it reads it.
+  #
+  # `main` only: a run costs hundreds of API requests against an hourly
+  # allowance every workflow here shares, worked out in
+  # `tools/ci-stability/src/github.js`. It reads the API with the standard
+  # library, so there is no install step. The stability tool skips a
+  # `workflow_run` run, so this workflow's own runs are never counted as CI's.
+  stability:
+    name: Stability
+    if: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'cancelled' }}
+    runs-on: ubuntu-latest
+    # Reads the Actions API. Nothing else, and no write anywhere.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # Sends the runs, from the newest the Monitor holds less two days. Until
+      # both the secret and the variable are set it says so and only works the
+      # model out.
+      - name: Measure how reliable each job on main has been
+        run: |
+          send=--send
+          if [ -z "$HARNESS_WRITE_KEY" ] || [ -z "$HARNESS_MONITOR_URL" ]; then
+            echo "::notice title=CI stability not sent::The secret HARNESS_WRITE_KEY or the variable HARNESS_MONITOR_URL is not set, so the runs did not reach the Harness Monitor. See docs/deployment.md, \"The Harness Monitor\"."
+            send=
+          fi
+          node tools/ci-stability/src/cli.js $send
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HARNESS_WRITE_KEY: ${{ secrets.HARNESS_WRITE_KEY }}
+          HARNESS_MONITOR_URL: ${{ vars.HARNESS_MONITOR_URL }}
+
+  # GitHub Pages: the architecture page and a redirect at each address a harness
+  # report used to have. Pages holds nothing a merge changes, so this publishes
+  # the newest architecture page and the redirects, which is what puts a change
+  # to publish.yml live at once instead of at the next nightly run.
+  #
+  # publish.yml does the actual fetch-and-deploy, shared with nightly.yml's own
+  # call to it, which is what puts a freshly drawn architecture page live.
+  #
+  # **Pages must be switched on for the repository** (Settings, Pages, Source:
+  # GitHub Actions), as docs/deployment.md records under "Then, by hand". Until
+  # it is, this fails, and this workflow is red with it, not `main`'s CI.
+  pages:
+    name: Publish
+    if: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'cancelled' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+      actions: read
+    uses: ./.github/workflows/publish.yml

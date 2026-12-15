@@ -45,7 +45,7 @@ Figures are Bundlephobia's minified+gzip for the whole published dependency grap
 
 Tiptap and Lexical both make the unsafe case unrepresentable rather than sanitising it: a node absent from the schema (or from Lexical's registered node list) cannot exist in the document, so pasted `<script>` has nowhere to go, and both render into DOM they construct — no `dangerouslySetInnerHTML` anywhere. Milkdown is the same machinery with one exception worth naming: its CommonMark preset registers an `html` node. The spike found that node renders its source as escaped text rather than as markup, which is what Cockpit wants — **keep it**, and see "Two corrections" for why removing it would be the worse trade.
 
-**No candidate keeps a link's href out of the stored Markdown.** Milkdown and Tiptap both render an unsafe scheme as `href=""`, but `javascript:alert(1)` typed into the link dialog is stored as written by both. Whichever wins, the URL scheme allowlist is Cockpit's own, tested at F1 — it is not free anywhere.
+**No candidate keeps a link's href out of the stored Markdown.** Milkdown and Tiptap both render an unsafe scheme as `href=""`, but `javascript:alert(1)` typed into the link dialog is stored as written by both. Whichever wins, the URL scheme allowlist is Cockpit's own, tested by a screen test — it is not free anywhere.
 
 ### Testability and mobile
 

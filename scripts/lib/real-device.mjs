@@ -4,7 +4,7 @@
 // done", issue 1426): /build does not mark a pull request ready while a
 // real-device line in its body has no result.
 //
-// The marked line form, one per check, in the walk:
+// The marked line form, one per check, in the steps:
 //
 //   Real device: <the device> - <what happened>
 //

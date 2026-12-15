@@ -150,7 +150,7 @@ One entry per decision, four lines at most: the decision as an arrangement of pa
 
 "Make the database enforce the schema conventions, not just the callers" (pull request 69) took five rounds of review to find four ways one change could destroy data, the first being a rebuild that would have emptied staging and production. The fourth question, answered by two greps, would have found it.
 
-The answers become rows in the statement lists step 9 writes: *a re-run after an interruption loses nothing* is one rule with a case per interruption window.
+The answers become rows in the statement lists step 9 writes: *a re-run after an interruption loses nothing* is one statement with a row per interruption window.
 
 ### 7. Gate: is the design agreed?
 
@@ -183,7 +183,7 @@ One unit of work is one narrow but complete path through every layer it touches 
 
 If the request doesn't fit, split it into units in dependency order, each declaring what it is **blocked by**. Work the frontier of unblocked units first; if they get filed, that is also the filing order.
 
-**Where an approved POC is the spec, ask the engineer before filing about anything a unit would ship that the POC does not do**: a stopgap until a later unit, or a case marked inferred. Say what they would see, then cut the units so that each ships only what the POC does, or so that the stopgap is one they agreed. Each unit lands on staging, where the engineer checks it against the POC, and a deviation named only in the pull request reads as the POC not being built: the board by due date's first unit drew tabs until the third unit folded its columns ("Due-date board: four columns at every width, never tabs, as the approved POC draws it", pull request 2258).
+**Where an approved POC is the spec, ask the engineer before filing about anything a unit would ship that the POC does not do**: a stopgap until a later unit, or a row marked inferred. Say what they would see, then cut the units so that each ships only what the POC does, or so that the stopgap is one they agreed. Each unit lands on staging, where the engineer checks it against the POC, and a deviation named only in the pull request reads as the POC not being built: the board by due date's first unit drew tabs until the third unit folded its columns ("Due-date board: four columns at every width, never tabs, as the approved POC draws it", pull request 2258).
 
 **Exception:** a wide mechanical refactor (rename a shared symbol, retype a column) can't be sliced vertically. Sequence it as expand (add the new form beside the old) → migrate in batches, each its own unit blocked by the expand → contract (delete the old form), blocked by every batch.
 
@@ -197,7 +197,7 @@ If the request doesn't fit, split it into units in dependency order, each declar
 
 ### 9. Generate each unit's statement list
 
-**Write a list per unit, after the cut, and never split a finished list across units**: a row divided out afterwards lands in the wrong ticket or in none. Follow [.claude/skills/testing/references/statement-lists.md](../testing/references/statement-lists.md) exactly — the passes in order, the collapsing step, the pruning criterion, the ways-things-break checklist — using the docs `scoping` read and the [testing](../testing/SKILL.md) skill for test placement. The failure modes from step 6 are rows, and so is each lens line that claims a bound or a shape: *opening a Workspace with a thousand finished Items reads the same as with none*, *the status filter's query plan uses an index*, *creating an Item over MCP runs the same command as the form*, each provable at the integration tier.
+**Write a list per unit, after the cut, and never split a finished list across units**: a row divided out afterwards lands in the wrong ticket or in none. Follow [.claude/skills/testing/references/statement-lists.md](../testing/references/statement-lists.md) exactly — the passes in order, the collapsing step, the pruning criterion, the ways-things-break checklist — using the docs `scoping` read and the [testing](../testing/SKILL.md) skill for test placement. The failure modes from step 6 are rows, and so is each lens line that claims a bound or a shape: *opening a Workspace with a thousand finished Items reads the same as with none*, *the status filter's query plan uses an index*, *creating an Item over MCP runs the same command as the form*, each provable by a backend test with storage.
 
 This tells the build agent which tests to implement, which is why it is drafted now, while each unit is still small enough to reason about. It stops being authoritative once building starts: the test names in source supersede it, per "Name it after the product" in the testing skill. Head each unit's section verbatim:
 
@@ -205,7 +205,7 @@ This tells the build agent which tests to implement, which is why it is drafted 
 
 ### 10. Check the coverage
 
-Build a table with one row per rule in the ticket's What to build and per line of its Failure modes, naming **the one unit that owns it**. A rule that spans units goes to the one that completes the path, the last in dependency order. Then the other direction: every row in a unit's statement list traces to a rule or failure mode in the table. The table goes on the parent as **Coverage**.
+Build a table with one row per requirement in the ticket's What to build and per line of its Failure modes, naming **the one unit that owns it**. A requirement that spans units goes to the one that completes the path, the last in dependency order. Then the other direction: every row in a unit's statement list traces to a requirement or failure mode in the table. The table goes on the parent as **Coverage**.
 
 ### 11. Gate before filing
 
@@ -213,7 +213,7 @@ Do not file if any of these holds:
 
 - Step 7's gate was not passed, or `scoping`'s was not → return to that step or skill, never settle it here.
 - The slice is too big for one sitting, or a unit names no model → step 8.
-- A rule or failure mode has no owning unit, or a statement row traces to none → step 10.
+- A requirement or failure mode has no owning unit, or a statement row traces to none → step 10.
 - A cut would produce a different diff depending on a question nobody answered → it belongs to `scoping` or design; send it back rather than carrying it as an entry for **Out of scope / open questions**.
 
 ### 12. Finish the ticket

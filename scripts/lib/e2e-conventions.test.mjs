@@ -1,8 +1,8 @@
 //
 // Two halves, and both are needed. The first proves the matcher can tell a
 // press of a workspace tab from every other press, against text written here.
-// The second runs it over the walks themselves, which is the half that actually
-// gates: a new walk pressing the tab directly turns this red in seconds rather
+// The second runs it over the tests themselves, which is the half that actually
+// gates: a new test pressing the tab directly turns this red in seconds rather
 // than turning CI red once a fortnight.
 //
 
@@ -51,10 +51,10 @@ describe('tabsPressedWithoutWaiting', () => {
   });
 });
 
-describe('the browser walks', () => {
+describe('the browser tests', () => {
   it(`change workspace only through ${THE_WAY}`, () => {
     // Recursive, because Playwright's `testMatch` is (`**/*.test.ts`, against
-    // `testDir: 'tests/e2e'`): a walk in a subdirectory would run and go
+    // `testDir: 'tests/e2e'`): a test in a subdirectory would run and go
     // unscanned, which is the one case this gate exists for. `.test.ts` rather
     // than every file, which also keeps `support/app.ts` out - it is where the
     // press belongs.
@@ -69,7 +69,7 @@ describe('the browser walks', () => {
       offences,
       [],
       `press a workspace tab through ${THE_WAY} (tests/e2e/support/app.ts), which waits for the ` +
-        `switch to land - otherwise the walk acts on the workspace it just left:\n  ${offences.join('\n  ')}`,
+        `switch to land - otherwise the test acts on the workspace it just left:\n  ${offences.join('\n  ')}`,
     );
   });
 });
@@ -110,13 +110,13 @@ describe('issuerDrivenByHand', () => {
       'await signIn(page, MICHAEL, isMobile);',
       "await expect(page.getByRole('link', { name: 'Continue with Google' })).toBeVisible();",
       '// The logon page offers Continue with Google and nothing else.',
-      ' * A walk about the logon page sees Continue with Google and never presses it.',
+      ' * A test about the logon page sees Continue with Google and never presses it.',
     ].join('\n');
     assert.deepEqual(issuerDrivenByHand(source), []);
   });
 });
 
-describe('the browser walks and the issuer', () => {
+describe('the browser tests and the issuer', () => {
   it(`are signed in through signIn, except ${THE_SIGN_IN_SPEC}`, () => {
     const offences = readdirSync(walks, { recursive: true })
       .filter((name) => name.endsWith('.test.ts') && name !== THE_SIGN_IN_SPEC)
@@ -135,7 +135,7 @@ describe('the browser walks and the issuer', () => {
 });
 
 describe('capturedThroughTheUi', () => {
-  it('names a capture outside the walks of Capture, with its line', () => {
+  it('names a capture outside the tests of Capture, with its line', () => {
     const found = capturedThroughTheUi(
       [
         "test.describe('Triage', () => {",
@@ -191,7 +191,7 @@ describe('capturedThroughTheUi', () => {
     const source = [
       'export async function capture(page: Page, title: string, isMobile: boolean): Promise<void> {',
       '  capture,',
-      '// A walk calls capture(page, title) only inside Capture.',
+      '// A test calls capture(page, title) only inside Capture.',
       ' * Used as arrangement by tests; capture(page, title, isMobile) waits for the Inbox.',
       "  await page.getByRole('button', { name: 'Capture' }).click();",
       '  await expect(capturedLine(page, note)).toBeVisible();',
@@ -212,7 +212,7 @@ describe('capturedThroughTheUi', () => {
     assert.throws(() => capturedThroughTheUi(source), /never closed/);
   });
 
-  it('passes a walk that arranges through the API helpers', () => {
+  it('passes a test that arranges through the API helpers', () => {
     const source = [
       "test.describe('Selection', () => {",
       "  test('picks three', async ({ page, isMobile }) => {",
@@ -226,7 +226,7 @@ describe('capturedThroughTheUi', () => {
   });
 });
 
-describe('the browser walks and capturing', () => {
+describe('the browser tests and capturing', () => {
   const counts = () =>
     Object.fromEntries(
       readdirSync(walks, { recursive: true })
@@ -234,7 +234,7 @@ describe('the browser walks and capturing', () => {
         .map((name) => [name, capturedThroughTheUi(readFileSync(join(walks, name), 'utf8'))]),
     );
 
-  it(`capture through the UI only in the ${THE_CAPTURING_AREA} area, except the walks still to be rewritten`, () => {
+  it(`capture through the UI only in the ${THE_CAPTURING_AREA} area, except the tests still to be rewritten`, () => {
     const offences = Object.entries(counts())
       .filter(([name]) => !(name in STILL_CAPTURING_BY_HAND))
       .flatMap(([name, found]) => found.map((one) => `${name}:${one.line}  ${one.text}`));
@@ -246,7 +246,7 @@ describe('the browser walks and capturing', () => {
     );
   });
 
-  it('hold the walks still to be rewritten to the captures they make today, and no more', () => {
+  it('hold the tests still to be rewritten to the captures they make today, and no more', () => {
     const found = counts();
     const wrong = Object.entries(STILL_CAPTURING_BY_HAND)
       .filter(([name, { calls }]) => (found[name]?.length ?? 0) !== calls)
@@ -255,6 +255,6 @@ describe('the browser walks and capturing', () => {
           `${name} captures ${found[name]?.length ?? 0} times through the UI, the list says ${calls} ` +
           `(rewritten at ${rewrittenWhen}): write the number it makes now, and drop the entry at 0`,
       );
-    assert.deepEqual(wrong, [], `the list of walks still capturing by hand only shrinks:\n  ${wrong.join('\n  ')}`);
+    assert.deepEqual(wrong, [], `the list of tests still capturing by hand only shrinks:\n  ${wrong.join('\n  ')}`);
   });
 });

@@ -30,16 +30,22 @@ on:
   pull_request:
     branches: [main, 'feature/**']
 
+# A newer push cancels a pull request's own round, which its author's next
+# push replaces. A run on `main` is never cancelled by a newer one: it is the
+# net that catches what a pull request's round missed, so it finishes. GitHub's
+# queue keeps one run waiting per group and replaces it with the newest, so
+# merges that land meanwhile are tested together in the next run, and a replaced
+# one ends `cancelled` with no jobs (main-after-ci.yml starts nothing for it).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Read-only by default, because declaring any permissions block sets every scope
 # not listed to `none` (the same mechanism codeql.yml documents). Without this
 # every job here runs on whatever the repository's default token grants, which
 # is `pages: write` and `contents: write` where the default is read-and-write —
-# held by jobs that run arbitrary package code. `pages` below re-grants itself
-# what it needs, and nothing else in this file gets it.
+# held by jobs that run arbitrary package code. No job here gets either: what
+# publishes, and what holds the Harness Monitor's write key, is main-after-ci.yml.
 permissions:
   contents: read
 
@@ -63,7 +69,8 @@ jobs:
   # green. The decision is
   # scripts/lib/what-changed.mjs, asserted by the Scripts step itself:
   # `docs/`, `.claude/` and root-level `*.md` are the only paths that skip,
-  # and anything else runs the lot.
+  # and anything else runs the lot. A push to `main` skips nothing: its run
+  # also carries the merges of the waiting runs it replaced.
   #
   # `Test` and `E2E (F3)` stay their own jobs — their cost is the work itself,
   # not the start-up (issue 378's own "Out of scope") — each as a matrix of
@@ -71,8 +78,9 @@ jobs:
   # themselves rather than waiting on this job's, so all of them start with the
   # run ("Run the E2E (F3) job as four shards under one required check, starting
   # alongside Checks", issue 1279; "CI: the Test job times out at 25 minutes whenever every package runs in full, so main and full pull request runs fail with every test passed", issue 2228).
-  # `Concepts`, `Test Explorer`, `Tests snapshot`, `Stability` and `Publish` still gate nothing
-  # of their own; `docs/architecture.md`, "CI/CD", says why.
+  # `Concepts` and `Test Explorer` still gate nothing
+  # of their own, and publishing and the Harness Monitor's sends are not part of this run at all
+  # (main-after-ci.yml); `docs/architecture.md`, "CI/CD", says why.
   #
   # This closes one gap in what a pull request's own head can influence — the
   # classifier's decision — and not the wider one: `pull_request` still builds
@@ -106,7 +114,7 @@ jobs:
       # scripts/lib/writing-rules.mjs) and the scripts that decide whether a
       # test run gets a fresh database, whether it is allowed to start at all,
       # whether either Claude review reached a verdict, and whether a browser
-      # walk changes workspace the way that waits — worth asserting rather
+      # test changes workspace the way that waits — worth asserting rather
       # than trusting, and this job's own classifier is asserted here too, so
       # a mistake in it cannot skip its own test. Ungated, deliberately: it is
       # the only step with anything to say about the very paths the gate
@@ -403,7 +411,7 @@ jobs:
   # **Four shards, and a fan-in that is the required check** ("Run the E2E (F3)
   # job as four shards under one required check, starting alongside Checks",
   # issue 1279). This job is the matrix: each shard is a runner with its own
-  # stack, and each is dealt every fourth walk, so each runs the same mix of
+  # stack, and each is dealt every fourth test, so each runs the same mix of
   # desktop and phone (scripts/ci-e2e.mjs, E2E_SHARD). Their names, `E2E (F3) (1)` to `(4)`, are
   # what the cycle-time and stability reports read as one family with the
   # fan-in below, which is named for the family and is what branch protection
@@ -412,7 +420,7 @@ jobs:
   # The matrix lists the same shards as `E2E_SHARDS` in
   # scripts/lib/e2e-record.mjs, which a test holds together. `fail-fast` is off
   # so one red shard does not cancel the other three: each still reports its
-  # own walks.
+  # own tests.
   #
   # Each shard classifies the diff itself, like `Test`, so it starts with the
   # run, and skips its steps on a documentation-only diff: no install, no
@@ -435,13 +443,13 @@ jobs:
         continue-on-error: true
       - uses: ./.github/actions/setup
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
-      # The walks-per-area budget, ahead of the browser download and the tier itself
+      # The tests-per-area budget, ahead of the browser download and the tier itself
       # ("Bring the browser tier back inside a budget", issue 509): `--list`
       # loads the specs and reports what would run, which needs no browser and
       # no stack. A breach is a decision to take rather than a failure to
       # diagnose, so half a minute here beats thirteen. Every shard runs it, in
       # about four seconds, rather than one job upstream of them.
-      - name: Walks per area
+      - name: Tests per area
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
         run: pnpm test:e2e:ceilings
       # Only Chromium: both Playwright projects (desktop and phone) are
@@ -452,31 +460,31 @@ jobs:
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
         run: pnpm exec playwright install --with-deps chromium
       # On a pull request this runs only the areas that own a changed file
-      # (scripts/lib/e2e-selection.mjs); a push to `main` runs every walk, as
+      # (scripts/lib/e2e-selection.mjs); a push to `main` runs every test, as
       # the `Test` job does. `fetch-depth: 0` is what places the merge-base.
-      # Either way this shard runs its share of the walks, and a shard dealt
+      # Either way this shard runs its share of the tests, and a shard dealt
       # none passes.
-      - name: Run this shard's walks
+      - name: Run this shard's tests
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
         env:
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: node scripts/ci-e2e.mjs
       # The tier's time budget for one shard ("Hold each E2E shard's walks under
       # a tier-wide time budget", issue 1280): fails with the number, the shard
-      # and the duration when this shard's walks ran past
+      # and the duration when this shard's tests ran past
       # `e2eShardBudget` in tools/test-explorer/concepts.json. It reads
       # Playwright's own reported duration from the report the step above wrote,
       # never this job's wall clock, which carries the Chromium install and the
       # runner's start-up. `success()` is the default, stated because the steps
-      # around it are `!cancelled()`: a shard whose walks failed shows that one
+      # around it are `!cancelled()`: a shard whose tests failed shows that one
       # red and not a second one from here.
-      - name: Hold this shard's walks to the time budget
+      - name: Hold this shard's tests to the time budget
         if: ${{ success() && steps.classify.outputs.product_changed != 'false' }}
         env:
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: pnpm test:e2e:budget
       # What this shard selected and ran (scripts/lib/e2e-record.mjs), on every
-      # run and whatever the walks did, and it can only add: the same rule as
+      # run and whatever the tests did, and it can only add: the same rule as
       # the `Test` job's record ("Show E2E in the test selection report", issue
       # 541). Under a name of its own, because `e2e-selection-record` is the
       # fan-in's merged record alone: the reports match that name to the job
@@ -567,9 +575,10 @@ jobs:
           overwrite: true
           retention-days: 30
 
-  # The Android widget (apps/android-widget): built and tested only when a file
-  # it reads changed (scripts/lib/what-changed.mjs, `widgetChanged`), so the
-  # many pull requests that never touch it pay for no Gradle run. Its own job
+  # The Android widget (apps/android-widget): built and tested on every push to
+  # `main`, and on a pull request only when a file it reads changed
+  # (scripts/lib/what-changed.mjs, `widgetChanged`), so the many that never
+  # touch it pay for no Gradle run. Its own job
   # because it needs Java and the Android SDK where the rest need Node, and
   # because it is the one place a Kotlin test can run
   # (.claude/skills/testing/references/android-widget.md).
@@ -616,7 +625,7 @@ jobs:
           retention-days: 7
 
   # Works out which product concepts own which tests and writes the model, for
-  # `Tests snapshot` below to send on `main` and for pr-tests.yml to send a pull
+  # main-after-ci.yml to send on `main` and for pr-tests.yml to send a pull
   # request's own; the Harness Monitor draws the Tests page from it. Does not
   # gate: docs/test-explorer-spec.md's "CLI, scripts, CI" (§8) deliberately
   # stops short of failing the build on the model's content, only on
@@ -666,7 +675,7 @@ jobs:
         with:
           name: coverage-reports
           path: .
-      # Writes the model for `tests-snapshot` below to send on `main`, and on a
+      # Writes the model for main-after-ci.yml to send on `main`, and on a
       # pull request for pr-tests.yml, which holds the write key this job never
       # does and reads the artifact as data.
       - run: node tools/test-explorer/src/cli.js --model tools/test-explorer/model/model.json
@@ -674,127 +683,44 @@ jobs:
         with:
           name: test-explorer-model
           path: tools/test-explorer/model/model.json
-          # Long enough to re-run `Tests snapshot`, or Pull request tests, after the Monitor was down a weekend.
+          # Long enough to re-run Tests snapshot, or Pull request tests, after the Monitor was down a weekend.
           retention-days: 7
 
-  # Sends `main`'s model to the Harness Monitor as its tests: the tree, each
-  # area's source lines, then the switch that shows them, which deletes the
-  # ones before. Its own job, on `main` pushes only, because the write key must
-  # never reach `test-explorer`, which runs a pull request's code. It runs no
-  # package code: it reads the model `test-explorer` built and sends it. Until
-  # both the secret and the variable are set it says so and sends nothing
-  # (docs/deployment.md, "The Harness Monitor"). Advisory, as the explorer is.
-  tests-snapshot:
-    name: Tests snapshot
-    needs: test-explorer
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+  # What a red run of `main` writes into its job summary: every pull request
+  # merged since the last green run, which are the candidates for what broke
+  # it, and the tests, or the jobs and steps, that failed ("Tests: main's
+  # full run is cancelled by the next merge and goes red when a report cannot be
+  # published: let it always finish, and publish separately", issue 2353). A red run names the
+  # candidates rather than run again to find the culprit. The last green run
+  # is read from GitHub's own runs, never stored (scripts/lib/red-main.mjs).
+  #
+  # Needs every job that can turn the run red, so it starts once they have
+  # all ended, and runs only where one failed. It never changes the run's
+  # result, which the jobs it needs have already set: `continue-on-error`, and
+  # a script that exits 0 whatever it could not read.
+  red-run-summary:
+    name: Red run summary
+    needs: [checks, test, e2e-result, widget, test-explorer]
+    if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
     continue-on-error: true
-    # A Monitor that accepts and never answers would otherwise hold the job for six hours.
     timeout-minutes: 10
+    # The run's jobs and artifacts and the earlier runs, through the Actions
+    # API, and the pull request a commit came in on. Nothing is written.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      # Missing rather than failed: a run that failed before its fan-ins uploaded their records has none.
+      - name: Download the merged records
+        uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
-          name: test-explorer-model
-          path: tools/test-explorer/model/
-      - name: Send main's tests to the Harness Monitor
-        run: |
-          if [ -z "$HARNESS_WRITE_KEY" ] || [ -z "$HARNESS_MONITOR_URL" ]; then
-            echo "::notice title=Tests not sent::The secret HARNESS_WRITE_KEY or the variable HARNESS_MONITOR_URL is not set, so main's tests did not reach the Harness Monitor. See docs/deployment.md, \"The Harness Monitor\"."
-            exit 0
-          fi
-          # A re-run of an older commit would otherwise show its tests over newer
-          # ones, and a re-run of the shown one would rewrite them part by part
-          # while shown. Either read failing sends anyway, as a send before this did.
-          shown=$(curl -fsS --max-time 30 "${HARNESS_MONITOR_URL%/}/v1/tests/main" | jq -r '.current // empty') || shown=
-          if [ -n "$shown" ]; then
-            order=$(gh api "repos/$GITHUB_REPOSITORY/compare/$shown...$GITHUB_SHA" --jq .status) || order=
-            if [ "$order" = behind ] || [ "$order" = identical ]; then
-              echo "::notice title=Tests not sent::The Harness Monitor already shows main's tests at $shown, this commit or a newer one, so this run sent nothing."
-              exit 0
-            fi
-          fi
-          node tools/test-explorer/src/cli.js --send tools/test-explorer/model/model.json
+          pattern: '*-selection-record'
+          path: selection-records
+      - name: Name the merges since the last green run and what failed
+        run: node scripts/ci-red-main.mjs
         env:
-          HARNESS_WRITE_KEY: ${{ secrets.HARNESS_WRITE_KEY }}
-          HARNESS_MONITOR_URL: ${{ vars.HARNESS_MONITOR_URL }}
           GH_TOKEN: ${{ github.token }}
-
-  # How reliable each job on `main` has been: pass rates over 7 and 30 days with
-  # cancellations counted apart from failures, durations, how long `main` stayed
-  # red, and the recent failures linked to the step they died on ("See how
-  # reliable each CI job on main is, without counting runs by hand", issue 244).
-  # It sends the runs to the Harness Monitor, which draws the CI stability page
-  # from them.
-  #
-  # Its own job rather than a step of `test-explorer`, which now needs `test`'s
-  # instrumented run and is skipped whenever it fails: folding this in would take
-  # down the tests at the one moment they are worth reading.
-  #
-  # No install step, for the reason the Scripts step of `checks` gives — it
-  # reads the API with the standard library and has no dependencies to fetch.
-  #
-  # `main` only: a run costs hundreds of API requests against an hourly
-  # allowance every workflow here shares, worked out in
-  # `tools/ci-stability/src/github.js`. What proves the generator on a branch
-  # is its own suite, which stubs the API.
-  stability:
-    name: Stability
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    # Reads the Actions API, which the workflow-level block withholds by
-    # default. Nothing else, and no write anywhere.
-    permissions:
-      contents: read
-      actions: read
-    # Advisory, exactly as the test explorer is: a send that cannot be made is
-    # a stale page, not a broken `main`.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      # Sends the runs to the Harness Monitor, from the newest it holds less two
-      # days. The write key reaches this job because it runs on `main` only,
-      # never a pull request's code. Until both the secret and the variable are
-      # set it says so and only works the model out (docs/deployment.md, "The
-      # Harness Monitor").
-      - name: Measure how reliable each job on main has been
-        run: |
-          send=--send
-          if [ -z "$HARNESS_WRITE_KEY" ] || [ -z "$HARNESS_MONITOR_URL" ]; then
-            echo "::notice title=CI stability not sent::The secret HARNESS_WRITE_KEY or the variable HARNESS_MONITOR_URL is not set, so the runs did not reach the Harness Monitor. See docs/deployment.md, \"The Harness Monitor\"."
-            send=
-          fi
-          node tools/ci-stability/src/cli.js $send
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HARNESS_WRITE_KEY: ${{ secrets.HARNESS_WRITE_KEY }}
-          HARNESS_MONITOR_URL: ${{ vars.HARNESS_MONITOR_URL }}
-
-  # GitHub Pages: the architecture page and a redirect at each address a harness
-  # report used to have, sent to that report's Harness Monitor page. Pages holds
-  # nothing a merge changes, so this publishes the newest architecture page and the
-  # redirects, which is what puts a change to publish.yml live at once instead of
-  # at the next nightly run.
-  #
-  # publish.yml does the actual fetch-and-deploy, shared with nightly.yml's own
-  # call to it, which is what puts a freshly drawn architecture page live.
-  #
-  # **Pages must be switched on for the repository** (Settings → Pages →
-  # Source: GitHub Actions), as docs/deployment.md records under "Then, by hand".
-  # Until it is, this fails and takes main's CI red with it. Not automated with
-  # `configure-pages`'s `enablement`: that input cannot use `GITHUB_TOKEN` and
-  # wants a stored PAT, which is a worse trade than one settings click.
-  pages:
-    name: Publish
-    # `!cancelled()`, because it needs nothing another job here builds.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-      actions: read
-    uses: ./.github/workflows/publish.yml

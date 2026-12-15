@@ -2,7 +2,7 @@
 //
 // The browser tier's budget, run before the tier itself (the `E2E (F3)` job in
 // .github/workflows/ci.yml). Asks Playwright what it would run, counts the
-// walks per product area, and holds each area to the ceiling beside it in
+// tests per product area, and holds each area to the ceiling beside it in
 // tools/test-explorer/concepts.json.
 //
 // Before the suite rather than after, and before the browser is even

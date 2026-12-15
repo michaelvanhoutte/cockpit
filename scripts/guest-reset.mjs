@@ -6,8 +6,9 @@
 //   pnpm guest:reset --env local
 //   pnpm guest:reset --env production
 //
-// The operator secret and the address come from backup-tokens.json exactly as
-// they do for the backup commands (docs/deployment.md, "Secrets and access").
+// The operator secret, and staging's subdomain, come from backup-tokens.json
+// exactly as they do for the backup commands; production's address is its
+// `APP_ORIGIN` (docs/deployment.md, "Secrets and access").
 //
 
 import { dirname, resolve } from 'node:path';

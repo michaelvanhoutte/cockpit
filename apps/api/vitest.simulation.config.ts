@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
+import { setAsidePlugin } from '../../scripts/lib/vitest-set-aside.mjs';
 import { TEST_BINDINGS } from './tests/bindings.js';
 import { ON_CLOUDFLARE } from './tests/on-cloudflare.js';
 import { onBothRoutes } from './vitest.shared.js';
@@ -42,6 +43,7 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [
+    setAsidePlugin(),
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },
       // No binding here talks to Cloudflare, and none may: the Workers AI

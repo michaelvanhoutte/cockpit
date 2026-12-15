@@ -1,5 +1,5 @@
 //
-// Dealing the browser walks across the E2E (F3) shards. The listings here are
+// Dealing the browser tests across the E2E (F3) shards. The listings here are
 // shaped as `playwright test --list --reporter=json` writes them: a suite per
 // file, `describe` blocks as nested suites, and each spec's tests one per
 // project.
@@ -28,25 +28,25 @@ const TIER = listing([
 
 const all = (total) => Array.from({ length: total }, (_, at) => dealShard(TIER, { index: at + 1, total }).lines);
 
-describe('dealing the walks across the shards', () => {
-  it('lists each walk once per project, leaving out the setup file', () => {
+describe('dealing the tests across the shards', () => {
+  it('lists each test once per project, leaving out the setup file', () => {
     const walks = projectWalksIn(TIER);
     assert.equal(walks.length, 10);
     assert.deepEqual(walks[0], { project: 'desktop', file: 'capture.test.ts', titles: ['Capture', 'captures'] });
     assert.ok(walks.every(({ file }) => file.endsWith('.test.ts')));
   });
 
-  it('names each walk as a test-list line: its project, its file and every title down to its own', () => {
+  it('names each test as a test-list line: its project, its file and every title down to its own', () => {
     assert.equal(dealShard(TIER, { index: 1, total: 4 }).lines[0], '[desktop] › capture.test.ts › Capture › captures');
   });
 
-  it('deals every walk to exactly one shard', () => {
+  it('deals every test to exactly one shard', () => {
     const dealt = all(4).flat();
     assert.equal(dealt.length, 10);
     assert.equal(new Set(dealt).size, 10);
   });
 
-  it('deals them round-robin, so no shard holds more than one walk over another', () => {
+  it('deals them round-robin, so no shard holds more than one test over another', () => {
     assert.deepEqual(all(4).map((lines) => lines.length), [3, 3, 2, 2]);
   });
 
@@ -55,17 +55,17 @@ describe('dealing the walks across the shards', () => {
     assert.deepEqual(projects.map((held) => [...held].sort()), [['[desktop]', '[phone]'], ['[desktop]', '[phone]']]);
   });
 
-  it('deals a shard no walk where there are fewer walks than shards, an empty list rather than an error', () => {
+  it('deals a shard no test where there are fewer tests than shards, an empty list rather than an error', () => {
     const one = listing([{ file: 'capture.test.ts', area: 'Capture', titles: ['captures'] }]);
     assert.deepEqual(dealShard(one, { index: 4, total: 4 }), { lines: [], reason: null });
   });
 
-  it('adds no title for an untitled describe, which Playwright leaves out of a walk\'s path', () => {
+  it('adds no title for an untitled describe, which Playwright leaves out of a test\'s path', () => {
     const untitled = { suites: [{ file: 'triage.test.ts', specs: [], suites: [{ title: 'Triage', specs: [], suites: [{ title: '', specs: [spec('files')] }] }] }] };
     assert.equal(dealShard(untitled, { index: 1, total: 2 }).lines[0], '[desktop] › triage.test.ts › Triage › files');
   });
 
-  describe('refuses a deal, naming the walk, where some walk would not run exactly once', () => {
+  describe('refuses a deal, naming the test, where some test would not run exactly once', () => {
     const refused = (titles) => dealShard(listing([{ file: 'triage.test.ts', area: 'Triage', titles }]), { index: 1, total: 4 });
 
     it('a title holding the list\'s delimiter, which no line could match', () => {
@@ -79,7 +79,7 @@ describe('dealing the walks across the shards', () => {
       assert.equal(refused(['files ']).lines, null);
     });
 
-    it('a title that begins another walk\'s path, whose line would run that walk too', () => {
+    it('a title that begins another test\'s path, whose line would run that test too', () => {
       const nested = { suites: [{ file: 'triage.test.ts', specs: [], suites: [{ title: 'Triage', specs: [spec('files')], suites: [{ title: 'files', specs: [spec('to a Panel')] }] }] }] };
       assert.equal(dealShard(nested, { index: 1, total: 4 }).lines, null);
     });

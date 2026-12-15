@@ -4,7 +4,7 @@
 
 | Decision | Taken |
 |---|---|
-| 1. Granularity | **1.2, job level.** Per-test (1.3/1.4) was scoped and set aside as too much for now: it needs reporters, a store and a rendering layer, and the job-level numbers are what say whether it is worth building for F3 alone. |
+| 1. Granularity | **1.2, job level.** Per-test (1.3/1.4) was scoped and set aside as too much for now: it needs reporters, a store and a rendering layer, and the job-level numbers are what say whether it is worth building for the browser job alone. |
 | 2. Flakiness | **Deferred.** 2.3's scheduled repetition is the only honest measurement and it costs CI minutes, so it waits until the job-level numbers show where the minutes should go. Nothing on the page claims to be a flakiness rate in the meantime. |
 | 3. History | **3.1, none kept.** Job-level history is already stored by GitHub; re-deriving it each build leaves no state to corrupt, migrate or back up. |
 | 4. Publication | **4.1, the existing Pages deployment**, refreshed by merges to `main`. At roughly thirteen merges a day a schedule buys nothing; add the scheduled rebuild (4.2) the day the merge rate drops, or when the flake hunter (2.3) lands and needs a schedule anyway. |
@@ -30,7 +30,7 @@ Every CI job on `main` in that window. Cancellations are separated from failures
 | **CI, whole workflow** | 13 | 2 | 5 | **87%** |
 | Deploy staging | 18 | 1 | 0 | 95% |
 
-1. **Cancelled is not failed**, and adding the two together makes every rate wrong. F3 is cancelled a third of the time because it is the slowest job in a `cancel-in-progress` group, so the job that most needs measuring is the one whose sample the concurrency rule thins most.
+1. **Cancelled is not failed**, and adding the two together makes every rate wrong. The browser job is cancelled a third of the time because it is the slowest job in a `cancel-in-progress` group, so the job that most needs measuring is the one whose sample the concurrency rule thins most.
 2. **Nothing on `main` is ever re-run.** Both failures were attempt 1, on different commits, and a `main` push produces no second run of the same tree — the `push`/`pull_request` pair only exists on branches. "Same commit, two verdicts", the usual flake detector, has no data here at all.
 3. **`retries: 0` is policy**, not an oversight (`playwright.config.ts`, and "Never retry-to-green" in the testing skill's "Flakiness"). No single run will ever label a test flaky, so flakiness is only ever visible across runs. This is what decision 2 is about.
 4. **No machine-readable test results exist today.** Playwright reports `github` + `list`; the `reporter: ['json']` in the three vitest configs is coverage, not results. Anything per-test starts by adding reporters.
@@ -51,9 +51,9 @@ Both failures were in test automation rather than the build — `pnpm test:e2e` 
 
 **1.1** is one number, and the one number is already visible on the repository's home page. It cannot say what to fix.
 
-**1.2** is the level at which today's data already has an answer: F3 is the least reliable job and Build and Scripts have never failed. It is free — the API already holds job names, conclusions and durations — and it is enough to answer "which test automation is unreliable" as long as the tiers stay one job each.
+**1.2** is the level at which today's data already has an answer: the browser job is the least reliable and Build and Scripts have never failed. It is free — the API already holds job names, conclusions and durations — and it is enough to answer "which test automation is unreliable" as long as the tiers stay one job each.
 
-**1.3** is where "which test is unreliable" becomes actionable, and it is a genuinely different project: it needs reporters added, results uploaded, and history kept beyond artifact retention. Worth doing, and worth doing second — the per-job numbers tell you whether it is F3 or the unit tiers that deserve the instrumentation.
+**1.3** is where "which test is unreliable" becomes actionable, and it is a genuinely different project: it needs reporters added, results uploaded, and history kept beyond artifact retention. Worth doing, and worth doing second — the per-job numbers tell you whether it is the browser job or the unit tiers that deserve the instrumentation.
 
 **1.4** costs nothing extra once 1.3 exists, because Playwright's JSON carries the project name, and it matters here: every spec runs under both `desktop` and `phone`, so a flake that only appears on one is a real class of finding that 1.3 would average away.
 
@@ -65,7 +65,7 @@ Both failures were in test automation rather than the build — `pnpm test:e2e` 
 
 **2.2 A failure the next commit clears without touching the test.** Inferred from history alone, no instrumentation: a job that failed at commit N and passed at N+1, where N+1's diff touches nothing the job covers. *Pros:* free, and retroactive — it can be computed over whatever history the API still holds, so the first render already has months of data. *Cons:* a heuristic, and it is confidently wrong about a real bug that someone fixed quickly, which is exactly the case a reliability number must not misreport. Better as a *suspicion* column than as a flakiness rate.
 
-**2.3 Deliberate repetition.** A scheduled workflow runs the suite N times against an unchanged `main`, and reports the disagreement rate. *Pros:* the only option that **measures** flakiness instead of inferring it, and the number means one thing — "this suite disagrees with itself X% of the time on identical code". It gets the sample size the merge rate cannot: ten repeats a night beats thirteen single runs. It also detects a flake that never happened to fail during the day. *Cons:* real CI minutes — F3 is the expensive job and the one most worth repeating; and a nightly run on a fixed schedule measures a quiet runner, while the flakiness we know about is load-dependent (F3 failures that only reproduce with cores pinned). Mitigable by running the repeats concurrently, which reproduces contention rather than avoiding it.
+**2.3 Deliberate repetition.** A scheduled workflow runs the suite N times against an unchanged `main`, and reports the disagreement rate. *Pros:* the only option that **measures** flakiness instead of inferring it, and the number means one thing — "this suite disagrees with itself X% of the time on identical code". It gets the sample size the merge rate cannot: ten repeats a night beats thirteen single runs. It also detects a flake that never happened to fail during the day. *Cons:* real CI minutes — the browser job is the expensive one and the one most worth repeating; and a nightly run on a fixed schedule measures a quiet runner, while the flakiness we know about is load-dependent (browser test failures that only reproduce with cores pinned). Mitigable by running the repeats concurrently, which reproduces contention rather than avoiding it.
 
 **2.4 A flake-detection service** (Trunk, BuildPulse, Datadog CI Visibility). *Pros:* per-test history, quarantine workflows and trend analysis, none of it built here. *Cons:* another external service and another account for a one-person repository, results leave the repo, and every one of them is built around retry-to-green — the practice the testing skill forbids — so their central metric would be permanently zero.
 
@@ -135,5 +135,5 @@ The second slice (per-test) is larger than all of this was, because it adds a st
 
 - **A rate is a story about a denominator.** Thirteen runs a day makes a *daily* per-job rate swing eight points on one failure. Hence the counts beside every percentage, and 7- and 30-day windows rather than a daily one.
 - **API retention is an assumption.** Run records are held against the repository's retention setting; a 90-day window is the working assumption, and the generator should degrade to whatever it actually gets rather than reporting a shorter window as improvement.
-- **Measuring what CI can see.** The known F3 instability is a Node crash on Windows ("Node crashes in its own socket code, taking the F3 stack down mid-run on Windows", issue 207), and CI runs Ubuntu. A green stability page is evidence about the runner, not about the suite on a developer's machine.
-- **The number becoming the goal.** A pass rate improves by deleting the test that fails. The testing skill's flakiness rules already answer this — quarantine is tracked and a quarantined test is deleted — but the dashboard should show the suite's size next to its pass rate, so a shrinking denominator is visible.
+- **Measuring what CI can see.** The known browser test instability is a Node crash on Windows ("Node crashes in its own socket code, taking the F3 stack down mid-run on Windows", issue 207), and CI runs Ubuntu. A green stability page is evidence about the runner, not about the suite on a developer's machine.
+- **The number becoming the goal.** A pass rate improves by deleting the test that fails. The testing skill's flakiness rules already answer this — a set-aside test is tracked on its ticket and deleted after two weeks — but the dashboard should show the suite's size next to its pass rate, so a shrinking denominator is visible.

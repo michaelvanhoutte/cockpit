@@ -94,7 +94,7 @@ describe('planE2eRun', () => {
       assert.deepEqual(result.areas, ['Capture', 'Sign-in']);
     });
 
-    it('runs nothing for areas that own no walk yet', () => {
+    it('runs nothing for areas that own no test yet', () => {
       const result = plan(['apps/web/src/capture/Box.tsx'], { walks: [] });
       assert.deepEqual(result, { mode: 'selected', areas: [], grep: null, changedBy: {}, via: {}, unplaced: [] });
     });
@@ -104,12 +104,12 @@ describe('planE2eRun', () => {
       assert.deepEqual(result.areas, ['Triage']);
     });
 
-    it('runs every walk for a spec file the listing cannot place', () => {
+    it('runs every test for a spec file the listing cannot place', () => {
       assert.equal(plan(['tests/e2e/deleted.test.ts']).mode, 'full');
       assert.equal(plan(['tests/e2e/fixtures/data.json']).mode, 'full');
     });
 
-    it('runs every walk for a spec file holding a walk under no area', () => {
+    it('runs every test for a spec file holding a test under no area', () => {
       const walks = [...WALKS, { area: null, where: 'loose.test.ts' }];
       assert.equal(plan(['tests/e2e/loose.test.ts'], { walks }).mode, 'full');
     });
@@ -121,7 +121,7 @@ describe('planE2eRun', () => {
   });
 
   describe('a file the registry cannot place takes the areas of its nearest registered importers', () => {
-    it('a new MCP file imported by the MCP server runs MCP connections’ walks only', () => {
+    it('a new MCP file imported by the MCP server runs MCP connections’ tests only', () => {
       const result = plan(['apps/api/src/mcp/newTool.ts']);
       assert.deepEqual(result.areas, ['MCP connections']);
       assert.deepEqual(result.via, { 'MCP connections': 'apps/api/src/mcp/server.ts' });
@@ -147,30 +147,30 @@ describe('planE2eRun', () => {
       assert.deepEqual(result.via, {});
     });
 
-    it('importers that reach a root with no registered file on the way run every walk, naming the root and the rule', () => {
+    it('importers that reach a root with no registered file on the way run every test, naming the root and the rule', () => {
       const result = plan(['apps/web/src/lib/format.ts']);
       assert.equal(result.mode, 'full');
       assert.deepEqual(result.forced, { rule: 'loaded by the job, owned by no area', path: 'apps/web/src/main.tsx' });
     });
 
-    it('a root and a registered file at the same depth run every walk, since neither is first', () => {
+    it('a root and a registered file at the same depth run every test, since neither is first', () => {
       const result = plan(['apps/web/src/ui/Tied.tsx']);
       assert.equal(result.mode, 'full');
       assert.equal(result.forced.path, 'apps/web/src/main.tsx');
     });
 
-    it('a file nothing imports selects no walk, and the plan names it', () => {
+    it('a file nothing imports selects no test, and the plan names it', () => {
       const result = plan(['apps/api/src/orphan.ts']);
       assert.deepEqual(result, { mode: 'selected', areas: [], grep: null, changedBy: {}, via: {}, unplaced: ['apps/api/src/orphan.ts'] });
     });
 
-    it('a unit test file of another tier selects no walk', () => {
+    it('a unit test file of another tier selects no test', () => {
       const result = plan(['apps/api/tests/unit/domain/items.test.ts']);
       assert.deepEqual(result.areas, []);
       assert.equal(result.mode, 'selected');
     });
 
-    it('a README anywhere selects no walk', () => {
+    it('a README anywhere selects no test', () => {
       for (const path of ['tools/cycle-time/README.md', 'apps/api/src/mcp/README.md']) {
         const result = plan([path, 'apps/web/src/capture/Box.tsx']);
         assert.deepEqual(result.areas, ['Capture']);
@@ -178,19 +178,19 @@ describe('planE2eRun', () => {
       }
     });
 
-    it('a tooling script no root reaches selects no walk', () => {
+    it('a tooling script no root reaches selects no test', () => {
       const result = plan(['scripts/cycle-time.mjs']);
       assert.equal(result.mode, 'selected');
       assert.deepEqual(result.areas, []);
     });
 
-    it('a script the e2e runner imports runs every walk', () => {
+    it('a script the e2e runner imports runs every test', () => {
       const result = plan(['scripts/lib/helper.mjs']);
       assert.equal(result.mode, 'full');
       assert.deepEqual(result.forced, { rule: 'loaded by the job, owned by no area', path: 'scripts/ci-e2e.mjs' });
     });
 
-    it('a root changed itself runs every walk', () => {
+    it('a root changed itself runs every test', () => {
       assert.deepEqual(plan(['scripts/ci-e2e.mjs']).forced, { rule: 'loaded by the job, owned by no area', path: 'scripts/ci-e2e.mjs' });
     });
 
@@ -211,17 +211,17 @@ describe('planE2eRun', () => {
   });
 
   describe('the job’s roots and stack inputs', () => {
-    it('a stack input changed runs every walk, naming it', () => {
+    it('a stack input changed runs every test, naming it', () => {
       for (const path of ['apps/api/migrations/0017_new.sql', 'apps/harness-monitor/migrations/0011_new.sql', 'apps/api/seed.sql', 'apps/api/wrangler.jsonc', 'apps/web/vite.config.ts', 'apps/web/index.html', 'apps/web/public/share-target-sw.js', 'apps/web/src/appearanceBoot.js']) {
         assert.deepEqual(plan([path, 'apps/web/src/capture/Box.tsx']).forced, { rule: 'stack input', path }, path);
       }
     });
 
-    it('a file only a stack input imports runs every walk, naming the stack input', () => {
+    it('a file only a stack input imports runs every test, naming the stack input', () => {
       assert.deepEqual(plan(['apps/web/manifest.ts']).forced, { rule: 'loaded by the job, owned by no area', path: 'apps/web/vite.config.ts' });
     });
 
-    it('a file outside every package that nothing imports selects no walk, where it forced every walk before', () => {
+    it('a file outside every package that nothing imports selects no test, where it forced every test before', () => {
       const result = plan(['tools/cycle-time/src/model.js', 'apps/web/src/capture/Box.tsx']);
       assert.equal(result.mode, 'selected');
       assert.deepEqual(result.areas, ['Capture']);
@@ -239,7 +239,7 @@ describe('planE2eRun', () => {
     }
   });
 
-  describe('what forces every walk', () => {
+  describe('what forces every test', () => {
     const forcing = [
       'tests/e2e/support/app.ts',
       'tools/test-explorer/concepts.json',
@@ -274,7 +274,7 @@ describe('planE2eRun', () => {
 
   // The `{ rule, path }` the record keeps (scripts/lib/e2e-record.mjs) and the
   // report's forced-full rows group on.
-  describe('the rule that forced every walk', () => {
+  describe('the rule that forced every test', () => {
     it('is "push to main", with no path, for a push', () => {
       assert.deepEqual(plan(['apps/web/src/capture/Box.tsx'], { event: 'push' }).forced, { rule: 'push to main', path: null });
     });

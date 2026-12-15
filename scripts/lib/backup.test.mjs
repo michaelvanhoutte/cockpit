@@ -293,8 +293,8 @@ describe('the command says which environment it is about to read', () => {
     {
       situation: 'production',
       environment: 'production',
-      options: { subdomain: 'someone' },
-      address: 'https://cockpit.someone.workers.dev',
+      options: {},
+      address: 'https://cockpit.conselit.be',
     },
     {
       situation: 'staging',
@@ -324,8 +324,8 @@ describe('the command says which environment it is about to read', () => {
       complaint: /no environment wherever/,
     },
     {
-      situation: 'a deployed environment with no subdomain to find it by',
-      environment: 'production',
+      situation: 'staging with no subdomain to find it by',
+      environment: 'staging',
       options: {},
       complaint: /CLOUDFLARE_WORKERS_SUBDOMAIN/,
     },

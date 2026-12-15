@@ -1,9 +1,10 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { sessionRunReporter } from '../../scripts/lib/vitest-session-reporter.mjs';
+import { setAsidePlugin } from '../../scripts/lib/vitest-set-aside.mjs';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), setAsidePlugin()],
   test: {
     reporters: ['default', sessionRunReporter],
     environment: 'jsdom',

@@ -119,8 +119,8 @@ describe('the step after the tests gathers what the runs left', () => {
   });
 });
 
-describe('a real Playwright run hands its failed walks to the record', () => {
-  it('files a walk that fails on each project under its spec, not the helper its failing line is in', async () => {
+describe('a real Playwright run hands its failed tests to the record', () => {
+  it('files a test that fails on each project under its spec, not the helper its failing line is in', async () => {
     const dir = scratch();
     mkdirSync(join(dir, 'node_modules'));
     symlinkSync(join(repoRoot, 'node_modules', '@playwright'), join(dir, 'node_modules', '@playwright'), 'junction');

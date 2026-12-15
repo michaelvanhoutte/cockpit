@@ -95,13 +95,13 @@
   // staging repeats it below for the same reason, inheritable or not.
   "preview_urls": false,
 
-  // Production answers on both addresses: the custom domain on the `conselit.be`
-  // zone and its workers.dev address, which stays on so nothing signed in there
-  // breaks. `APP_ORIGIN` below stays on workers.dev until "Production address,
-  // step 2" moves it (issue 2349). `routes` and `workers_dev` are inheritable, so
-  // staging and `env.local` state their own below rather than carry the domain.
+  // Production answers only on its custom domain on the `conselit.be` zone,
+  // which is also its `APP_ORIGIN` below; its workers.dev address is off.
+  // `routes` and `workers_dev` are inheritable, so staging states its own below
+  // rather than carry the domain, and `env.local` states `routes: []` and
+  // inherits `workers_dev: false`, which `wrangler dev` ignores.
   "routes": [{ "pattern": "cockpit.conselit.be", "custom_domain": true }],
-  "workers_dev": true,
+  "workers_dev": false,
 
   // One Durable Object per account, holding that account's workspaces, items,
   // associations and change log (docs/account-storage-options.md). The binding
@@ -203,10 +203,9 @@
   //
   // **Nothing about connecting a source account is here**, and that is
   // temporary rather than a rule ("Connect a Microsoft Teams source account",
-  // issue 485): no Entra application has been registered, so a client id
-  // written here would be configuration nobody chose. `MS_CLIENT_ID` sits in
+  // issue 485): production has an Entra application, but its client id sits in
   // the secret store beside `MS_CLIENT_SECRET` and
-  // `CONNECTOR_CREDENTIAL_KEY` until one exists, and moves here when it does
+  // `CONNECTOR_CREDENTIAL_KEY` and has not moved here
   // (docs/deployment.md, "An Entra application"). An environment holding none
   // of the three refuses Connect and works in every other way. Gmail's own
   // Google client, `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`, sits in the
@@ -216,7 +215,7 @@
   // `vars` is not inheritable, so staging repeats the other two below.
   "vars": {
     "GOOGLE_CLIENT_ID": "1049607304950-0j1ssp9dn4cf35vjlfndtb45jgqof62a.apps.googleusercontent.com",
-    "APP_ORIGIN": "https://cockpit.vanhoutte-michael.workers.dev",
+    "APP_ORIGIN": "https://cockpit.conselit.be",
     "GUEST_SIGN_IN": "true",
     // Which system this deployment is, and so where its Claude calls are
     // recorded: production writes its own rows, and every other environment
@@ -285,8 +284,9 @@
     "staging": {
       "name": "cockpit-staging",
       "preview_urls": false,
-      // No domain, and workers.dev on: both are inherited from the top level, so
-      // the domain would otherwise be reassigned to staging on its deploy.
+      // No domain, and workers.dev on, stated here because both are inherited:
+      // the top level's domain would be reassigned to staging on its deploy, and
+      // its `workers_dev: false` would take staging's only address away.
       "routes": [],
       "workers_dev": true,
       // Repeated because `ai` is not inheritable, for the reason the block
@@ -341,7 +341,7 @@
         // access"). Production's own address, character for character its
         // `APP_ORIGIN`.
         "ENVIRONMENT": "staging",
-        "USAGE_RECORDING_URL": "https://cockpit.vanhoutte-michael.workers.dev"
+        "USAGE_RECORDING_URL": "https://cockpit.conselit.be"
       },
       // How staging's records reach production ("Send staging's usage records
       // to production through a service binding, since its workers.dev address

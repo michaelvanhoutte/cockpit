@@ -1,7 +1,7 @@
 //
 // The shard budget as something that fails. The reports here are shaped as
 // Playwright's JSON reporter writes them: `stats.duration` in milliseconds, and
-// the walks that ran as `expected` (passed), `unexpected` (failed) and `flaky`.
+// the tests that ran as `expected` (passed), `unexpected` (failed) and `flaky`.
 //
 
 import assert from 'node:assert/strict';
@@ -18,10 +18,10 @@ import { buildE2eRecord } from './e2e-record.mjs';
 const BUDGET = 720;
 const SHARD = { index: 2, total: 4 };
 
-/** A report of a run that took `seconds` and ran `expected` walks. */
+/** A report of a run that took `seconds` and ran `expected` tests. */
 const report = (seconds, expected = 70) => ({ stats: { duration: seconds * 1000, expected, unexpected: 0, flaky: 0, skipped: 4 } });
 
-describe('a shard\'s walks finish within the tier\'s budget', () => {
+describe('a shard\'s tests finish within the tier\'s budget', () => {
   it('passes within the budget, printing the margin', () => {
     const { ok, message } = checkShardBudget({ report: report(362), budgetSeconds: BUDGET, shard: SHARD });
 
@@ -46,30 +46,30 @@ describe('a shard\'s walks finish within the tier\'s budget', () => {
   });
 
   it('says "this run" where no shard was named, a whole tier run in one process', () => {
-    assert.match(checkShardBudget({ report: report(840), budgetSeconds: BUDGET, shard: null }).message, /^This run ran its 70 walks/);
+    assert.match(checkShardBudget({ report: report(840), budgetSeconds: BUDGET, shard: null }).message, /^This run ran its 70 tests/);
   });
 
-  it('counts the walks that failed or were flaky among those that ran, not only the passed ones', () => {
+  it('counts the tests that failed or were flaky among those that ran, not only the passed ones', () => {
     const slow = { stats: { duration: 840_000, expected: 60, unexpected: 2, flaky: 1, skipped: 0 } };
-    assert.match(checkShardBudget({ report: slow, budgetSeconds: BUDGET, shard: SHARD }).message, /its 63 walks/);
+    assert.match(checkShardBudget({ report: slow, budgetSeconds: BUDGET, shard: SHARD }).message, /its 63 tests/);
   });
 
-  describe('no walk ran in the shard', () => {
+  describe('no test ran in the shard', () => {
     const idle = [
-      { situation: 'a shard dealt no walk, which still booted the stack', report: { stats: { duration: 14_000, expected: 0, unexpected: 0, flaky: 0, skipped: 0 } } },
-      { situation: 'a shard whose every walk skipped itself', report: { stats: { duration: 900_000, expected: 0, unexpected: 0, flaky: 0, skipped: 20 } } },
-      { situation: 'a run that left no report, a selection that owns no walk', report: null },
+      { situation: 'a shard dealt no test, which still booted the stack', report: { stats: { duration: 14_000, expected: 0, unexpected: 0, flaky: 0, skipped: 0 } } },
+      { situation: 'a shard whose every test skipped itself', report: { stats: { duration: 900_000, expected: 0, unexpected: 0, flaky: 0, skipped: 20 } } },
+      { situation: 'a run that left no report, a selection that owns no test', report: null },
     ];
     for (const { situation, report: left } of idle) {
       it(`passes for ${situation}`, () => {
         const { ok, message } = checkShardBudget({ report: left, budgetSeconds: BUDGET, shard: SHARD });
         assert.equal(ok, true);
-        assert.match(message, /ran no walk/);
+        assert.match(message, /ran no test/);
       });
     }
   });
 
-  it('fails a run that ran walks and reported no duration, since the budget cannot be read', () => {
+  it('fails a run that ran tests and reported no duration, since the budget cannot be read', () => {
     const { ok, message } = checkShardBudget({ report: { stats: { expected: 5, unexpected: 0, flaky: 0 } }, budgetSeconds: BUDGET, shard: SHARD });
     assert.equal(ok, false);
     assert.match(message, /no duration/);
@@ -101,7 +101,7 @@ describe('the script that reads the shard\'s report', () => {
     }
   }
   // The shard's real record (buildE2eRecord), not a hand-written one: the script reads the shape that builder writes.
-  const everyWalk = { mode: 'full', reason: 'every walk', forced: { rule: 'every walk', path: null } };
+  const everyWalk = { mode: 'full', reason: 'every test', forced: { rule: 'every test', path: null } };
   const noWalkSelected = { mode: 'selected', areas: [], unplaced: [], grep: '' };
   const record = (plan, written) => JSON.stringify(buildE2eRecord({ event: 'pull_request', baseCommit: null, changedFiles: [], plan, walks: [], report: written, shard: SHARD }));
 
@@ -127,7 +127,7 @@ describe('the script that reads the shard\'s report', () => {
   });
 });
 
-describe('a shard whose walks failed shows one red, not two', () => {
+describe('a shard whose tests failed shows one red, not two', () => {
   const workflow = readFileSync(fileURLToPath(new URL('../../.github/workflows/ci.yml', import.meta.url)), 'utf8');
   /** The `e2e` job's steps, each as its own text, keyed by name. */
   const steps = new Map(
@@ -139,15 +139,15 @@ describe('a shard whose walks failed shows one red, not two', () => {
       .map((step) => [/name: (.*)/.exec(step)?.[1], step]),
   );
 
-  it('runs the budget step right after the walks step, and only when that step succeeded on a diff that touches the product', () => {
+  it('runs the budget step right after the tests step, and only when that step succeeded on a diff that touches the product', () => {
     const order = [...steps.keys()];
-    const budget = steps.get('Hold this shard\'s walks to the time budget');
+    const budget = steps.get('Hold this shard\'s tests to the time budget');
 
     assert.ok(budget, 'the e2e job has no budget step');
-    assert.equal(order.indexOf('Hold this shard\'s walks to the time budget'), order.indexOf('Run this shard\'s walks') + 1);
+    assert.equal(order.indexOf('Hold this shard\'s tests to the time budget'), order.indexOf('Run this shard\'s tests') + 1);
     assert.match(budget, /^ {8}if: \$\{\{ success\(\) && steps\.classify\.outputs\.product_changed != 'false' \}\}$/m);
     assert.match(budget, /run: pnpm test:e2e:budget$/m);
-    assert.match(budget, /E2E_SHARD: \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/, 'the step names its shard as the walks step does');
+    assert.match(budget, /E2E_SHARD: \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/, 'the step names its shard as the tests step does');
   });
 });
 

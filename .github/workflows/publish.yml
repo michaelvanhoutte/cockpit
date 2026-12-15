@@ -1,6 +1,6 @@
 name: Publish
 
-# GitHub Pages, called from ci.yml after a merge and from nightly.yml after its
+# GitHub Pages, called from main-after-ci.yml after a run of CI on `main` and from nightly.yml after its
 # own run. The site is the architecture page at /architecture/ and a redirect at
 # each address a harness report used to have, sent to that report's Harness
 # Monitor page. The reports themselves (cycle time, test selection, tests, CI
