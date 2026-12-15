@@ -1010,7 +1010,12 @@ test.describe('Harness Monitor', () => {
     await expect(page.getByText('Show cycle time for')).toBeVisible();
     await expect(choice(page, 'Rows')).toHaveValue('day');
     await expect(choice(page, 'Merged')).toHaveValue('all');
-    await expect(page.locator('.tile')).toHaveCount(4);
+    await expect(page.locator('.tile')).toHaveCount(5);
+    // The five tiles share one row on a desk and stack on a phone.
+    const tileTops = await page.locator('.tile').evaluateAll((all) => all.map((t) => Math.round(t.getBoundingClientRect().top)));
+    if (onAPhone) expect(new Set(tileTops).size).toBeGreaterThan(1);
+    else expect(new Set(tileTops).size).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     const where = page.getByRole('region', { name: /^Where the .* went$/ });
     await expect(where).toBeVisible();
 
@@ -1089,6 +1094,17 @@ test.describe('Harness Monitor', () => {
     expect(Math.abs(e2e.bar[0]! - ci)).toBeLessThan(1);
     expect(e2e.bar[1]!).toBeGreaterThan(e2e.edge + 1);
     expect(e2e.bar[1]!).toBeLessThanOrEqual(e2e.track + 1);
+
+    // Harness trend opens with Time in the harness first, and By part opens from its own switch, which keeps the page on a desk and a phone.
+    await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Harness trend' }).click();
+    await expect(page.locator('main section.panel').first().getByRole('heading', { name: 'Time in the harness, a pull request' })).toBeVisible();
+    const time = page.getByRole('region', { name: 'Time in the harness, a pull request' });
+    await expect(time.getByRole('link', { name: 'Total' })).toHaveAttribute('aria-current', 'true');
+    await time.getByRole('link', { name: 'By part' }).click();
+    await expect(page).toHaveURL(/[?&]time=part(&|$)/);
+    await expect(time.getByRole('link', { name: 'By part' })).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('main section.panel').first().getByRole('heading', { name: 'Time in the harness, a pull request' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 
   test("a Cycle time row opens to its own outline from its chevron or anywhere on it outside its links, and closes with a second click, with no request, several at once, from the keyboard, and fitting a phone", async ({ page, request: api }) => {
@@ -1580,7 +1596,7 @@ test.describe('Harness Monitor', () => {
 
     await page.goto(`${monitor}/cycle-time`);
     const tiles = page.locator('.tile');
-    await expect(tiles).toHaveCount(4);
+    await expect(tiles).toHaveCount(5);
 
     // For each tile: the lines its label's words are set on, and where its (i) sits against the last of them.
     const check = async () => {

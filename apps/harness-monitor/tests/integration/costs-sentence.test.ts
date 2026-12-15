@@ -99,7 +99,7 @@ describe('Harness Monitor', () => {
 
       expect(order(html)).toEqual(['where it went', 'cost per day', 'tokens per day', 'the table']);
       expect(/<h2 id="where">Where the period&rsquo;s \$6\.00 went, by phase<\/h2>/.test(html)).toBe(true);
-      expect(html.replace(/<nav class="pages".*?<\/nav>/s, '')).not.toContain('Is the harness getting more expensive?');
+      expect(html.replace(/<nav class="pages".*?<\/nav>/s, '')).not.toContain('Is the harness getting slower or more expensive?');
     });
 
     it('each pull request: where it went, then the table, with no per-day charts', async () => {

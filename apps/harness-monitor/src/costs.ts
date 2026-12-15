@@ -1,3 +1,4 @@
+import { harnessMsOf, type LocalParts } from './cycle-time';
 import { addDays, belgianDay, formatDate, formatDay, isDay, startOfDay, weekStart } from './belgium';
 import { jobReads, jobStatuses, type JobStatus } from './jobs';
 import { CATEGORIES, PHASES_BEGIN, totalsPhaseSql, WHERE, type Category } from './validate';
@@ -525,6 +526,23 @@ export interface MergedPullRequest {
   costByPhase: Record<string, number>;
 }
 
+/** A merged pull request's time in the harness, as Cycle time counts it: its total, and its parts where its local time is stored by kind. */
+export interface HarnessPull {
+  day: string;
+  totalMs: number;
+  /** Null for a pull request stored with its local time but not its kinds: it counts in the total and in no part. */
+  parts: (LocalParts & { ci: number }) | null;
+}
+
+/** The parts of time in the harness, in the order they are drawn: key and name. */
+export const HARNESS_PARTS = [
+  ['code-review', 'Code review'],
+  ['security-review', 'Security review'],
+  ['test', 'Tests'],
+  ['browser', 'Browser pass'],
+  ['ci', 'CI rounds'],
+] as const;
+
 /** One line of a trend chart: a value per bucket, null where the bucket has none to show. */
 export interface TrendLine {
   key: string;
@@ -542,6 +560,8 @@ export interface Trends {
   prSize: (number | null)[];
   /** Micros per 1,000 lines changed: the total first, then each phase that is drawn anywhere. */
   costPerThousandLines: TrendLine[];
+  /** Median time in the harness of the pull requests merged in each bucket, and each part's own median beside it. */
+  harnessTime: { total: (number | null)[]; parts: TrendLine[] };
 }
 
 /** Whether a chart over the period counts in weeks from Monday rather than days: over 90 days and all time, or a range of more than 30 days. */
@@ -556,12 +576,12 @@ export const isWeekly = (period: Period, range: DayWindow | null = null) => (ran
  * day phase marks began. Unphased is drawn before then, and after it only in a
  * bucket that holds some, since a hook on an older checkout still sends it.
  */
-export function trends(sessions: SessionStart[], pullRequests: MergedPullRequest[], period: Period, now: number): Trends {
+export function trends(sessions: SessionStart[], pullRequests: MergedPullRequest[], period: Period, now: number, harness: HarnessPull[] = []): Trends {
   const weekly = isWeekly(period);
   const bucketOf = (day: string) => (weekly ? weekStart(day) : day);
   const span = weekly ? 7 : 1;
   const today = belgianDay(now);
-  const earliest = [...sessions.map((s) => s.day), ...pullRequests.map((p) => p.day)].sort()[0];
+  const earliest = [...sessions.map((s) => s.day), ...pullRequests.map((p) => p.day), ...harness.map((p) => p.day)].sort()[0];
   const first = firstDay(period, now) ?? earliest;
   const buckets: string[] = [];
   if (first !== undefined) for (let bucket = bucketOf(first); bucket <= today; bucket = addDays(bucket, span)) buckets.push(bucket);
@@ -571,6 +591,10 @@ export function trends(sessions: SessionStart[], pullRequests: MergedPullRequest
   for (const s of sessions) tokens[index.get(bucketOf(s.day)) ?? -1]?.push(s.tokens);
   const merged: MergedPullRequest[][] = buckets.map(() => []);
   for (const p of pullRequests) merged[index.get(bucketOf(p.day)) ?? -1]?.push(p);
+
+  const harnessIn: HarnessPull[][] = buckets.map(() => []);
+  for (const p of harness) harnessIn[index.get(bucketOf(p.day)) ?? -1]?.push(p);
+  const middleOf = (values: number[]) => (values.length === 0 ? null : median(values));
 
   const sizes = merged.map((prs) => prs.flatMap((p) => (p.lines === null ? [] : [p.lines])));
   const counted = merged.map((prs) => prs.filter((p) => p.lines !== null && p.lines > 0));
@@ -597,6 +621,10 @@ export function trends(sessions: SessionStart[], pullRequests: MergedPullRequest
     weekly,
     startingContext: tokens.map((t) => (t.length === 0 ? null : median(t))),
     prSize: sizes.map((s) => (s.length === 0 ? null : median(s))),
+    harnessTime: {
+      total: harnessIn.map((prs) => middleOf(prs.map((p) => p.totalMs))),
+      parts: HARNESS_PARTS.map(([key, label]) => ({ key, label, values: harnessIn.map((prs) => middleOf(prs.flatMap((p) => (p.parts === null ? [] : [p.parts[key]])))) })),
+    },
     costPerThousandLines: [{ key: 'total', label: 'All phases', values: counted.map((prs) => (prs.length === 0 ? null : perThousand(prs, null))) }, ...phaseLines],
   };
 }
@@ -754,20 +782,33 @@ export function parseTrendQuery(params: URLSearchParams): CostQuery {
 }
 
 /** The Harness trend page's canonical address, so the edge cache keys one page one way. */
-export function trendQueryString(q: CostQuery, lines: TrendLines = 'phase'): string {
+export function trendQueryString(q: CostQuery, view: TrendView = { lines: 'phase', time: 'total' }): string {
   const base = queryString(q, { group: DEFAULT_GROUP, split: 'phase', day: null, sort: 'default', page: 1 });
-  if (lines !== 'total') return base;
-  return base === '' ? '?lines=total' : `${base}&lines=total`;
+  const own = new URLSearchParams();
+  if (view.lines === 'total') own.set('lines', 'total');
+  if (view.time === 'part') own.set('time', 'part');
+  const text = own.toString();
+  if (text === '') return base;
+  return base === '' ? `?${text}` : `${base}&${text}`;
 }
 
 /** What "Cost per 1,000 lines changed" draws: a line per phase beside the total, or the total alone. Anything but `total` in an address is by phase. */
 export type TrendLines = 'phase' | 'total';
 
-export const parseTrendLines = (params: URLSearchParams): TrendLines => (params.get('lines') === 'total' ? 'total' : 'phase');
+/** What "Time in the harness" draws: the total alone, or a line per part beside it. Anything but `part` in an address is the total. */
+export type TrendTime = 'total' | 'part';
+
+/** The two switches of the Harness trend page, each kept when the other is changed. */
+export interface TrendView {
+  lines: TrendLines;
+  time: TrendTime;
+}
+
+export const parseTrendView = (params: URLSearchParams): TrendView => ({ lines: params.get('lines') === 'total' ? 'total' : 'phase', time: params.get('time') === 'part' ? 'part' : 'total' });
 
 export interface TrendPage {
   query: CostQuery;
-  lines: TrendLines;
+  view: TrendView;
   engineers: string[];
   /** Every model with dollars on record, for the Model filter. */
   models: string[];
@@ -775,18 +816,18 @@ export interface TrendPage {
 }
 
 /** Reads the trend charts' figures and the two lists the "Only" filters offer in one batch: no cost rows, link state or job status. */
-export async function trendPage(db: D1Database, query: CostQuery, now = Date.now(), lines: TrendLines = 'phase'): Promise<TrendPage> {
-  const [sessionRows, pullRequestRows, engineers, models] = await db.batch([
+export async function trendPage(db: D1Database, query: CostQuery, now = Date.now(), view: TrendView = { lines: 'phase', time: 'total' }): Promise<TrendPage> {
+  const [sessionRows, pullRequestRows, harnessRows, engineers, models] = await db.batch([
     ...trendReads(db, query, firstDay(query.period, now), narrowingOf(query)),
     db.prepare('SELECT DISTINCT engineer FROM branch_links WHERE engineer IS NOT NULL ORDER BY engineer'),
     db.prepare('SELECT DISTINCT model FROM daily_credited_totals ORDER BY model'),
   ]);
   return {
     query,
-    lines,
+    view,
     engineers: (engineers!.results as { engineer: string }[]).map((e) => e.engineer),
     models: (models!.results as { model: string }[]).map((m) => m.model),
-    trends: trends(sessionRows!.results as unknown as SessionStart[], mergedPullRequests(pullRequestRows!.results as unknown as MergedRow[]), query.period, now),
+    trends: trends(sessionRows!.results as unknown as SessionStart[], mergedPullRequests(pullRequestRows!.results as unknown as MergedRow[]), query.period, now, harnessPulls(harnessRows!.results as unknown as HarnessRow[])),
   };
 }
 
@@ -830,7 +871,50 @@ function trendReads(db: D1Database, query: CostQuery, first: string | null, f: N
          GROUP BY l.pr_number, ${PHASE}`,
       )
       .bind(...(first === null ? [] : [startOfDay(first)]), ...f.narrowBinds, ...engineerBinds),
+    harnessRead(db, query, first),
   ];
+}
+
+/** The columns time in the harness is worked out from, as stored. */
+interface HarnessRow {
+  mergedAt: number;
+  landing: number;
+  codingMs: number | null;
+  localMs: number | null;
+  ciMs: number;
+  codeReviewMs: number | null;
+  securityReviewMs: number | null;
+  testMs: number | null;
+  browserMs: number | null;
+}
+
+/**
+ * One row per pull request merged in the period, from Cycle time's own table by its merge-time index. Only the engineer narrows it,
+ * through the pull request number of the branch links (one pull request with two linked branches is still one row, since the links are
+ * only asked whether one exists): who opened a pull request is known, while its phase, model and requests are cost's. No link at all is Unattributed.
+ */
+function harnessRead(db: D1Database, query: CostQuery, first: string | null) {
+  const own = query.engineer === null ? '' : query.engineer === UNATTRIBUTED ? 'AND NOT EXISTS (SELECT 1 FROM branch_links l WHERE l.pr_number = p.pull_number)' : 'AND EXISTS (SELECT 1 FROM branch_links l WHERE l.pr_number = p.pull_number AND l.engineer = ?)';
+  const binds = [...(first === null ? [] : [startOfDay(first)]), ...(query.engineer === null || query.engineer === UNATTRIBUTED ? [] : [query.engineer])];
+  return db
+    .prepare(
+      `SELECT p.merged_at AS mergedAt, p.landing AS landing, p.coding_ms AS codingMs, p.local_ms AS localMs, p.ci_ms AS ciMs,
+              p.local_code_review_ms AS codeReviewMs, p.local_security_review_ms AS securityReviewMs, p.local_test_ms AS testMs, p.local_browser_ms AS browserMs
+       FROM cycle_time_pulls p WHERE p.merged_at >= ? ${own}`,
+    )
+    .bind(...(first === null ? [0] : []), ...binds);
+}
+
+/** Each pull request Cycle time counts a time in the harness for: a feature branch landing and one with no session record are left out. */
+function harnessPulls(rows: HarnessRow[]): HarnessPull[] {
+  return rows.flatMap((r): HarnessPull[] => {
+    const totalMs = harnessMsOf(r.codingMs, r.localMs, r.ciMs);
+    if (r.landing === 1 || totalMs === null) return [];
+    const kinds = [r.codeReviewMs, r.securityReviewMs, r.testMs, r.browserMs];
+    const day = belgianDay(r.mergedAt);
+    if (kinds.some((k) => k === null)) return [{ day, totalMs, parts: null }];
+    return [{ day, totalMs, parts: { 'code-review': r.codeReviewMs!, 'security-review': r.securityReviewMs!, test: r.testMs!, browser: r.browserMs!, ci: r.ciMs } }];
+  });
 }
 
 interface MergedRow {

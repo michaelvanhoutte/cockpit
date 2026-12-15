@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, weekStart } from '../../src/belgium';
-import { dayChart, firstDay, shareChart, trends, groupRows, seriesOf, median, parseQuery, queryString, type TotalRow } from '../../src/costs';
+import { dayChart, firstDay, shareChart, trends, type HarnessPull, groupRows, seriesOf, median, parseQuery, queryString, type TotalRow } from '../../src/costs';
 
 const row = (over: Partial<TotalRow>): TotalRow => ({
   day: '',
@@ -751,6 +751,57 @@ describe('Harness Monitor', () => {
         ['alice', 'alice'],
         ['~unattributed', 'Unattributed'],
       ]);
+    });
+  });
+
+  describe('Time in the harness draws the middle pull request of each day, or week, with a gap where none merged', () => {
+    const NOW = Date.parse('2026-10-31T12:00:00Z');
+    const MIN = 60_000;
+    const parts = (code: number, security: number, test: number, browser: number, ci: number) => ({ 'code-review': code * MIN, 'security-review': security * MIN, test: test * MIN, browser: browser * MIN, ci: ci * MIN });
+    const merged = (day: string, minutes: number, split: HarnessPull['parts'] = null): HarnessPull => ({ day, totalMs: minutes * MIN, parts: split });
+    const total = (harness: HarnessPull[], period: '7d' | '30d' | '90d' | 'all' = '7d') => trends([], [], period, NOW, harness).harnessTime.total;
+
+    it('two days with several merges each draw that day’s median, and a day with none is a gap, not zero', () => {
+      const harness = [merged('2026-10-26', 10), merged('2026-10-26', 20), merged('2026-10-26', 60), merged('2026-10-28', 30), merged('2026-10-28', 50)];
+
+      expect(total(harness)).toEqual([null, 20 * MIN, null, 40 * MIN, null, null, null]);
+    });
+
+    it('over 90 days and all time a bucket is a week from Monday', () => {
+      const harness = [merged('2026-10-26', 10), merged('2026-10-28', 30), merged('2026-10-29', 50), merged('2026-10-19', 5)];
+      const chart = trends([], [], '90d', NOW, harness);
+
+      expect(chart.weekly).toBe(true);
+      expect(chart.harnessTime.total.slice(-2)).toEqual([5 * MIN, 30 * MIN]);
+      expect(trends([], [], 'all', NOW, harness).buckets[0]).toBe('2026-10-19');
+    });
+
+    it('By part has each part’s own median beside the total, from the pull requests that are split by kind', () => {
+      const harness = [merged('2026-10-30', 30, parts(5, 3, 10, 2, 10)), merged('2026-10-30', 50, parts(9, 5, 20, 4, 12)), merged('2026-10-30', 99)];
+      const byPart = trends([], [], '7d', NOW, harness).harnessTime;
+
+      expect(byPart.total.at(-2)).toBe(50 * MIN);
+      expect(Object.fromEntries(byPart.parts.map((l) => [l.key, l.values.at(-2)]))).toEqual({
+        'code-review': 7 * MIN,
+        'security-review': 4 * MIN,
+        test: 15 * MIN,
+        browser: 3 * MIN,
+        ci: 11 * MIN,
+      });
+    });
+
+    it('a pull request stored without its kinds counts in the total and in no part', () => {
+      const byPart = trends([], [], '7d', NOW, [merged('2026-10-30', 30)]).harnessTime;
+
+      expect(byPart.total.at(-2)).toBe(30 * MIN);
+      expect(byPart.parts.every((l) => l.values.every((v) => v === null))).toBe(true);
+    });
+
+    it('with nothing merged in the period there is nothing to draw', () => {
+      const { total: none, parts: noParts } = trends([], [], '7d', NOW, []).harnessTime;
+
+      expect(none.every((v) => v === null)).toBe(true);
+      expect(noParts.every((l) => l.values.every((v) => v === null))).toBe(true);
     });
   });
 });

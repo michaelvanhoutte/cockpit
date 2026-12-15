@@ -404,6 +404,41 @@ export function startToMerge(list: Pull[], previous: Pull[]) {
   return { median: quantile(total, 0.5), p95: quantile(total, 0.95), before: quantile(previous.map((p) => p.time.totalMs), 0.5) };
 }
 
+/** The two checks a change waits for before it can merge: the slowest of them ends a round's wait for tests. */
+const TEST_CHECKS = ['Test', 'E2E (F3)'];
+
+/**
+ * How long a pull request waited for tests, split by where: its local test runs (each minute counted once, as stored) and, for each CI
+ * round, the time from the push until both Test and E2E (F3) were done, which is the held time of every check up to the last of them
+ * (the checks are stored in the order they finished). A round that ran neither adds nothing. Null for a pull request whose local time
+ * is not recorded or not split by kind, which is left out rather than counted as zero.
+ */
+export function testWait(p: Pull): { localMs: number; ciMs: number } | null {
+  const parts = p.time.localParts;
+  if (parts === null) return null;
+  const ciMs = sum(
+    p.rounds.map((r) => {
+      const done = r.checks.map((c) => TEST_CHECKS.includes(c.name)).lastIndexOf(true);
+      return sum(r.checks.slice(0, done + 1).map((c) => c.heldMs));
+    }),
+  );
+  return { localMs: parts.test, ciMs };
+}
+
+/**
+ * The Waiting for tests tile: the median wait, how it splits between the developer's machine and CI over every pull request counted,
+ * and the time the slowest tenth went over. Null medians where no pull request can be counted.
+ */
+export function waitingForTests(list: Pull[]): { counted: number; median: number | null; slowest: number | null; localShare: number | null } {
+  const waits = list.flatMap((p) => {
+    const w = testWait(p);
+    return w === null ? [] : [w];
+  });
+  const totals = waits.map((w) => w.localMs + w.ciMs);
+  const all = sum(totals);
+  return { counted: waits.length, median: quantile(totals, 0.5), slowest: quantile(totals, 0.9), localShare: all > 0 ? sum(waits.map((w) => w.localMs)) / all : null };
+}
+
 /** The share of writing plus harness spent in the harness, over the pull requests that have a session record to say. */
 export function harnessShare(list: Pull[]) {
   const withRecord = list.filter((p) => p.balance);

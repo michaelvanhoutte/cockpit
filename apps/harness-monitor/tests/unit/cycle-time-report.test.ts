@@ -12,7 +12,9 @@ import {
   outlineFigures,
   OUTLINE_SLOTS,
   splitValues,
+  testWait,
   values,
+  waitingForTests,
   words,
   type CycleTimeQuery,
   type Outline,
@@ -588,6 +590,59 @@ describe('Harness Monitor', () => {
       { ms: 59_600, text: '1m' },
     ])('$ms ms reads $text', ({ ms, text }) => {
       expect(hm(ms)).toBe(text);
+    });
+  });
+
+  describe('how long a pull request waits for tests is its local test time plus, in every round, the time until both test checks are done', () => {
+    const KINDS = (test: number) => ({ 'code-review': 4 * MIN, 'security-review': 2 * MIN, test: test * MIN, browser: MIN });
+    const split = (rounds: Pull['rounds'], test = 3) => pull(1, { time: { ...pull(1).time, localParts: KINDS(test) }, rounds });
+
+    it.each([
+      { situation: 'E2E finishing after Test', checks: [check('Test', 4), check('E2E (F3)', 3)], expected: 7 },
+      { situation: 'Test finishing after E2E', checks: [check('E2E (F3)', 4), check('Test', 3)], expected: 7 },
+      { situation: 'a check finishing after both, which is not counted', checks: [check('Test', 4), check('E2E (F3)', 3), check('Checks', 9)], expected: 7 },
+      { situation: 'a check finishing before them, which is', checks: [check('Checks', 2), check('Test', 4), check('E2E (F3)', 3)], expected: 9 },
+      { situation: 'a round that ran only one of them', checks: [check('Checks', 2), check('Test', 4), check('Test Explorer', 5)], expected: 6 },
+      { situation: 'a round that ran neither, as a documentation change does', checks: [check('Checks', 2), check('Test Explorer', 5)], expected: 0 },
+    ])('one round with $situation waits $expected minutes in CI', ({ checks, expected }) => {
+      expect(testWait(split([round(checks)]))).toEqual({ localMs: 3 * MIN, ciMs: expected * MIN });
+    });
+
+    it('two rounds are both counted', () => {
+      const wait = testWait(split([round([check('Test', 4), check('E2E (F3)', 3)]), round([check('Test', 2)])]));
+
+      expect(wait).toEqual({ localMs: 3 * MIN, ciMs: 9 * MIN });
+    });
+
+    it("the local part is the stored test time, which counts each minute once, so overlapping runs or a review are not added again", () => {
+      expect(testWait(split([], 5))).toEqual({ localMs: 5 * MIN, ciMs: 0 });
+    });
+
+    it.each([
+      { situation: 'with no session record', over: { time: { ...pull(1).time, localParts: null, codingMs: null, localMs: null } } },
+      { situation: 'with its local time not split by kind', over: {} },
+    ])('a pull request $situation has no wait to count, which is not zero', ({ over }) => {
+      expect(testWait(pull(1, over))).toBeNull();
+    });
+
+    describe('the figure over several pull requests', () => {
+      const wait = (number: number, localTest: number, ci: number) => pull(number, { time: { ...pull(1).time, localParts: KINDS(localTest) }, rounds: [round([check('Test', ci)])] });
+
+      it('is the median, the share on the machine, and the time one in ten went over, of the ones that can be counted', () => {
+        const list = [wait(1, 1, 1), wait(2, 2, 2), wait(3, 3, 3), wait(4, 4, 4), wait(5, 5, 5), pull(6), wait(7, 6, 6), wait(8, 7, 7), wait(9, 8, 8), wait(10, 9, 9), wait(11, 10, 10)];
+
+        const figure = waitingForTests(list);
+
+        expect(figure).toEqual({ counted: 10, median: 11 * MIN, slowest: 18 * MIN, localShare: 0.5 });
+      });
+
+      it('has no median, no slowest tenth and no share where none can be counted', () => {
+        expect(waitingForTests([pull(1)])).toEqual({ counted: 0, median: null, slowest: null, localShare: null });
+      });
+
+      it('has a median of 0 and no share where there was no waiting at all', () => {
+        expect(waitingForTests([wait(1, 0, 0)])).toEqual({ counted: 1, median: 0, slowest: 0, localShare: null });
+      });
     });
   });
 });

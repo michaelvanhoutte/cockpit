@@ -12,8 +12,13 @@ export const WHAT = {
     read: '70% would mean seven minutes of checking for every three of writing. <b>×&nbsp;the writing</b> is the typical pull request&rsquo;s checking time divided by its writing time.',
     look: 'Above 50%, checking a change costs more time than producing it. That is the first place to look for speed: the timeline below says which check.',
   },
+  waiting: {
+    shows: 'How long a typical pull request waited for tests before it merged: every test run on the developer&rsquo;s machine, plus, for each CI round, the time from the push until both <code>Test</code> and <code>E2E (F3)</code> were done.',
+    read: 'The big figure is the median: half the pull requests waited less, half more. Test runs that overlap count once. The percentages split all the waiting in the period between the developer&rsquo;s machine and CI. A pull request with no session record, or whose local time is not split by kind, is left out, not counted as zero. A round that ran neither check adds nothing.',
+    look: 'This is the number to bring down. It falls when tests run faster, when fewer are run, or when a change needs fewer rounds.',
+  },
   rounds: {
-    shows: 'How many times a change was pushed and checked by CI before it merged.',
+    shows: 'How many times, on average, a change was pushed and checked by CI before it merged.',
     read: 'A <b>round</b> is one push and the checks it set off. A <b>red</b> round failed and needed a fix. A <b>fluke</b> failed, then passed when re-run with nothing changed: a flaky check, not a broken change.',
     look: 'One round a pull request is the ideal: the change was right when it left the machine. Every extra round is another full CI wait; flukes are waits nobody&rsquo;s code caused.',
   },

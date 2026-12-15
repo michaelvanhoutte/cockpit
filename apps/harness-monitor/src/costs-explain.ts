@@ -22,6 +22,11 @@ export const WHAT = {
     read: 'Every request counts, priced or not: its input, output, cache write and cache read tokens added together. Cache reads, context the model has already been sent and reads again at a tenth of the input price, are usually most of the count. The note at the right of the heading gives the total of the days drawn and the mean over the days that used any.',
     look: 'Tokens rising while cost holds usually means more of the work is read from the cache, which is cheap. A model with a line here and none in Cost per day has no price yet; the warning at the top of the page names it.',
   },
+  harnessTime: {
+    shows: 'How long a merged pull request spends in the harness: reviews, test runs and the browser pass on the developer&rsquo;s machine, then CI on every push, as Cycle time counts it.',
+    read: `The median, over the pull requests merged that day or week, of their local checks plus CI. A pull request with no session record is left out, and so is a feature branch landing in <code>main</code>. <b>Total</b> draws that median alone; <b>By part</b> draws it dashed beside each part&rsquo;s own median, so the parts need not add up to it. A pull request whose local time is stored without its kinds counts in the total and in no part. Only the period and the Engineer filter narrow it; Phase, Model and Requests are about cost and leave it as it is. ${TREND_READ}`,
+    look: 'A rising line means the same process holds a change for longer, whatever it costs. By part says which step grew: tests or CI rising is a slower harness, code review rising is more review.',
+  },
   startingContext: {
     shows: 'How many tokens a session holds at its first request: the instructions, tools and memory every session loads before it does any work.',
     read: `The median, over the sessions started that day or week, of the first main-agent request&rsquo;s input, cache write and cache read tokens; output and subagents are left out. It follows the period, the engineer and the model only. ${TREND_READ}`,

@@ -38,6 +38,7 @@ import {
   SPLIT_SERIES,
   splitValues,
   startToMerge,
+  waitingForTests,
   sum,
   values,
   words,
@@ -100,10 +101,15 @@ export function renderCycleTime(q: CycleTimeQuery, view: CycleTimeView, reposito
     const flukes = sum(list.map(flukeCount));
     const priced = list.filter((p) => cost(p) !== null);
     const spent = sum(priced.map((p) => cost(p)!.micros));
+    const waiting = waitingForTests(list);
+    const split = waiting.localShare === null ? 'no waiting to split' : `${Math.round(waiting.localShare * 100)}% on your machine, ${100 - Math.round(waiting.localShare * 100)}% in CI`;
+    const waitingNotes =
+      waiting.median === null ? [list.length === 0 ? 'no pull request merged' : 'no pull request has its local time split by kind'] : ['for a typical pull request', split, `the slowest 10% waited over ${hm(waiting.slowest!)}`];
     return `<div class="tiles">
 ${tile('Start to merge', median === null ? '—' : hm(median), median === null ? 'no pull request merged' : `median of ${plural(list.length, 'pull request')} · p95 ${hm(p95!)}${compare}`, '', explain('t-start', 'Start to merge', WHAT.startToMerge))}
 ${tile('In the harness', share === null ? '—' : `${Math.round(share * 100)}%`, ratio === null ? 'no pull request with a session record' : `of writing plus harness · median ${ratio.toFixed(1)}× the writing`, '', explain('t-harness', 'In the harness', WHAT.inHarness))}
-${tile('CI rounds', number(rounds), list.length ? `${(rounds / list.length).toFixed(1)} a pull request · ${plural(red, 'red round')} · ${plural(flukes, 'fluke')}` : 'none', '', explain('t-rounds', 'CI rounds', WHAT.rounds))}
+${tile('Waiting for tests', waiting.median === null ? '—' : hm(waiting.median), waitingNotes, '', explain('t-tests', 'Waiting for tests', WHAT.waiting))}
+${tile('CI rounds', list.length ? `${(rounds / list.length).toFixed(1)}<small class="unit"> a pull request</small>` : '—', list.length ? `${plural(red, 'red round')} · ${plural(flukes, 'fluke')}` : 'none', '', explain('t-rounds', 'CI rounds', WHAT.rounds))}
 ${tile('Claude Code cost', priced.length ? dollars(spent) : '—', priced.length ? `${dollars(spent / priced.length)} a pull request · ${number(priced.length)} of ${number(list.length)} priced` : 'none priced', '', explain('t-cost', 'Claude Code cost', WHAT.cost))}
 </div>`;
   }
@@ -428,6 +434,8 @@ a:hover .dot,a:focus .dot{fill-opacity:1;stroke:var(--ink-strong)}
 .chart-note{margin:6px 4px 0;font-size:13px;color:var(--ink-faint)}
 .tag{display:inline-block;padding:0 6px;border-radius:var(--radius-sm);background:color-mix(in srgb,var(--shade) 8%,transparent);color:var(--ink-soft);font-size:12px}
 .tile-note .up,.tile-note .down{font-weight:600}
+.tile-value .unit{display:inline-block;margin-left:.3em;white-space:nowrap;font-size:15px;line-height:1.3;font-weight:500;letter-spacing:0;color:var(--ink-faint)}
+@media (max-width:640px){.tile:last-child:nth-child(odd){grid-column:auto}}
 .table .first{min-width:300px}
 .openable{--open-tint:color-mix(in srgb,var(--accent) 8%,var(--well))}
 /* The table can be wider than its panel and scroll inside it; a strip stays as wide as the panel and keeps to the visible edge, so its minutes are never out of sight. */
