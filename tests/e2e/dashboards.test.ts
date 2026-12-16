@@ -27,7 +27,7 @@ import {
   uniqueTitle,
   showPanel,
 } from './support/app';
-import { arrange, giveAWorkspace, giveAnEmptyDashboard, giveToAPanel } from './support/arrange';
+import { arrange, giveAWorkspace, giveAnArrangement, giveAnEmptyDashboard, giveToAPanel } from './support/arrange';
 
 /**
  * What is drawn on top at a point. A hit test cannot say: while a menu or a
@@ -748,40 +748,185 @@ test.describe('Dashboards', () => {
       await expectPinned();
     });
   });
-  test.describe('a double-click on a Find result opens that Item, not the row the Dashboard slides under the pointer', () => {
+  test.describe('going to a Find result or a Panel ends with it in view, and Esc puts the Dashboard back, as the column hides and the Panels rewrap', () => {
     /**
-     * F3, because only a real layout widens the Dashboard into the column's room
-     * and puts another row under the pointer for the second click; what the
-     * click pair asks for is apps/web/tests/unit (components/PanelList).
+     * F3, because only a real layout widens the Dashboard into the column's room,
+     * rewraps the Panels under the row picked and scrolls; what the click pair
+     * asks for is apps/web/tests/unit (components/PanelList), and which row the
+     * hold keeps is apps/web/tests/unit/panels/holding.test.ts. One walk of one
+     * Dashboard: Panels of medium columns, the found Item in the last, a row
+     * picked near the top, so the hidden column moves the row held and the scroll
+     * to the result has to win over it.
      */
-    test('opens the form of the Item double-clicked in Find, with every other row left shut', async ({ page, isMobile }) => {
+    test('click and double-click go to the Item, ↓ then Esc is back, Go to panel and » leave it where it ought to be, and a double-click opens the Item double-clicked, with every other row left shut', async ({
+      page,
+      isMobile,
+    }) => {
       // The column is not drawn on a phone.
       test.skip(isMobile, 'Find item has no column on a phone');
+      await page.setViewportSize({ width: 1500, height: 900 });
       await openFirstWorkspace(page, isMobile);
       const workspace = await giveAWorkspace(page, uniqueTitle('Notes'));
       await page.reload();
       await switchTo(page, workspace.name, isMobile);
-      const board = await giveAnEmptyDashboard(page, uniqueTitle('Thoughts'), [uniqueTitle('Reading')]);
-      const found = uniqueTitle('Gedachten');
-      const others = ['Reservatie', 'Tandarts', 'Belasting', 'Loodgieter', 'Fiets'].map((title) => uniqueTitle(title));
-      // The found Item last, so the rows above it are what slides under the pointer.
-      await giveToAPanel(page, board.panels[0]!, [...others, found]);
+      const names = ['Reading', 'Writing', 'Errands', 'Calls'].map((name) => uniqueTitle(name));
+      const board = await giveAnEmptyDashboard(page, uniqueTitle('Thoughts'), names);
+      // Thirteen Items on all but the third Panel, the found one the eleventh of the last: the page is tall enough to scroll, and the one that is not has only to be there.
+      const itemsOf = (panel: number) => Array.from({ length: panel === 2 ? 4 : 13 }, (_, at) => uniqueTitle(`P${panel} Item ${at}`));
+      const titles = names.map((_, panel) => itemsOf(panel));
+      const found = titles[3]![10]!;
+      for (const [at, panel] of board.panels.entries()) {
+        await giveToAPanel(page, panel, titles[at]!);
+        await arrange(page, 'set_panel_settings', { panelId: panel.id, columns: 'medium' });
+      }
+      await giveAnArrangement(page, board, [
+        { panels: [board.panels[0]!] },
+        { panels: [board.panels[1]!] },
+        { panels: [board.panels[2]!, board.panels[3]!], height: 420 },
+      ]);
       await page.reload();
       await openDashboard(page, board.name, isMobile);
 
-      await page.keyboard.press('f');
+      const scroller = page.locator('[data-drag-scroll="dashboard"]');
+      const scrollTop = () => scroller.evaluate((el) => el.scrollTop);
+      const rowOf = (name: string, title: string) =>
+        page.getByRole('region', { name }).getByRole('listitem').filter({ hasText: title });
+      const target = rowOf(names[3]!, found);
+      const pickedRow = rowOf(names[0]!, titles[0]![9]!);
       const find = page.getByRole('complementary', { name: 'Find item' });
-      await expect(page.getByRole('searchbox', { name: /^Find an Item/ })).toBeFocused();
-      await page.keyboard.type(found);
+      const list = page.getByRole('complementary', { name: 'Go to panel' });
       const result = find.getByRole('button', { name: new RegExp(`^${found}`) });
-      await expect(result).toBeVisible();
-      await result.dblclick();
+      /** Waits until the Dashboard's scroll and height have not moved for a dozen frames. */
+      const stoodStill = () =>
+        scroller.evaluate(
+          (box) =>
+            new Promise<void>((resolve) => {
+              let last = '';
+              let still = 0;
+              const tick = () => {
+                const now = `${box.scrollTop}/${box.scrollHeight}`;
+                still = now === last ? still + 1 : 0;
+                last = now;
+                if (still >= 12) resolve();
+                else requestAnimationFrame(tick);
+              };
+              requestAnimationFrame(tick);
+            }),
+        );
+      const inView = async (row: Locator) => {
+        const at = (await row.boundingBox())!;
+        const view = (await scroller.boundingBox())!;
+        return at.y >= view.y && at.y + at.height <= view.y + view.height;
+      };
+      const scrollTo = async (top: number) => {
+        await scroller.evaluate((box, to) => (box.scrollTop = to), top);
+        await stoodStill();
+      };
+      const pick = async () => {
+        await pickedRow.click();
+      };
+      const openFind = async () => {
+        await page.keyboard.press('f');
+        await expect(page.getByRole('searchbox', { name: /^Find an Item/ })).toBeFocused();
+        await page.keyboard.type(found);
+        await expect(result).toBeVisible();
+      };
 
+      // **Where a hold would move the row picked**: the column hidden with », nothing gone to, keeps it at its height.
+      await scrollTo(250);
+      await pick();
+      await expect(pickedRow).toBeVisible();
+      const heldAt = (await pickedRow.boundingBox())!.y;
+      await openFind();
+      await page.getByRole('button', { name: 'Hide Find item' }).click();
       await expect(find).toHaveCount(0);
-      // One form, and its title is the found Item's, so no row under the pointer was opened instead.
-      const title = page.getByRole('textbox', { name: 'Title' });
-      await expect(title).toHaveCount(1);
-      await expect(title).toHaveValue(found);
+      await stoodStill();
+      expect(Math.abs((await pickedRow.boundingBox())!.y - heldAt), 'the row picked stays at its height').toBeLessThan(1);
+
+      // **A click on a result**: its row in view, outlined and focused, though the Panels rewrap under the row picked.
+      await openFind();
+      await result.click();
+      await expect(find).toHaveCount(0);
+      await expect(target).toBeFocused();
+      await expect(target).toHaveAttribute('data-shown', '');
+      await stoodStill();
+      expect(await inView(target), 'the row clicked is in view').toBe(true);
+      // The person's wheel takes the scroll back, and nothing scrolls them away again.
+      await scroller.hover();
+      await page.mouse.wheel(0, -150);
+      await stoodStill();
+      const wheeled = await scrollTop();
+      await page.waitForTimeout(500);
+      expect(Math.abs((await scrollTop()) - wheeled)).toBeLessThan(1);
+
+      // **↓ to the result, then Esc**: the scroll F was pressed at.
+      await scrollTo(0);
+      await openFind();
+      await page.keyboard.press('ArrowDown');
+      await expect(target).toHaveAttribute('data-shown', '');
+      await page.keyboard.press('Escape');
+      await expect(find).toHaveCount(0);
+      await stoodStill();
+      expect(await scrollTop(), 'back where F was pressed').toBeLessThan(2);
+      await scrollTo(250);
+      await openFind();
+      await page.keyboard.press('ArrowDown');
+      await expect(target).toHaveAttribute('data-shown', '');
+      await page.keyboard.press('Escape');
+      await expect(find).toHaveCount(0);
+      await stoodStill();
+      expect(Math.abs((await scrollTop()) - 250), 'back where F was pressed').toBeLessThan(2);
+
+      // **A Panel in Go to panel**: its header at the top, or as far as the page goes.
+      await scrollTo(0);
+      await page.keyboard.press('g');
+      await expect(list).toBeVisible();
+      await list.getByRole('button', { name: new RegExp(`^${names[3]}`) }).click();
+      await expect(list).toHaveCount(0);
+      await stoodStill();
+      const header = page.getByRole('region', { name: names[3]! }).locator('header');
+      const nearTheTop = Math.abs((await header.boundingBox())!.y - (await scroller.boundingBox())!.y) < 2;
+      const atTheEnd = await scroller.evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop < 2);
+      expect(nearTheTop || atTheEnd, 'the Panel header is at the top, or the page is as far down as it goes').toBe(true);
+
+      // **A double-click**: its form open, docked beside it, and only its own, with its row still in view.
+      // The account's form is docked for it, and put back centered after, as every walk that docks it does.
+      const form = page.getByRole('dialog');
+      const presented = () =>
+        page.waitForResponse(
+          (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/commands/set_item_form_presentation',
+        );
+      await pickedRow.dblclick();
+      await expect(form).toBeVisible();
+      if (await form.getByRole('button', { name: 'Dock' }).count()) {
+        const docking = presented();
+        await form.getByRole('button', { name: 'Dock' }).click();
+        await docking;
+      }
+      await form.getByRole('button', { name: 'Close' }).click();
+      await expect(form).toHaveCount(0);
+      try {
+        await scrollTo(250);
+        await openFind();
+        await result.dblclick();
+        await expect(find).toHaveCount(0);
+        // One form, and its title is the found Item's, so no row under the pointer was opened instead.
+        const title = page.getByRole('textbox', { name: 'Title' });
+        await expect(title).toHaveCount(1);
+        await expect(title).toHaveValue(found);
+        await expect(form).toHaveAttribute('data-docked-form', '');
+        await stoodStill();
+        expect(await inView(target), 'the row double-clicked is in view').toBe(true);
+        const beside = (await target.boundingBox())!;
+        expect(beside.x + beside.width, 'beside the form, not under it').toBeLessThanOrEqual((await form.boundingBox())!.x + 1);
+      } finally {
+        if (await form.getByRole('button', { name: 'Center' }).count().catch(() => 0)) {
+          const centering = presented().catch(() => {});
+          await form.getByRole('button', { name: 'Center' }).click().catch(() => {});
+          await centering;
+        }
+        await form.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+      }
     });
   });
 
@@ -997,6 +1142,12 @@ test.describe('Dashboards', () => {
       const row = page.locator(`[data-item-id="${itemId}"]`);
       await expect(row).toBeFocused();
       await expect(row).toHaveAttribute('data-shown', '');
+      await expect
+        .poll(async () => {
+          const [at, view] = [(await row.boundingBox())!, (await scroller.boundingBox())!];
+          return at.y >= view.y - 1 && at.y + at.height <= view.y + view.height + 1;
+        }, 'the row found on another Dashboard is in view')
+        .toBe(true);
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       // Find searches open Items only ("Fetch a Workspace's finished Items the first time All items opens", issue 1434): once finished, the Item is no longer found, and no box brings it back.

@@ -5,6 +5,7 @@ import { isTypedInto, somethingIsOpenOverThePage } from '../inboxCollapsed';
 import { browserStore } from '../lastVisited';
 import { useFindIndex } from '../itemFind';
 import { askToLand, forgetLanding, guardDoubleClick } from '../landOnItem';
+import { startGoing } from '../panels/goingTo';
 import { unfoldAll } from '../unfoldedParents';
 import { entriesIn, FIND_ITEM_KEY, isListedSection, modeOfKeyPress, PANEL_LIST_KEY, rowsLeftBy, rowsOfRun } from '../panelList';
 import type { PanelListEntry, PanelListing, PanelListMode, PanelListRow, PanelListSection } from '../panelList';
@@ -288,7 +289,15 @@ export function PanelList({
         reach.go(from, 'back');
       } else if (from) {
         const box = scroller();
-        if (box) box.scrollTop = from.scrollTop;
+        if (box) {
+          box.scrollTop = from.scrollTop;
+          // The Dashboard widens as the column hides: the hold is to leave this scroll as it is.
+          startGoing(() => {
+            const was = box.scrollTop;
+            box.scrollTop = from.scrollTop;
+            return box.scrollTop !== was;
+          });
+        }
       }
       onCollapse(true);
     }
@@ -365,6 +374,7 @@ export function PanelList({
 
   const goTo = (entry: Target | undefined) => {
     if (!entry) return;
+    startGoing();
     show(entry, true);
     // Going ends the mode and hides the column as Esc does, but the screen stays.
     const pendingJump = pending.current;
@@ -375,6 +385,7 @@ export function PanelList({
 
   const goToFound = (item: FoundItem | undefined) => {
     if (!item) return;
+    startGoing();
     showFound(item, true);
     leave(false, true);
     onCollapse(true);
