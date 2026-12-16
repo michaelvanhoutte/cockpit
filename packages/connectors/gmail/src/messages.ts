@@ -275,6 +275,20 @@ function scanHistory(answer: unknown, marks: ReadonlySet<string>, by: 'conversat
   };
 }
 
+/** The ids of the person's labels a history page says were put on a message, or that a message arrived with. */
+export function labelsPutOn(answer: unknown): ReadonlySet<string> {
+  const { history } = (answer ?? {}) as Record<string, unknown>;
+  const ids = new Set<string>();
+  for (const record of Array.isArray(history) ? (history as Record<string, unknown>[]) : []) {
+    const entries = (key: string) => (Array.isArray(record?.[key]) ? (record[key] as HistoryEntry[]) : []);
+    const named = [...entries('labelsAdded').map((one) => one?.labelIds), ...entries('messagesAdded').map((one) => one?.message?.labelIds)];
+    for (const id of named.flatMap((labels) => (Array.isArray(labels) ? (labels as unknown[]) : []))) {
+      if (typeof id === 'string' && !isSystemLabel(id)) ids.add(id);
+    }
+  }
+  return ids;
+}
+
 /**
  * One page of `users.history.list`, read for the conversations that gained the
  * mark: a label added to a message, or a message arriving already marked - by

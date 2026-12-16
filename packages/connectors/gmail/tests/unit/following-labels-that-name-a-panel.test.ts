@@ -161,6 +161,41 @@ describe('Connector management', () => {
       expect([...host.namesAsked.at(-1)!].sort()).toEqual(['Bills', 'Holiday']);
     });
 
+    it.each([
+      { situation: 'the first check', checkedBefore: false },
+      { situation: 'a later check', checkedBefore: true },
+    ])('brings in a conversation given a label made in Gmail while $situation was running', async ({ checkedBefore }) => {
+      const world = new GmailWorld();
+      world.arrives('t-1', 'Invoice March', undefined, []);
+      let host = signedInHost();
+      host.panels.add('Bills');
+      if (checkedBefore) {
+        await world.connector().sync(host);
+        host = host.next();
+      }
+      world.beforeHistoryIsRead = () => world.label('t-1', 'Bills');
+
+      await world.connector().sync(host);
+
+      expect([...host.filed.keys()]).toEqual(['t-1']);
+      expect(host.filed.get('t-1')?.names).toEqual(['Bills']);
+    });
+
+    it('asks Gmail for its labels once more, and no more than that, for a label deleted since it was put on', async () => {
+      const world = new GmailWorld();
+      world.historyPageSize = 1;
+      for (const id of ['t-1', 't-2', 't-3']) world.arrives(id, `Mail ${id}`, undefined, []);
+      const host = await connected(world, ['Bills']);
+      for (const id of ['t-1', 't-2', 't-3']) world.label(id, 'Holiday');
+      world.deletesLabel('Holiday');
+      const before = world.requests.length;
+
+      await world.connector().sync(host);
+
+      expect(world.requests.slice(before).filter((one) => one.endsWith('/labels'))).toHaveLength(2);
+      expect(host.filed.size).toBe(0);
+    });
+
     it('closes an Item at the next check once every label that brought it in is taken off in Gmail', async () => {
       const world = new GmailWorld();
       world.arrives('t-1', 'Invoice March', undefined, []);

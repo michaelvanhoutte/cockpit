@@ -23,7 +23,8 @@ out of the core", issue 944).
   ("Connecting mail: a Gmail connection following labels brings in labels that name a Panel", issue 2209). Each run reads the mailbox's labels, hands the host every label
   name but `Cockpit` in one call (`whichNamesNameAPanel`, the shared rule: the
   connector never sees a Panel), and watches the labels it names plus
-  `Cockpit`. Gmail's history filters by one label only, so the history is read
+  `Cockpit`. It reads and asks again where the history names a label made since,
+  or the mail that label was put on would be passed over for good. Gmail's history filters by one label only, so the history is read
   unfiltered and a record counts only where its message carries a watched
   label or the change names one; a deletion always does. A conversation is
   marked while any message carries any watched label, so a Panel deleted or

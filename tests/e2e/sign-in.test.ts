@@ -178,8 +178,9 @@ test.describe('Sign-in', () => {
         await expect(priorities).toBeVisible();
         const [above, below] = [(await storyline.boundingBox())!, (await priorities.boundingBox())!];
         expect(above.y + above.height).toBeLessThanOrEqual(below.y + 1);
-        await expect(priorities.getByText('Building', { exact: true })).toBeVisible();
-        await expect(priorities.getByText('In review', { exact: true })).toBeVisible();
+        // The board's columns, not the words: the Panel is drawn as a list until the board's code arrives, and its rows name their stage too.
+        await expect(priorities.getByRole('region', { name: 'Building', exact: true })).toBeVisible();
+        await expect(priorities.getByRole('region', { name: 'In review', exact: true })).toBeVisible();
         await expect(priorities.getByText('Unsupported')).toHaveCount(0);
       }
       expect(await workspaceTabs(page, isMobile)).toEqual(['Halcyon Health', 'Personal']);
