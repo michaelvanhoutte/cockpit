@@ -16,7 +16,8 @@ import { deviceIsIn, deviceSpeaks } from './support/timeZone';
  * F1: what a row says of the conversation its Item follows ("A Gmail starred
  * conversation is one Item whose status follows who wrote last", issue 1705),
  * in the wording the row was agreed on. That the row draws it in place of the
- * source and sender is the browser walk's (tests/e2e/conversations.test.ts).
+ * source and sender is the browser walk's for Gmail
+ * (tests/e2e/conversations.test.ts) and components/ItemRow.test.tsx's for LinkedIn.
  */
 
 const NOW = Date.parse('2026-10-09T12:00:00.000Z');

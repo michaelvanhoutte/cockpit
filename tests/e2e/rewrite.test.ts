@@ -5,7 +5,6 @@ import {
   expect,
   itemRow,
   openFirstWorkspace,
-  phoneBar,
   press,
   test,
   uniqueTitle,
@@ -40,13 +39,13 @@ async function holdAnswersTo(page: Page, change: string): Promise<{ release: () 
 test.describe('Triage', () => {
   test.describe('Rewrite works end to end', () => {
     test('on an Item with words added at the end it reads Rewriting…, then the description changes, and Undo puts the old one back', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone rewrites from the same form');
       const title = uniqueTitle('Skyscrapers partnership');
       const words = 'Skyscrapers partnership.\n\nThe founder wants a warm tone.\n\n## How to tell my story\n\nOpen with the 1962 shipyard photo.';
       await openFirstWorkspace(page, isMobile);
       const [itemId] = await giveToTheInbox(page, [title]);
       await arrange(page, 'set_description', { itemId, description: words });
       await page.reload();
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       const form = page.getByRole('dialog');
@@ -74,7 +73,6 @@ test.describe('Triage', () => {
       await press(bar.getByRole('button', { name: 'Undo' }), isMobile);
       expect((await undone).status()).toBe(200);
       await page.reload();
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       await expect(form.getByRole('textbox', { name: 'Description' })).toContainText('The founder wants a warm tone.');

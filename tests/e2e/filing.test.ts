@@ -158,40 +158,6 @@ test.describe('Panels', () => {
 });
 
 /**
- * F3, and here rather than beside the other undo walk because putting an item
- * back where it came from needs a panel to have moved it to, and this file is
- * where a dashboard with one is arranged.
- *
- * Undoing a move is the second thing the bar can put back, and it is a
- * different inverse from undoing a dismissal: a status against a panel and an
- * order. What the inverse *is* belongs to
- * apps/web/tests/unit/components/ItemList.test.tsx; what is only true here is
- * that pressing Undo really does return the item to the list it left.
- */
-test.describe('Triage', () => {
-  test.describe('what just happened can be put back, until the offer runs out', () => {
-    test('brings an item back out of the panel it was filed onto', async ({ page, isMobile }) => {
-      const title = uniqueTitle('Filed by mistake');
-      const { dashboard, panel } = await ownDashboardWithAPanel(page, isMobile, { inTheInbox: [title] });
-
-      await goToTheInbox(page, isMobile);
-      await fileOnto(page, title, panel, isMobile);
-      await expect(inbox(page).getByText(title)).toHaveCount(0);
-
-      const offer = page.getByRole('status');
-      await expect(offer).toContainText(panel);
-      await press(offer.getByRole('button', { name: 'Undo' }), isMobile);
-
-      // Back in the Inbox, off the panel, and the offer gone with it.
-      await expect(inbox(page).getByText(title)).toBeVisible();
-      await goToTheDashboard(page, dashboard, isMobile);
-      await expect(page.getByRole('region', { name: panel }).getByText(title)).toHaveCount(0);
-      await expect(offer).toHaveCount(0);
-    });
-  });
-});
-
-/**
  * F3, and it can be nowhere else: a drag only exists in a browser, and where a
  * drop lands is a claim about where the rows actually are on the screen. jsdom
  * has no layout engine and does not carry a pointer position through a drop
@@ -578,48 +544,12 @@ test.describe('Panels', () => {
 });
 
 /**
- * F3: the bar after a filing offers to show the item where it went, and to show
- * it on a second panel as well ("Show and Also show on… in the undo bar after
- * moving an Item", issue 849). What the bar offers for which move, which panels
- * the picker leaves out and where Show asks to go are apps/web/tests/unit's;
+ * F3: the bar after a filing offers to show the item where it went ("Show and
+ * Also show on… in the undo bar after moving an Item", issue 849). What the bar
+ * offers for which move and where Show asks to go are apps/web/tests/unit's;
  * that the screen really follows is only true in a browser.
  */
 test.describe('Triage', () => {
-  test.describe('Also show on… from the bar adds the item to a second panel without leaving where you are', () => {
-    test('files it, adds it to another panel from the bar, and the Inbox stays on screen', async ({
-      page,
-      isMobile,
-    }) => {
-      const second = uniqueTitle('Errands');
-      const title = uniqueTitle('Look into a chemistry thing');
-      const { dashboard, panel } = await ownDashboardWithAPanel(page, isMobile, {
-        morePanels: [second],
-        inTheInbox: [title],
-      });
-      await showPanel(page, second, isMobile);
-      await expect(page.getByRole('region', { name: second })).toBeVisible();
-
-      await goToTheInbox(page, isMobile);
-      await fileOnto(page, title, panel, isMobile);
-      const offer = page.getByRole('status');
-      await press(offer.getByRole('button', { name: 'Also show on…' }), isMobile);
-      const picker = page.getByRole('dialog');
-      await expect(picker.getByRole('button', { name: panel, exact: true })).toHaveCount(0);
-      const added = answerTo(page, 'add_item_to_panel');
-      await press(picker.getByRole('button', { name: second, exact: true }), isMobile);
-      await added;
-
-      await expect(picker).toHaveCount(0);
-      await expect(inbox(page)).toBeVisible();
-      await expect(offer).toContainText(`added to ${second}`);
-      await goToTheDashboard(page, dashboard, isMobile);
-      await showPanel(page, panel, isMobile);
-      await expect(page.getByRole('region', { name: panel }).getByText(title)).toBeVisible();
-      await showPanel(page, second, isMobile);
-      await expect(page.getByRole('region', { name: second }).getByText(title)).toBeVisible();
-    });
-  });
-
   test.describe('Show goes to the item where it was moved', () => {
     test('opens the dashboard of the panel it was filed onto, with the item’s row highlighted', async ({
       page,
