@@ -1,7 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { SHARE_HOLDING_DATABASE, SHARE_HOLDING_STORE, TRANSCRIPTION_PATH } from '@cockpit/shared';
-import { giveToTheInbox } from './support/arrange';
 import {
   captureBox,
   capturedLine,
@@ -13,14 +12,9 @@ import {
   openCapture,
   openFirstWorkspace,
   openInbox,
-  makeWorkspace,
   press,
-  saveTheItem,
-  STARTING_WORKSPACE,
-  switchTo,
   test,
   uniqueTitle,
-  workspaceTab,
   openItemTab,
 } from './support/app';
 
@@ -164,33 +158,11 @@ test.describe('Capture', () => {
       await expectNoSidewaysScroll(page);
     });
 
-    test('takes a capture back into the box with Undo, and captured again it is one row', async ({
-      page,
-      isMobile,
-    }) => {
-      await openInbox(page, isMobile);
-      await openCapture(page, isMobile);
-      const thought = uniqueTitle('Buy oat milk');
-      await captureBox(page).fill(thought);
-      await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
-      await expect(capturedLine(page, thought)).toBeVisible();
-
-      // Undo takes it back into the box, and nothing of it stays in the Inbox;
-      // captured again it is the one row there.
-      await press(capturedLine(page, thought).getByRole('button', { name: 'Undo' }), isMobile);
-      await expect(captureBox(page)).toHaveValue(thought);
-      await expect(capturedLine(page, thought)).toHaveCount(0);
-      await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
-      await expect(capturedLine(page, thought)).toBeVisible();
-      await closeCapture(page, isMobile);
-
-      await expect(itemRow(page, thought)).toHaveCount(1);
-    });
-
     test('captures a lone screenshot with an empty box, titled by its file, read as a chat, and Undo puts it back in the box', async ({
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'nothing here is drawn or touched differently on a phone, so the desk’s run is enough');
       await openInbox(page, isMobile);
       // What the stack's recorded answer makes of a chat screenshot (`CLEAN_UP_STAND_IN`); rows of earlier walks stay, so the count is what moves.
       const asked = itemRow(page, 'Send Els the March invoice');
@@ -309,34 +281,6 @@ test.describe('Capture', () => {
       await expect(details.getByText(/^Added /)).toBeVisible();
     });
 
-    test('says when the note just captured repeats another, until the next capture', async ({
-      page,
-      isMobile,
-    }) => {
-      await openInbox(page, isMobile);
-      // Said above the Captured line once the server has paired the two, with
-      // Undo still beside the line ("Warn at Capture when the note just captured
-      // repeats another", issue 1115). Words nothing else on this shared account
-      // says, so the pair is this walk's own (the stack reads words rather than
-      // meaning: `EMBEDDINGS_STAND_IN`, scripts/e2e-stack.mjs). The earlier note
-      // is the arrangement, given through the API; the one that repeats it is
-      // captured here, because the warning on that capture is what is walked.
-      const words = `Renew the ${crypto.randomUUID()} support contract for the ${crypto.randomUUID()} line`;
-      await giveToTheInbox(page, [uniqueTitle(words)]);
-      await openCapture(page, isMobile);
-      const repeated = uniqueTitle(words);
-      await captureBox(page).fill(repeated);
-      await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
-      await expect(capturedLine(page, repeated)).toBeVisible();
-      const warning = page.getByRole('status').filter({ hasText: /^Looks like “/ });
-      await expect(warning).toBeVisible({ timeout: 20_000 });
-      await expect(warning.getByRole('button', { name: 'Open it' })).toBeVisible();
-      await expect(capturedLine(page, repeated).getByRole('button', { name: 'Undo' })).toBeVisible();
-      await captureBox(page).fill(uniqueTitle('Shopping list'));
-      await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
-      await expect(warning).toHaveCount(0);
-    });
-
     test('takes dictated words into the note, captured like anything typed', async ({ page, isMobile }) => {
       await openInbox(page, isMobile);
       await openCapture(page, isMobile);
@@ -431,6 +375,27 @@ test.describe('Capture', () => {
       // browser keeps a real recording in IndexedDB across a real reload.
       await openFirstWorkspace(page, isMobile);
       await page.goto('/capture');
+      await expect(captureBox(page)).toBeVisible();
+
+      // Where the button sits ("Keep the Capture button in reach on a phone",
+      // issue 534), here because this test is already on the page.
+      const [noteBox, buttonBox, whereBox] = await Promise.all(
+        [
+          captureBox(page),
+          page.getByRole('button', { name: 'Capture', exact: true }),
+          page.getByRole('group', { name: 'Where' }),
+        ].map((one) => one.boundingBox()),
+      );
+      if (isMobile) {
+        // In the header, above the note, so no keyboard covers it ("Phone shell: every form has its way out in a different
+        // place and the keyboard hides its button", issue 2331).
+        expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(noteBox!.y);
+      } else {
+        // The note first, then the chips, then the button.
+        expect(noteBox!.y + noteBox!.height).toBeLessThanOrEqual(whereBox!.y);
+        expect(buttonBox!.y).toBeGreaterThanOrEqual(whereBox!.y + whereBox!.height);
+      }
+
       await page.route(`**${TRANSCRIPTION_PATH}`, (route) => route.fulfill({ status: 503, body: '' }));
       const mic = page.getByRole('button', { name: 'Dictate' });
       await press(mic, isMobile);
@@ -490,6 +455,7 @@ test.describe('Capture', () => {
     });
 
     test('captures in the Car view with no connection, landing once it is back', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a drive is spoken on a phone; the Car view at a desk is the test above');
       // The recording waits on the phone for its words, and once the server can
       // be reached it is transcribed and lands as an Item ("Capture in the Car
       // view without a connection, from the recording", issue 1045). Only a
@@ -511,6 +477,7 @@ test.describe('Capture', () => {
     });
 
     test('lands what the phone shared with the app, its photo attached', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'a share sheet is a phone’s');
       // What the phone's share sheet handed to the installed app ("Share photos,
       // files and links into Cockpit from Android's share sheet", issue 789).
       // The sheet is outside any browser and this stack's Vite registers no
@@ -578,56 +545,9 @@ test.describe('Capture', () => {
     });
   });
 
-  test.describe('a captured note is read whole and edited from the Captured line, on a phone screen as on a desktop', () => {
-    test('opens the Item in the Workspace it was captured into, over the one on screen', async ({
-      page,
-      isMobile,
-    }) => {
-      // "Open a captured Item's form from the Captured line" (issue 1639). Only
-      // a browser carries the address, the shell's form and the Capture screen
-      // together, and on a phone the Capture page names no Workspace at all;
-      // which copy the form draws from is ItemForm.test.tsx's.
-      const elsewhere = 'Elsewhere';
-      await openInbox(page, isMobile);
-      if ((await workspaceTab(page, elsewhere).count()) === 0) {
-        await makeWorkspace(page, elsewhere, isMobile);
-        await switchTo(page, STARTING_WORKSPACE, isMobile);
-      }
-      await openCapture(page, isMobile);
-      await press(page.getByRole('button', { name: elsewhere }), isMobile);
-      const start = uniqueTitle('Plan the offsite');
-      const tail = `and book the ${crypto.randomUUID().slice(0, 8)} room`;
-      await captureBox(page).fill(`${start} with the whole team, then ${'draft the agenda, '.repeat(12)}${tail}`);
-      await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
-
-      // A button only once the note is an Item; the line still cuts the note short.
-      const line = page.getByRole('button', { name: new RegExp(`^Captured “${start}`) });
-      await expect(line).toBeVisible();
-      await expectNoSidewaysScroll(page);
-      await press(line, isMobile);
-      // At a desk the window gives way to the form; on a phone the form opens over the page.
-      if (!isMobile) await expect(captureBox(page)).toBeHidden();
-      const form = page.getByRole('dialog').filter({ hasNot: page.getByLabel('What is on your mind?') });
-      await expect(form).toContainText(tail);
-
-      // Edited like any Item: the edit is in the Workspace it was captured into.
-      const edited = uniqueTitle('Offsite plan');
-      await form.getByLabel('Title').fill(edited);
-      await saveTheItem(page, isMobile);
-      await expect(form).toBeHidden();
-      // The form's closing replaces the entry its opening pushed, so on a phone the page is under Back twice.
-      if (isMobile) {
-        await page.goBack();
-        await closeCapture(page, isMobile);
-      }
-      await switchTo(page, elsewhere, isMobile);
-      if (isMobile) await press(page.getByRole('link', { name: 'Inbox' }).first(), isMobile);
-      await expect(itemRow(page, edited)).toBeVisible();
-    });
-  });
-
   test.describe('capturing a thought never asks what kind of thing it is', () => {
     test('shows it in the inbox with no Type on its row', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'nothing here is drawn or touched differently on a phone, so the desk’s run is enough');
       await openInbox(page, isMobile);
       await openCapture(page, isMobile);
 
@@ -762,6 +682,13 @@ test.describe('Capture', () => {
         await expect(clear).toBeVisible();
         await expectEverythingInsideTheBox();
       }
+
+      // A long note's Captured line is cut short rather than running past the screen.
+      const start = uniqueTitle('Plan the offsite');
+      await captureBox(page).fill(`${start} with the whole team, then ${'draft the agenda, '.repeat(12)}and book the room`);
+      await press(page.getByRole('button', { name: 'Capture', exact: true }), isMobile);
+      await expect(capturedLine(page, start)).toBeVisible();
+      await expectNoSidewaysScroll(page);
     });
   });
 

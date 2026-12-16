@@ -6,8 +6,7 @@ import { newPanelOffer, panelsToFileOn, type HeldWorkspace } from '../../src/fil
  * F1: reading what was typed into Capture's *File on* as a Panel to make is a
  * calculation on the Workspaces held and the Dashboard you were last on. That
  * the Panel is then really made and the capture filed on it is the component's
- * test (components/CaptureNote.test.tsx) and the walk in
- * tests/e2e/workspace-capture.test.ts.
+ * test (components/CaptureNote.test.tsx).
  */
 
 const workspace = (id: string, name: string) => ({ id, tenantId: 't', name, color: '#000000' }) as Workspace;

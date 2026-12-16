@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { forgetHeldSharesStore } from '../../../src/shares';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { signOut } from '../../../src/api/client';
+import { loadCaptureNote } from '../../../src/captureForm';
 import { useOpenCaptureOn } from '../../../src/captureOpener';
 import type { OutboxEntry } from '../../../src/captureOutbox';
 import {
@@ -27,8 +28,8 @@ import { aShare, holdAShare, howManyAreHeld } from '../support/shares';
 
 /**
  * F1: where Capture is in the header, and what it opens. That the page it opens
- * captures anything is tests/unit/pages/CapturePage.test.tsx, and the walk from
- * this tab to a note in the Inbox is tests/e2e/workspace-capture.test.ts.
+ * captures anything is tests/unit/pages/CapturePage.test.tsx, and the way from
+ * this tab to a note in the Inbox is tests/e2e/capture.test.ts.
  */
 const params: { workspaceId?: string } = {};
 const held = { workspaces: [] as unknown[], items: [] as unknown[] };
@@ -226,6 +227,9 @@ function onA(screen: 'desk' | 'phone') {
     removeEventListener: () => undefined,
   }));
 }
+
+// The form is fetched behind the shell: fetched first here, so no test waits on how fast this computer reads it.
+beforeAll(loadCaptureNote, 60_000);
 
 beforeEach(() => {
   // A browser of its own for every case: nothing kept by the last one.

@@ -71,8 +71,8 @@ vi.mock('../../../src/api/client', async (importOriginal) => ({
  * and what it then shows. Nothing needs a browser - that a note captured
  * without a workspace really does turn up in every workspace's Inbox is a
  * query, proved against a real store in
- * apps/api/tests/integration/http/panel-items.test.ts, and the walk from the
- * header to the Inbox is tests/e2e/workspace-capture.test.ts.
+ * apps/api/tests/integration/http/panel-items.test.ts, and the way from the
+ * header to the Inbox is tests/e2e/capture.test.ts.
  *
  * The API client is what is replaced, and IndexedDB is a fake one, so what
  * capturing does is the real outbox sending through the real sender

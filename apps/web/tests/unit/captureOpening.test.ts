@@ -8,8 +8,7 @@ import { opensFromItsAddress } from '../../src/captureOpening';
  * Panel into the navigation state a Panel's own + opens Capture with ("Read a
  * Panel from an app allowed only to read, and open Capture from its address",
  * issue 1445). What the address means is tests/unit/captureAddress.test.ts;
- * that a browser opened at it lands the note on the Panel is the walk in
- * tests/e2e/workspace-capture.test.ts.
+ * that the router takes the step on arriving is router.test.tsx.
  */
 
 const WORKSPACES = [{ id: 'ws-work' }];
