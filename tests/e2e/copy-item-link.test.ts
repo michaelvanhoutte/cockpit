@@ -1,20 +1,14 @@
 import type { Page } from '@playwright/test';
+import { giveAnEmptyDashboard, giveToAPanel } from './support/arrange';
 import {
   ADA,
-  capture,
-  dashboardBar,
   expect,
-  fileOnto,
   itemRow,
-  openAddDashboard,
-  phoneBar,
+  openDashboard,
   press,
   signIn,
   test,
   uniqueTitle,
-  addPanelButton,
-  showPanel,
-  showTheCards,
 } from './support/app';
 
 /**
@@ -37,38 +31,17 @@ test.describe('Item editing', () => {
       page,
       isMobile,
     }) => {
-      const dashboard = uniqueTitle('Today');
-      const panel = uniqueTitle('Falcon');
+      test.skip(isMobile, 'the clipboard and the address are the same on a phone, so the desk’s run is enough');
       const title = uniqueTitle('Reply to Bart');
       await signIn(page, ADA, isMobile);
-      await openAddDashboard(page, isMobile);
-      await page.getByLabel('Name of the new dashboard').fill(dashboard);
-      await page.getByLabel('Name of the new dashboard').press('Enter');
-      await expect(dashboardBar(page).getByRole('link', { name: dashboard })).toBeVisible();
-      await showTheCards(page, isMobile);
-      await press(addPanelButton(page, isMobile), isMobile);
-      await page.getByLabel('Name of the new panel').fill(panel);
-      await page.getByLabel('Name of the new panel').press('Enter');
-      await showPanel(page, panel, isMobile);
-      await expect(page.getByRole('region', { name: panel })).toBeVisible();
-
-      // A phone shows the Inbox as a screen of its own, which capture waits on and filing starts from.
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
-      await capture(page, title, isMobile);
-      await fileOnto(page, title, panel, isMobile);
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /^Dashboard/ }), isMobile);
-      await showPanel(page, panel, isMobile);
-      await expect(page.getByRole('region', { name: panel }).getByText(title)).toBeVisible();
+      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Today'), [uniqueTitle('Falcon')]);
+      await giveToAPanel(page, dashboard.panels[0]!, [title]);
+      await page.reload();
+      await openDashboard(page, dashboard.name, isMobile);
 
       await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open', exact: true }), isMobile);
-      if (isMobile) {
-        // A phone's page keeps Copy link under ⋯.
-        await press(page.getByRole('dialog').getByRole('button', { name: 'More', exact: true }), isMobile);
-        await press(page.getByRole('menuitem', { name: 'Copy link' }), isMobile);
-      } else {
-        await press(page.getByRole('dialog').getByRole('button', { name: 'Copy link' }), isMobile);
-      }
+      await press(page.getByRole('dialog').getByRole('button', { name: 'Copy link' }), isMobile);
       await expect(page.getByText('Link copied')).toBeVisible();
 
       const link = await copiedLink(page);

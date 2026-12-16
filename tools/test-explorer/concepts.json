@@ -381,7 +381,7 @@
     {
       "key": "Item editing",
       "label": "Item editing",
-      "browserWalks": 31,
+      "browserWalks": 20,
       "basicBrowserTest": "item-editing.test.ts › Item editing › writing something about an item, and finding it again › keeps the title and the description, and marks the row",
       "parent": "Workspaces",
       "sourcePatterns": [

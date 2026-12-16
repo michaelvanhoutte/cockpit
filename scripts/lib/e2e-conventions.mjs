@@ -86,7 +86,6 @@ export const THE_CAPTURING_AREA = 'Capture';
  */
 export const STILL_CAPTURING_BY_HAND = {
   'agents.test.ts': { calls: 2, rewrittenWhen: 'next touched' },
-  'copy-item-link.test.ts': { calls: 1, rewrittenWhen: 'next touched' },
   'dashboards.test.ts': { calls: 1, rewrittenWhen: 'next touched' },
   'duplicates.test.ts': { calls: 3, rewrittenWhen: 'next touched' },
   'inbox.test.ts': { calls: 1, rewrittenWhen: 'next touched' },

@@ -5806,7 +5806,7 @@ describe('Suggestions', () => {
  * F1: where the form's Copy link sits and when it is drawn ("Copy an Item's
  * link from its menu and its form", issue 1247). The address and the titled
  * link are tests/unit/itemLink.test.ts's, and the link opening the Item in a
- * fresh page is tests/e2e/item-editing.test.ts's.
+ * fresh page is tests/e2e/copy-item-link.test.ts's.
  */
 describe('Item editing', () => {
   const FALCON = {

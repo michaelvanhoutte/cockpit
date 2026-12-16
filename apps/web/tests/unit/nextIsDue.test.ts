@@ -6,7 +6,7 @@ import { idsOf, nextIsDue } from '../../src/nextIsDue';
 /**
  * F1: when the bar says where the next Item of a repeating Item is, decided over the
  * Workspace as the board held it and as it holds it now. That the bar draws it and Show
- * changes the Panel is the walk in tests/e2e/item-editing.test.ts.
+ * changes the Panel is tests/unit/components/PanelBoard.test.tsx's.
  */
 
 const TODAY = '2026-11-20';
