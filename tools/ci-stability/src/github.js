@@ -26,6 +26,8 @@ import { asRecord, testsFromAnnotations, testsFromLog } from './old-failures.js'
 const API = 'https://api.github.com';
 const RECORD_FILE = 'record.json';
 const PER_PAGE = 100;
+/** Staging's deploy, the one workflow started by another's end that is `main`'s own. */
+const DEPLOY_STAGING = '.github/workflows/deploy-staging.yml';
 /** The most runs a filtered list returns, however many pages are asked for. */
 const LISTED_AT_MOST = 1_000;
 
@@ -220,6 +222,7 @@ function normalizeJob(raw) {
  * leave them out. A `workflow_run` run is left out too, uncounted and without
  * spending the budget: GitHub files it under `main` whatever it reports on, and
  * pr-tests.yml's reports on a pull request and main-after-ci.yml's on a run of CI.
+ * Staging's deploy is kept: it also starts when CI completes, and it is `main`'s own job.
  *
  * @returns {Promise<{ runs: Run[], truncated: boolean, ignored: number,
  *   reachedWindowEdge: boolean, dependabot: Run[] }>} `dependabot` is the ignored runs that are
@@ -257,7 +260,7 @@ export async function listRuns({ repo, branch = 'main', since, until = null, max
         reachedWindowEdge = true;
         break;
       }
-      if (raw.event === 'workflow_run') continue;
+      if (raw.event === 'workflow_run' && raw.path !== DEPLOY_STAGING) continue;
       if (!run.path?.startsWith('.github/workflows/')) {
         ignored += 1;
         if (isDependabot(run)) dependabot.push(run);

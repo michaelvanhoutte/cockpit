@@ -30,14 +30,14 @@ Not yet in place, deliberately and in build order: the rest of the connectors ("
 
 ## Environments
 
-Trunk-based: `main` is the trunk, every other branch is gated by its pull request and deployed nowhere, merging deploys staging, and **production is a deliberate promotion pinned to one commit**. The model and its arguments — including why branches get no environment — are in [docs/deployment.md](docs/deployment.md).
+Trunk-based: `main` is the trunk, every other branch is gated by its pull request and deployed nowhere, staging gets each merge that passed CI, and **production is a deliberate promotion pinned to one commit**. The model and its arguments — including why branches get no environment — are in [docs/deployment.md](docs/deployment.md).
 
 Nothing stands in front of either; `/health` additionally answers without a sign-in at all, so the deploy checks and the uptime monitor can reach it.
 
 | | Deployed by | URL |
 |---|---|---|
 | production | the *Promote to production* action | `cockpit.conselit.be` |
-| staging | every commit on `main` | `cockpit-staging.vanhoutte-michael.workers.dev` |
+| staging | every commit on `main` that passed CI | `cockpit-staging.vanhoutte-michael.workers.dev` |
 
 ## Run it
 
@@ -232,8 +232,8 @@ Two different things get called "our automation": what is **checked into this re
 | [CodeQL](.github/workflows/codeql.yml) | push to `main`, and a weekly schedule — never a pull request | Two legs: `javascript-typescript` over the application sources, and `actions` over the workflow files — where this repository's own risk sits, since its workflows run Claude against an OAuth token and check out pull request branches. Both read the sources directly (`build-mode: none`). None of its three contexts (the two legs, plus `CodeQL` itself, posted by GitHub Advanced Security when an analysis uploads results) is a required status check any more: "Decide whether CodeQL earns its run on every pull request push, or moves to main and a schedule" (issue 379) moved it off the pull-request gate on cost — 40 runs sampled found no CodeQL alert had ever held a pull request, against roughly 4 of a push's 39 billed minutes. An alert now surfaces within a week of merging rather than before (deployment.md, "Bootstrap runbook"). |
 | [Claude Code](.github/workflows/claude.yml) | `@claude` in an issue, comment or review | Hands that comment to Claude with read access to the repository and CI results. |
 | [Contract](.github/workflows/contract.yml) | a pull request that touches the AI layer, weekly, and on demand | The one place CI talks to the real Claude API: `apps/api/tests/contract/`, asking each prompt once and checking the answer parses into its result, about five calls. The behaviours each prompt was written to get (the language it answers in, and that it invents nothing the note did not carry) are a suite per prompt that runs only when named, by hand, because it costs about a hundred calls and a model's answer differs every time; a failure is the prompt and the model having drifted apart, and it is fixed rather than re-run. Needs `ANTHROPIC_API_KEY` (and `ANTHROPIC_WORKSPACE_ID`) as repository secrets — the suite goes red rather than skipping without them, a skipped tier reading green from outside. |
-| [Deploy staging](.github/workflows/deploy-staging.yml) | every commit on `main`, plus manual re-runs | The same gate, then migrate and deploy, then assert `/health`. Never re-seeded and never wiped: the accumulated data is real, and old rows are what prove a migration still reads them. |
-| [Promote to production](.github/workflows/deploy-production.yml) | manual only, with an optional commit SHA | Refuses any commit that is not an ancestor of `origin/main`; then re-runs the full gate against that tree, migrates, deploys, and verifies `/health`. |
+| [Deploy staging](.github/workflows/deploy-staging.yml) | a finished CI run on `main`, plus by hand with an optional commit SHA | Deploys the commit that passed, running no test: build, migrate, deploy, then assert `/health`. After a red CI run it deploys nothing and says so in its summary. Never re-seeded and never wiped: the accumulated data is real, and old rows are what prove a migration still reads them. |
+| [Promote to production](.github/workflows/deploy-production.yml) | manual only, with an optional commit SHA | Refuses any commit that did not pass CI's full run on `main` or did not run on staging; blank takes the one staging runs now. Then builds, migrates, deploys, and verifies `/health`, running no test. |
 
 The three workflows that need a toolchain — CI and the two deploys — share [`.github/actions/setup`](.github/actions/setup/action.yml), so the pnpm version, the Node version and the frozen-lockfile install are declared once.
 

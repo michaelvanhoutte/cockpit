@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 //
-// The step after `pnpm test:before-deploy` (or a contract suite) in the workflows that do not
-// run scripts/ci-test.mjs - Deploy staging, Promote to production and Contract:
-// gathers the files the Vitest reporter left in COCKPIT_FAILED_TESTS_DIR
+// The step after the contract suite in Contract, the workflow that does not run
+// scripts/ci-test.mjs: gathers the files the Vitest reporter left in COCKPIT_FAILED_TESTS_DIR
 // (scripts/lib/vitest-session-reporter.mjs) into the one record the job uploads
 // as `failed-tests-record`. A job whose tests all passed left no file, so this
 // writes no record and there is nothing to upload.

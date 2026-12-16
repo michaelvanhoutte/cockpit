@@ -178,6 +178,9 @@ function startsOf(on) {
     } else if (event === 'workflow_dispatch') {
       const inputs = Object.keys(config?.inputs ?? {});
       starts.push({ event, text: 'by hand', inputs });
+    } else if (event === 'workflow_run') {
+      const after = asList(config?.workflows).join(' or ') || 'another workflow';
+      starts.push({ event, text: `after ${after}${branches.length ? ` on ${branches.join(', ')}` : ''}` });
     } else if (event === 'workflow_call') {
       starts.push({ event, text: 'called by other workflows' });
     } else {
