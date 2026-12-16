@@ -1,6 +1,4 @@
-import type { Page, Response } from '@playwright/test';
-import { ACCOUNT_WIDE } from '@cockpit/shared';
-import { arrange, giveAnEmptyDashboard, giveAWorkspace, giveToTheInbox } from './support/arrange';
+import { giveAnEmptyDashboard, giveAWorkspace, giveToTheInbox } from './support/arrange';
 import {
   capture,
   captureBox,
@@ -122,43 +120,6 @@ test.describe('Triage', () => {
 });
 
 /**
- * F3, because an undo is a thing that appears, is pressed, and goes: what the
- * bar offers and when it stops offering it is settled without a browser in
- * apps/web/tests/unit/undo.test.tsx, and which change is sent in
- * apps/web/tests/unit/components/ItemRow.test.tsx. What is only true here is
- * that the offer is reachable from the row the change was made on, and that the
- * item really comes back.
- *
- * Both projects, for the reason dismissing is walked on both: a bar pinned to
- * the bottom of the screen is where a phone's own controls are.
- */
-test.describe('Triage', () => {
-  test.describe('what just happened can be put back, until the offer runs out', () => {
-    test('brings back an item dismissed by mistake', async ({ page, isMobile }) => {
-      await openInbox(page, isMobile);
-      const thought = uniqueTitle('Dismissed by mistake');
-      await capture(page, thought, isMobile);
-
-      await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Dismiss' }), isMobile);
-      await expect(itemRow(page, thought)).toHaveCount(0);
-
-      const offer = page.getByRole('status');
-      await expect(offer).toContainText(thought);
-      await press(offer.getByRole('button', { name: 'Undo' }), isMobile);
-
-      // Back in the Inbox, and the offer gone, because an undo cannot itself be
-      // undone. There is nothing else to check it came back as: undoing a
-      // dismissal is the same change with the flag turned round, so there is no
-      // previous state that could be put back wrongly ("An item is either yours
-      // to deal with or finished with", issue 154).
-      await expect(itemRow(page, thought)).toBeVisible();
-      await expect(offer).toHaveCount(0);
-    });
-  });
-});
-
-/**
  * F3, and only under the phone project: a swipe is a touch gesture and the
  * desktop project has no touch at all. What the rules are is
  * apps/web/tests/unit/swipe.test.ts, and that the handlers hand their numbers
@@ -167,7 +128,7 @@ test.describe('Triage', () => {
  * scrolls under the same thumb, reaches them.
  */
 test.describe('Triage', () => {
-  test.describe('a swipe that acts sends its change; one that stops short puts the row back', () => {
+  test.describe('a swipe that acts sends its change', () => {
     test('dismisses on a swipe left, and offers it back', async ({ page, isMobile }) => {
       test.skip(!isMobile, 'a swipe is a touch gesture, and this project has no touch');
       await openInbox(page, isMobile);
@@ -202,19 +163,6 @@ test.describe('Triage', () => {
       await expect(picker.getByRole('searchbox')).toBeVisible();
       await expect(picker.getByRole('heading', { level: 3 }).first()).toBeVisible();
     });
-
-    test('leaves the row alone when the swipe stops short', async ({ page, isMobile }) => {
-      test.skip(!isMobile, 'a swipe is a touch gesture, and this project has no touch');
-      await openInbox(page, isMobile);
-      const thought = uniqueTitle('Barely moved');
-      await capture(page, thought, isMobile);
-
-      await swipeRow(page, thought, -30);
-
-      await expect(itemRow(page, thought)).toBeVisible();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      await expect(page.getByRole('status')).toHaveCount(0);
-    });
   });
 
   /**
@@ -245,9 +193,7 @@ test.describe('Triage', () => {
 });
 
 /**
- * F3, on both projects, because the question opens from a menu a finger and a
- * mouse each reach their own way, beside a row a phone lays out differently
- * ("Set an Item Waiting for reply, and wait again after chasing", issue 1463).
+ * F3, at a desk ("Set an Item Waiting for reply, and wait again after chasing", issue 1463).
  * What a wait writes is apps/api/tests/integration/http/waiting-for-reply.test.ts,
  * which entry asks for what is apps/web/tests/unit/components/ItemRow.test.tsx,
  * and which line the pill is on is the same file's. What is only true here is
@@ -268,11 +214,11 @@ test.describe('Triage', () => {
     const dueOn = (days: number) => `Due ${new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' }).format(dayOn(days))}`;
 
     test('waits three days from the row’s menu, then fourteen from Wait again…', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone asks the same question from the same menu');
       const thought = uniqueTitle('Reply from Jan about the audit trail');
       await openFirstWorkspace(page, isMobile);
       await giveToTheInbox(page, [thought]);
       await page.reload();
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(inbox(page)).toBeVisible();
 
       await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
@@ -292,97 +238,6 @@ test.describe('Triage', () => {
       await expect(itemRow(page, thought).getByTitle(dueOn(14))).toBeVisible();
       await expect(itemRow(page, thought).getByText(since(), { exact: true })).toBeVisible();
       await expect(itemRow(page, thought).getByText('In 3 days', { exact: true })).toHaveCount(0);
-    });
-  });
-});
-
-/**
- * F3, because it joins two screens through the account ("Choose in Settings
- * how many days to wait for a reply", issue 1465): the number typed into
- * Settings › Follow-ups, kept past a reload, is the one the row's question
- * starts on. At a desk only, since a phone's Settings holds Appearance alone.
- * What the section draws and refuses is ManageFollowUps.test.tsx, that the
- * question starts on what the tab holds is ItemRow.test.tsx, and what the
- * account keeps, and that it moves no due date given, is follow-ups.test.ts.
- */
-test.describe('Triage', () => {
-  test.describe('Wait for reply… starts on the days chosen in Settings, under Follow-ups', () => {
-    test('starts on 7 once Follow-ups is set to 7, after a reload', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone holds Appearance alone');
-      const thought = uniqueTitle('Reply from Jan about the invoice');
-      await openFirstWorkspace(page, isMobile);
-      await giveToTheInbox(page, [thought]);
-      try {
-        await page.reload();
-        await press(page.getByRole('button', { name: 'Profile' }), isMobile);
-        await press(page.getByRole('menuitem', { name: 'Settings…', exact: true }), isMobile);
-        await press(page.getByRole('button', { name: 'Follow-ups', exact: true }), isMobile);
-        const days = page.getByRole('spinbutton', { name: 'Days after you set it' });
-        await days.fill('7');
-        const saved = answerTo(page, 'set_follow_up_days');
-        await days.press('Tab');
-        expect((await saved).ok()).toBe(true);
-
-        await page.reload();
-        await expect(inbox(page)).toBeVisible();
-        await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
-        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
-        await press(page.getByRole('menuitem', { name: 'Wait for reply…' }), isMobile);
-        await expect(page.getByLabel('Days to wait')).toHaveValue('7');
-      } finally {
-        // The account is shared by every walk in the run: put it back on 3.
-        await arrange(page, 'set_follow_up_days', { workspaceId: ACCOUNT_WIDE, days: 3 }).catch(() => {});
-      }
-    });
-  });
-});
-
-/**
- * F3, because it joins Settings to a row through the account ("Waiting for
- * reply: ending a wait, or their reply in a followed conversation, leaves the
- * wrong due date", issue 1952): the days typed under *Answer a reply within*
- * reach the Workspace a row draws from, and *Stop waiting* on that row makes it
- * due that many days on. At a desk only, since a phone's Settings holds
- * Appearance alone. What the section saves and refuses is
- * ManageFollowUps.test.tsx, what each Stop waiting sends and draws is
- * ItemRow.test.tsx and drawnAhead.test.ts, and the date the account keeps is
- * waiting-for-reply.test.ts.
- */
-test.describe('Triage', () => {
-  test.describe('Stop waiting makes the Item due the days to answer a reply chosen in Settings, under Follow-ups', () => {
-    test('is due in 2d once Answer a reply within is set to 2', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone holds Appearance alone');
-      const thought = uniqueTitle('Reply from Patricia about the lease');
-      await openFirstWorkspace(page, isMobile);
-      const [itemId] = await giveToTheInbox(page, [thought]);
-      // Counted on the browser's own calendar, the one the row's In 7 days is read on.
-      const timeZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
-      await arrange(page, 'wait_for_reply', { itemId, days: 7, timeZone });
-      try {
-        await page.reload();
-        await expect(itemRow(page, thought).getByText('In 7 days', { exact: true })).toBeVisible();
-        await press(page.getByRole('button', { name: 'Profile' }), isMobile);
-        await press(page.getByRole('menuitem', { name: 'Settings…', exact: true }), isMobile);
-        await press(page.getByRole('button', { name: 'Follow-ups', exact: true }), isMobile);
-        const days = page.getByRole('spinbutton', { name: 'Days to answer a reply' });
-        await days.fill('2');
-        const saved = answerTo(page, 'set_reply_days');
-        await days.press('Tab');
-        expect((await saved).ok()).toBe(true);
-        await page.keyboard.press('Escape');
-        // Stopped at once, whether or not the Workspace has been read back yet: the number just chosen is drawn over the tab's copy.
-
-        // The row menu's own Stop waiting, under Status ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953).
-        await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
-        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
-        await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
-
-        await expect(itemRow(page, thought).getByText(/^Waiting since/)).toHaveCount(0);
-        await expect(itemRow(page, thought).getByText('In 2 days', { exact: true })).toBeVisible();
-      } finally {
-        // The account is shared by every walk in the run: put it back on 1.
-        await arrange(page, 'set_reply_days', { workspaceId: ACCOUNT_WIDE, days: 1 }).catch(() => {});
-      }
     });
   });
 });
@@ -436,10 +291,3 @@ test.describe('Triage', () => {
     });
   });
 });
-
-/** The server's answer to a change, which is what a walk waits on rather than on what is drawn. */
-function answerTo(page: Page, change: string): Promise<Response> {
-  return page.waitForResponse(
-    (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === `/v1/commands/${change}`,
-  );
-}

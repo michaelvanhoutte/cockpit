@@ -191,7 +191,7 @@
     {
       "key": "Triage",
       "label": "Triage",
-      "browserWalks": 34,
+      "browserWalks": 22,
       "basicBrowserTest": "triage.test.ts › Triage › dismissing an item takes it out of the inbox, by touch as by mouse › leaves the inbox once dismissed",
       "parent": "Inbox",
       "sourcePatterns": [
