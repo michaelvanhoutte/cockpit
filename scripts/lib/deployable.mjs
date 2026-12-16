@@ -33,7 +33,7 @@ export function whyNotPassed(run, sha) {
   if (!its) return 'CI has no full run on main for it';
   if (run.status !== 'completed') return "main's full run for it has not finished";
   if (run.conclusion === 'success') return null;
-  if (run.conclusion === 'cancelled') return "main's full run for it was cancelled, so a newer commit's run covers it";
+  if (run.conclusion === 'cancelled') return "main's full run for it was cancelled; where a newer merge replaced it, that commit's run covers it";
   return `main's full run for it did not pass (${run.conclusion})`;
 }
 
@@ -50,7 +50,8 @@ const finished = (deployment) => deployment.states.includes('success');
 export function describeRunning(last) {
   if (!last) return 'no deploy of it is recorded';
   if (finished(last)) return `it runs ${shortSha(last.sha)}`;
-  return `its last deploy, of ${shortSha(last.sha)}, did not finish, so what it runs is not certain`;
+  const ended = last.states.some((state) => state === 'failure' || state === 'error');
+  return `its last deploy, of ${shortSha(last.sha)}, ${ended ? 'failed' : 'has not finished'}, so what it runs is not certain`;
 }
 
 /**

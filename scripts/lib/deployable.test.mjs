@@ -137,7 +137,9 @@ describe('Infrastructure', () => {
       const runs = [run(COMMIT), run(NEWER)];
       const answer = ask('production', { runs, staging: [ran(COMMIT), ran(NEWER, 'in_progress')] }, '');
       assert.equal(answer.deploy, false);
-      assert.match(answer.reason, /did not finish/);
+      assert.match(answer.reason, /has not finished/);
+      const failed = ask('production', { runs, staging: [ran(COMMIT), ran(NEWER, 'failure', 'in_progress')] }, '');
+      assert.deepEqual([failed.deploy, /failed/.test(failed.reason)], [false, true]);
       assert.equal(ask('production', { runs }, '').deploy, false);
     });
   });
