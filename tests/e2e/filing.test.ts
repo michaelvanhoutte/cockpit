@@ -544,9 +544,9 @@ test.describe('Panels', () => {
 });
 
 /**
- * F3: the bar after a filing offers to show the item where it went ("Show and Also show on… in the undo bar after
- * moving an Item", issue 849). What the bar offers for which move
- * and where Show asks to go are apps/web/tests/unit's;
+ * F3: the bar after a filing offers to show the item where it went ("Show and
+ * Also show on… in the undo bar after moving an Item", issue 849). What the bar
+ * offers for which move and where Show asks to go are apps/web/tests/unit's;
  * that the screen really follows is only true in a browser.
  */
 test.describe('Triage', () => {
