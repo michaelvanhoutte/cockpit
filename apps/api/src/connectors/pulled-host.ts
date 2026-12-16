@@ -311,7 +311,7 @@ function pulledHost(
 
     /**
      * Which of a mailbox's names name a Panel of this connection's Workspace,
-     * once a run, by the shared rule (issue 2209). Refused where the run no
+     * by the shared rule (issue 2209). Refused where the run no
      * longer holds its connection.
      */
     async whichNamesNameAPanel(names: readonly string[]): Promise<string[]> {

@@ -27,6 +27,7 @@ import {
   historyPage,
   labelChange,
   labelsChange,
+  labelsPutOn,
   marksOn,
   namesOf,
   othersOn,
@@ -51,7 +52,8 @@ import {
  * A connection following the label brings in a conversation as an Item: one
  * that gains the `Cockpit` label, or a label that names a Panel of its
  * Workspace, from now on (issue 2209). Which labels name a Panel the host says,
- * once a run, from every label name the mailbox holds; the connector watches
+ * from every label name the mailbox holds, at the start of a run and again where
+ * the history names a label made since; the connector watches
  * those and `Cockpit` and nothing else, in the mailbox's whole history. A
  * Panel-named label already on a conversation when the connection is made, or
  * before the Panel was, brings nothing in. One following the star brings in the conversation of an email starred as one
@@ -293,6 +295,10 @@ class Reading {
   /** The id of the label called Cockpit, where the mailbox has one. */
   #cockpit: string | null = null;
   #userLabels: Map<string, string> | undefined;
+  /** What this run watches, as label ids (`#watch`). */
+  #marks: readonly string[] = [];
+  /** Labels the history names that Gmail's list does not hold, deleted since: not looked for again this run. */
+  readonly #deletedLabels = new Set<string>();
   /** The conversations open Items follow, once asked this run: a connection following the star reads their turns. */
   #following: Set<string> | undefined;
 
@@ -305,10 +311,10 @@ class Reading {
   ) {}
 
   async read(): Promise<void> {
-    const marks = await this.#watch();
+    this.#marks = await this.#watch();
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (this.state.historyId === null || this.state.listing) await this.#list(marks);
-      if ((await this.#readHistory(marks)) === 'caught up') {
+      if (this.state.historyId === null || this.state.listing) await this.#list(this.#marks);
+      if ((await this.#readHistory()) === 'caught up') {
         if (this.choice === 'star') await this.#checkDrafts();
         // A send-as address a turn there taught is kept for the next run.
         await this.keep();
@@ -330,8 +336,24 @@ class Reading {
     if (this.choice === 'star') return [STARRED];
     const watching = await watchingLabels(this.host, this.mailbox);
     this.#labelList = watching.list;
+    this.#userLabels = undefined;
     this.#cockpit = watching.cockpit;
     return watching.marks;
+  }
+
+  /**
+   * Watches anew where a history page names a label made since this run read the
+   * list of labels: left unknown, the position would move past the mail it was put
+   * on, and no later run would read it.
+   */
+  async #watchLabelsMadeSince(answer: unknown): Promise<void> {
+    const unknown = async () => {
+      const held = await this.#labelNames();
+      return [...labelsPutOn(answer)].filter((id) => id !== this.#cockpit && !held.has(id) && !this.#deletedLabels.has(id));
+    };
+    if ((await unknown()).length === 0) return;
+    this.#marks = await this.#watch();
+    for (const id of await unknown()) this.#deletedLabels.add(id);
   }
 
   /** The label whose id an Item's names leave out: the star's, or `Cockpit`. */
@@ -509,8 +531,7 @@ class Reading {
    * twice is already known to the host. Gmail answers 404 for a position it no
    * longer keeps, after about a week: that is `lapsed`.
    */
-  async #readHistory(marks: readonly string[]): Promise<'caught up' | 'lapsed'> {
-    const watched = new Set(marks);
+  async #readHistory(): Promise<'caught up' | 'lapsed'> {
     const state = this.state;
     const byStar = this.choice === 'star';
     for (;;) {
@@ -524,6 +545,8 @@ class Reading {
       if (state.history.pageToken) query.set('pageToken', state.history.pageToken);
       const answer = await this.mailbox.get(`history?${query}`);
       if (answer === null) return 'lapsed';
+      if (!byStar) await this.#watchLabelsMadeSince(answer);
+      const watched = new Set(this.#marks);
 
       const page = byStar ? await this.#followEmails(answer, watched) : await this.#followConversations(answer, watched);
 

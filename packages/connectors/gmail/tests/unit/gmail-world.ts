@@ -68,6 +68,9 @@ export class GmailWorld {
   /** Emails Gmail answers per list page of `messages.list`; the real ceiling is 500. */
   emailPageSize = 500;
 
+  /** What a person does in Gmail during a check, once: after it read the labels, before the history is answered. */
+  beforeHistoryIsRead: (() => void) | null = null;
+
   readonly fetch: typeof fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     const method = init?.method ?? 'GET';
@@ -96,7 +99,12 @@ export class GmailWorld {
     if (path === 'profile') return json({ ...profileAnswer(String(this.#historyId)), emailAddress: ADDRESS });
     if (path === 'threads') return this.#list(url);
     if (path === 'messages') return this.#listEmails(url);
-    if (path === 'history') return this.#history(url);
+    if (path === 'history') {
+      const meanwhile = this.beforeHistoryIsRead;
+      this.beforeHistoryIsRead = null;
+      meanwhile?.();
+      return this.#history(url);
+    }
     const modify = /^threads\/([^/]+)\/modify$/.exec(path);
     if (modify) return this.#modify(decodeURIComponent(modify[1]!), JSON.parse(String(init?.body)));
     const modifyEmail = /^messages\/([^/]+)\/modify$/.exec(path);
@@ -155,6 +163,11 @@ export class GmailWorld {
 
   unlabel(threadId: string, name: string, onMessage = 0): void {
     this.#moveLabel(threadId, name, onMessage, false);
+  }
+
+  /** A label deleted: gone from the list of labels, while the history still names its id. */
+  deletesLabel(name: string): void {
+    for (const [id, held] of this.#userLabels) if (held === name) this.#userLabels.delete(id);
   }
 
   /** A label renamed: Gmail keeps its id and records nothing in the history. */
