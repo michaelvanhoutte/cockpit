@@ -801,14 +801,19 @@ describe('Panels', () => {
       expect(await childrenOf(chapter)).toEqual([]);
     });
 
-    it('is today’s move when it names no parent, every parent kept', async () => {
-      const scenes = await aPanel('Scenes');
+    it('is today’s move when it names no parent, every parent kept, as when it is added to another Panel', async () => {
+      const [scenes, drafts] = [await aPanel('Scenes'), await aPanel('Drafts')];
       const [chapter, storm] = [await anItem('Chapter 3'), await anItem('Storm scene')];
       expect((await putInside(chapter, storm)).status).toBe(200);
 
       expect((await moveOut(scenes, storm, [storm])).status).toBe(200);
 
       expect(await filedOn(scenes)).toEqual([storm]);
+      expect(await childrenOf(chapter)).toEqual([storm]);
+
+      expect((await send('add_item_to_panel', { itemId: storm, panelId: drafts, order: [storm] })).status).toBe(200);
+
+      expect(await filedOn(drafts)).toEqual([storm]);
       expect(await childrenOf(chapter)).toEqual([storm]);
     });
 

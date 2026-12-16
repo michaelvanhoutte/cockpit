@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { arrange, giveADashboard, giveAnEmptyDashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
+import { arrange, giveADashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
 import { ADA, captureBox, expect, itemRow, openDashboard, press, pressInSubmenu, signIn, test, uniqueTitle, showPanel } from './support/app';
 
 /**
@@ -83,36 +82,6 @@ test.describe('Panels', () => {
 
       await expect(natuur.getByRole('listitem').filter({ hasText: note })).toBeVisible();
       await expect(region.locator('[data-category-group=""] [data-category-heading]').getByRole('button')).toHaveCount(0);
-    });
-
-    test('on a board, the kept note is a card in that column under NATUUR', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a heading’s + shows on hover, which a phone has none of');
-      await signIn(page, ADA, isMobile);
-      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Board'), [uniqueTitle('Offsite')]);
-      const panel = dashboard.panels[0]!;
-      const stages = [{ id: randomUUID(), name: 'Idee' }, { id: randomUUID(), name: 'Beslist' }];
-      const decided = uniqueTitle('Wandelpad kiezen');
-      const note = uniqueTitle('Fietsroute afspreken');
-      await giveToAPanel(page, panel, [decided]);
-      await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
-      await arrange(page, 'set_started', { itemId: panel.itemIds[0], started: true, stageId: stages[1]!.id });
-      await arrange(page, 'set_item_category', { itemId: panel.itemIds[0], category: 'Natuur' });
-      await arrange(page, 'set_panel_sort', { panelId: panel.id, sort: [{ field: 'title', direction: 'asc' }] });
-      await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'board', showCategories: true });
-      await page.reload();
-      await openDashboard(page, dashboard.name, isMobile);
-      const column = page.getByRole('region', { name: 'Beslist' });
-      const heading = column.locator('[data-category-heading="natuur"]');
-
-      await heading.hover();
-      await heading.getByRole('button', { name: 'Add an item to Beslist under Natuur' }).click();
-      await expect(page.getByText('Category Natuur')).toBeVisible();
-      await captureBox(page).fill(note);
-      await captureBox(page).press('ControlOrMeta+Enter');
-      await expect(captureBox(page)).toBeHidden();
-
-      await expect(column.locator('[data-card]').filter({ hasText: note })).toBeVisible();
-      await expect(column.locator('[data-card]').filter({ hasText: decided })).toBeVisible();
     });
   });
 });

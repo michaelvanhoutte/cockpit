@@ -5226,6 +5226,8 @@ describe('Panels', () => {
       expect(header('Project Falcon').style.getPropertyValue('--color-ink-faint')).toBe('var(--color-ink-soft)');
       expect(within(header('Project Falcon')).getByRole('heading', { name: 'Project Falcon' }).style.color).toBe('var(--color-cat-teal)');
       expect(region('Project Falcon').style.borderColor).toBe('var(--color-cat-teal)');
+      // Heavier than the hairline every other Panel has, so it reads at a glance.
+      expect(region('Project Falcon').style.borderWidth).toBe('2px');
       // Nothing inside it is tinted or dotted: the colour is the Panel's, not its Items'.
       const row = region('Project Falcon').querySelector('[data-item-id]')!;
       expect(row).not.toBeNull();
@@ -5238,6 +5240,7 @@ describe('Panels', () => {
       if (width === A_PHONE) act(() => screen.getByRole('button', { name: /To read/ }).click());
       expect(header('To read').style.background).toBe('');
       expect(region('To read').style.borderColor).toBe('');
+      expect(region('To read').style.borderWidth).toBe('');
       expect(region('To read').outerHTML).not.toMatch(/--color-cat-/);
     });
 

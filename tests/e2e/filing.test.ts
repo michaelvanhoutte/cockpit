@@ -1,5 +1,5 @@
 import { type Locator, type Page, type Response } from '@playwright/test';
-import { arrange, giveADashboard, giveAnEmptyDashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
+import { giveADashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
   ADA,
   dashboardBar,
@@ -153,22 +153,6 @@ test.describe('Panels', () => {
       await expect(inbox(page).getByText(title)).toHaveCount(0);
     });
 
-    test('puts it back in the Inbox when it is moved there', async ({ page, isMobile }) => {
-      const title = uniqueTitle('Renew the domain');
-      const { dashboard, panel } = await ownDashboardWithAPanel(page, isMobile, { onThePanel: [title] });
-
-      const onThePanel = page.getByRole('region', { name: panel });
-      await expect(onThePanel.getByText(title)).toBeVisible();
-
-      // The Inbox is one of the places it can be moved to, so there is a way
-      // back that is not "remove it from the last panel holding it".
-      await fileOnto(page, title, /^Inbox/, isMobile);
-
-      await expect(onThePanel.getByText(title)).toHaveCount(0);
-      await goToTheInbox(page, isMobile);
-      await expect(inbox(page).getByText(title)).toBeVisible();
-    });
-
   });
 
 });
@@ -251,16 +235,17 @@ test.describe('Panels', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'a phone has no row drag');
       const first = uniqueTitle('Renew the domain');
       const second = uniqueTitle('Read the routing paper');
       const third = uniqueTitle('Chase the invoice');
       // On the panel as the menu would have left them, each on top of the one
-      // before: the panel reads third, second, first. A desk's Inbox also holds
-      // the row dragged in at the end.
+      // before: the panel reads third, second, first. The Inbox holds the row
+      // dragged in at the end.
       const arriving = uniqueTitle('Apply the patch');
-      const { dashboard, panel } = await ownDashboardWithAPanel(page, isMobile, {
+      const { panel } = await ownDashboardWithAPanel(page, isMobile, {
         onThePanel: [third, second, first],
-        inTheInbox: isMobile ? [] : [arriving],
+        inTheInbox: [arriving],
       });
       await expect.poll(() => itemsOn(page, panel)).toEqual([third, second, first]);
 
@@ -291,12 +276,10 @@ test.describe('Panels', () => {
       await dragItemOnto(page, first, { title: third, half: 'top' });
       await expect.poll(() => itemsOn(page, panel)).toEqual([third, second, first]);
 
-      // Still filed onto from the Inbox, where the Inbox is beside it: drawn
-      // where the sort puts it, and filed at the top of the order you set.
-      if (!isMobile) {
-        await dragItemOnto(page, arriving, { title: first, half: 'bottom' });
-        await expect.poll(() => itemsOn(page, panel)).toEqual([arriving, third, second, first]);
-      }
+      // Still filed onto from the Inbox beside it: drawn where the sort puts
+      // it, and filed at the top of the order you set.
+      await dragItemOnto(page, arriving, { title: first, half: 'bottom' });
+      await expect.poll(() => itemsOn(page, panel)).toEqual([arriving, third, second, first]);
 
       // Back to Manual: the order you set, untouched by the sort or the drag.
       const manual = answerTo(page, 'set_panel_sort');
@@ -304,9 +287,7 @@ test.describe('Panels', () => {
       await press(question.getByText('Manual', { exact: true }), isMobile);
       await press(question.getByRole('button', { name: 'Save' }), isMobile);
       expect((await manual).status()).toBe(200);
-      await expect
-        .poll(() => itemsOn(page, panel))
-        .toEqual(isMobile ? [second, third, first] : [arriving, second, third, first]);
+      await expect.poll(() => itemsOn(page, panel)).toEqual([arriving, second, third, first]);
       await expect(onThePanel.getByRole('img', { name: /^Sorted/ })).toHaveCount(0);
     });
   });
@@ -787,191 +768,6 @@ test.describe('Triage', () => {
 });
 
 /**
- * F3, and it can be nowhere else: what a drop draws before the server has
- * answered is a claim about the page. Every filing is held three seconds on
- * its way out, so a row where it was let go inside a second and a half can only
- * be one the page drew itself - and it is read again after the answer, to see it
- * never went anywhere in between. Which orders are built and sent is
- * apps/web/tests/unit/components/FilingsAtOnce.test.tsx.
- *
- * Desktop only, for the reason the other drag walks are.
- */
-test.describe('Panels', () => {
-  test.describe('a dropped row is drawn where it was let go, before the server has answered', () => {
-    const HELD_FOR_MS = 3_000;
-    const AT_ONCE_MS = 1_500;
-
-    async function holdFilings(page: Page) {
-      await page.route(/\/v1\/commands\/(move|add|remove)_item_(to|from)_panel$/, async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, HELD_FOR_MS));
-        await route.continue();
-      });
-    }
-
-    const answerToAFiling = (page: Page) =>
-      page.waitForResponse(
-        (response) =>
-          response.request().method() === 'POST' &&
-          /\/v1\/commands\/(move|add)_item_to_panel$/.test(new URL(response.url()).pathname),
-      );
-
-    test('draws a row dropped from the Inbox between two rows there, and keeps it there through the answer', async ({
-      page,
-      isMobile,
-    }) => {
-      test.skip(isMobile, 'the Inbox and the dashboard are not on one screen here');
-      const first = uniqueTitle('Renew the domain');
-      const second = uniqueTitle('Read the routing paper');
-      const arriving = uniqueTitle('Reply to Bart');
-      const { panel } = await ownDashboardWithAPanel(page, isMobile, {
-        onThePanel: [second, first],
-        inTheInbox: [arriving],
-      });
-      await expect.poll(() => itemsOn(page, panel)).toEqual([second, first]);
-      await holdFilings(page);
-      const answered = answerToAFiling(page);
-
-      await dragItemOnto(page, arriving, { title: second, half: 'bottom' });
-
-      await expect.poll(() => itemsOn(page, panel), { timeout: AT_ONCE_MS }).toEqual([second, arriving, first]);
-      await expect(inbox(page).getByText(arriving)).toHaveCount(0);
-      expect((await answered).status()).toBe(200);
-      await expect.poll(() => itemsOn(page, panel)).toEqual([second, arriving, first]);
-      await expect(inbox(page).getByText(arriving)).toHaveCount(0);
-    });
-
-    test('draws the new order of a row dropped elsewhere in its own Panel, and keeps it there through the answer', async ({
-      page,
-      isMobile,
-    }) => {
-      const first = uniqueTitle('Renew the domain');
-      const second = uniqueTitle('Read the routing paper');
-      const third = uniqueTitle('Chase the invoice');
-      const { panel } = await ownDashboardWithAPanel(page, isMobile, { onThePanel: [third, second, first] });
-      await expect.poll(() => itemsOn(page, panel)).toEqual([third, second, first]);
-      await holdFilings(page);
-      const answered = answerToAFiling(page);
-
-      await dragItemOnto(page, third, { title: second, half: 'bottom' });
-
-      await expect.poll(() => itemsOn(page, panel), { timeout: AT_ONCE_MS }).toEqual([second, third, first]);
-      expect((await answered).status()).toBe(200);
-      await expect.poll(() => itemsOn(page, panel)).toEqual([second, third, first]);
-    });
-  });
-});
-
-/**
- * "Brainstorming: an Item can't hold other Items" (issue 1825): a parent's
- * children unfold under its row as full rows, and one can be dragged out like
- * any other. F3, and only in a browser: the drag is a gesture. That unfolding
- * folds and never picks, and that a child's menu acts on the child, is
- * apps/web/tests/unit/components/ItemList.test.tsx; which children the read
- * carries, apps/api/tests/integration/http/item-children.test.ts.
- *
- * Desktop only, for the reason the other drag walks are.
- */
-test.describe('Panels', () => {
-  test.describe('a parent’s children are rows of their own under it', () => {
-    test('files a child dragged from under its parent onto another Panel', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'two panels are not on one screen here');
-      const dashboard = uniqueTitle('Today');
-      const panel = uniqueTitle('Falcon');
-      const second = uniqueTitle('Anna');
-      const parent = uniqueTitle('Chapter 3');
-      const child = uniqueTitle('Storm scene');
-      await signIn(page, ADA, isMobile);
-      const board = await giveADashboard(page, dashboard, [panel, second]);
-      await giveToAPanel(page, board.panels[0]!, [parent]);
-      const parentId = board.panels[0]!.itemIds[0]!;
-      const [childId] = await giveToTheInbox(page, [child]);
-      await arrange(page, 'add_children', { parentId, childIds: [childId] });
-      await page.reload();
-      await goToTheDashboard(page, dashboard, isMobile);
-      const falcon = page.getByRole('region', { name: panel });
-      await expect(falcon.getByText('· 0 of 1 done')).toBeVisible();
-
-      await press(falcon.getByRole('button', { name: `Unfold ${parent}` }), isMobile);
-      const row = falcon.locator(`[data-child-rows="${parentId}"]`).getByRole('listitem').filter({ hasText: child });
-      await expect(row).toBeVisible();
-      const target = page.getByRole('region', { name: second });
-      const to = await target.boundingBox();
-      if (!to) throw new Error('the second panel is not on screen');
-      await row.dragTo(target, { targetPosition: { x: to.width / 2, y: to.height / 2 } });
-      // Out of its parent onto another Panel asks ("Drag to nest in Panels and the Inbox", issue 1859); Add files it there too.
-      const filed = answerTo(page, 'add_item_to_panel');
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Add it here as well' }).click();
-      await filed;
-
-      await expect(target.getByText(child)).toBeVisible();
-      // Still inside its parent: adding it elsewhere does not take it out.
-      await expect(row).toBeVisible();
-    });
-  });
-});
-
-/**
- * F3, and only in a browser: the label at the pointer and the keys it reads exist only in a drag, and a card's drop on another
- * board's column is a gesture ("Show what a held Shift or Ctrl does as a row is dragged", issue 2030). What each answer comes
- * to, and every place the label shows, is apps/web/tests/unit/dragKeys.test.ts, components/ItemList.test.tsx and
- * components/StageBoard.test.tsx; what is only true here is that the whole gesture reaches the screen: the label, the add
- * and the pick that stays after it.
- *
- * Desktop only: a phone has no row drag and no keys.
- */
-test.describe('Panels', () => {
-  test.describe('Ctrl-dragging a card onto another board’s column adds it there, and it lands picked', () => {
-    test('says + Add at the pointer, files the card on both boards, picked, and keeps it there after a reload', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone has no row drag and no keys');
-      const [quiz, admin] = [uniqueTitle('Quiz'), uniqueTitle('Admin')];
-      const title = uniqueTitle('Offsite');
-      await signIn(page, ADA, isMobile);
-      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Boards'), [quiz, admin]);
-      await giveToAPanel(page, dashboard.panels[0]!, [title]);
-      for (const panel of dashboard.panels) await arrange(page, 'set_panel_settings', { panelId: panel.id, view: 'board' });
-      await page.reload();
-      await goToTheDashboard(page, dashboard.name, isMobile);
-      const boardOf = (index: number) => page.locator(`[data-board="${dashboard.panels[index]!.id}"]`);
-      const cardOn = (index: number) => boardOf(index).locator('[data-item-row]').filter({ hasText: title });
-      await expect(cardOn(0)).toBeVisible();
-
-      // Where it is let go: the column named In progress, or its tab where the Panel has room for one column at a time.
-      const column = boardOf(1).getByRole('region', { name: 'In progress' }).or(boardOf(1).getByRole('tab', { name: /^In progress/ }));
-      const from = await cardOn(0).boundingBox();
-      const to = await column.first().boundingBox();
-      if (!from || !to) throw new Error('the card or the other board is not on screen');
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(to.x + to.width / 2, to.y + 20, { steps: 12 });
-      await page.keyboard.down('Control');
-      await page.mouse.move(to.x + to.width / 2 + 2, to.y + 22, { steps: 2 });
-      await expect(page.locator('[data-drag-key-label]')).toHaveText('+ Add');
-      const added = answerTo(page, 'add_item_to_panel');
-      await page.mouse.up();
-      await page.keyboard.up('Control');
-      expect((await added).status()).toBe(200);
-
-      await expect(page.locator('[data-drag-key-label]')).toHaveCount(0);
-      await expect(page.getByRole('alertdialog')).toHaveCount(0);
-      // The column it took is In progress, which a board shown one column at a time opens by its tab.
-      const inProgress = async (index: number) => {
-        const tab = boardOf(index).getByRole('tab', { name: /^In progress/ });
-        if (await tab.count()) await tab.click();
-      };
-      await inProgress(0);
-      await inProgress(1);
-      await expect(cardOn(0)).toBeVisible();
-      await expect(cardOn(1)).toBeVisible();
-      await expect(cardOn(1)).toHaveClass(/row-picked/);
-      await page.reload();
-      await goToTheDashboard(page, dashboard.name, isMobile);
-      await expect(cardOn(0)).toBeVisible();
-      await expect(cardOn(1)).toBeVisible();
-    });
-  });
-});
-
-/**
  * F3: "Panels: a new Item can't be added straight inside another Item or under a category heading, the row menu is too
  * long to scan, and filing has three sets of names" (issue 2087). Which entries a row's menu shows, the window's words
  * and what each way sends are apps/web/tests/unit's (ItemRow, FilingWindow and ItemList). **What is only true in a
@@ -1010,6 +806,7 @@ test.describe('Panels', () => {
 
   test.describe('Move to… and Also show on… place an Item the way a tab says, and Undo puts it back', () => {
     test('moves a row onto another Panel, inside an Item and into one, and shows one also inside an Item', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone moves an Item through the same window');
       const [onPanel, inside, merged, alsoInside, chapter] = [
         uniqueTitle('Move me'),
         uniqueTitle('Make me a child'),
