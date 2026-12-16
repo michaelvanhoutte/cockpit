@@ -3266,13 +3266,6 @@ describe('Item editing', () => {
     });
   });
 
-  /**
-   * "Attach a file to an item" (issue 441). What actually lands in R2 and
-   * comes back on a real download is proved through the real interface in
-   * apps/api/tests/integration/http/attachments.test.ts; what is asked here
-   * is what the form draws from the snapshot it is handed, and what
-   * removing sends.
-   */
   describe('New section on the form goes where the Item’s first Panel says, dated today', () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['Date'] });
@@ -3294,6 +3287,13 @@ describe('Item editing', () => {
     });
   });
 
+  /**
+   * "Attach a file to an item" (issue 441). What actually lands in R2 and
+   * comes back on a real download is proved through the real interface in
+   * apps/api/tests/integration/http/attachments.test.ts; what is asked here
+   * is what the form draws from the snapshot it is handed, and what
+   * removing sends.
+   */
   describe('the Attachments tab lists every file as its chip with ✕, then + Add, and carries the count', () => {
     const theTab = () => screen.getByRole('tab', { name: /^Attachments/ });
     /** The tab opened, and its panel to look inside: the Item tab's own line is drawn beside it here, since only the browser hides what is not showing. */
