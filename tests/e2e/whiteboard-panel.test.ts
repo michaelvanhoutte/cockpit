@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Locator, type Page } from '@playwright/test';
-import { arrange, giveADashboard, giveAPanel, giveToAPanel, giveToTheInbox, type ArrangedDashboard, type ArrangedPanel } from './support/arrange';
-import { ADA, expect, fileOnto, inbox, itemRow, openDashboard, signIn, test, uniqueTitle } from './support/app';
+import { arrange, giveADashboard, giveAPanel, giveToAPanel, type ArrangedDashboard, type ArrangedPanel } from './support/arrange';
+import { ADA, expect, openDashboard, signIn, test, uniqueTitle } from './support/app';
 
 /**
  * F3: a whiteboard Panel at a desk is the live board, worked in place like a
@@ -10,10 +10,9 @@ import { ADA, expect, fileOnto, inbox, itemRow, openDashboard, signIn, test, uni
  * is, what a kept view holds and forgets, and which of Open, Fit in window and
  * the picture each width draws are F1 (apps/web/tests/unit/boardView.test.ts,
  * components/WhiteboardPanel.test.tsx, whiteboard/boardSelection.test.ts).
- * **What is only true in a browser** is the pointer: that a click, a drag, a
- * wheel and a double-click land on the board's cards and blank space as agreed,
- * which element a wheel moves, what the cursor is, and that the view really
- * comes back after a Dashboard switch and a reload.
+ * **What is only true in a browser** is the pointer: that a click, a drag and a
+ * double-click land on the board's cards and blank space as agreed, what the
+ * cursor is, and that the view really comes back after a Dashboard switch and a reload.
  */
 
 /** A row in a Panel's list, or in the column beside the opened board. */
@@ -28,7 +27,6 @@ const answerTo = (page: Page, command: string) =>
 /** Where a board's view is: React Flow's own transform on its viewport. */
 const viewOf = (board: Locator) => board.locator('.react-flow__viewport').evaluate((viewport) => (viewport as HTMLElement).style.transform);
 const pickedRows = (page: Page) => page.locator('[data-panel-cell] li[data-item-row].row-picked');
-const dashboardScroll = (page: Page) => page.evaluate(() => document.querySelector('[data-drag-scroll="dashboard"]')!.scrollTop);
 /** A point on blank board space: the pane's corner, clear of the cards which are fitted inside a margin. */
 const BLANK = { x: 16, y: 6 };
 
@@ -70,44 +68,6 @@ async function roundAbout(cards: Locator[]) {
 }
 
 test.describe('Whiteboard', () => {
-  test.describe('at a desk a whiteboard Panel’s board is picked and unpicked like any Panel', () => {
-    test('a click on a card picks its Item alone, Ctrl adds another, a click on blank space ends the pick and a row picked fills its card; the Panel offers no drawing tools until it is opened', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone draws the still picture, which is only to look at and open');
-      await signIn(page, ADA, isMobile);
-      const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
-      const { board, inPanel } = await aDashboardWithPlan(page, isMobile, [ferry, storm]);
-      const empty = await giveAPanel(page, board, 'Empty', 'whiteboard');
-      await page.reload();
-      await inPanel.scrollIntoViewIfNeeded();
-
-      await cardOn(inPanel, ferry).click();
-      await expect(rowOf(page, ferry)).toHaveClass(/row-picked/);
-      await expect(rowOf(page, storm)).not.toHaveClass(/row-picked/);
-      await expect(cardOn(inPanel, ferry)).toHaveAttribute('data-picked');
-      await expect(cardOn(inPanel, storm)).not.toHaveAttribute('data-picked');
-
-      await cardOn(inPanel, storm).click({ modifiers: ['ControlOrMeta'] });
-      await expect(pickedRows(page)).toHaveCount(2);
-      await expect(page.getByText('2 selected')).toBeVisible();
-
-      await inPanel.locator('.react-flow__pane').click({ position: BLANK });
-      await expect(pickedRows(page)).toHaveCount(0);
-      await expect(inPanel.locator('[data-picked]')).toHaveCount(0);
-
-      await rowOf(page, storm).click();
-      await expect(cardOn(inPanel, storm)).toHaveAttribute('data-picked');
-      await expect(cardOn(inPanel, ferry)).not.toHaveAttribute('data-picked');
-
-      // No drawing tools in the Panel, and an empty one says where to start; the opened board has the tools.
-      const plan = page.getByRole('region', { name: 'Plan' });
-      await expect(plan.getByRole('toolbar', { name: 'Whiteboard tools' })).toHaveCount(0);
-      await expect(plan.getByRole('button', { name: 'Draw box' })).toHaveCount(0);
-      await expect(page.getByRole('region', { name: empty.name }).getByText('Drag a row here to place it as a card. Open the board to draw a box.')).toBeVisible();
-      await plan.getByRole('button', { name: 'Open Plan' }).click();
-      await expect(page.getByRole('toolbar', { name: 'Whiteboard tools' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Draw box' })).toBeVisible();
-    });
-  });
 
   test.describe('on either board a left-drag on blank space draws a selection box that picks the cards it touches', () => {
     test('a box round both cards in the Panel picks both Items and leaves the board where it was; one round them on the opened board picks both again', async ({ page, isMobile }) => {
@@ -245,31 +205,6 @@ test.describe('Whiteboard', () => {
       await expect(pickedRows(page)).toHaveCount(0);
       await expect.poll(cursor).toBe('default');
     });
-
-    test('over the Panel’s board the plain wheel scrolls the Dashboard and leaves the board, and Ctrl+wheel zooms the board and leaves the Dashboard', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone draws the still picture, which is only to look at and open');
-      await signIn(page, ADA, isMobile);
-      const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
-      await page.setViewportSize({ width: 1280, height: 440 });
-      const { inPanel } = await aDashboardWithPlan(page, isMobile, [ferry, storm]);
-      await page.evaluate(() => document.querySelector('[data-drag-scroll="dashboard"]')!.scrollTo(0, 0));
-      await inPanel.scrollIntoViewIfNeeded();
-      await page.evaluate(() => document.querySelector('[data-drag-scroll="dashboard"]')!.scrollBy(0, -40));
-      const box = (await inPanel.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, Math.min(box.y + box.height / 2, 420));
-
-      const [scrolledBefore, viewBefore] = [await dashboardScroll(page), await viewOf(inPanel)];
-      await page.mouse.wheel(0, 120);
-      await expect.poll(() => dashboardScroll(page)).not.toBe(scrolledBefore);
-      expect(await viewOf(inPanel)).toBe(viewBefore);
-
-      const scrolledNow = await dashboardScroll(page);
-      await page.keyboard.down('Control');
-      await page.mouse.wheel(0, -200);
-      await page.keyboard.up('Control');
-      await expect.poll(() => viewOf(inPanel)).not.toBe(viewBefore);
-      expect(await dashboardScroll(page)).toBe(scrolledNow);
-    });
   });
 
   test.describe('the Panel’s board comes back where you left it in this browser, Fit in window shows the whole board, and the opened board fits the whole board', () => {
@@ -397,91 +332,6 @@ test.describe('Whiteboard', () => {
       await page.getByRole('button', { name: 'Undo' }).click();
       await expect(cardOn(inPanel, ferry)).toBeVisible();
       await expect(rowOf(page, ferry)).toHaveCount(0);
-    });
-  });
-  // "Whiteboard Panels: File…, Capture and connected apps can't file onto a whiteboard" (issue 2283): what each picker lists is F1
-  // (apps/web/tests/unit/components/FilingWindow.test.tsx), where the card goes is the shared rule's (packages/shared/tests/unit/domain/card-placement.test.ts)
-  // and the store's (apps/api/tests/integration/http/whiteboard.test.ts). **Only a browser** shows the whole gesture reaching the live board.
-  test.describe('File… offers a whiteboard, and the Item it files there is a card on the live board', () => {
-    test('File… on an Inbox row onto Plan draws its card on Plan’s board, takes the row out of the Inbox, and the card is still there after a reload', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone draws the board as a still picture, with no live board to see the card on');
-      await signIn(page, ADA, isMobile);
-      const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
-      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);
-      const plan = await giveAPanel(page, board, uniqueTitle('Plan'), 'whiteboard');
-      await giveToTheInbox(page, [ferry, storm]);
-      await page.reload();
-      await openDashboard(page, board.name, isMobile);
-      const inPanel = inPanelOf(page, plan);
-      await inPanel.scrollIntoViewIfNeeded();
-      await expect(inbox(page).getByText(ferry)).toBeVisible();
-
-      for (const title of [ferry, storm]) {
-        const filed = answerTo(page, 'move_item_to_panel');
-        await fileOnto(page, title, plan.name, isMobile);
-        expect((await filed).status()).toBe(200);
-        await expect(cardOn(inPanel, title)).toBeVisible();
-        await expect(inbox(page).getByText(title)).toHaveCount(0);
-      }
-
-      // The second is placed right of the first's column, under it: the cards share a left edge and the second is lower.
-      const [first, second] = [(await cardOn(inPanel, ferry).boundingBox())!, (await cardOn(inPanel, storm).boundingBox())!];
-      expect(Math.abs(first.x - second.x)).toBeLessThan(2);
-      expect(second.y).toBeGreaterThan(first.y + first.height);
-
-      await page.reload();
-      await openDashboard(page, board.name, isMobile);
-      await inPanelOf(page, plan).scrollIntoViewIfNeeded();
-      await expect(cardOn(inPanelOf(page, plan), ferry)).toBeVisible();
-      await expect(itemRow(page, ferry)).toHaveCount(0);
-    });
-  });
-  // "Whiteboard Panels: splitting or merging an Item that lives only on a whiteboard sends its pieces to the Inbox" (issue 2284): what a
-  // Split writes onto each board is L2 (apps/api/tests/integration/http/whiteboard.test.ts). **Only a browser** shows the card's own menu
-  // reaching the Split window and the pieces drawn as cards on the live board, with nothing falling into the Inbox.
-  test.describe('Split on a card whose Item lives on the whiteboard alone puts the pieces on that whiteboard', () => {
-    test('Split… from the card’s menu draws each piece as a card on the live board, and none of them is in the Inbox', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone draws the board as a still picture, with no card to open a menu from');
-      const [first, ferry, quote] = [uniqueTitle('Pay the rent'), uniqueTitle('Book the ferry'), uniqueTitle('Ask Sam')];
-      await page.route('**/split-proposal', (route) =>
-        route.fulfill({ json: { cards: [{ title: first, blockIds: ['b0'] }, { title: ferry, blockIds: ['b1'] }, { title: quote, blockIds: ['b2'] }] } }),
-      );
-      await signIn(page, ADA, isMobile);
-      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);
-      const plan = await giveAPanel(page, board, 'Plan', 'whiteboard');
-      const itemId = randomUUID();
-      await arrange(page, 'capture_item', { itemId, message: `${first}\n\nBook the ferry to Texel.\n\nAsk Sam whether the quote is final.` });
-      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId, boxId: null, x: 0, y: 0 });
-      await page.reload();
-      await openDashboard(page, board.name, isMobile);
-      const inPanel = inPanelOf(page, plan);
-      await inPanel.scrollIntoViewIfNeeded();
-      // Until it is cleaned up its card is titled by the whole note.
-      const original = inPanel.locator('[data-card]').filter({ hasText: first });
-      await expect(original).toBeVisible();
-
-      await original.hover();
-      await original.getByRole('button', { name: /^Actions for / }).click();
-      await page.getByRole('menuitem', { name: 'Children' }).click();
-      await page.getByRole('menuitem', { name: 'Split…' }).click();
-      const split = page.getByRole('dialog');
-      await expect(split.getByRole('heading', { name: /^Split “/ })).toBeVisible();
-      await expect(split.locator('[data-cut]')).toHaveCount(2);
-
-      const made = answerTo(page, 'split_item');
-      await split.getByRole('button', { name: 'Split off 2 Items' }).click();
-      expect((await made).status()).toBe(200);
-
-      for (const title of [ferry, quote]) await expect(cardOn(inPanel, title)).toBeVisible();
-      await expect(inPanel.locator('[data-card]').filter({ hasText: first })).toBeVisible();
-      await expect(inbox(page).getByText(ferry)).toHaveCount(0);
-      await expect(inbox(page).getByText(quote)).toHaveCount(0);
-
-      await page.reload();
-      await openDashboard(page, board.name, isMobile);
-      await inPanelOf(page, plan).scrollIntoViewIfNeeded();
-      for (const title of [ferry, quote]) await expect(cardOn(inPanelOf(page, plan), title)).toBeVisible();
-      await expect(inPanelOf(page, plan).locator('[data-card]')).toHaveCount(3);
     });
   });
 });

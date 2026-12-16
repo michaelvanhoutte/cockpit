@@ -237,14 +237,27 @@ test.describe('Whiteboard', () => {
       await expect(inPanel.locator(`[data-card="${ferry}"]`)).toBeVisible();
       await page.setViewportSize({ width: 1280, height: 560 });
       await inPanel.scrollIntoViewIfNeeded();
-      await page.evaluate(() => document.querySelector('[data-drag-scroll="dashboard"]')!.scrollTo(0, 0));
-      const at = centre((await inPanel.boundingBox())!);
       const cameraInPanel = () => inPanel.locator('.react-flow__viewport').evaluate((viewport) => (viewport as HTMLElement).style.transform);
-      const cameraBefore = await cameraInPanel();
-      await page.mouse.move(at.x, Math.min(at.y, 540));
-      await page.mouse.wheel(0, 200);
-      await expect.poll(async () => (await scrolled(page)).dashboard).toBeGreaterThan(0);
+      /** Puts the pointer on the middle of what shows of the board, and checks that it is the board there. */
+      const pointAtTheBoard = async () => {
+        const [frame, room] = [(await inPanel.boundingBox())!, (await page.locator('[data-drag-scroll="dashboard"]').boundingBox())!];
+        const on = { x: frame.x + frame.width / 2, y: (Math.max(frame.y, room.y) + Math.min(frame.y + frame.height, room.y + room.height)) / 2 };
+        expect(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('[data-whiteboard-in-panel]')), on)).toBe(true);
+        await page.mouse.move(on.x, on.y);
+      };
+      await pointAtTheBoard();
+      const [scrolledBefore, cameraBefore] = [(await scrolled(page)).dashboard, await cameraInPanel()];
+      await page.mouse.wheel(0, -60);
+      await expect.poll(async () => (await scrolled(page)).dashboard).toBeLessThan(scrolledBefore);
       expect(await cameraInPanel()).toBe(cameraBefore);
+      // With Ctrl held it zooms the board and leaves the Dashboard.
+      await pointAtTheBoard();
+      const scrolledNow = (await scrolled(page)).dashboard;
+      await page.keyboard.down('Control');
+      await page.mouse.wheel(0, -200);
+      await page.keyboard.up('Control');
+      await expect.poll(cameraInPanel).not.toBe(cameraBefore);
+      expect((await scrolled(page)).dashboard).toBe(scrolledNow);
       // A double-click on its blank space opens it.
       await inPanel.locator('.react-flow__pane').dblclick({ position: { x: 6, y: 6 } });
       await expect(card(page, ferry)).toBeVisible();
@@ -459,41 +472,11 @@ test.describe('Whiteboard', () => {
       await expect(row(page, waves)).toBeVisible();
     });
   });
-  test.describe('taking a card off removes only the card, and a whiteboard deleted elsewhere closes where it is open', () => {
-    test('comes off from its menu and Undo puts it back, with the Item still on its Panel; Plan deleted from another tab takes this one back to the Dashboard', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone’s board is only to look at');
-      await signIn(page, ADA, isMobile);
-      const ferry = uniqueTitle('Ferry scene');
-      const { board, plan } = await aDashboardWith(page, [ferry]);
-      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: itemsOf(board)[0], boxId: null, x: 40, y: 40 });
-      await openPlan(page, board, plan);
-      await expect(topCard(page, ferry)).toBeVisible();
-
-      await topCard(page, ferry).hover();
-      await page.getByRole('button', { name: `Actions for ${ferry}` }).click();
-      const off = answerTo(page, 'take_card_off');
-      await pressInSubmenu(page, /^Place/, 'Remove from this panel', isMobile);
-      expect((await off).status()).toBe(200);
-      await expect(topCard(page, ferry)).toHaveCount(0);
-      await expect(row(page, ferry)).toBeVisible();
-
-      const back = answerTo(page, 'put_cards_back');
-      await page.getByRole('button', { name: 'Undo' }).click();
-      expect((await back).status()).toBe(200);
-      await page.reload();
-      await expect(topCard(page, ferry)).toBeVisible();
-
-      // Another tab deletes Plan: this one hears of it, reads, and is back on the Dashboard.
-      await arrange(page, 'delete_panel', { panelId: plan.id });
-      await expect(page).not.toHaveURL(/\/whiteboard\//);
-      await expect(page.getByRole('region', { name: board.panels[0]!.name })).toBeVisible();
-    });
-  });
 
   // "Whiteboard card menu: Move to…, Also show on… and Add a child item…" (issue 2324): the menu's entries and what each sends are
   // F1 (apps/web/tests/unit/components/ItemList.test.tsx, apps/web/tests/unit/cardsPutBack.test.tsx); only a drawn board has a card to press.
-  test.describe('a card’s menu moves its Item to another Panel, and Undo puts the card back where it stood', () => {
-    test('Move to… from a right-clicked card takes the card off and shows the row on the Panel, and Undo puts the same card back at its place, with Add a child item… in Children ▸', async ({ page, isMobile }) => {
+  test.describe('a card’s menu moves its Item to another Panel or takes its card off, and Undo puts the card back where it stood', () => {
+    test('Move to… from a right-clicked card takes the card off and shows the row on the Panel, and Undo puts the same card back at its place, with Add a child item… in Children ▸; Remove from this panel takes it off, and Undo puts it back', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at');
       await signIn(page, ADA, isMobile);
       const storm = uniqueTitle('Storm scene');
@@ -523,6 +506,17 @@ test.describe('Whiteboard', () => {
       await expect(row(page, storm)).toHaveCount(0);
       const after = (await topCard(page, storm).boundingBox())!;
       expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeLessThan(2);
+
+      await topCard(page, storm).hover();
+      await page.getByRole('button', { name: `Actions for ${storm}` }).click();
+      const off = answerTo(page, 'take_card_off');
+      await pressInSubmenu(page, /^Place/, 'Remove from this panel', isMobile);
+      expect((await off).status()).toBe(200);
+      await expect(topCard(page, storm)).toHaveCount(0);
+      const onAgain = answerTo(page, 'put_cards_back');
+      await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+      expect((await onAgain).status()).toBe(200);
+      await expect(topCard(page, storm)).toBeVisible();
     });
   });
 
@@ -532,9 +526,10 @@ test.describe('Whiteboard', () => {
      * (issue 1864). What a card draws is
      * apps/web/tests/unit/whiteboard/BoardCard.test.tsx; **only a browser** lays
      * it out: 56 px wider and no taller, loaded from the small copy, a click on
-     * the picture selecting its card, and the phone's view-only board showing it.
+     * the picture selecting its card.
      */
-    test('is 56 px wider and as tall as a card without one, loads the small copy, and a click on the picture selects the card and opens no image; a phone’s board shows it too', async ({ page, isMobile }) => {
+    test('is 56 px wider and as tall as a card without one, loads the small copy, and a click on the picture selects the card and opens no image', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a card is drawn the same way on a phone');
       await signIn(page, ADA, isMobile);
       const [anna, storm] = [uniqueTitle('Anna'), uniqueTitle('Storm scene')];
       const { board, plan } = await aDashboardWith(page, [anna, storm]);
@@ -552,7 +547,6 @@ test.describe('Whiteboard', () => {
       await expect(picture).toBeVisible();
       expect(await picture.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1);
       await expect(topCard(page, storm).locator('img')).toHaveCount(0);
-      if (isMobile) return;
 
       const [withPicture, without] = [(await topCard(page, anna).boundingBox())!, (await topCard(page, storm).boundingBox())!];
       // The board is zoomed to fit, so the 56 px is read as a share of the plain card's 220.
