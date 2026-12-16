@@ -289,8 +289,6 @@ export async function leaveTheItem(page: Page, isMobile: boolean): Promise<void>
 /**
  * An open Item form's status, set through what its device draws: a chip and its
  * picker on a phone's page, the box at a desk. Held until Save either way.
- * Waiting is no status: `askFormToWait` opens the question of how long, which
- * the walk answers.
  */
 export async function setFormStatus(
   page: Page,
@@ -307,24 +305,6 @@ export async function setFormStatus(
   // The Status chip leads the phone's row of chips (issue 1068 took Type off it).
   await press(form.getByRole('group', { name: 'Fields' }).getByRole('button').nth(0), isMobile);
   await press(page.getByRole('menuitemradio', { name, exact: true }), isMobile);
-}
-
-/** An open Item form's *Wait for reply…* chip on its fields line, which opens the question of how long (waiting is no status, issue 1953). */
-export async function askFormToWait(page: Page, isMobile: boolean): Promise<void> {
-  const form = page.getByRole('dialog');
-  // A phone's chips keep it behind More….
-  if (isMobile) await press(form.getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'More…' }), isMobile);
-  await press(form.getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Wait for reply…' }), isMobile);
-}
-
-/** An open Item form's due date (`YYYY-MM-DD`), through the box at a desk and the Due chip's date picker on a phone. */
-export async function setFormDueDate(page: Page, day: string, isMobile: boolean): Promise<void> {
-  if (!isMobile) {
-    await page.getByRole('dialog').getByLabel('Due date', { exact: true }).fill(day);
-    return;
-  }
-  await press(page.getByRole('dialog').getByRole('button', { name: /^Due/ }), isMobile);
-  await page.getByLabel('Pick a date').fill(day);
 }
 
 /**

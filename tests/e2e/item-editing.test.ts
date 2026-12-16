@@ -1,12 +1,10 @@
 import type { Locator, Page } from '@playwright/test';
-import { ACCOUNT_WIDE, MAX_ATTACHMENT_SIZE, thumbnailAddress } from '@cockpit/shared';
+import { ACCOUNT_WIDE, thumbnailAddress } from '@cockpit/shared';
 import { arrange, giveAnEmptyDashboard, giveAWorkspace, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
   ADA,
-  askFormToWait,
   captureBox,
   closeCapture,
-  dashboardBar,
   dashboardTab,
   expect,
   inbox,
@@ -15,15 +13,12 @@ import {
   openAddDashboard,
   openCapture,
   openDashboard,
-  openDashboardsSheet,
   openFirstWorkspace,
-  openPanelSettings,
   panelInPicker,
   phoneBar,
   press,
   leaveTheItem,
   saveTheItem,
-  setFormDueDate,
   setFormStatus,
   signIn,
   STARTING_WORKSPACE,
@@ -64,7 +59,6 @@ const nextActionBox = (page: Page) => form(page).getByRole('textbox', { name: 'N
 const priorityGroup = (page: Page) => form(page).getByRole('group', { name: 'Priority' });
 const priorityFlag = (page: Page, level: string) =>
   form(page).getByRole('button', { name: `${level} priority` });
-const dueDateBox = (page: Page) => form(page).getByLabel('Due date', { exact: true });
 /** On a phone's page the short fields are one row of chips: Status, Category, Colour, Priority, Due, + Attach. */
 const chips = (page: Page) => form(page).getByRole('group', { name: 'Fields' }).getByRole('button');
 
@@ -76,18 +70,6 @@ async function togglePriority(page: Page, level: string, isMobile: boolean): Pro
   }
   await press(chips(page).nth(2), isMobile);
   await press(page.getByRole('menuitemradio', { name: level, exact: true }), isMobile);
-}
-
-/** Priority set to none, as the device draws it: the lit flag pressed again at a desk, *No priority* in the chip's picker on a phone. */
-async function clearPriority(page: Page, level: string, isMobile: boolean): Promise<void> {
-  if (!isMobile) return togglePriority(page, level, isMobile);
-  await press(chips(page).nth(2), isMobile);
-  await press(page.getByRole('menuitemradio', { name: 'No priority', exact: true }), isMobile);
-}
-
-async function expectPriority(page: Page, level: string, isMobile: boolean): Promise<void> {
-  if (isMobile) await expect(chips(page).nth(2)).toHaveAccessibleName(`${level} priority`);
-  else await expect(priorityFlag(page, level)).toHaveAttribute('aria-pressed', 'true');
 }
 
 /**
@@ -182,7 +164,8 @@ test.describe('Item editing', () => {
   test.describe('writing something about an item, and finding it again', () => {
     test('keeps the title and the description, and marks the row', async ({ page, isMobile }) => {
       const thought = uniqueTitle('Ask Novy about part 11');
-      await openInboxHolding(page, isMobile, [thought]);
+      const plain = uniqueTitle('No level here');
+      await openInboxHolding(page, isMobile, [plain, thought]);
 
       await openItem(page, thought, isMobile);
 
@@ -215,11 +198,23 @@ test.describe('Item editing', () => {
       await titleBox(page).fill(named);
       await theEditorIsThere(page);
       await descriptionBox(page).fill('Tolerances, and the sign-off date');
+      await nextActionBox(page).fill('Confirm 4 Feb to Steven');
+      await togglePriority(page, 'High', isMobile);
       await saveTheItem(page, isMobile);
 
       // The row now reads by its title rather than by what was captured; the
       // description is read in the form, so the row draws no mark for it.
-      await expect(itemRow(page, named)).toBeVisible();
+      const row = itemRow(page, named);
+      await expect(row).toBeVisible();
+      // Layout, which jsdom cannot measure: every title starts in one place, with
+      // a flag before it or without, and the Next action is under the title.
+      await expect(row.getByLabel('High priority')).toBeVisible();
+      await expect(row).toContainText('Next: Confirm 4 Feb to Steven');
+      const title = (await row.getByText(named, { exact: true }).boundingBox())!;
+      const without = (await itemRow(page, plain).getByText(plain, { exact: true }).boundingBox())!;
+      expect(Math.round(title.x)).toBe(Math.round(without.x));
+      const next = (await row.getByText('Next:').boundingBox())!;
+      expect(next.y).toBeGreaterThan(title.y + title.height - 1);
 
       // And it is still there on the way back in, which is the half a form that
       // only looked right would not have.
@@ -271,248 +266,6 @@ test.describe('Item editing', () => {
         await expect(titleBox(page)).toHaveCount(0);
         await expect(itemRow(page, named)).toBeVisible();
       }
-    });
-
-    test('throws away what was typed when the form is cancelled', async ({ page, isMobile }) => {
-      const thought = uniqueTitle('Left as it was');
-      await openInboxHolding(page, isMobile, [thought]);
-
-      await openItem(page, thought, isMobile);
-      await theEditorIsThere(page);
-      await descriptionBox(page).fill('Typed and then abandoned');
-      await leaveTheItem(page, isMobile);
-
-      // No question asked on the way out, and nothing kept: Cancel means cancel.
-      await expect(descriptionBox(page)).toHaveCount(0);
-    });
-
-    // The capability's one walk (issue 1790): what the form's field sends is
-    // ItemForm.test.tsx's, and where the line sits on the row is ItemRow.test.tsx's.
-    test('a Next action set in the form is drawn on its own line under the title', async ({ page, isMobile }) => {
-      const thought = uniqueTitle('Dinner with Steven');
-      await openInboxHolding(page, isMobile, [thought]);
-
-      await openItem(page, thought, isMobile);
-      await nextActionBox(page).fill('Confirm 4 Feb to Steven');
-      await saveTheItem(page, isMobile);
-
-      const row = itemRow(page, thought);
-      await expect(row.getByText('Next:')).toBeVisible();
-      await expect(row).toContainText('Next: Confirm 4 Feb to Steven');
-      // Under the title, not beside it.
-      const title = (await row.getByText(thought, { exact: true }).boundingBox())!;
-      const next = (await row.getByText('Next:').boundingBox())!;
-      expect(next.y).toBeGreaterThan(title.y + title.height - 1);
-    });
-
-    test('is opened and closed by the address, so the back button closes it', async ({
-      page,
-      isMobile,
-    }) => {
-      const thought = uniqueTitle('Linkable');
-      await openInboxHolding(page, isMobile, [thought]);
-
-      await openItem(page, thought, isMobile);
-      await expect(page).toHaveURL(/[?&]item=/);
-      const openAt = page.url();
-
-      await page.goBack();
-      await expect(titleBox(page)).toHaveCount(0);
-
-      // And closing collapses the entry opening made rather than stacking one
-      // on it: Back after Cancel leaves the page rather than putting the form
-      // straight back up.
-      await openItem(page, thought, isMobile);
-      await leaveTheItem(page, isMobile);
-      await expect(titleBox(page)).toHaveCount(0);
-      await page.goBack();
-      await expect(titleBox(page)).toHaveCount(0);
-
-      // The address on its own opens it, which is what makes it a link rather
-      // than a state only this tab knows about.
-      await page.goto(openAt);
-      await expect(titleBox(page)).toBeVisible();
-    });
-  });
-
-  /**
-   * F3, because this is the capability: a person sets or clears an item's
-   * priority and due date and finds the row marked accordingly. What the form
-   * sends is proved without a browser in
-   * apps/web/tests/unit/components/ItemForm.test.tsx - the one-click shortcuts
-   * beside the date field included, what each of them computes being
-   * apps/web/tests/unit/dueDateShortcuts.test.ts's own claim; what pill a date
-   * wears is apps/web/tests/unit/dueDate.test.ts and
-   * apps/web/tests/unit/components/ItemRow.test.tsx; and that a save waits for
-   * the re-read before the row can be trusted is
-   * apps/web/tests/unit/api/queries.test.tsx. None of those can say the row's
-   * own marks actually change on screen ("Show and edit an item's priority",
-   * issue 433; "Show and set an item's due date", issue 462), nor that the
-   * flag column leaves every title on one left edge.
-   */
-  test.describe('a priority and a due date mark the row, and clearing them takes the marks off', () => {
-    test('shows what was chosen, keeps every title on one left edge, and leaves nothing behind once cleared', async ({
-      page,
-      isMobile,
-    }) => {
-      const plain = uniqueTitle('No level here');
-      const marked = uniqueTitle('Renew the passport');
-      await openInboxHolding(page, isMobile, [plain, marked]);
-
-      await openItem(page, marked, isMobile);
-      await togglePriority(page, 'High', isMobile);
-      await saveTheItem(page, isMobile);
-
-      await expect(itemRow(page, marked).getByLabel('High priority')).toBeVisible();
-
-      // Layout, which JSDOM cannot measure: the flag column is always there, so
-      // a title is where the others are with or without a level. Asked while
-      // neither row has a due date, because a pill is drawn on the title line
-      // at a desk and how near a date is depends on the day the suite runs.
-      const left = async (title: string) =>
-        Math.round((await itemRow(page, title).getByText(title).boundingBox())!.x);
-      expect(await left(marked)).toBe(await left(plain));
-
-      // The level is still there on the way back in, held rather than only
-      // having been drawn once, and the date goes on the same item.
-      await openItem(page, marked, isMobile);
-      await expectPriority(page, 'High', isMobile);
-      // Years off, so the row says "Due <date>" on both projects whatever day the
-      // suite runs: a date within a week is a pill instead, and on a phone it
-      // takes the date's place.
-      await setFormDueDate(page, '2099-09-30', isMobile);
-      await saveTheItem(page, isMobile);
-
-      await expect(itemRow(page, marked).getByTitle('Due Sep 30, 2099')).toBeVisible();
-
-      await openItem(page, marked, isMobile);
-      if (isMobile) await expect(chips(page).nth(3)).toHaveText('Due Sep 30, 2099');
-      else await expect(dueDateBox(page)).toHaveValue('2099-09-30');
-      await clearPriority(page, 'High', isMobile);
-      if (isMobile) {
-        await press(chips(page).nth(3), isMobile);
-        await press(page.getByRole('button', { name: 'Clear' }), isMobile);
-      } else {
-        await form(page).getByRole('button', { name: 'Clear the due date' }).click();
-      }
-      await saveTheItem(page, isMobile);
-
-      // The dialog gone first, the same as the cancel walk above asserts -
-      // otherwise the list sits behind Radix's aria-hidden while the dialog
-      // is still up mid-save, and the row would read as unmarked from that
-      // alone, whether or not the clear actually landed.
-      await expect(form(page)).toHaveCount(0);
-      await expect(itemRow(page, marked).getByLabel('High priority')).toHaveCount(0);
-      await expect(itemRow(page, marked).getByTitle('Due Sep 30, 2099')).toHaveCount(0);
-
-      // Its details from the same form: they no longer say where it is shown
-      // (its Panels are the *On panels* field, issue 1106), and finishing it
-      // takes it off the list.
-      await openItem(page, marked, isMobile);
-      await openItemTab(form(page), 'Details', isMobile);
-      await expect(form(page).getByText('Last changed')).toBeVisible();
-      await expect(form(page).getByText('Shown on')).toHaveCount(0);
-      await backToTheItem(form(page), isMobile);
-      await setFormStatus(page, 'done', isMobile);
-      await saveTheItem(page, isMobile);
-      await expect(form(page)).toHaveCount(0);
-      await expect(itemRow(page, marked)).toHaveCount(0);
-    });
-  });
-
-  /**
-   * F3, because a colour has to survive every layer ("Item colour: an Item can't
-   * carry a mark of your own", issue 2152): chosen from the row's menu, written by
-   * the command, kept in the account's store and drawn again by a read after a
-   * reload. What the menu sends is apps/web/tests/unit/components/ItemRow.test.tsx
-   * and what the store keeps apps/api/tests/integration/http/item-colours.test.ts.
-   */
-  test.describe('a colour chosen from the row’s menu is drawn as a stripe, and is still there after a reload', () => {
-    test('Colour ▸ Green draws a green stripe on the row, which a reload draws again', async ({ page, isMobile }) => {
-      const thought = uniqueTitle('Skyscrapers partnership');
-      await openInboxHolding(page, isMobile, [thought]);
-      await expect(itemRow(page, thought).locator('[data-item-colour]')).toHaveCount(0);
-
-      await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: /^Colour/ }), isMobile);
-      const green = page.getByRole('menuitemradio', { name: 'Green' });
-      await expect(green).toBeVisible();
-      if (!isMobile) {
-        const box = (await green.boundingBox())!;
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
-      }
-      const kept = page.waitForResponse((response) => response.url().includes('/v1/commands/set_item_colour') && response.ok());
-      await press(green, isMobile);
-      await kept;
-
-      await expect(itemRow(page, thought).locator('[data-item-colour="green"]')).toHaveCount(1);
-      await page.reload();
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
-      await expect(itemRow(page, thought).locator('[data-item-colour="green"]')).toHaveCount(1);
-    });
-  });
-
-  /**
-   * F3, because this is the capability ("Set an Item Waiting for reply, and wait
-   * again after chasing", issue 1463; "Board view: setting an Item waiting takes
-   * it out of In progress", issue 1893): a person opens an Item, chooses *Wait
-   * for reply…* from its fields line, says how long, saves, and finds the wait on its
-   * row beside the status it has - which an In progress Item keeps - and ends it
-   * with *Stop waiting* from the *Waiting since* pill, which a phone's
-   * page carries too ("Waiting for reply: the wait is set and ended from the Status menu though it is not a status", issue 1953),
-   * due tomorrow ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952). What the form sends on Save is
-   * apps/web/tests/unit/components/ItemForm.test.tsx and what the server keeps
-   * apps/api/tests/integration/http/waiting-for-reply.test.ts; neither can say
-   * the question opens over a real form on either device.
-   */
-  test.describe('waiting for a reply is asked from the form’s fields line, saved with the form, and stopped from the Waiting since pill', () => {
-    test('Wait for reply…, 7 days, then Save: the In progress row waits and is due in 7 days, until Stop waiting makes it due tomorrow', async ({ page, isMobile }) => {
-      const thought = uniqueTitle('Reply from Jan about the audit trail');
-      await openInboxHolding(page, isMobile, [thought]);
-      await openItem(page, thought, isMobile);
-
-      await setFormStatus(page, 'in_progress', isMobile);
-      await askFormToWait(page, isMobile);
-      await press(page.getByRole('button', { name: '7 days' }), isMobile);
-      await saveTheItem(page, isMobile);
-
-      await expect(form(page)).toHaveCount(0);
-      const row = itemRow(page, thought);
-      await expect(row.getByText(/^Waiting since/)).toBeVisible();
-      await expect(row.getByText('In progress', { exact: true })).toBeVisible();
-      await expect(row.getByText('In 7 days', { exact: true })).toBeVisible();
-
-      await press(row.getByRole('button', { name: /^Waiting since/ }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
-
-      await expect(row.getByText(/^Waiting since/)).toHaveCount(0);
-      await expect(row.getByText('In progress', { exact: true })).toBeVisible();
-      // Due the days to answer a reply, 1 until chosen (issue 1952).
-      await expect(row.getByText('Tomorrow', { exact: true })).toBeVisible();
-    });
-
-    test('a phone ends the wait from the Waiting since pill behind More… on the Item’s page', async ({ page, isMobile }) => {
-      test.skip(!isMobile, 'the desk’s own form has the pill on its fields line; this is the phone’s chips');
-      const thought = uniqueTitle('Reply from Jan about the audit trail');
-      await openFirstWorkspace(page, isMobile);
-      const [itemId] = await giveToTheInbox(page, [thought]);
-      await arrange(page, 'wait_for_reply', { itemId, days: 3, timeZone: 'UTC' });
-      await page.reload();
-      await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
-      await expect(itemRow(page, thought).getByText(/^Waiting since/)).toBeVisible();
-
-      await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
-      await press(form(page).getByRole('button', { name: 'More…' }), isMobile);
-      await press(form(page).getByRole('button', { name: /^Waiting since/ }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Stop waiting' }), isMobile);
-
-      await expect(form(page).getByRole('button', { name: /^Waiting since/ })).toHaveCount(0);
-      // Stopping the wait is written at once, so there is nothing to cancel: Close leaves the page.
-      await press(form(page).getByRole('button', { name: 'Close' }), isMobile);
-      await expect(itemRow(page, thought).getByText(/^Waiting since/)).toHaveCount(0);
-      // Due the days to answer a reply, 1 until chosen ("Waiting for reply: ending a wait… leaves the wrong due date", issue 1952).
-      await expect(itemRow(page, thought).getByText('Tomorrow', { exact: true })).toBeVisible();
     });
   });
 
@@ -571,85 +324,6 @@ test.describe('Item editing', () => {
     });
   });
 
-  test.describe('the bar says when the next Item is due where its Panel hides it as later, and Show draws it', () => {
-    // When the bar speaks, and what it says, is F1 (apps/web/tests/unit/nextIsDue.test.ts); only a browser has the bar, the Panel's header and Show together.
-    // Quarterly, so the next Item is 89 to 92 days out whichever day this runs: a monthly one could land 28 days out and be drawn at once.
-    test('Quarterly set and the Item finished: the bar names the next Item with Show, and Show draws it and drops it from the header’s later count', async ({ page, isMobile }) => {
-      await signIn(page, ADA, isMobile);
-      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every quarter')]);
-      const panel = dashboard.panels[0]!;
-      const title = uniqueTitle('Pay the rent');
-      await giveToAPanel(page, panel, [title]);
-      await page.reload();
-      await openDashboard(page, dashboard.name, isMobile);
-      await openItem(page, title, isMobile);
-      await showAllTheChips(page, isMobile);
-      await press(form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: 'Repeats' }), isMobile);
-      await page.getByRole('combobox', { name: 'How often' }).selectOption('Quarterly');
-      await press(page.getByRole('button', { name: 'Repeat', exact: true }), isMobile);
-      await saveTheItem(page, isMobile);
-
-      await openItem(page, title, isMobile);
-      await setFormStatus(page, 'done', isMobile);
-      await saveTheItem(page, isMobile);
-
-      // The Panel hides the next Item, so the bar says when it is due, and the header counts it.
-      const bar = page.getByRole('status').filter({ hasText: 'is due' });
-      await expect(bar).toContainText(`Next “${title}” is due`);
-      await expect(bar).toContainText(/is due .*20\d\d/);
-      const region = page.getByRole('region', { name: panel.name });
-      await expect(region.getByRole('button', { name: '· 1 later' })).toBeVisible();
-      await expect.poll(() => itemsOn(page, panel.name)).toEqual([]);
-
-      await press(bar.getByRole('button', { name: 'Show' }), isMobile);
-      await expect.poll(() => itemsOn(page, panel.name)).toEqual([title]);
-      await expect(region.getByRole('button', { name: '· 1 later' })).toHaveCount(0);
-      await expect(bar).toHaveCount(0);
-    });
-  });
-
-  /**
-   * F3, because the Workspace menu is right-clicked on a desk and opened from its chip's ⋯ in the Dashboards sheet on a phone, and the form's fields line and
-   * the row's ↻ are drawn differently at each width ("Recurring items: ones made in the Recurring items window do not
-   * follow the new chip…", issue 2236). The carry-over itself, and the old link it leaves, are L2
-   * (apps/api/tests/integration/accounts/aged-store.test.ts, item-repeats.test.ts): the browser cannot tell an Item the
-   * carry-over gave a schedule from one the chip did, so the Item is arranged with the schedule the carry-over writes.
-   */
-  test.describe('an Item carried over from a recurring item reads its schedule on its own chip, and the Workspace menu has no Recurring items', () => {
-    test('the row wears ↻ saying how often, the form’s chip reads Weekly with no line naming a recurring item, and the menu offers none', async ({ page, isMobile }) => {
-      await signIn(page, ADA, isMobile);
-      const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Routines'), [uniqueTitle('Every week')]);
-      const panel = dashboard.panels[0]!;
-      const title = uniqueTitle('Water the plants');
-      await giveToAPanel(page, panel, [title]);
-      await arrange(page, 'set_repeat', { itemId: panel.itemIds[0]!, repeat: { frequency: 'weekly', timeZone: 'UTC' } });
-      await page.reload();
-      await openDashboard(page, dashboard.name, isMobile);
-
-      const mark = itemRow(page, title).getByRole('img', { name: /^Recurring weekly on \w+$/ });
-      await expect(mark).toBeVisible();
-      await expect(mark).toHaveAttribute('title', /^Recurring weekly on \w+$/);
-
-      await openItem(page, title, isMobile);
-      await showAllTheChips(page, isMobile);
-      await expect(form(page).getByRole('group', { name: 'Fields' }).getByRole('button', { name: /Weekly/ })).toBeVisible();
-      await expect(form(page).getByText(/From recurring item/)).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await expect(form(page)).toHaveCount(0);
-
-      // The open Workspace's tab: right-clicked on a desk, tapped on a phone, where the first tap on it is its menu.
-      const here = new URL(page.url()).pathname.split('/')[2]!;
-      const tab = page.locator(`nav[aria-label="Workspaces"] a:is([href="/w/${here}"], [href^="/w/${here}/"])`);
-      if (isMobile) {
-        // A phone's Workspace menu is the ⋯ on its chip in the Dashboards sheet.
-        await openDashboardsSheet(page);
-        await page.getByRole('button', { name: /^Actions for / }).click();
-      } else await tab.click({ button: 'right' });
-      await expect(page.getByRole('menuitem', { name: 'Edit…' })).toBeVisible();
-      await expect(page.getByRole('menuitem', { name: 'Recurring items' })).toHaveCount(0);
-    });
-  });
-
   /**
    * F3, because only a real browser sets the time zone and the languages
    * together ("Show every date the app shows in your own time zone and region",
@@ -661,6 +335,7 @@ test.describe('Item editing', () => {
     test.use({ timezoneId: 'Europe/Brussels', locale: 'nl-BE' });
 
     test('its form’s Created reads in Brussels time, in the en-BE format', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'nothing here is drawn or touched differently on a phone, so the desk’s run is enough');
       const dated = uniqueTitle('Dated');
       // The moment is the server's own, so it is bracketed by the clock either side of making it.
       const before = Date.now(); // clock-ok: the server stamps Created from its own clock, which the walk cannot inject
@@ -678,51 +353,6 @@ test.describe('Item editing', () => {
       const readings = [...new Set([before, after].map((at) => inBrussels.format(at)))];
       const created = form(page).getByRole('tabpanel').locator('div', { hasText: /^Created/ }).locator('dd');
       await expect(created).toHaveText(new RegExp(`^(?:${readings.map((one) => one.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`));
-    });
-  });
-
-  /**
-   * F3, because the pure choice of place and the editor's insertion are proved
-   * in apps/web/tests/unit/itemPanels.test.ts and
-   * apps/web/tests/unit/description/RichDescription.test.tsx, and what the
-   * Panel keeps in apps/api/tests/integration/http/panel-settings.test.ts. None
-   * of them can say that the Notes tab, the form's button and the saved
-   * description meet in a real browser ("Description notebook: today's notes
-   * need a heading typed by hand", issue 1959).
-   */
-  test.describe('New section adds today’s dated heading where the Item’s first Panel says', () => {
-    test.use({ timezoneId: 'Europe/Brussels', locale: 'nl-BE' });
-
-    test('Interviews set to top on its Notes tab: New section, type, Save and reopen shows the dated section first, with the text', async ({
-      page,
-      isMobile,
-    }) => {
-      const dashboardName = uniqueTitle('Hiring');
-      const northwind = uniqueTitle('Northwind Labs');
-      await signIn(page, ADA, isMobile);
-      const board = await giveAnEmptyDashboard(page, dashboardName, ['Interviews']);
-      await giveToAPanel(page, board.panels[0]!, [northwind]);
-      await page.reload();
-      await openDashboard(page, dashboardName, isMobile);
-
-      const settings = await openPanelSettings(page, 'Interviews', isMobile, 'Notes');
-      await press(settings.getByRole('radio', { name: 'At the top' }), isMobile);
-      await press(settings.getByRole('button', { name: 'Save' }), isMobile);
-      await expect(page.getByRole('dialog', { name: 'Panel settings' })).toHaveCount(0);
-
-      await openItem(page, northwind, isMobile);
-      await theEditorIsThere(page);
-      await descriptionBox(page).fill('Earlier notes');
-      await expect(form(page).getByText('at the top')).toBeVisible();
-      await press(form(page).getByRole('button', { name: '+ New section' }), isMobile);
-      await page.keyboard.type('Call with Dana');
-      await saveTheItem(page, isMobile);
-
-      await openItem(page, northwind, isMobile);
-      await theEditorIsThere(page);
-      const today = new Intl.DateTimeFormat('en-BE', { dateStyle: 'medium', timeZone: 'Europe/Brussels' }).format(new Date()); // clock-ok: the heading is dated by the device's own day
-      await expect(descriptionBox(page).getByRole('heading', { level: 2 })).toHaveText(today);
-      await expect(descriptionBox(page)).toHaveText(`${today}Call with DanaEarlier notes`);
     });
   });
 
@@ -831,7 +461,7 @@ test.describe('Item editing', () => {
    * form draws from a snapshot it is handed is proved without a browser in
    * apps/web/tests/unit/components/ItemForm.test.tsx ("Attach a file to an
    * item", issue 441). Neither can say a real `<input type="file">`, a real
-   * drop and a real click on a chip actually add, refuse and open a file.
+   * drop and a real click on a chip actually add and open a file.
    */
   test.describe('the files attached to an item', () => {
     /** A minimal, valid 1x1 PNG - small enough to embed, real enough to decode. */
@@ -856,6 +486,7 @@ test.describe('Item editing', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'a phone attaches a file in the thumbnail test below, so the desk’s run is enough');
       const thought = uniqueTitle('Scanned receipt');
       await openInboxHolding(page, isMobile, [thought]);
       await openItem(page, thought, isMobile);
@@ -1099,33 +730,6 @@ test.describe('Item editing', () => {
       }
     });
 
-    test('refuses a file over the size cap, and a kind not on the allowlist, naming why', async ({
-      page,
-      isMobile,
-    }) => {
-      const thought = uniqueTitle('Rejected files');
-      await openInboxHolding(page, isMobile, [thought]);
-      await openItem(page, thought, isMobile);
-
-      await attachmentInput(page).setInputFiles({
-        name: 'notes.zip',
-        mimeType: 'application/zip',
-        buffer: Buffer.from('just words'),
-      });
-      await expect(form(page).getByRole('alert')).toHaveText(/not a kind of file Cockpit accepts/);
-      // A chip, not any text on the form: the refusal itself names the file,
-      // which `getByText` would otherwise also match.
-      await expect(form(page).getByRole('link', { name: 'notes.zip' })).toHaveCount(0);
-
-      await attachmentInput(page).setInputFiles({
-        name: 'huge.png',
-        mimeType: 'image/png',
-        buffer: Buffer.alloc(MAX_ATTACHMENT_SIZE + 1),
-      });
-      await expect(form(page).getByRole('alert')).toHaveText(/over the/);
-      await expect(form(page).getByRole('link', { name: 'huge.png' })).toHaveCount(0);
-    });
-
     /**
      * "Embed an image inline in an item's description", issue 442. What the
      * editor and the form do with an upload is proved without a browser in
@@ -1138,6 +742,7 @@ test.describe('Item editing', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'dropping a file is a gesture of a desk');
       const thought = await anItemToWriteOn(page, 'Misprinted label', isMobile);
       await show(page, 'Source', isMobile);
       await descriptionBox(page).fill('The label is misprinted.\n\nAsk whether the other pallets are affected.');

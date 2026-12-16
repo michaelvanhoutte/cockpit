@@ -1050,6 +1050,15 @@ describe('Capture', () => {
 });
 
 describe('Item editing', () => {
+  describe('an Item’s priority is what was last set, or none', () => {
+    it('is set, then replaced, then cleared, each write later than the one before', () => {
+      const high = prioritised(anItem(), LATER, 'high');
+      expect(high).toMatchObject({ priority: 'high', updatedAt: LATER });
+      expect(prioritised(high, LATEST, 'low').priority).toBe('low');
+      expect(prioritised(high, LATEST, null).priority).toBeNull();
+    });
+  });
+
   describe('an Item’s colour is what was last set, or none', () => {
     const coloured = (item: Item, at: string, colour: Item['colour']) => applySetItemColour(item, { ...request, issuedAt: at, itemId: item.id, colour });
 

@@ -653,11 +653,13 @@ test.describe('Triage', () => {
       page,
       isMobile,
     }) => {
-      const { window, firstPanel } = await openFileWithThreeSuggestions(page, isMobile);
+      const { window, dashboardName, firstPanel } = await openFileWithThreeSuggestions(page, isMobile);
       await expectEachSuggestionOnOneLine(window);
       const { list, listBox } = await expectTheListInsideItsBox(window);
 
-      // Rows of the list that are in view whole, before it scrolls.
+      // Rows of the list that are in view whole, from its own Dashboard's heading down: Dashboards other tests left come first, and a
+      // heading each would take the rows' room.
+      await list.getByRole('heading', { name: dashboardName }).evaluate((heading) => heading.scrollIntoView({ block: 'start' }));
       const rows = await list.locator('[data-choice]').all();
       let inView = 0;
       for (const row of rows) {

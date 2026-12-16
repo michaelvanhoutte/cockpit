@@ -26,7 +26,7 @@ import { changes } from '../../../src/api/changes';
 import { CommandRefused, attachmentUrl, uploadAttachment } from '../../../src/api/client';
 import { makeADraft } from '../../../src/api/drafts';
 import { askToFollowAnEmail } from '../../../src/followEmailAsk';
-import { dateTimeLabel, timeOfDayLabel, weekdayDayYearLabel } from '../../../src/dateFormat';
+import { dateTimeLabel, momentDateLabel, timeOfDayLabel, weekdayDayYearLabel } from '../../../src/dateFormat';
 import { ItemForm, changesOnThePage, whatChanged } from '../../../src/components/ItemForm';
 import { openItemPage } from '../../../src/phoneItemPage';
 import { DESCRIPTION_TEXT_CLASS } from '../../../src/description/textClass';
@@ -159,7 +159,10 @@ function FakeRichDescription({
   focusWhenReady = false,
   onExpand,
   expandedAs,
+  newSection,
 }: {
+  /** *+ New section*: where the form says it goes and the heading it gives, drawn as words; what the press writes is RichDescription.test.tsx's. */
+  newSection?: { place: 'top' | 'bottom'; heading: () => string } | undefined;
   /** *Expand*, offered where the form can draw the description as the whole window; and the header that window draws, which names the Item's status. */
   onExpand?: (() => void) | undefined;
   expandedAs?: { title: string; status: string; onBack: () => void } | undefined;
@@ -205,6 +208,7 @@ function FakeRichDescription({
           Expand
         </button>
       )}
+      {newSection && <div data-testid="new-section">{`${newSection.heading()} at the ${newSection.place}`}</div>}
       {expandedAs && <div data-testid="expanded-header">{`${expandedAs.title} · ${expandedAs.status}`}</div>}
       {/* An image put in at the end of the text at once, and taken back out
           if the upload fails - what the real editor does with the form's
@@ -2479,6 +2483,7 @@ describe('Item editing', () => {
         expect(thumbnail).toHaveAttribute('href', attachmentUrl('attachment-1'));
         expect(within(thumbnail).getByRole('img')).toBeVisible();
         expect(icon).toHaveAttribute('href', attachmentUrl('attachment-2'));
+        for (const file of [thumbnail, icon]) expect(file).toHaveAttribute('target', '_blank');
         expect(within(icon).queryByRole('img')).toBeNull();
         expect(theCount()).toHaveTextContent('2 attachments →');
       });
@@ -3261,6 +3266,27 @@ describe('Item editing', () => {
     });
   });
 
+  describe('New section on the form goes where the Item’s first Panel says, dated today', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-23T12:00:00Z'));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      { place: 'top', newSectionsAt: 'top' as const },
+      { place: 'bottom', newSectionsAt: null },
+    ])('at the $place', async ({ place, newSectionsAt }) => {
+      held.panels = [{ ...aPanelNamed('p-jobs', 'Interviews'), newSectionsAt } as Panel];
+      held.filings = [{ panelId: 'p-jobs', itemId: 'item-1', position: 0 }];
+      await theForm(anItem());
+
+      expect(screen.getByTestId('new-section')).toHaveTextContent(`${momentDateLabel('2026-11-23T12:00:00Z')} at the ${place}`);
+    });
+  });
+
   /**
    * "Attach a file to an item" (issue 441). What actually lands in R2 and
    * comes back on a real download is proved through the real interface in
@@ -3288,7 +3314,10 @@ describe('Item editing', () => {
       expect(list.getByText('receipt.png')).toBeVisible();
       expect(list.getByText('2.0 KB')).toBeVisible();
       expect(list.queryByText('other.pdf')).toBeNull();
-      expect(list.getByRole('link', { name: /receipt\.png/ })).toHaveAttribute('href', attachmentUrl('attachment-1'));
+      const chip = list.getByRole('link', { name: /receipt\.png/ });
+      expect(chip).toHaveAttribute('href', attachmentUrl('attachment-1'));
+      // In a tab of its own, never over Cockpit.
+      expect(chip).toHaveAttribute('target', '_blank');
     });
 
     it('with no files has no chips, only + Add and “or drop, or paste”, and the tab reads Attachments with no count', async () => {
@@ -5777,7 +5806,7 @@ describe('Suggestions', () => {
  * F1: where the form's Copy link sits and when it is drawn ("Copy an Item's
  * link from its menu and its form", issue 1247). The address and the titled
  * link are tests/unit/itemLink.test.ts's, and the link opening the Item in a
- * fresh page is tests/e2e/item-editing.test.ts's.
+ * fresh page is tests/e2e/copy-item-link.test.ts's.
  */
 describe('Item editing', () => {
   const FALCON = {
