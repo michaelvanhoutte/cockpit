@@ -19,6 +19,38 @@ import { setTimeout as delay } from 'node:timers/promises';
  */
 export const WALK_KEEP_ALIVE_MS = 3 * 60 * 60 * 1000;
 
+/**
+ * The port the Worker itself listens on behind `wrangler dev`, read from
+ * Wrangler's log, or null where the log does not name it yet. The last one named
+ * is the live one.
+ *
+ * The walks go there rather than to Wrangler's own port, because Wrangler's
+ * proxy keeps connections to the Worker open between requests and both ends drop
+ * one idle for 5 seconds: a request sent at that moment is answered 500 "Network
+ * connection lost." (cloudflare/workers-sdk#14641, open). Vite opens a
+ * connection per request, so none is ever idle.
+ */
+export function workerPortIn(log) {
+  const port = [...log.matchAll(/"userWorkerUrl":\{[^}]*"port":"(\d+)"/g)].at(-1)?.[1];
+  return port ? Number(port) : null;
+}
+
+/**
+ * `workerPortIn`, waiting for the log to be written. It throws rather than
+ * falling back to Wrangler's port, which would bring the lost connections back
+ * unseen. `readLog` answers null while there is no log.
+ */
+export async function waitForWorkerPort(readLog, options = {}) {
+  const { delayMs = 100, timeoutMs = 10_000, now = Date.now } = options;
+  const deadline = now() + timeoutMs;
+  while (now() < deadline) {
+    const port = workerPortIn(readLog() ?? '');
+    if (port) return port;
+    await delay(delayMs);
+  }
+  throw new Error("Wrangler's log does not name the port the test API's Worker listens on (workerPortIn, scripts/lib/stack.mjs)");
+}
+
 /** What the walks' Vite is started with: the Worker to proxy to, and the idle limit (apps/web/vite.config.ts). */
 export function walkWebServerEnv(apiPort) {
   return {

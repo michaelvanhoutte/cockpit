@@ -59,6 +59,7 @@ import {
   walkWebServerEnv,
   waitForApi,
   waitForHarnessMonitor,
+  waitForWorkerPort,
 } from './lib/stack.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -363,8 +364,14 @@ const api = start(
   { WRANGLER_LOG_PATH: LOG_DIR },
 );
 
+// Where Vite sends the app's requests: the Worker itself, past Wrangler's proxy (workerPortIn, lib/stack.mjs).
+let workerPort;
 try {
   await waitForApi(api, API_PORT);
+  workerPort = await waitForWorkerPort(() => {
+    const log = newestLog(LOG_DIR, startedAt);
+    return log && readFileSync(log, 'utf8');
+  });
 } catch (error) {
   // The same reason, for the half of the story that happens before the stack is
   // up: a Worker that never started has a log too, and printing only "it exited
@@ -434,14 +441,14 @@ try {
 //
 // --strictPort so a busy port fails the run instead of quietly moving to
 // another one, which would leave Playwright waiting on a URL nothing serves.
-// COCKPIT_API_ORIGIN is what points this Vite at this Wrangler rather than at
-// the one `pnpm dev` may also be running (apps/web/vite.config.ts).
+// COCKPIT_API_ORIGIN is what points this Vite at this stack's Worker rather than
+// at the one `pnpm dev` may also be running (apps/web/vite.config.ts).
 const web = start(
   ['--filter', '@cockpit/web', 'exec', 'vite', '--port', String(WEB_PORT), '--strictPort'],
   'test web',
   '35',
   root,
-  walkWebServerEnv(API_PORT),
+  walkWebServerEnv(workerPort),
 );
 
 console.log(

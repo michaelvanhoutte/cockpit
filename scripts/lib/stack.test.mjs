@@ -23,6 +23,7 @@ import {
   templateIsCurrent,
   waitForApi,
   waitForHarnessMonitor,
+  waitForWorkerPort,
 } from './stack.mjs';
 
 /** An apps/api-shaped directory with the two things the digest reads. */
@@ -442,5 +443,21 @@ describe('waitForHarnessMonitor', () => {
         }),
       /never answered on :8889/,
     );
+  });
+});
+
+describe('waitForWorkerPort', () => {
+  // Wrangler 4.128.0's own line, cut after the address; the port Wrangler was given is not in it.
+  const reloaded = (port) =>
+    `[InspectorProxyWorker] handleProxyControllerIncomingMessage {"type":"reloadComplete","proxyData":{"userWorkerUrl":{"protocol":"http:","hostname":"127.0.0.1","port":"${port}"},"userWorkerInspectorUrl":{"protocol":"ws:","hostname":"127.0.0.1","port":"35555"}}}\n`;
+
+  it('answers the last port the log names, having waited for the log and then for the port', async () => {
+    const reads = [null, 'starting\n', reloaded(39859) + reloaded(41234)];
+    assert.equal(await waitForWorkerPort(() => reads.shift(), { delayMs: 1 }), 41234);
+    assert.equal(reads.length, 0);
+  });
+
+  it('gives up, rather than answering a port it did not read, when the log never names one', async () => {
+    await assert.rejects(waitForWorkerPort(() => 'starting\n', { delayMs: 1, timeoutMs: 5 }), /does not name the port/);
   });
 });
