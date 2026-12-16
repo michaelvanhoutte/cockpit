@@ -612,9 +612,15 @@ describe('Panels', () => {
     });
 
     it.each([
-      { situation: 'a move to the Inbox takes it out of every Item holding it, each counting one fewer', to: null, order: [], held: [], counts: [0, 1] },
-      { situation: 'a move to a Panel leaves it inside them', to: FALCON, order: [BART], held: [BART, BART], counts: [1, 2] },
-    ])('$situation', ({ to, order, held, counts }) => {
+      { situation: 'a move to the Inbox takes it out of every Item holding it, each counting one fewer', change: move(null, []), held: [], counts: [0, 1] },
+      { situation: 'a move to a Panel leaves it inside them', change: move(FALCON, [BART]), held: [BART, BART], counts: [1, 2] },
+      {
+        situation: 'an add to another Panel leaves it inside them',
+        change: { name: 'add_item_to_panel', payload: { ...envelope(BART), panelId: FALCON, order: [BART] } } as CommandArgs,
+        held: [BART, BART],
+        counts: [1, 2],
+      },
+    ])('$situation', ({ change, held, counts }) => {
       const copy = {
         ...filedWorkspace([anItem(BART), anItem(LISA, { childrenCount: 1 }), anItem(PARENT, { childrenCount: 2 })], [[ANNA, BART]]),
         children: [
@@ -624,7 +630,7 @@ describe('Panels', () => {
         ],
       } as WorkspaceSnapshot;
 
-      const drawn = drawnAhead(copy, move(to, order));
+      const drawn = drawnAhead(copy, change);
 
       expect(drawn.children!.filter((row) => row.parentId !== PARENT || row.childId !== LISA).map((row) => row.childId)).toEqual(held);
       expect([read(drawn, LISA)?.childrenCount, read(drawn, PARENT)?.childrenCount]).toEqual(counts);

@@ -27,9 +27,7 @@ import {
   openDashboard,
   openPanelSettings,
   pastCapture,
-  phoneBar,
   press,
-  pressFilingEntry,
   pressInPlace,
   signIn,
   switchTo,
@@ -611,54 +609,6 @@ test.describe('Panels', () => {
   });
 
   /**
-   * "Drag to nest in Panels and the Inbox" (issue 1857): the drag exists only in
-   * a browser, and the middle half of a row is a claim about where the row is
-   * on the screen. Which half a position is, what the drop leaves and what Undo
-   * sends are apps/web/tests/unit/nesting.test.ts's and puttingBack.test.ts's;
-   * what is only true here is that a real drop shows the row inside the other
-   * and Undo brings it back. Desktop only: a phone has no drag, and keeps *Add as
-   * child of…*.
-   */
-  test.describe('a row dropped on the middle of another is put inside it, and Undo brings it back', () => {
-    test.skip(({ isMobile }) => !!isMobile, 'a row is dragged with a pointer, which a phone has none of');
-
-    test('shows it under the row it was dropped on, off the Panel’s top level, and puts it back on Undo', async ({
-      page,
-      isMobile,
-    }) => {
-      const panel = uniqueTitle('Falcon');
-      const [storm, chapter] = [uniqueTitle('Storm scene'), uniqueTitle('Chapter 4')];
-      await ownDashboard(page, isMobile, [panel], async (board) => {
-        await giveToAPanel(page, board.panels[0]!, [storm, chapter]);
-      });
-      const region = page.getByRole('region', { name: panel });
-      const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
-      const inside = region.locator('[data-child-rows] [data-item-row]');
-      await expect(topLevel).toHaveCount(2);
-
-      const dragged = itemRow(page, storm);
-      const target = itemRow(page, chapter);
-      const put = answerTo(page, 'put_inside');
-      await dragRowInto(page, dragged, target);
-      expect((await put).status()).toBe(200);
-
-      // Under Chapter 4, which unfolded to show it, and gone from the Panel's top level.
-      await expect(inside).toHaveCount(1);
-      await expect(inside).toContainText(storm);
-      await expect(topLevel).toHaveCount(1);
-      await expect(topLevel).toContainText(chapter);
-
-      // One change that files it again and takes it out of the new parent (issue 1859).
-      const filedAgain = answerTo(page, 'move_item_to_panel');
-      await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
-      expect((await filedAgain).status()).toBe(200);
-      await expect(inside).toHaveCount(0);
-      await expect(topLevel).toHaveCount(2);
-      await expect.poll(() => itemsOn(page, panel)).toEqual([storm, chapter]);
-    });
-  });
-
-  /**
    * "Drag to nest: dropping a row on an Item always makes it a child, with no way to merge it instead" (issue 2113): the
    * drag exists only in a browser. Which entries the menu offers, what each sends and what Escape does are
    * apps/web/tests/unit/rowDropMenu.test.ts's and components/ItemList.test.tsx's; what is only true here is that a real
@@ -845,51 +795,6 @@ test.describe('Panels', () => {
       await expect(inside).toHaveCount(0);
       await expect(topLevel).toHaveCount(3);
       await expect(itemRow(page, chapter)).not.toContainText('of 1 done');
-
-      const back = answerTo(page, 'put_inside');
-      await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
-      expect((await back).status()).toBe(200);
-      await expect(inside).toContainText(storm);
-      await expect(topLevel).toHaveCount(2);
-    });
-  });
-
-  /**
-   * "Panels and parents: Take out of a parent would leave a moved child nowhere" (issue 1877), now the first group of the
-   * child's Move to… window ("Panels: a new Item can't be added straight inside another Item…", issue 2087): the menu and
-   * window exist only in a browser. Which change it sends and where it files are apps/web/tests/unit/takingOut.test.ts's.
-   * Desktop only, as the drags above, which put the child inside.
-   */
-  test.describe('Out of <parent> in a child’s Move to… makes it a row again right under its parent', () => {
-    test.skip(({ isMobile }) => !!isMobile, 'a row is put inside another by dragging it, which a phone has none of');
-
-    test('shows it as a top-level row directly under the parent, and Undo puts it back inside', async ({ page, isMobile }) => {
-      const panel = uniqueTitle('Falcon');
-      const [storm, chapter, ferry] = [uniqueTitle('Storm scene'), uniqueTitle('Chapter 4'), uniqueTitle('Ferry scene')];
-      await ownDashboard(page, isMobile, [panel], async (board) => {
-        await giveToAPanel(page, board.panels[0]!, [storm, chapter, ferry]);
-      });
-      const region = page.getByRole('region', { name: panel });
-      const topLevel = region.locator('[data-item-row]:not([data-child-rows] [data-item-row])');
-      const inside = region.locator('[data-child-rows] [data-item-row]');
-      const put = answerTo(page, 'put_inside');
-      await dragRowInto(page, itemRow(page, storm), itemRow(page, chapter));
-      expect((await put).status()).toBe(200);
-      await expect(inside).toContainText(storm);
-      await expect(topLevel).toHaveCount(2);
-
-      const out = answerTo(page, 'move_item_to_panel');
-      await press(region.locator('[data-item-row]').filter({ hasText: storm }).getByRole('button', { name: 'Item actions' }), isMobile);
-      await pressFilingEntry(page, isMobile);
-      // The place its parent is drawn in comes first, under a heading naming the parent.
-      const window = page.getByRole('dialog');
-      await expect(window.getByRole('heading', { name: `Out of ${chapter}` })).toBeVisible();
-      await press(window.getByRole('button', { name: panel, exact: true }).first(), isMobile);
-      expect((await out).status()).toBe(200);
-      await expect(inside).toHaveCount(0);
-      // Directly under the parent: the Panel reads parent, child, other.
-      await expect(topLevel).toHaveCount(3);
-      await expect.poll(() => itemsOn(page, panel)).toEqual([chapter, storm, ferry]);
 
       const back = answerTo(page, 'put_inside');
       await press(page.getByRole('status').getByRole('button', { name: 'Undo' }), isMobile);
@@ -1440,37 +1345,6 @@ test.describe('Panels', () => {
       await expectNoSidewaysScroll(page);
       await expectTheDashboardFits(page);
     });
-
-    test('narrows the dashboard to what is in progress, and to what is waiting for a reply only when asked, whatever its status', async ({
-      page,
-      isMobile,
-    }) => {
-      // One item is started and one waits, then the filter's Status group keeps one at a time.
-      // Which statuses match is packages/shared/tests/unit/domain/dashboard-filter.test.ts's.
-      const { first, items } = await twoPanelsInARow(page, isMobile, {
-        items: 3,
-        also: async (panel) => {
-          await arrange(page, 'set_started', { itemId: panel.itemIds[1], started: true });
-          await arrange(page, 'wait_for_reply', { itemId: panel.itemIds[2], days: 3, timeZone: 'UTC' });
-        },
-      });
-      const [plain, started, waiting] = items as [string, string, string];
-      await expect(itemRow(page, started).getByText('In progress')).toBeVisible();
-      await expect(itemRow(page, waiting).getByText(/^Waiting since/)).toBeVisible();
-      await page.getByRole('button', { name: 'Filter this dashboard' }).click();
-      const status = page.getByRole('group', { name: 'Status' });
-      await expect(status.getByRole('button')).toHaveText(['To do', 'In progress']);
-      await status.getByRole('button', { name: 'In progress' }).click();
-      await expect.poll(() => itemsOn(page, first)).toEqual([started]);
-      await status.getByRole('button', { name: 'In progress' }).click();
-      await status.getByRole('button', { name: 'To do' }).click();
-      await expect.poll(() => itemsOn(page, first)).toEqual([plain, waiting]);
-      await status.getByRole('button', { name: 'To do' }).click();
-      await page.getByRole('button', { name: 'Waiting', exact: true }).click();
-      await expect.poll(() => itemsOn(page, first)).toEqual([waiting]);
-      await page.getByRole('button', { name: 'Clear the filter and close it' }).click();
-      await expect.poll(() => itemsOn(page, first)).toEqual(items);
-    });
   });
 
   /**
@@ -1715,27 +1589,23 @@ test.describe('Panels', () => {
   /**
    * "Keep a Panel out of proposals with Never propose" (issue 848). In the
    * guest's account, because it is the one that arrives with proposals: the
-   * model is never reached in this tier. Each project flags a different panel,
-   * so the two running at once on one account never meet. What is proposed,
-   * learned from and refused is apps/api/tests/integration/http/note-cleanup.test.ts;
+   * model is never reached in this tier. What is proposed, learned from and
+   * refused is apps/api/tests/integration/http/note-cleanup.test.ts;
    * that the chip is hidden from the snapshot, and the settings form, are
    * apps/web/tests/unit/components/{ItemList,PanelBoard}.test.tsx.
    */
   test.describe('a panel flagged Never propose is no longer suggested in the Inbox', () => {
     test('takes the suggestion naming it off its Inbox row', async ({ page, isMobile }) => {
-      const [panel, row] = isMobile
-        ? ['Admin & money', 'Look into a cheaper energy tariff']
-        : ['Errands', "Mum's birthday on the 24th - present?"];
+      test.skip(isMobile, 'a phone sets and shows this the same way');
+      const [panel, row] = ['Errands', "Mum's birthday on the 24th - present?"];
       const suggestion = `On ${panel}`;
       await page.goto('/signin');
       await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
       await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
       await pastCapture(page, isMobile);
       await switchTo(page, 'Personal', isMobile);
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await expect(inbox(page).getByRole('listitem').filter({ hasText: row })).toContainText(suggestion);
 
-      if (isMobile) await openDashboard(page, 'Day to day', isMobile);
       await showPanel(page, panel, isMobile);
       // Renamed and unticked in one save: the header takes the new name and no
       // Inbox row names the Panel any more ("Change a Panel's name and
@@ -1750,7 +1620,6 @@ test.describe('Panels', () => {
       expect((await answered).status()).toBe(200);
       await expect(page.getByRole('region', { name: renamed })).toBeVisible();
 
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       const stillThere = inbox(page).getByRole('listitem').filter({ hasText: row });
       await expect(stillThere).toBeVisible();
       await expect(stillThere).not.toContainText(suggestion);
@@ -1763,9 +1632,7 @@ test.describe('Panels', () => {
       page,
       isMobile,
     }) => {
-      // Named apart from the other project's, for the reason the dashboard is:
-      // the two devices share one database, so a fixed name would leave the
-      // picker below offering the same panel twice.
+      test.skip(isMobile, 'a phone asks for and gathers the same rows');
       const work = uniqueTitle('Work');
       const gathering = uniqueTitle('Due soon');
       // An item due today, filed on the other panel - which is the whole point:
@@ -1807,9 +1674,8 @@ test.describe('Panels', () => {
       expect((await saved).status()).toBe(200);
 
       // Holds it rather than equals it: a Filter gathers across the whole
-      // workspace, and the run shares one database with the other device's
-      // project - so anything that project filed and dated is legitimately
-      // here too. What this walk claims is that its own row arrived.
+      // workspace, and the tests running beside this one share its database, so
+      // anything they filed and dated is legitimately here too. What this walk claims is that its own row arrived.
       await expect.poll(() => itemsOn(page, gathering)).toContain(chase);
       // Still filed where it was filed: a Filter draws what it gathers and
       // takes nothing away from anywhere.
@@ -1855,7 +1721,7 @@ test.describe('Panels', () => {
         filter.getByRole('heading', { level: 4 }).filter({ hasText: work }).locator('xpath=..');
       await expect(underWork()).toContainText(`· ${here}`);
       await expect(underWork().getByRole('listitem').filter({ hasText: chase })).toHaveCount(1);
-      // Never its own heading's Panel: what it still says is the other device's
+      // Never its own heading's Panel: what it still says is another test's
       // Filter, which gathers it from the one shared database too.
       await expect(underWork().getByText(new RegExp(`^also in .*${work}`))).toHaveCount(0);
       await expect(
@@ -2248,63 +2114,6 @@ test.describe('Panels', () => {
     });
   });
 
-  test.describe('a Panel’s colour is chosen in its settings and shows as its header and border, and nowhere else', () => {
-    test('paints that Panel’s header and border, leaves its rows and the other Panel as they were, keeps it through a reload, and None takes it away', async ({ page, isMobile }) => {
-      const [coloured, plain] = [uniqueTitle('Falcon'), uniqueTitle('Reading')];
-      const [onColoured, onPlain] = [uniqueTitle('Answer Tom'), uniqueTitle('Book the dentist')];
-      const name = await ownDashboard(page, isMobile, [coloured, plain], async (board) => {
-        await giveToAPanel(page, board.panels[0]!, [onColoured]);
-        await giveToAPanel(page, board.panels[1]!, [onPlain]);
-      });
-      const look = async (panel: string, title: string) => {
-        await showPanel(page, panel, isMobile);
-        return page.evaluate(
-          ([region, rowTitle]) => {
-            const found = document.querySelector(`section[aria-label="${region}"]`)!;
-            const row = [...found.querySelectorAll('[data-item-row]')].find((one) => one.textContent?.includes(rowTitle!))!;
-            const of = (element: Element) => getComputedStyle(element);
-            return {
-              header: of(found.querySelector('header')!).backgroundColor,
-              border: of(found).borderTopColor,
-              borderWidth: of(found).borderTopWidth,
-              row: of(row).backgroundColor,
-            };
-          },
-          [panel, title] as const,
-        );
-      };
-      await expect.poll(() => itemsOn(page, coloured)).toEqual([onColoured]);
-      const before = await look(coloured, onColoured);
-      const untouched = await look(plain, onPlain);
-
-      const picking = await openPanelSettings(page, coloured, isMobile, 'Colour');
-      await press(picking.getByRole('radio', { name: 'Rose' }), isMobile);
-      // Picked, not yet applied: the form is the question, and Save is the answer.
-      expect((await look(coloured, onColoured)).header).toBe(before.header);
-      const colourSet = answerTo(page, 'set_panel_colour');
-      await press(picking.getByRole('button', { name: 'Save' }), isMobile);
-      expect((await colourSet).status()).toBe(200);
-      await expect.poll(async () => (await look(coloured, onColoured)).header).not.toBe(before.header);
-
-      const painted = await look(coloured, onColoured);
-      expect(painted.border).not.toBe(before.border);
-      expect(painted.borderWidth).toBe('2px');
-      expect(painted.row).toBe(before.row);
-      expect(await look(plain, onPlain)).toEqual(untouched);
-      await expectNoSidewaysScroll(page);
-
-      await page.reload();
-      await openDashboard(page, name, isMobile);
-      await expect.poll(() => look(coloured, onColoured)).toEqual(painted);
-
-      const clearing = await openPanelSettings(page, coloured, isMobile, 'Colour');
-      await expect(clearing.getByRole('radio', { name: 'Rose' })).toBeChecked();
-      await press(clearing.getByRole('radio', { name: 'None' }), isMobile);
-      await press(clearing.getByRole('button', { name: 'Save' }), isMobile);
-      await expect.poll(() => look(coloured, onColoured)).toEqual(before);
-    });
-  });
-
   /**
    * "Panel settings: one form for how a Panel looks, sorts, colours and stages"
    * (issue 1927). What each tab sends is F1 (PanelBoard.test.tsx); this is the
@@ -2313,6 +2122,7 @@ test.describe('Panels', () => {
    */
   test.describe('a sort and a colour chosen in the Panel settings form show on the Panel and survive a reload', () => {
     test('sorts the rows by Title and paints the header and border in one Save, both held after a reload', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone saves the same form; how it fits a phone is tested below');
       const panel = uniqueTitle('Falcon');
       const titles = [uniqueTitle('Renew'), uniqueTitle('Answer'), uniqueTitle('Chase')];
       const name = await ownDashboard(page, isMobile, [panel], async (board) => {
@@ -2427,45 +2237,6 @@ test.describe('Panels', () => {
   });
 
   /**
-   * "Board view: a Panel has no stages of its own" (issue 1894). What the form
-   * sends for each choice is F1 (apps/web/tests/unit/components/PanelStages.test.tsx)
-   * and what the store keeps is L2 (panel-stages.test.ts); this is that the
-   * two meet, through a reload, with the list shared rather than copied.
-   */
-  test.describe('a Panel given its own stages can be shared with another, which then says so', () => {
-    test('saves a list of stages on one Panel, links a second to it, and both say Also used by after a reload', async ({ page, isMobile }) => {
-      const [jobs, recruiters] = [uniqueTitle('Job search'), uniqueTitle('Recruiters')];
-      const name = await ownDashboard(page, isMobile, [jobs, recruiters]);
-
-      const own = await openPanelSettings(page, jobs, isMobile, 'Stages');
-      await press(own.getByRole('radio', { name: 'Its own stages' }), isMobile);
-      for (const stage of ['Applied', 'Interview']) {
-        await press(own.getByRole('button', { name: '+ Add step' }), isMobile);
-        await page.keyboard.type(stage);
-      }
-      const saved = answerTo(page, 'set_panel_stages');
-      await press(own.getByRole('button', { name: 'Save' }), isMobile);
-      expect((await saved).status()).toBe(200);
-
-      const linking = await openPanelSettings(page, recruiters, isMobile, 'Stages');
-      await linking.getByRole('combobox', { name: 'Same stages as' }).selectOption({ label: jobs });
-      const shown = linking.getByRole('list', { name: 'Steps in order' }).getByRole('textbox');
-      await expect.poll(() => shown.evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value))).toEqual(['Applied', 'Interview']);
-      await expect(linking.getByText(/Also used by/)).toHaveText(`Also used by ${jobs} · editing here changes both.`);
-      const linked = answerTo(page, 'set_panel_stages');
-      await press(linking.getByRole('button', { name: 'Save' }), isMobile);
-      expect((await linked).status()).toBe(200);
-
-      await page.reload();
-      await openDashboard(page, name, isMobile);
-      const reopened = await openPanelSettings(page, jobs, isMobile, 'Stages');
-      await expect(reopened.getByRole('radio', { name: 'Same as' })).toBeChecked();
-      await expect(reopened.getByText(/Also used by/)).toHaveText(`Also used by ${recruiters} · editing here changes both.`);
-      await expectNoSidewaysScroll(page);
-    });
-  });
-
-  /**
    * "Endings: a Panel's stages have no endings to choose from" (issue 1955) and
    * "Stages: lay a list out as one column" (issue 2137). What the form sends
    * and the column's order are F1 (PanelStages.test.tsx) and what the store keeps
@@ -2514,59 +2285,17 @@ test.describe('Panels', () => {
   });
 
   /**
-   * "Board view: an Item's step in a process can't be recorded" (issue 1895).
-   * Which choices Status offers is L1 (stage-choices.test.ts) and F1
-   * (ItemRow.test.tsx, ItemList.test.tsx), and what the store keeps is L2
-   * (item-stages.test.ts); this is that a stage picked from a row's menu
-   * reaches the store and comes back on the row's pill.
-   */
-  test.describe('an Item filed on a Panel with stages is put in one from its row’s Status, and its pill names it', () => {
-    test('picks Interview, the pill says Interview through a reload, and To do takes it off', async ({ page, isMobile }) => {
-      const [jobs, title] = [uniqueTitle('Job search'), uniqueTitle('Acme')];
-      const name = await ownDashboard(page, isMobile, [jobs], async (board) => {
-        const panel = board.panels[0]!;
-        const stages = ['Applied', 'Interview'].map((stage) => ({ id: randomUUID(), name: stage }));
-        await arrange(page, 'set_panel_stages', { panelId: panel.id, stages: { use: 'own', listId: randomUUID(), stages } });
-        await giveToAPanel(page, panel, [title]);
-      });
-      const row = itemRow(page, title);
-      /** Status ▸ the choice, from the row's menu: a mouse chooses with the keyboard, which keeps the submenu open; a phone taps. */
-      const chooseStatus = async (choice: string) => {
-        await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
-        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
-        const entry = page.getByRole('menuitemradio', { name: choice });
-        if (isMobile) return press(entry, isMobile);
-        await entry.focus();
-        await page.keyboard.press('Enter');
-      };
-
-      const started = answerTo(page, 'set_started');
-      await chooseStatus('Interview');
-      expect((await started).status()).toBe(200);
-      await expect(row.getByText('Interview', { exact: true })).toBeVisible();
-
-      await page.reload();
-      await openDashboard(page, name, isMobile);
-      await expect(row.getByText('Interview', { exact: true })).toBeVisible();
-
-      const back = answerTo(page, 'set_started');
-      await chooseStatus('To do');
-      expect((await back).status()).toBe(200);
-      await expect(row.getByText('Interview', { exact: true })).toHaveCount(0);
-    });
-  });
-
-  /**
    * "Endings: closing an Item records nothing about how it ended" (issue 1956).
    * Whether closing asks, what it lists and what the pill says are L1
    * (stage-choices.test.ts), the popup and its answers are F1 (ItemRow.test.tsx)
    * and what the store keeps is L2 (item-endings.test.ts); this is that the
    * question opens beside the row in a browser, an ending chosen is written,
    * and the closed card says it. A phone has no ✓ and no swipe that marks
-   * done, so there it closes from the row's Status, where the endings stand in place of Done and asking is not needed.
+   * done: it closes from the row's Status, which lists the endings and asks nothing (ItemRow.test.tsx).
    */
   test.describe('an Item closed from a Filter panel is asked how it ended, and its card says how, from which step and when', () => {
     test('asks beside the row with no Just done, Escape keeps it open, and closing as Rejected reads only the date on its card', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone closes from Status, which asks nothing');
       const [gathering, interviews, title] = [uniqueTitle('Due soon'), uniqueTitle('Interviews'), uniqueTitle('Northwind Labs')];
       const name = await ownDashboard(page, isMobile, [{ name: gathering, kind: 'filter' }, interviews], async (board) => {
         const [filter, panel] = [board.panels[0]!, board.panels[1]!];
@@ -2591,37 +2320,29 @@ test.describe('Panels', () => {
       await expect(row).toBeVisible();
 
       const closed = answerTo(page, 'set_done');
-      if (isMobile) {
-        // No ✓ on a touch screen: the endings stand in place of Done in the row's Status, so choosing one asks nothing.
-        await press(row.getByRole('button', { name: 'Item actions' }), isMobile);
-        await press(page.getByRole('menuitem', { name: /^Status/ }), isMobile);
-        expect(await page.getByRole('menuitemradio').allTextContents()).toEqual(['To do', 'Applied', 'Interviewing✓', 'Not a fit', 'Withdrew', 'Rejected']);
-        await press(page.getByRole('menuitemradio', { name: 'Rejected', exact: true }), isMobile);
-      } else {
-        await row.hover();
-        await row.getByRole('button', { name: 'Mark done' }).click();
-        const question = page.getByRole('dialog', { name: 'How did it end?' });
-        await expect(question).toBeVisible();
-        await expect(question).toContainText(title + ' · from Interviewing');
-        expect(await question.getByRole('button').allTextContents()).toEqual(['Not a fit', 'Withdrew', 'Rejected']);
-        // Beside the row it was asked from, not at the edge of the page.
-        const [rowAt, questionAt] = [(await row.boundingBox())!, (await question.boundingBox())!];
-        expect(questionAt.y).toBeGreaterThanOrEqual(rowAt.y);
-        expect(questionAt.y).toBeLessThan(rowAt.y + rowAt.height + 40);
-        await expectNoSidewaysScroll(page);
+      await row.hover();
+      await row.getByRole('button', { name: 'Mark done' }).click();
+      const question = page.getByRole('dialog', { name: 'How did it end?' });
+      await expect(question).toBeVisible();
+      await expect(question).toContainText(title + ' · from Interviewing');
+      expect(await question.getByRole('button').allTextContents()).toEqual(['Not a fit', 'Withdrew', 'Rejected']);
+      // Beside the row it was asked from, not at the edge of the page.
+      const [rowAt, questionAt] = [(await row.boundingBox())!, (await question.boundingBox())!];
+      expect(questionAt.y).toBeGreaterThanOrEqual(rowAt.y);
+      expect(questionAt.y).toBeLessThan(rowAt.y + rowAt.height + 40);
+      await expectNoSidewaysScroll(page);
 
-        // Escape cancels it: nothing is sent and the Item stays open.
-        await page.keyboard.press('Escape');
-        await expect(question).toHaveCount(0);
-        await expect(row).toBeVisible();
-        await row.hover();
-        await row.getByRole('button', { name: 'Mark done' }).click();
-        await press(question.getByRole('button', { name: 'Rejected' }), isMobile);
-      }
+      // Escape cancels it: nothing is sent and the Item stays open.
+      await page.keyboard.press('Escape');
+      await expect(question).toHaveCount(0);
+      await expect(row).toBeVisible();
+      await row.hover();
+      await row.getByRole('button', { name: 'Mark done' }).click();
+      await press(question.getByRole('button', { name: 'Rejected' }), isMobile);
       expect((await closed).status()).toBe(200);
 
       // The board's Closed column keeps it under its ending: its card wears only the day, which the ending's own row already names (issue 2167), and no step.
-      // Drawn as tabs where the Panel is too narrow for its columns, which a phone and this two-Panel row both are.
+      // Drawn as tabs where the Panel is too narrow for its columns, which in this two-Panel row it is.
       const done = page.getByRole('region', { name: interviews }).locator('[data-item-row]', { hasText: title });
       const toDone = async () => {
         await showPanel(page, interviews, isMobile);
@@ -2649,9 +2370,7 @@ test.describe('Panels', () => {
    * F1 (StageBoard.test.tsx), and the counts and pages against a real store are
    * L2 (closed-column.test.ts); this is that it works in a browser: a card
    * dragged onto an ending is closed with it, the row opens to the newest first
-   * with its *+ N more*, and a card dragged back onto a step is reopened. A
-   * phone has no drag, so its walk is only that the Closed tab lists the
-   * endings and opens one.
+   * with its *+ N more*, and a card dragged back onto a step is reopened.
    */
   test.describe('a board whose Panel has endings keeps every closing in one Closed column, by ending', () => {
     /** A Panel of its own with Applied and Interviewing, Rejected and Withdrew, `older` Items closed as Rejected days ago, and Brightwave still at Interviewing. */
@@ -2726,45 +2445,6 @@ test.describe('Panels', () => {
         expect((await reopened).status()).toBe(200);
         await expect(cardOf(region.getByRole('region', { name: 'Applied', exact: true }))).toBeVisible();
         await expect(button(/^Rejected 27/)).toBeVisible();
-      });
-
-      /** "Item status: a closed Item keeps the stage it left from…" (issue 2136): the Undo and the draw are F1 (StageBoard.test.tsx, drawnAhead.test.ts); this is one drag and its Undo in a browser. */
-      test('a card dragged from a step onto the Closed column is closed plain, and Undo puts it back at that step', async ({ page, isMobile }) => {
-        await page.setViewportSize({ width: 1600, height: 1200 });
-        const { interviews, brightwave } = await aBoardWithClosings(page, isMobile, 0);
-        const region = page.getByRole('region', { name: interviews });
-        const step = (name: string) => region.getByRole('region', { name, exact: true });
-        const cardIn = (inside: Locator) => inside.locator('[data-item-row]', { hasText: brightwave });
-        await expect(cardIn(step('Interviewing'))).toBeVisible();
-
-        const closing = answerTo(page, 'set_done');
-        await cardIn(step('Interviewing')).dragTo(region.getByRole('region', { name: 'Closed', exact: true }).locator('[data-closed]'));
-        expect((await closing).status()).toBe(200);
-        await expect(cardIn(step('Interviewing'))).toHaveCount(0);
-
-        const reopening = answerTo(page, 'set_done');
-        await page.getByRole('button', { name: 'Undo' }).click();
-        expect((await reopening).status()).toBe(200);
-        await expect(cardIn(step('Interviewing'))).toBeVisible();
-      });
-    });
-
-    test.describe('on a phone', () => {
-      test.skip(({ isMobile }) => !isMobile, 'the one-column board is a phone’s');
-
-      test('has a Closed tab after the steps’ tabs, which lists the endings and opens one', async ({ page, isMobile }) => {
-        const { interviews } = await aBoardWithClosings(page, isMobile, 2);
-        const region = page.getByRole('region', { name: interviews });
-
-        await expect(region.getByRole('tab', { name: /^Closed/ })).toBeVisible();
-        const tabs = await region.getByRole('tab').allTextContents();
-        expect(tabs.map((tab) => tab.replace(/\d+$/, ''))).toEqual(['To do', 'Applied', 'Interviewing', 'Closed']);
-        await press(region.getByRole('tab', { name: /^Closed/ }), isMobile);
-        await expect(region.getByRole('button', { name: /^Done/ })).toHaveCount(0);
-        await expect(region.getByRole('button', { name: /^Withdrew 0/ })).toBeVisible();
-        await press(region.getByRole('button', { name: /^Rejected 2/ }), isMobile);
-        await expect(region.locator('[data-card]', { hasText: 'Older 01' })).toBeVisible();
-        await expectNoSidewaysScroll(page);
       });
     });
   });

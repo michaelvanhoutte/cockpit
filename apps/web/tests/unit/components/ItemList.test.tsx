@@ -5024,8 +5024,8 @@ describe('Panels', () => {
    * "Brainstorming: an Item can't hold other Items" (issue 1825): the POC's
    * child rows. Which children the snapshot carries, and the counts, are
    * proved against a real store (apps/api/tests/integration/http/item-children.test.ts);
-   * dragging a child row to another Panel only exists in a browser
-   * (tests/e2e/filing.test.ts).
+   * dragging a child row only exists in a browser
+   * (tests/e2e/panels.test.ts).
    */
   describe('in a Panel, a parent shows once as an expander row with its children as full rows under it', () => {
     const CHAPTER: Item = { ...anItem('11111111-1111-7111-8111-000000000020', 'Chapter 3'), childrenCount: 3, childrenDone: 2 };

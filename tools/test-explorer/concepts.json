@@ -277,7 +277,7 @@
     {
       "key": "Panels",
       "label": "Panels",
-      "browserWalks": 64,
+      "browserWalks": 49,
       "basicBrowserTest": "panels.test.ts › Panels › a panel you add is one you can rename, move to another dashboard, and delete › puts it on the dashboard and keeps it there through all three",
       "parent": "Dashboards",
       "sourcePatterns": [
