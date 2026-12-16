@@ -1215,6 +1215,19 @@ describe('Panels', () => {
       expect(screen.getByRole('button', { name: /Show me how Cockpit is organised/ })).toBeVisible();
     });
 
+    it('keeps the name typed through Show me and Back to naming, and adds the Panel under it', async () => {
+      const { user, sent } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
+      await user.click(await screen.findByRole('button', { name: 'Add Panel' }));
+      await user.type(screen.getByLabelText('Name of the new panel'), 'Guests');
+
+      await user.click(screen.getByRole('button', { name: /Show me how Cockpit is organised/ }));
+      await user.click(await screen.findByRole('button', { name: 'Back to naming' }));
+      await waitFor(() => expect(screen.getByLabelText('Name of the new panel')).toHaveValue('Guests'));
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+
+      expect(sent.mock.calls[0]![0]).toMatchObject({ name: 'add_panel', payload: { name: 'Guests' } });
+    });
+
     it('offers no drawing where a Section is chosen, which keeps its own text', async () => {
       const { user } = showBar(['Dashboard 1'], { openDashboardId: OPEN });
 
@@ -1763,6 +1776,9 @@ describe('Dashboards', () => {
         await user.click(within(within(sheet()).getByRole('group', { name: 'Status' })).getByRole('button', { name: 'In progress' }));
         expect(stored('Sheet one').statuses).toEqual(['in_progress']);
         expect(within(summary()).getByText('In progress')).toBeVisible();
+
+        await user.click(within(sheet()).getByRole('button', { name: 'Agent running' }));
+        expect(stored('Sheet one').agentRunning).toBe(true);
       });
 
       it.each([

@@ -45,8 +45,10 @@ vi.mock('../../../src/components/ItemList', () => ({
     </ul>
   ),
 }));
-// Whether the account has settled the hint is useHint.test.tsx's; the page's part is where it is drawn and what Got it does.
-vi.mock('../../../src/tour/useHint', () => ({ useHint: () => ({ shown: held.hintShown, settle: held.settle }) }));
+// Whether the account has settled the hint is useHint.test.tsx's; the page's part is which hint it asks for, where it is drawn and what Got it does.
+vi.mock('../../../src/tour/useHint', () => ({
+  useHint: (name: string, workspaceId: string) => ({ shown: held.hintShown && name === 'whiteboard' && workspaceId === 'ws', settle: held.settle }),
+}));
 vi.mock('../../../src/components/DashboardSelection', () => ({ DashboardSelection: () => null }));
 
 /**

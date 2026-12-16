@@ -321,6 +321,9 @@ describe('User management', () => {
       await change(OTHER_USER_ID, { name: 'Ada', role: 'admin' });
 
       expect((await asUser(ADMIN_USERS, {}, OTHER_USER_ID)).status).toBe(200);
+      // Which is what puts Platform settings on their menu.
+      const me = await asUser('http://cockpit.test/v1/me', {}, OTHER_USER_ID);
+      expect(await me.json()).toMatchObject({ user: { role: 'admin' } });
     });
 
     it('refuses an admin made ordinary, without ending the sign-in they held', async () => {
@@ -333,7 +336,9 @@ describe('User management', () => {
       expect((await asUser(ADMIN_USERS, {}, USER_ID)).status).toBe(403);
       // Refused this page, and still signed in: a role is not a sign-in, and
       // taking one away must not throw somebody out of the app.
-      expect((await asUser('http://cockpit.test/v1/me', {}, USER_ID)).status).toBe(200);
+      const me = await asUser('http://cockpit.test/v1/me', {}, USER_ID);
+      expect(me.status).toBe(200);
+      expect(await me.json()).toMatchObject({ user: { role: 'user' } });
     });
 
     it.each([

@@ -577,9 +577,28 @@ describe('Dashboards', () => {
       // A desk names its Workspace in the tab; a phone draws the bar.
       if (desk) await screen.findByText(A_NAME_THAT_LOOKS_LIKE_MARKUP);
       else await screen.findByRole('navigation', { name: 'Phone' });
+      // And each has its own way around, not the other's.
+      expect(screen.queryByRole('navigation', { name: desk ? 'Phone' : 'Workspaces' })).toBeNull();
 
       expect(list()).toBeNull();
       expect(strip()).toBeNull();
+    });
+
+    // Beside these cases for their `onADesk`: which control earns which tip is shortcutTip.test.tsx's, and this is the room the shell gives it.
+    it.each([
+      { situation: 'names its key at a desk', desk: true },
+      { situation: 'names no key on a phone', desk: false },
+    ])('a press on Capture $situation', async ({ desk }) => {
+      const { TIPS } = await import('../../../src/components/ShortcutTip');
+      onADesk(desk);
+      openADashboard();
+      shell();
+
+      await userEvent.setup().click((await screen.findAllByTitle(/^Capture/))[0]!);
+      // The tip is loaded on its first use, so give it the turn it needs to be drawn.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+      expect(screen.queryByText(TIPS.capture) !== null).toBe(desk);
     });
 
     it('is shown on G, hidden on G, and still shown when the page is loaded again', async () => {
