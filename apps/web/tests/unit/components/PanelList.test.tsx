@@ -8,6 +8,7 @@ import type { PanelListing } from '../../../src/panelList';
 import type { Reach, ReachWorkspace } from '../../../src/panelReach';
 import type { WorkspaceSnapshot } from '@cockpit/shared';
 import { DOUBLE_CLICK_GUARD_MS, forgetLanding, liftDoubleClickGuard, useLanding } from '../../../src/landOnItem';
+import { takeGoing } from '../../../src/panels/goingTo';
 import type { DashboardFilter } from '@cockpit/shared';
 
 /**
@@ -1414,7 +1415,10 @@ describe('Dashboards', () => {
     );
     const aFoundRow = (name: RegExp) => screen.getByRole('button', { name });
 
-    afterEach(() => act(() => forgetLanding()));
+    afterEach(() => {
+      takeGoing();
+      act(() => forgetLanding());
+    });
 
     it('opens Find with the cursor in the box and nothing listed, and Shift+F opens nothing', async () => {
       const user = userEvent.setup();
@@ -1662,7 +1666,11 @@ describe('Dashboards', () => {
           await user.keyboard('f');
           await user.keyboard(typed);
           fireEvent.click(aFoundRow(name), { detail: 1 });
+          /** Whether the first click decides the Dashboard's scroll as the column hides, and the second as the form docks. */
+          const decides = [takeGoing() !== undefined];
           secondClick();
+          decides.push(takeGoing() !== undefined);
+          return decides;
         };
 
         it('asks for the form of an Item on a Panel of this Dashboard', async () => {
@@ -1675,9 +1683,9 @@ describe('Dashboards', () => {
           expect(reached).not.toHaveBeenCalled();
         });
 
-        it('asks for the form of an Item on another Dashboard, after one history entry', async () => {
+        it('asks for the form of an Item on another Dashboard, after one history entry, its row kept in view as the form docks', async () => {
           const reach = finder();
-          await doubleClick(reach, 'return', /^VAT return/);
+          expect(await doubleClick(reach, 'return', /^VAT return/)).toEqual([true, true]);
 
           expect(landing()).toContain('"dashboardId":"research"');
           expect(landing()).toContain('"open":true');
@@ -1685,9 +1693,9 @@ describe('Dashboards', () => {
           expect(reached).not.toHaveBeenCalled();
         });
 
-        it('asks for the form of an Item only in the Inbox', async () => {
+        it('asks for the form of an Item only in the Inbox, leaving the Dashboard holding the row you were on', async () => {
           const reach = finder();
-          await doubleClick(reach, 'stray', /^Stray VAT note/);
+          expect(await doubleClick(reach, 'stray', /^Stray VAT note/)).toEqual([false, false]);
 
           expect(landing()).toContain('"kind":"inbox"');
           expect(landing()).toContain('"open":true');

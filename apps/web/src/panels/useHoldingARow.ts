@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { useDockedItem } from '../itemForm';
 import { selectionNow } from '../selection';
+import { takeGoing } from './goingTo';
 import { heldRow, scrolledToHold, type RowOnScreen } from './holding';
 
 const WIDTH_TOLERANCE = 0.5;
@@ -55,6 +56,9 @@ const clips = (box: Element) => {
  * **Held for a moment after**, because a Panel split into columns measures its
  * own width and deals its rows again a render later: the row is put back
  * until it has stood still for a few frames, or the person scrolls.
+ *
+ * **Not for going to a result** (`goingTo.ts`): its width change is the column hiding,
+ * and the scroll going asks for is aimed at instead, as the Panels settle.
  *
  * A component drawing nothing, so what it reads - the open Item - re-renders
  * this alone; the selection is read when a width changes, not subscribed to.
@@ -207,9 +211,13 @@ export const HoldingARow = memo(function HoldingARow({
     was.current = width;
     const box = scrollerOf(board.current);
     const old = seen.current;
-    if (box && old && before !== null && width !== null && Math.abs(width - before) > WIDTH_TOLERANCE) {
+    const changed = before !== null && width !== null && Math.abs(width - before) > WIDTH_TOLERANCE;
+    // Going to a result, whose width change this is, decides the scroll instead (`goingTo.ts`).
+    const going = changed ? takeGoing() : undefined;
+    if (box && changed && (old || going)) {
       // Chosen again as the Panels settle: the open Item is told a moment after the width is.
       const choose = () => {
+        if (!old) return null;
         const { picked, reachingFrom } = selectionNow(scope);
         const held = heldRow({
           rows: old.rows,
@@ -225,7 +233,7 @@ export const HoldingARow = memo(function HoldingARow({
       let expected = box.scrollTop;
       /** Scrolls to put the held row back; true where it is already where it was, or as near as the page lets it be. */
       const put = (held: RowOnScreen & { panelId?: string }): boolean => {
-        const row = old.rows.find((one) => one.key === held.key)!;
+        const row = old!.rows.find((one) => one.key === held.key)!;
         const element = find(row.panelId, held.itemId);
         const target = scrolledToHold({
           wanted: held.top,
@@ -238,9 +246,23 @@ export const HoldingARow = memo(function HoldingARow({
         expected = box.scrollTop;
         return false;
       };
-      const first = choose();
+      /** What puts the scroll right as the Panels settle, true where it was already right; null where nothing is to be held. */
+      const step = (): (() => boolean) | null => {
+        const aim = going?.aim;
+        if (aim) {
+          return () => {
+            const moved = aim();
+            expected = box.scrollTop;
+            return !moved;
+          };
+        }
+        if (going) return null;
+        const held = choose();
+        return held ? () => put(held) : null;
+      };
+      const first = step();
       if (first) {
-        put(first);
+        first();
         // Put back again for as long as the Panels are still dealing their rows.
         // The browser's own scroll anchoring would move the row too, so it is left out for the hold.
         if (anchorWas.current === null) anchorWas.current = box.style.overflowAnchor;
@@ -254,9 +276,9 @@ export const HoldingARow = memo(function HoldingARow({
           // A scroll the page took back itself, its height having shrunk, is not.
           expected = Math.min(expected, maxScroll());
           const ours = settling.current === mine && Math.abs(box.scrollTop - expected) <= SCROLL_TOLERANCE;
-          const held = ours && ++frames <= SETTLE_FRAMES ? choose() : null;
-          if (held) still = put(held) ? still + 1 : 0;
-          if (held && still < STILL_FRAMES) {
+          const next = ours && ++frames <= SETTLE_FRAMES ? step() : null;
+          if (next) still = next() ? still + 1 : 0;
+          if (next && still < STILL_FRAMES) {
             requestAnimationFrame(again);
             return;
           }
