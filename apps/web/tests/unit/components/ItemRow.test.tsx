@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { STARTING_GIVES_UP_AFTER_MS, type AgentRun, type Conversation, type Item, type Mailbox } from '@cockpit/shared';
+import { changes } from '../../../src/api/changes';
 import { CommandRefused } from '../../../src/api/client';
 import { DraftRefused, makeADraft } from '../../../src/api/drafts';
 import { DraftAsk } from '../../../src/components/DraftAsk';
@@ -2171,6 +2172,18 @@ describe('Triage', () => {
       });
     });
 
+    it('Stop waiting sends the reply delay just chosen in Settings, before it is read back', async () => {
+      const user = userEvent.setup();
+      const drawn = vi.spyOn(changes, 'drawnOver').mockImplementation((held) => ({ ...held, replyDays: 5 }));
+      const { send } = aRow({ item: waitingItem(), replyDays: 1 });
+
+      await user.click(screen.getByRole('button', { name: /^Waiting since/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Stop waiting' }));
+
+      expect(send).toHaveBeenCalledWith({ name: 'stop_waiting', payload: expect.objectContaining({ replyDays: 5 }) });
+      drawn.mockRestore();
+    });
+
     it('the pill is unavailable while a selection is held', () => {
       aRow({
         item: waitingItem(),
@@ -3705,6 +3718,21 @@ describe('Triage', () => {
       }
       await openSubmenu(user, /^Email/, offers[0]!);
       expect(within(screen.getAllByRole('menu').at(-1)!).getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(offers);
+    });
+
+    it('names LinkedIn and opens the LinkedIn conversation, from the row and from its menu, on an Item a Gmail notification brought in', async () => {
+      const user = userEvent.setup();
+      const link = 'https://www.linkedin.com/messaging/thread/2-abc/';
+      aRow({
+        item: anItem({ source: 'gmail', sourceLink: 'https://mail.google.com/mail/#all/t-1' }),
+        extra: { conversation: { ...FOLLOWED, conversationId: 'linkedin:2-abc', link } },
+      });
+
+      expect(screen.getByRole('link', { name: /^LinkedIn · Steven / })).toHaveAttribute('href', link);
+      await user.click(screen.getByLabelText('Item actions'));
+
+      expect(await screen.findByRole('menuitem', { name: 'Open in LinkedIn' })).toHaveAttribute('href', link);
+      expect(screen.queryByRole('menuitem', { name: 'Open in Gmail' })).toBeNull();
     });
 
     it('offers Reply… but neither Write… nor Stop following on an Item its Gmail connection brought in, which follows through the star', async () => {

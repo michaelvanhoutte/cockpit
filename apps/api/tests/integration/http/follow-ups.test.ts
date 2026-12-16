@@ -195,6 +195,11 @@ describe('Settings', () => {
 
       expect(await read()).toMatchObject({ followUpDays: 7, replyDays: 4 });
       expect(await bothFor(ACCOUNT_NAME)).toEqual([{ days: 7, reply_days: 4 }]);
+
+      // Chosen again, over the row already there.
+      await chooseReply(2);
+
+      expect(await read()).toMatchObject({ followUpDays: 7, replyDays: 2 });
     });
 
     it('refuses a number outside 0 to 365 and keeps nothing', async () => {

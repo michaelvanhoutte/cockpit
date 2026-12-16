@@ -25,6 +25,8 @@ describe('Triage', () => {
       { situation: 'far enough left', dx: -past, dy: 0, meant: 'dismiss' },
       { situation: 'right, but stopped short', dx: short, dy: 0, meant: null },
       { situation: 'left, but stopped short', dx: -short, dy: 0, meant: null },
+      // In pixels, so a threshold lowered to where a scrolling thumb drifts is caught.
+      { situation: 'left, by the 30 px a thumb drifts', dx: -30, dy: 0, meant: null },
       { situation: 'exactly the threshold', dx: SWIPE_THRESHOLD_PX, dy: 0, meant: 'file' },
       { situation: 'no movement at all', dx: 0, dy: 0, meant: null },
       {

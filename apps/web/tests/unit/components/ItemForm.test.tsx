@@ -3810,6 +3810,18 @@ describe('Item editing', () => {
       });
     });
 
+    it('names LinkedIn and opens the LinkedIn conversation, in the section and beside where the Item came from', async () => {
+      const link = 'https://www.linkedin.com/messaging/thread/2-abc/';
+      held.conversations = [aConversation({ conversationId: 'linkedin:2-abc', link })];
+      await theForm(anItem({ source: 'gmail', sender: 'Steven', sourceLink: 'https://mail.google.com/mail/#all/t-1', sourceId: 't-1' }));
+
+      const section = within(screen.getByRole('region', { name: 'Conversation' }));
+      expect(section.getByText('LinkedIn')).toBeVisible();
+      expect(section.getByRole('link', { name: 'Open the conversation in LinkedIn' })).toHaveAttribute('href', link);
+      expect(screen.getByRole('link', { name: 'Open in LinkedIn' })).toHaveAttribute('href', link);
+      expect(screen.queryByRole('link', { name: 'Open in Gmail' })).toBeNull();
+    });
+
     it('says You wrote where your message came last', async () => {
       held.conversations = [aConversation({ lastBy: 'you', lastFrom: 'Anna Peeters' })];
       await theForm();

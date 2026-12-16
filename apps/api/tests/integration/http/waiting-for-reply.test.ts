@@ -200,11 +200,12 @@ describe('Triage', () => {
       await post('set_started', { issuedAt: '2082-10-21T09:00:00.000Z', itemId, started: true });
       await wait(itemId, 3);
 
-      const response = await stop(itemId, { replyDays: 2, timeZone: ZONE });
+      // Not the day the wait gave, 25 October, so a date left alone is caught.
+      const response = await stop(itemId, { replyDays: 5, timeZone: ZONE });
 
       expect(response.status).toBe(200);
       const item = await theItem(itemId);
-      expect(item).toMatchObject({ waitingSince: null, dueDate: '2082-10-25' });
+      expect(item).toMatchObject({ waitingSince: null, dueDate: '2082-10-28' });
       expect(itemStatus(item!)).toBe('in_progress');
     });
 
