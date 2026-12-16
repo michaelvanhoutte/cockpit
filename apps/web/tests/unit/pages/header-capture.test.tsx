@@ -31,7 +31,7 @@ import { aShare, holdAShare, howManyAreHeld } from '../support/shares';
  * this tab to a note in the Inbox is tests/e2e/workspace-capture.test.ts.
  */
 const params: { workspaceId?: string } = {};
-const held = { workspaces: [] as unknown[] };
+const held = { workspaces: [] as unknown[], items: [] as unknown[] };
 const navigated = vi.hoisted(() => vi.fn());
 
 /** The Panel of Items a + is pressed on, on the Dashboard the page below stands for. */
@@ -124,7 +124,7 @@ vi.mock('../../../src/api/queries', () => ({
   },
   snapshotQuery: (workspaceId: string) => ({
     queryKey: ['snapshot', workspaceId],
-    queryFn: () => Promise.resolve({ items: [], dashboards: [], panels: [], filings: [], duplicates: [] }),
+    queryFn: () => Promise.resolve({ items: held.items, dashboards: [], panels: [], filings: [], duplicates: [] }),
   }),
 }));
 
@@ -139,6 +139,7 @@ async function theShell({
   address = inside ? `/w/${inside}` : '/capture',
   waiting = [] as OutboxEntry[],
   recordings = [] as KeptRecording[],
+  sender = undefined as Sender | undefined,
 }: {
   workspaces?: unknown[];
   inside?: string | null;
@@ -147,6 +148,8 @@ async function theShell({
   waiting?: OutboxEntry[];
   /** Recordings kept on this browser for want of their words. */
   recordings?: KeptRecording[];
+  /** Who sends what is captured, for a case where it lands; offline without one. */
+  sender?: Sender;
 } = {}) {
   held.workspaces = workspaces;
   at.pathname = address;
@@ -156,7 +159,7 @@ async function theShell({
   const store = browserOutboxStore();
   for (const entry of waiting) await store.put(entry);
   // Offline, so what is waiting stays waiting while a case looks at it.
-  const outbox = new CaptureOutbox({ store, sender: NEVER_SENT, lock: inTabLock(), online: () => false });
+  const outbox = new CaptureOutbox({ store, sender: sender ?? NEVER_SENT, lock: inTabLock(), online: () => sender !== undefined });
   const recordingStore = browserRecordingStore();
   for (const one of recordings) await recordingStore.put(one);
   const kept = new KeptRecordings({ store: recordingStore, lock: inTabLock() });
@@ -233,6 +236,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   navigated.mockClear();
+  held.items = [];
   vi.mocked(signOut).mockClear();
 });
 
@@ -386,6 +390,37 @@ describe('Capture', () => {
 
       expect(theWindow()).toBeVisible();
       await waitFor(() => expect(screen.getByLabelText('What is on your mind?')).toHaveFocus());
+    });
+
+    it('starts Where on the Workspace you are in', async () => {
+      onA('desk');
+      await theShell({ workspaces: [WORK, { ...WORK, id: 'ws-home', name: 'Home' }], inside: 'ws-home' });
+
+      fireEvent.keyDown(document.body, { key: 'c' });
+
+      expect(await screen.findByRole('button', { name: 'Home' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Any workspace' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('closes when the Captured line opens the Item, which is then what you are looking at', async () => {
+      onA('desk');
+      await theShell({
+        sender: {
+          ...NEVER_SENT,
+          capture: async (payload) => {
+            held.items = [{ id: payload.itemId, workspaceId: 'ws-work', title: 'Reply to Bart' }];
+            return { ok: true, applied: true };
+          },
+        },
+      });
+      fireEvent.keyDown(document.body, { key: 'c' });
+      await userEvent.type(await screen.findByLabelText('What is on your mind?'), 'Reply to Bart');
+      await userEvent.click(screen.getByRole('button', { name: 'Capture' }));
+
+      await userEvent.click(await screen.findByRole('button', { name: /^Captured “Reply to Bart”/ }));
+
+      await waitFor(() => expect(theWindow()).toBeNull());
+      expect(navigated).toHaveBeenCalledTimes(1);
     });
 
     it('closes on Escape', async () => {

@@ -2300,6 +2300,22 @@ describe('Capture', () => {
    */
   const NOWHERE = { ...anItem('11111111-1111-7111-8111-000000000009', 'Where does this go'), workspaceDecided: false };
 
+  describe('Move to this workspace settles an undecided Item in the Workspace you are looking at', () => {
+    it('sends it to that Workspace’s Inbox', async () => {
+      held.items = [NOWHERE];
+      const user = await showList({ items: [NOWHERE] });
+
+      await user.click(await screen.findByRole('button', { name: 'Item actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Move to this workspace' }));
+
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({ itemId: NOWHERE.id, panelId: null, workspaceId: 'ws-work' }),
+        }),
+      );
+    });
+  });
+
   describe('deciding where an item belongs is not offered back, because it cannot be taken back', () => {
     it.each([
       {
