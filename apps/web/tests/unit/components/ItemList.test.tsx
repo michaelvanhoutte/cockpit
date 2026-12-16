@@ -397,6 +397,17 @@ describe('Item editing', () => {
       expect(offer).not.toHaveTextContent('Ask Novy about the part 11 tolerances');
     });
   });
+
+  describe('a list’s rows wear ↻ where the Item itself repeats', () => {
+    it('says how often on the one that repeats, and nothing on the one that does not', async () => {
+      await showList({ items: [{ ...BART, repeatFrequency: 'weekly', repeatAnchorOn: '2026-09-07' }, WITH_A_NEXT_ACTION] });
+
+      const marks = screen.getAllByRole('img', { name: /^Recurring/ });
+      expect(marks).toHaveLength(1);
+      expect(marks[0]).toHaveAccessibleName('Recurring weekly on Monday');
+      expect(marks[0]!.closest('li')).toHaveTextContent(BART.title!);
+    });
+  });
 });
 
 /** Move to… lives in the row's Place ▸ submenu, which opens the same window as an Inbox row's File…. */

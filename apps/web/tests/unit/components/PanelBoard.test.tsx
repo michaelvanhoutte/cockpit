@@ -5100,6 +5100,24 @@ describe('Panels', () => {
       expect(screen.queryByRole('menuitem', { name: /later item/ })).toBeNull();
     });
 
+    it('says in the bar when the next Item of a repeating one is due, and its Show draws it', async () => {
+      const next: Item = { ...anItem(ID(6), 'Pay the rent'), dueDate: '2027-02-28', repeatFrequency: 'quarterly' };
+      const { user, redrawnWithItems } = board({ items: [near], filings: filed(near, next), withUndoBar: true });
+
+      redrawnWithItems([near, next]);
+
+      const bar = await screen.findByRole('status');
+      expect(bar).toHaveTextContent(/Next “Pay the rent” is due .*2027/);
+      expect(rowsOf('Tasks')).toEqual([expect.stringContaining('Renew passport')]);
+      expect(header().getByRole('button', { name: '· 1 later' })).toBeVisible();
+
+      await user.click(within(bar).getByRole('button', { name: 'Show' }));
+
+      expect(rowsOf('Tasks')).toEqual([expect.stringContaining('Renew passport'), expect.stringContaining('Pay the rent')]);
+      expect(header().queryByText(/later/)).toBeNull();
+      expect(screen.queryByText(/is due/)).toBeNull();
+    });
+
     it('keeps the choice to the Panel it was made on', async () => {
       const readingFar = { ...anItem(ID(5), 'Read the manual'), dueDate: '2027-06-01' };
       const { user } = board({

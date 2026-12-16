@@ -1149,6 +1149,31 @@ describe('Item editing', () => {
 
       expect(theForm()).toBeNull();
     });
+
+    it('opening an Item is a step the browser’s Back undoes, and closing it leaves no step behind', async () => {
+      withRoomForTheInbox();
+      await open('/w/ws-work/d/ws-work-dashboard-1', [work, personal], dashboardsOf, { items: [anItem] });
+      const user = userEvent.setup();
+      await screen.findByText('Part 11');
+      await user.click(tab('Dashboards', 'Research'));
+      await screen.findByRole('heading', { name: 'Research' });
+
+      await user.dblClick(screen.getByText('Part 11'));
+      await screen.findByRole('dialog');
+      expect(new URLSearchParams(window.location.search).get('item')).toBe('item-1');
+      act(() => window.history.back());
+      await waitFor(() => expect(theForm()).toBeNull());
+      expect(window.location.pathname).toBe('/w/ws-work/d/ws-work-research');
+
+      await user.dblClick(screen.getByText('Part 11'));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(theForm()).toBeNull());
+      const wentBack = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+      act(() => window.history.back());
+      await act(() => wentBack);
+      expect(new URLSearchParams(window.location.search).get('item')).toBeNull();
+      expect(theForm()).toBeNull();
+    });
   });
 });
 
