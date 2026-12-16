@@ -128,7 +128,7 @@
     {
       "key": "Capture",
       "label": "Capture",
-      "browserWalks": 25,
+      "browserWalks": 16,
       "basicBrowserTest": "capture.test.ts › Capture › a captured thought appears in the inbox, on a phone screen as on a desktop › lists the thought to process, reachable without scrolling sideways",
       "parent": "Inbox",
       "sourcePatterns": [

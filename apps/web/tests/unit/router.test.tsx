@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
-import type { Dashboard, Item, ItemFormPresentation, Workspace } from '@cockpit/shared';
+import type { Dashboard, Item, ItemFormPresentation, Panel, Workspace } from '@cockpit/shared';
 import { changes } from '../../src/api/changes';
 import { createAppRouter } from '../../src/router';
 import {
@@ -72,10 +72,12 @@ async function open(
     until,
     items = [],
     presentation = 'centered',
+    panels = [],
   }: {
     until?: () => Promise<void>;
     items?: Item[];
     presentation?: ItemFormPresentation;
+    panels?: Panel[];
   } = {},
 ) {
   readsWorkspaces.mockResolvedValue({ workspaces: have });
@@ -90,7 +92,7 @@ async function open(
       // Each workspace holds only its own Items, as the server's snapshot does.
       items: items.filter((item) => item.workspaceId === workspace.id),
       dashboards: boards(workspace.id),
-      panels: [],
+      panels: panels.filter((panel) => boards(workspace.id).some((board) => board.id === panel.dashboardId)),
       layouts: [],
       associations: [],
       attachments: [],
@@ -1211,6 +1213,43 @@ describe('Sign-in', () => {
 });
 
 describe('Capture', () => {
+  describe('the phone’s bar opens Capture on the Workspace you are in', () => {
+    it('starts Where on that Workspace, not on Any workspace', async () => {
+      const user = userEvent.setup();
+      await open('/w/ws-personal/inbox', [work, personal]);
+
+      await user.click(
+        within(await screen.findByRole('navigation', { name: 'Phone' })).getByRole('link', { name: /Capture/ }),
+      );
+
+      const where = within(await screen.findByRole('group', { name: 'Where' }));
+      expect(where.getByRole('button', { name: 'Personal' })).toHaveAttribute('aria-pressed', 'true');
+      expect(where.getByRole('button', { name: 'Any workspace' })).toHaveAttribute('aria-pressed', 'false');
+    });
+  });
+
+  describe('an address naming a Workspace and a Panel opens Capture on both', () => {
+    it('starts Where on the Workspace and File on holding the Panel, and leaves neither in the address', async () => {
+      const ferry = {
+        id: 'p-ferry',
+        tenantId: 'tenant',
+        dashboardId: 'ws-personal-dashboard-1',
+        name: 'Ferry',
+        kind: 'items',
+        neverPropose: false,
+        filter: null,
+        sort: null,
+        columns: null,
+      } as Panel;
+
+      await open('/capture?workspace=ws-personal&panel=p-ferry', [work, personal], dashboardsOf, { panels: [ferry] });
+
+      expect(await screen.findByRole('button', { name: 'Do not file on Ferry' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Personal' })).toHaveAttribute('aria-pressed', 'true');
+      expect(window.location.search).toBe('');
+    });
+  });
+
   describe('a share the app cannot receive says so', () => {
     it('says it could not receive what was shared where the address carries the signal', async () => {
       await open('/capture?share=failed', [work, personal]);
