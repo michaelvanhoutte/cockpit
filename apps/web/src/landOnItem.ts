@@ -93,7 +93,7 @@ let unoutline: (() => void) | null = null;
 export function landOn(row: HTMLElement, focus: boolean): void {
   unoutline?.();
   row.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-  // Where going ends: the Dashboard narrowing under it aims again until the Panels have dealt their rows.
+  // Where going ends: the Dashboard's width changing under it aims again until the Panels have dealt their rows.
   aimGoing(() => {
     const was = row.getBoundingClientRect().top;
     row.scrollIntoView?.({ block: 'center', behavior: 'instant' });

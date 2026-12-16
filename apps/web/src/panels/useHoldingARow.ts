@@ -213,7 +213,7 @@ export const HoldingARow = memo(function HoldingARow({
     const old = seen.current;
     const changed = before !== null && width !== null && Math.abs(width - before) > WIDTH_TOLERANCE;
     // Going to a result, whose width change this is, decides the scroll instead (`goingTo.ts`).
-    const going = changed || before === null ? takeGoing() : undefined;
+    const going = changed ? takeGoing() : undefined;
     if (box && changed && (old || going)) {
       // Chosen again as the Panels settle: the open Item is told a moment after the width is.
       const choose = () => {

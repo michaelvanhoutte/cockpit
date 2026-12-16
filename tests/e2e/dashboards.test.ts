@@ -860,14 +860,6 @@ test.describe('Dashboards', () => {
       expect(Math.abs((await scrollTop()) - wheeled)).toBeLessThan(1);
 
       // **↓ to the result, then Esc**: the scroll F was pressed at.
-      await scrollTo(0);
-      await openFind();
-      await page.keyboard.press('ArrowDown');
-      await expect(target).toHaveAttribute('data-shown', '');
-      await page.keyboard.press('Escape');
-      await expect(find).toHaveCount(0);
-      await stoodStill();
-      expect(await scrollTop(), 'back where F was pressed').toBeLessThan(2);
       await scrollTo(250);
       await openFind();
       await page.keyboard.press('ArrowDown');

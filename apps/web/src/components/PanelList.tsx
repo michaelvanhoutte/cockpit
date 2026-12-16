@@ -342,6 +342,9 @@ export function PanelList({
    */
   const landOnFound = (item: FoundItem, commit: boolean, open = false) => {
     const target = item.panel;
+    // Not for one in the Inbox, which leaves the Dashboard's scroll to the row you were on. A double-click
+    // goes a second time: the docked form it opens changes the width again.
+    if (commit && target) startGoing();
     askToLand({
       itemId: item.itemId,
       place: target ? { kind: 'panel', dashboardId: target.dashboardId, panelId: target.panelId } : { kind: 'inbox' },
@@ -385,7 +388,6 @@ export function PanelList({
 
   const goToFound = (item: FoundItem | undefined) => {
     if (!item) return;
-    startGoing();
     showFound(item, true);
     leave(false, true);
     onCollapse(true);
