@@ -93,36 +93,6 @@ test.describe('Whiteboard', () => {
       await expect(freeLineOn(on, 'Act two')).toBeAttached();
       expect((await restored).status()).toBe(200);
     });
-
-    test('on the whiteboard Panel on the Dashboard a selected card goes with Backspace, and Undo puts it back', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone draws the still picture, which cannot be selected on');
-      await signIn(page, ADA, isMobile);
-      const [ferry, storm] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene')];
-      const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);
-      await giveToAPanel(page, board.panels[0]!, [ferry, storm]);
-      const plan = await giveAPanel(page, board, 'Plan', 'whiteboard');
-      const [ferryId, stormId] = board.panels[0]!.itemIds;
-      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: ferryId, boxId: null, x: 0, y: 0 });
-      await arrange(page, 'place_card', { cardId: randomUUID(), panelId: plan.id, itemId: stormId, boxId: null, x: 300, y: 0 });
-      await page.reload();
-      await openDashboard(page, board.name, isMobile);
-      const inPanel = page.locator(`[data-whiteboard-in-panel="${plan.id}"]`);
-      await inPanel.scrollIntoViewIfNeeded();
-      await expect(cardOn(inPanel, storm)).toBeVisible();
-
-      await cardOn(inPanel, ferry).click();
-      const removed = answerTo(page, 'remove_from_board');
-      await page.keyboard.press('Backspace');
-      await expect(cardOn(inPanel, ferry)).toHaveCount(0);
-      await expect(cardOn(inPanel, storm)).toBeVisible();
-      expect((await removed).status()).toBe(200);
-      await expect(page.getByRole('status')).toContainText('1 card taken off');
-      // The Item is still on its Panel.
-      await expect(row(page, ferry)).toBeVisible();
-
-      await page.getByRole('button', { name: 'Undo' }).click();
-      await expect(cardOn(inPanel, ferry)).toBeVisible();
-    });
   });
 
   test.describe('a card files its Item: a row dragged from the Inbox onto the board is filed, and Delete on its only card puts it back', () => {

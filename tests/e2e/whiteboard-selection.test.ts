@@ -33,7 +33,7 @@ const filled = (card: Locator) => card.evaluate((element) => getComputedStyle(el
 
 test.describe('Whiteboard', () => {
   test.describe('an Item picked on the Panels is filled on the whiteboard, and stays picked and focused through opening and closing it', () => {
-    test('a row picked fills its card on the Panel’s board, which a click on that card keeps and Open opens with the card and its row filled and the card focused; a card selected there picks its row, and Close leaves that row picked and focused', async ({ page, isMobile }) => {
+    test('a row picked fills its card on the Panel’s board, which a click on that card keeps, Ctrl-click adds to and Open opens with the card and its row filled and the card focused; a card selected there picks its row, and Close leaves that row picked and focused', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at, and its tap is tested in whiteboard.test.ts');
       await signIn(page, ADA, isMobile);
       const [ferry, storm, harbour] = [uniqueTitle('Ferry scene'), uniqueTitle('Storm scene'), uniqueTitle('Harbour scene')];
@@ -62,6 +62,15 @@ test.describe('Whiteboard', () => {
       await expect(page).not.toHaveURL(/\/whiteboard\//);
       await expect(rowOf(page, ferry)).toHaveClass(/row-picked/);
       await expect(rowOf(page, storm)).not.toHaveClass(/row-picked/);
+
+      // Ctrl adds another card's Item to the pick, and takes it out again. The Panel has no drawing tools: the opened board has them.
+      await cardInThePicture(picture, storm).click({ modifiers: ['ControlOrMeta'] });
+      await expect(rowOf(page, storm)).toHaveClass(/row-picked/);
+      await expect(page.getByText('2 selected')).toBeVisible();
+      await cardInThePicture(picture, storm).click({ modifiers: ['ControlOrMeta'] });
+      await expect(rowOf(page, storm)).not.toHaveClass(/row-picked/);
+      await expect(rowOf(page, ferry)).toHaveClass(/row-picked/);
+      await expect(page.getByRole('toolbar', { name: 'Whiteboard tools' })).toHaveCount(0);
 
       // Open keeps the pick, so the card and its row in the column are filled, and the card has focus.
       await page.getByRole('button', { name: 'Open Plan' }).click();

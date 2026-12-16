@@ -58,66 +58,26 @@ const resizeAnswered = (page: Page) =>
   page.waitForResponse((answer) => answer.url().endsWith('/v1/commands/resize_box') && answer.request().method() === 'POST');
 
 test.describe('Whiteboard', () => {
-  test.describe('a selected box resizes from a band along its whole border, the same size on screen at any zoom', () => {
-    for (const zoomed of [false, true]) {
-      test(`${zoomed ? 'zoomed out, ' : ''}a drag from 3 px outside a selected box’s left border makes it about 60 px wider (to the grid) with its right edge unmoved`, async ({ page, isMobile }) => {
-        test.skip(isMobile, 'a phone’s board is only to look at');
-        await openABoard(page, isMobile, true);
-        if (zoomed) await zoomOut(page);
-        const before = await frameOf(box(page, 'Places'));
-        // The pointer is on the band, 3 px outside the edge, a quarter of the way down, clear of the corner and of the dot at the middle.
-        const y = before.y + before.height * 0.25;
-        // The press starts on the side's band, not a corner grip, at whatever zoom the wheel reached.
-        expect(await cursorAt(page, { x: before.x - 3, y })).toBe('ew-resize');
-        const answered = resizeAnswered(page);
-        await page.mouse.move(before.x - 3, y);
-        await page.mouse.down();
-        await page.mouse.move(before.x - 63, y, { steps: 8 });
-        await page.mouse.up();
-        expect((await answered).status()).toBe(200);
-        const after = await frameOf(box(page, 'Places'));
-        expect(Math.abs(after.width - before.width - 60)).toBeLessThan(14); // the new edge snaps to the grid
-        expect(Math.abs(after.x + after.width - (before.x + before.width))).toBeLessThan(1.5);
-      });
-    }
-
-    test('a drag from 3 px inside the bottom border makes the box taller', async ({ page, isMobile }) => {
+  test.describe('a selected box resizes from a band along its whole border, the same size on screen at any zoom, and an unselected one does not', () => {
+    test('a drag from the left border of an unselected box moves it; selected, the cursor names each side, corner and dot, and a drag from 3 px outside the left border, zoomed out too, the bottom border and a corner each resize it', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at');
-      await openABoard(page, isMobile, true);
-      const first = await frameOf(box(page, 'Places'));
-      const bottom = resizeAnswered(page);
-      await page.mouse.move(first.x + first.width * 0.25, first.y + first.height - 3);
+      await openABoard(page, isMobile, false);
+      const places = box(page, 'Places');
+
+      // Nothing selected: a drag from its border moves it and leaves its size. To the right, which leaves the left border room to be dragged out.
+      const first = await frameOf(places);
+      await page.mouse.move(first.x + 1, first.y + first.height * 0.25);
       await page.mouse.down();
-      await page.mouse.move(first.x + first.width * 0.25, first.y + first.height + 77, { steps: 8 });
+      await page.mouse.move(first.x + 61, first.y + first.height * 0.25, { steps: 8 });
       await page.mouse.up();
-      expect((await bottom).status()).toBe(200);
-      const taller = await frameOf(box(page, 'Places'));
-      expect(taller.height).toBeGreaterThan(first.height + 40);
-      expect(Math.abs(taller.width - first.width)).toBeLessThan(1.5);
-    });
+      await expect.poll(async () => (await frameOf(places)).x).toBeGreaterThan(first.x + 40);
+      const moved = await frameOf(places);
+      expect(Math.abs(moved.width - first.width)).toBeLessThan(1.5);
+      expect(Math.abs(moved.height - first.height)).toBeLessThan(1.5);
 
-    test('a drag from a corner grows both sides', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone’s board is only to look at');
-      await openABoard(page, isMobile, true);
-      const first = await frameOf(box(page, 'Places'));
-      const corner = resizeAnswered(page);
-      const [cx, cy] = [first.x + first.width + 2, first.y + first.height + 2];
-      await page.mouse.move(cx, cy);
-      await page.mouse.down();
-      await page.mouse.move(cx + 80, cy + 80, { steps: 8 });
-      await page.mouse.up();
-      expect((await corner).status()).toBe(200);
-      const grown = await frameOf(box(page, 'Places'));
-      expect(grown.width).toBeGreaterThan(first.width + 40);
-      expect(grown.height).toBeGreaterThan(first.height + 40);
-    });
-  });
-
-  test.describe('the cursor over a selected box says what a drag will do', () => {
-    test('a border shows the resize arrows of its side, a corner the diagonal, a dot the crosshair, and the body no resize cursor', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone’s board is only to look at');
-      await openABoard(page, isMobile, true);
-      const at = await frameOf(box(page, 'Places'));
+      // Selected: a border shows the resize arrows of its side, a corner the diagonal, a dot the crosshair, and the body none of them.
+      await selectIt(page);
+      const at = await frameOf(places);
       const [midX, midY, quarterX, quarterY] = [at.x + at.width / 2, at.y + at.height / 2, at.x + at.width * 0.25, at.y + at.height * 0.25];
       await page.mouse.move(midX, midY);
       expect(await cursorAt(page, { x: quarterX, y: at.y + 2 })).toBe('ns-resize');
@@ -127,9 +87,53 @@ test.describe('Whiteboard', () => {
       expect(await cursorAt(page, { x: at.x + 1, y: at.y + 1 })).toBe('nwse-resize');
       expect(await cursorAt(page, { x: at.x + at.width - 1, y: at.y + at.height - 1 })).toBe('nwse-resize');
       expect(await cursorAt(page, { x: at.x + at.width - 1, y: at.y + 1 })).toBe('nesw-resize');
-      expect(await cursorAt(page, await dotOf(box(page, 'Places'), 'left'))).toBe('crosshair');
-      expect(await cursorAt(page, await dotOf(box(page, 'Places'), 'top'))).toBe('crosshair');
+      expect(await cursorAt(page, await dotOf(places, 'left'))).toBe('crosshair');
+      expect(await cursorAt(page, await dotOf(places, 'top'))).toBe('crosshair');
       expect(await cursorAt(page, { x: midX, y: midY })).not.toMatch(/resize/);
+
+      // From 3 px outside the left border, at the board's own zoom and zoomed out: about 60 px wider, its right edge unmoved.
+      const widenFromTheLeft = async () => {
+        const before = await frameOf(places);
+        // A quarter of the way down, clear of the corner and of the dot at the middle.
+        const y = before.y + before.height * 0.25;
+        expect(await cursorAt(page, { x: before.x - 3, y })).toBe('ew-resize');
+        const answered = resizeAnswered(page);
+        await page.mouse.move(before.x - 3, y);
+        await page.mouse.down();
+        await page.mouse.move(before.x - 63, y, { steps: 8 });
+        await page.mouse.up();
+        expect((await answered).status()).toBe(200);
+        const after = await frameOf(places);
+        expect(Math.abs(after.width - before.width - 60)).toBeLessThan(14); // the new edge snaps to the grid
+        expect(Math.abs(after.x + after.width - (before.x + before.width))).toBeLessThan(1.5);
+      };
+      await widenFromTheLeft();
+      await zoomOut(page);
+      await widenFromTheLeft();
+
+      // From 3 px inside the bottom border: taller, and no wider.
+      const wide = await frameOf(places);
+      const bottom = resizeAnswered(page);
+      await page.mouse.move(wide.x + wide.width * 0.25, wide.y + wide.height - 3);
+      await page.mouse.down();
+      await page.mouse.move(wide.x + wide.width * 0.25, wide.y + wide.height + 77, { steps: 8 });
+      await page.mouse.up();
+      expect((await bottom).status()).toBe(200);
+      const taller = await frameOf(places);
+      expect(taller.height).toBeGreaterThan(wide.height + 40);
+      expect(Math.abs(taller.width - wide.width)).toBeLessThan(1.5);
+
+      // From a corner: both sides.
+      const corner = resizeAnswered(page);
+      const [cx, cy] = [taller.x + taller.width + 2, taller.y + taller.height + 2];
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + 80, cy + 80, { steps: 8 });
+      await page.mouse.up();
+      expect((await corner).status()).toBe(200);
+      const grown = await frameOf(places);
+      expect(grown.width).toBeGreaterThan(taller.width + 40);
+      expect(grown.height).toBeGreaterThan(taller.height + 40);
     });
   });
 
@@ -163,22 +167,6 @@ test.describe('Whiteboard', () => {
       expect((await answered).status()).toBe(200);
       expect((await frameOf(box(page, 'Places'))).width).toBeGreaterThan(kept.width + 50);
       await expect(opened(page).locator('[data-free-line]')).toHaveCount(1);
-    });
-  });
-
-  test.describe('an unselected box does not resize from its border', () => {
-    test('a drag from the left border of a box nothing has selected moves it and leaves its size', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone’s board is only to look at');
-      await openABoard(page, isMobile, false);
-      const first = await frameOf(box(page, 'Places'));
-      await page.mouse.move(first.x + 1, first.y + first.height * 0.25);
-      await page.mouse.down();
-      await page.mouse.move(first.x - 59, first.y + first.height * 0.25, { steps: 8 });
-      await page.mouse.up();
-      await expect.poll(async () => (await frameOf(box(page, 'Places'))).x).toBeLessThan(first.x - 40);
-      const moved = await frameOf(box(page, 'Places'));
-      expect(Math.abs(moved.width - first.width)).toBeLessThan(1.5);
-      expect(Math.abs(moved.height - first.height)).toBeLessThan(1.5);
     });
   });
 });

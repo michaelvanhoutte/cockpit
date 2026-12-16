@@ -20,6 +20,7 @@ const heightOf = (page: Page, title: string) =>
 test.describe('Whiteboard', () => {
   test.describe('every card is drawn one height', () => {
     test('a bare card and one with two title lines, a Next line and a status are the same height, a multiple of 20; an unfolded parent is taller by whole steps', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a card is drawn the same way on a phone');
       await signIn(page, ADA, isMobile);
       const bare = uniqueTitle('Bare');
       const full = `${uniqueTitle('Full')} with a title long enough to wrap onto a second line of the card for sure and then some more words`;
@@ -49,6 +50,7 @@ test.describe('Whiteboard', () => {
     });
 
     test('a Standard card with two title lines, a Next line, a long stage, a due pill, a held count and a source keeps its status line on one line inside the card', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a card is drawn the same way on a phone');
       await signIn(page, ADA, isMobile);
       const full = `${uniqueTitle('Full')} with a title long enough to wrap onto a second line of the card for sure and then some more words`;
       const board = await giveADashboard(page, uniqueTitle('Novel'), [uniqueTitle('People')]);

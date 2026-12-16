@@ -75,81 +75,61 @@ test.describe('Whiteboard', () => {
     });
   });
 
-  test.describe('what a box holds moves with its left and top edges while it is resized, and nothing jumps when it is let go', () => {
-    test('a drag of the left edge 100 px out takes the card with it, the same distance from the edge during the drag and after the read', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone’s board is only to look at');
-      const { shelf } = await openABoard(page, isMobile, false);
-      await select(page, 'Places');
-      const before = { box: await frameOf(box(page, 'Places')), card: await frameOf(card(page, shelf)) };
-      const gap = before.card.x - before.box.x;
-      const y = before.box.y + before.box.height * 0.8;
-      const answered = resizeAnswered(page);
-      await page.mouse.move(before.box.x + 1, y);
-      await page.mouse.down();
-      await page.mouse.move(before.box.x - 100, y, { steps: 10 });
-      await drawn(page);
-
-      const during = { box: await frameOf(box(page, 'Places')), card: await frameOf(card(page, shelf)) };
-      expect(during.box.x).toBeLessThan(before.box.x - 60);
-      expect(Math.abs(during.card.x - during.box.x - gap)).toBeLessThan(1.5);
-      expect(Math.abs(during.card.y - before.card.y)).toBeLessThan(1.5);
-
-      const refreshed = read(page);
-      await page.mouse.up();
-      expect((await answered).status()).toBe(200);
-      await refreshed;
-      await drawn(page);
-      const after = { box: await frameOf(box(page, 'Places')), card: await frameOf(card(page, shelf)) };
-      expect(Math.abs(after.card.x - during.card.x)).toBeLessThan(1.5);
-      expect(Math.abs(after.box.x - during.box.x)).toBeLessThan(1.5);
-    });
-
-    test('a drag of the top edge up takes the card and the box inside with it', async ({ page, isMobile }) => {
+  test.describe('what a box holds moves with its left and top edges while it is resized, nothing jumps when it is let go, and it can’t be made smaller than what it holds', () => {
+    test('a drag of the left edge, then of the top edge, takes the card and the box inside with it, during the drag and after the read; a right edge dragged in stops at what the box holds and its padding', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone’s board is only to look at');
       const { shelf } = await openABoard(page, isMobile, true);
       await select(page, 'Places');
-      const before = { box: await frameOf(box(page, 'Places')), card: await frameOf(card(page, shelf)), inner: await frameOf(box(page, 'Inner')) };
-      const x = before.box.x + before.box.width * 0.8;
-      const answered = resizeAnswered(page);
-      await page.mouse.move(x, before.box.y + 1);
-      await page.mouse.down();
-      await page.mouse.move(x, before.box.y - 80, { steps: 10 });
-      await drawn(page);
-      // During the drag, not only after the read: the card and the box inside keep their distance from the top edge.
-      const during = { box: await frameOf(box(page, 'Places')), card: await frameOf(card(page, shelf)), inner: await frameOf(box(page, 'Inner')) };
-      expect(Math.abs(during.card.y - during.box.y - (before.card.y - before.box.y))).toBeLessThan(1.5);
-      expect(Math.abs(during.inner.y - during.box.y - (before.inner.y - before.box.y))).toBeLessThan(1.5);
-      const refreshed = read(page);
-      await page.mouse.up();
-      expect((await answered).status()).toBe(200);
-      await refreshed;
-      await drawn(page);
-
-      const after = { box: await frameOf(box(page, 'Places')), card: await frameOf(card(page, shelf)), inner: await frameOf(box(page, 'Inner')) };
-      expect(after.box.y).toBeLessThan(before.box.y - 40);
-      expect(Math.abs(after.card.y - after.box.y - (before.card.y - before.box.y))).toBeLessThan(1.5);
-      expect(Math.abs(after.inner.y - after.box.y - (before.inner.y - before.box.y))).toBeLessThan(1.5);
-    });
-  });
-
-  test.describe('a box can’t be resized smaller than what it holds', () => {
-    test('a right edge dragged in past the card stops at the card and its padding', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone’s board is only to look at');
-      const { shelf } = await openABoard(page, isMobile, false);
-      await select(page, 'Places');
-      const before = { box: await frameOf(box(page, 'Places')), card: await frameOf(card(page, shelf)) };
-      const y = before.box.y + before.box.height * 0.8;
-      await page.mouse.move(before.box.x + before.box.width - 1, y);
-      await page.mouse.down();
-      await page.mouse.move(before.box.x + 40, y, { steps: 12 });
-      await drawn(page);
-      const during = { box: await frameOf(box(page, 'Places')), card: await frameOf(card(page, shelf)) };
+      const frames = async () => ({ box: await frameOf(box(page, 'Places')), card: await frameOf(card(page, shelf)), inner: await frameOf(box(page, 'Inner')) });
+      const letGo = async () => {
+        const [answered, refreshed] = [resizeAnswered(page), read(page)];
+        await page.mouse.up();
+        expect((await answered).status()).toBe(200);
+        await refreshed;
+        await drawn(page);
+      };
+      const start = await frames();
       // The board's zoom, from the box's drawn width against the 480 it was drawn with.
-      const zoom = before.box.width / PLACES_W;
-      // The card's right side plus the 8 px of padding, as the box is drawn.
-      const stops = before.card.x + before.card.width + BOX_PAD * zoom;
-      expect(Math.abs(during.box.x + during.box.width - stops)).toBeLessThan(1.5);
-      expect(Math.abs(during.card.x - before.card.x)).toBeLessThan(1.5);
+      const zoom = start.box.width / PLACES_W;
+
+      // The left edge, 100 px out: what it holds keeps its distance from that edge, during the drag and after the read.
+      const leftAt = start.box.y + start.box.height * 0.8;
+      await page.mouse.move(start.box.x + 1, leftAt);
+      await page.mouse.down();
+      await page.mouse.move(start.box.x - 100, leftAt, { steps: 10 });
+      await drawn(page);
+      const wider = await frames();
+      expect(wider.box.x).toBeLessThan(start.box.x - 60);
+      for (const held of ['card', 'inner'] as const) {
+        expect(Math.abs(wider[held].x - wider.box.x - (start[held].x - start.box.x))).toBeLessThan(1.5);
+        expect(Math.abs(wider[held].y - start[held].y)).toBeLessThan(1.5);
+      }
+      await letGo();
+      const wide = await frames();
+      for (const drawnAt of ['card', 'inner', 'box'] as const) expect(Math.abs(wide[drawnAt].x - wider[drawnAt].x)).toBeLessThan(1.5);
+
+      // The top edge, 80 px up: the same.
+      const topAt = wide.box.x + wide.box.width * 0.8;
+      await page.mouse.move(topAt, wide.box.y + 1);
+      await page.mouse.down();
+      await page.mouse.move(topAt, wide.box.y - 80, { steps: 10 });
+      await drawn(page);
+      const taller = await frames();
+      for (const held of ['card', 'inner'] as const) expect(Math.abs(taller[held].y - taller.box.y - (wide[held].y - wide.box.y))).toBeLessThan(1.5);
+      await letGo();
+      const tall = await frames();
+      expect(tall.box.y).toBeLessThan(wide.box.y - 40);
+      for (const held of ['card', 'inner'] as const) expect(Math.abs(tall[held].y - tall.box.y - (wide[held].y - wide.box.y))).toBeLessThan(1.5);
+
+      // The right edge dragged in past what it holds: it stops at Inner, the furthest right, and its padding, and nothing inside moves.
+      const rightAt = tall.box.y + tall.box.height * 0.8;
+      await page.mouse.move(tall.box.x + tall.box.width - 1, rightAt);
+      await page.mouse.down();
+      await page.mouse.move(tall.box.x + 40, rightAt, { steps: 12 });
+      await drawn(page);
+      const narrow = await frames();
+      expect(Math.abs(narrow.box.x + narrow.box.width - (tall.inner.x + tall.inner.width + BOX_PAD * zoom))).toBeLessThan(1.5);
+      expect(Math.abs(narrow.card.x - tall.card.x)).toBeLessThan(1.5);
       const answered = resizeAnswered(page);
       await page.mouse.up();
       expect((await answered).status()).toBe(200);

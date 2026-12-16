@@ -353,7 +353,7 @@
     {
       "key": "Whiteboard",
       "label": "Whiteboard",
-      "browserWalks": 41,
+      "browserWalks": 28,
       "basicBrowserTest": "whiteboard-panel.test.ts › Whiteboard › a double-click on a card of a whiteboard Panel opens its Item, and one on blank space opens the full board keeping the pick › a double-click on a card opens the Item’s form and not the board, and a double-click on blank board space opens the board",
       "parent": "Dashboards",
       "sourcePatterns": [
