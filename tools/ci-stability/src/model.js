@@ -449,13 +449,11 @@ export function onMainOf(run, trunk = 'main') {
 /**
  * The jobs whose failure leaves a record naming the tests that failed in it, and the
  * artifact each uploads: the CI workflow's `Test` and (the fan-in) `E2E (F3)`, and every job of
- * the workflows that gather the failed tests of a Vitest run into `failed-tests-record`
+ * the workflow that gathers the failed tests of a Vitest run into `failed-tests-record`
  * (`scripts/ci-failed-tests.mjs`). Any other job names the step it died on and no test.
  */
 const RECORD_ARTIFACTS = {
   '.github/workflows/ci.yml': { Test: 'test-selection-record', 'E2E (F3)': 'e2e-selection-record' },
-  '.github/workflows/deploy-staging.yml': '*',
-  '.github/workflows/deploy-production.yml': '*',
   '.github/workflows/contract.yml': '*',
 };
 

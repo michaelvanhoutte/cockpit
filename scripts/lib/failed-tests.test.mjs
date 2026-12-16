@@ -1,9 +1,8 @@
 //
 // Unit tests for the failed tests a CI job records (scripts/lib/failed-tests.mjs),
 // the rows of "Record each failed test's name and error in CI's test records"
-// (issue 1580). The workflows that upload the record for Deploy staging, Promote
-// to production and Contract are proved by the first failing run of each after
-// merge, which only GitHub can run.
+// (issue 1580). The workflow that uploads the record for Contract is proved by
+// its first failing run after merge, which only GitHub can run.
 //
 
 import assert from 'node:assert/strict';

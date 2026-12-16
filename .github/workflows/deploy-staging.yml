@@ -1,65 +1,131 @@
 name: Deploy staging
 
-# Every commit on main is deployed to staging automatically. Staging is what
+# Staging gets each commit of main that passed main's full run of CI, and no
+# other. No test runs here: they ran on the commit this deploys. Staging is what
 # production is promoted from, and the only environment besides production where
 # cron triggers and queue consumers run against a database that accumulates state
-# across deploys (docs/deployment.md §1).
+# across deploys (docs/deployment.md, "The environments").
+#
+# The rules are in scripts/lib/deployable.mjs. `github.sha` is main's tip here,
+# not the commit CI tested, so the commit deployed is always the one decided.
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-  # Re-deployable by hand, for when a deploy failed for an infrastructural
-  # reason rather than a code one.
+  # By hand, for when a deploy failed for an infrastructural reason rather than
+  # a code one. The same rules decide.
   workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit to deploy, abbreviated or full (blank = the newest on main that passed CI)
+        required: false
+        default: ''
 
-concurrency:
-  # Never cancel a deploy in progress: a half-applied deploy is worse than a
-  # queued one. Subsequent pushes wait.
-  group: deploy-staging
-  cancel-in-progress: false
+# Every scope `none`; each job grants itself what it uses.
+permissions: {}
 
 jobs:
-  staging:
-    name: Staging
+  # Outside the queue below, so a red run of CI, which deploys nothing, never
+  # replaces a commit that passed and is waiting its turn.
+  decide:
+    name: Decide
+    # A run started from a branch would use the branch's own rules with staging's
+    # secrets. A cancelled run of CI was replaced by a newer one, which decides.
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.conclusion != 'cancelled') }}
     runs-on: ubuntu-latest
-    # Gives deployment history in the GitHub UI, and a place to hang a required
-    # reviewer or a secret scope later without touching this file.
-    environment:
-      name: staging
-      url: https://cockpit-staging.${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev
-    env:
-      # Where each Vitest run leaves the tests that failed in it
-      # (scripts/lib/vitest-session-reporter.mjs), absolute because pnpm runs
-      # each package from its own folder.
-      COCKPIT_FAILED_TESTS_DIR: ${{ github.workspace }}/failed-tests
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+    timeout-minutes: 10
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+      sha: ${{ steps.decide.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-
-      - run: pnpm typecheck
-      # Every test, the API's on Cloudflare's simulation.
-      - run: pnpm test:before-deploy
-      # The failed tests by name, for CI stability: a record only where some
-      # failed, and it can only add - the job stays what the tests made it.
-      - name: Gather the failed tests
-        if: ${{ failure() }}
-        run: node scripts/ci-failed-tests.mjs
-      - uses: actions/upload-artifact@v4
-        if: ${{ failure() }}
-        continue-on-error: true
         with:
-          name: failed-tests-record
-          path: failed-tests-record/record.json
-          if-no-files-found: ignore
-          # A re-run of a failed job uploads under the first attempt's name, which v4 otherwise refuses.
-          overwrite: true
-          retention-days: 30
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      # After a red run of CI this ends green, the summary saying what staging
+      # still runs. Asked for by hand, a refusal is red.
+      - name: Decide whether the commit may be deployed
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED_SHA: ${{ github.event.workflow_run.head_sha || inputs.sha }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node scripts/deployable.mjs staging ${{ github.event_name == 'workflow_run' && '--or-leave-it' || '' }}
+
+  staging:
+    name: Staging
+    needs: decide
+    if: ${{ needs.decide.outputs.deploy == 'true' }}
+    runs-on: ubuntu-latest
+    # Never cancel a deploy in progress: a half-applied deploy is worse than a
+    # queued one. Later ones wait.
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    # `deployment: false`, because the record GitHub makes by itself would name
+    # main's tip; scripts/deployment-record.mjs writes the commit deployed.
+    environment:
+      name: staging
+      deployment: false
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    env:
+      DEPLOYED_URL: https://cockpit-staging.${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      # Kept aside, since the commit deployed may be older than these scripts.
+      - name: Keep main's deploy scripts
+        run: cp -R scripts "$RUNNER_TEMP/deploy-scripts"
+      # Again, now that no other deploy is running: a newer commit may have been
+      # deployed while this one waited.
+      - name: Decide again, after the wait
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED_SHA: ${{ needs.decide.outputs.sha }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node "$RUNNER_TEMP/deploy-scripts/deployable.mjs" staging
+      - name: Check out the commit
+        env:
+          SHA: ${{ steps.decide.outputs.sha }}
+        run: |
+          git checkout --quiet --detach "$SHA"
+          echo "Deploying $(git rev-parse --short HEAD): $(git log -1 --pretty=%s)"
+
+      - uses: ./.github/actions/setup
       - run: pnpm build
+
+      # Before the migration, so a deploy that stops half-way is on record.
+      - name: Record the deploy
+        id: record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.decide.outputs.sha }}
+        run: node "$RUNNER_TEMP/deploy-scripts/deployment-record.mjs" start staging "$SHA"
 
       # Migrations first, so the new code never meets the old schema. The
       # inverse window is real though: for the seconds between this step and the
       # deploy below, the *old* code runs against the *new* schema. That is why
       # migrations must be expand-then-contract rather than destructive in a
-      # single release (docs/deployment.md §5).
+      # single release (docs/deployment.md, "Migrations and rollback").
       - name: Migrate staging database
         uses: cloudflare/wrangler-action@v3
         with:
@@ -87,6 +153,20 @@ jobs:
         # loaded. It covers both halves of where the data is: the register, and
         # a store belonging to no account that has to open and come up to date.
         # An update that will not apply fails here rather than in front of a
-        # user — though the gate that stops one being deployed at all is
-        # `pnpm test:before-deploy` above, which is where it is cheap to fix.
-        run: node scripts/health-check.mjs "https://cockpit-staging.${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev"
+        # user — though the gate that stops one being deployed at all is main's
+        # full run of CI, which is where it is cheap to fix.
+        run: node scripts/health-check.mjs "$DEPLOYED_URL"
+
+      # Only now does the commit count as having run on staging, which is what
+      # production asks for.
+      - name: Record that it runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.record.outputs.id }}
+        run: node "$RUNNER_TEMP/deploy-scripts/deployment-record.mjs" success "$ID"
+      - name: Record that it failed
+        if: ${{ (failure() || cancelled()) && steps.record.outputs.id }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.record.outputs.id }}
+        run: node "$RUNNER_TEMP/deploy-scripts/deployment-record.mjs" failure "$ID"

@@ -8,8 +8,8 @@ Cloudflare and why; this document records *how*, and it is the runbook.
 
 **Decision: trunk-based, one long-lived branch.** `main` is the trunk;
 everything else is a short-lived branch, gated by its pull request and
-deployed nowhere (§4). **Merging deploys to staging; production is a separate,
-deliberate promotion.**
+deployed nowhere (§4). **Staging gets each commit of `main` that passed CI's full
+run; production is a separate, deliberate promotion.**
 
 ```
   claude/swipe    ●───● ┐
@@ -25,7 +25,9 @@ deliberate promotion.**
 | Trigger | Result |
 |---|---|
 | push to any branch | the gates run; nothing is deployed |
-| merge PR into `main` | staging deploys automatically |
+| merge PR into `main` | the full run of CI starts |
+| that run passes | staging deploys that commit, about 15 minutes after the merge |
+| that run fails | staging keeps what it has, and the *Deploy staging* run's summary says so |
 | run **Promote to production** | that commit deploys to production |
 
 The rules:
@@ -33,11 +35,25 @@ The rules:
 - **`main` receives only squash-merged PRs**, so the trunk reads as one commit per unit of work.
 - **Production is never deployed by merging.** It is a `workflow_dispatch` run of
   `.github/workflows/deploy-production.yml`, so shipping is an act rather than a side effect.
-- **The promotion is pinned to a commit.** The workflow takes an optional `sha`
-  (blank means current `main` HEAD), because `main` moves and deploying "main"
-  would ship whatever landed between the soak and the click. It **refuses any sha
-  that is not an ancestor of `main`**, so a commit that never passed CI cannot
-  reach production by mistyping.
+- **A deploy runs no test; it refuses a commit that has not passed them.** Both
+  workflows ask `scripts/deployable.mjs`, whose rules are in
+  `scripts/lib/deployable.mjs`. A read that fails refuses the deploy.
+
+  | | Staging | Production |
+  |---|---|---|
+  | the commit's own full run on `main` | passed | passed |
+  | it ran on staging, health check answered | not asked | yes |
+  | older than what is deployed | refused | allowed, being a rollback |
+  | no `sha` given by hand | the newest commit that passed | the one staging runs now |
+
+- **A merge that landed while a full run was going may have no run of its own**:
+  its run is replaced by the newest one waiting. Deploy the newer commit that
+  passed, which holds it.
+- **What an environment ran is read from GitHub's deployments**, which
+  `scripts/deployment-record.mjs` writes. The workflows switch off the record
+  GitHub makes by itself, which would name `main`'s tip. A deploy
+  made with Wrangler from a computer is not on record, so the next decision does
+  not know of it.
 - **No hotfix branch, and no back-merge rule.** An urgent fix is an ordinary
   branch and an ordinary PR; promoting it is the same click. This is the clearest
   win over a two-branch model, which needs a `hotfix/*` path precisely because its
@@ -85,7 +101,7 @@ no commitlint hook to install and nothing for an agent to get wrong.
 | | Deployed by | Worker | Database | Cron/Queues | URL |
 |---|---|---|---|---|---|
 | **production** | manual promotion | `cockpit` | `cockpit` | yes | `cockpit.conselit.be` |
-| **staging** | every commit on `main` | `cockpit-staging` | `cockpit-staging` | yes | `cockpit-staging.vanhoutte-michael.workers.dev` |
+| **staging** | every commit on `main` that passed CI | `cockpit-staging` | `cockpit-staging` | yes | `cockpit-staging.vanhoutte-michael.workers.dev` |
 
 Production's origin is `https://cockpit.conselit.be`, its one custom domain, and its workers.dev address is off (`workers_dev: false`). Staging answers on workers.dev and takes no domain, and `local` takes none, so each states `routes: []` in its own block, since Wrangler inherits `routes` and `workers_dev`.
 
@@ -463,8 +479,8 @@ accounts that already applied it will not apply it again.
 The gate that replaces the deploy-time one is
 `apps/api/tests/integration/accounts/aged-store.test.ts`: it brings a store no
 account owns up to every point in the list, fills it with rows, and applies the
-rest. A test rather than a workflow step, because `pnpm test:before-deploy` already runs before
-both deploys, so a red one already stops the deploy. **An update that creates a
+rest. A test rather than a workflow step, because CI's full run on `main` runs it, and
+neither deploy takes a commit whose run is red. **An update that creates a
 table needs a row adding to that file's fixtures in the same change**, or the next
 update meets an empty table and the gate quietly goes back to proving what opening
 a new account already proves.
@@ -511,7 +527,7 @@ run.
 
 Rollback, in order of preference:
 
-1. **Re-promote the previous commit.** Run *Promote to production* with the previous `sha`. Fast, touches no data, safe because of expand-contract.
+1. **Re-promote the previous commit.** Run *Promote to production* with the previous `sha`. Fast, touches no data, safe because of expand-contract. One whose own full run on `main` did not pass is refused: name the nearest one that passed, or take the next way.
 2. **Redeploy the previous Worker version** without git: `wrangler versions list` then `wrangler versions deploy <id>`. Use when the commit that shipped is not obvious.
 3. **Revert the commit** on `main`, let staging pick it up, then promote. The slowest, and right when the bad change should also leave the trunk.
 4. **D1 Time Travel** for the register — 30 days of point-in-time recovery, in place: `wrangler d1 time-travel restore cockpit --timestamp <iso8601>`. It covers the register only, D1 being the only thing it speaks to, and it cannot produce a file or move one environment into another. **It is itself a deletion**: everything written to the register since that timestamp is gone, and the account stores it does not speak to carry on holding rows that now point at people the register no longer has. Export first. **`pnpm backup:export` is the other half** and does both, across the register and every account's store ("Take a backup of an environment, or of one user", issue 208):
@@ -1382,6 +1398,9 @@ Then, in DevTools, in this order:
 ```bash
 gh run list --workflow=deploy-staging.yml --limit 5
 ```
+
+A green run may have deployed nothing, after a red run of CI: its summary says what
+staging runs.
 
 Then the Worker's own logs — `observability.logs` is enabled in
 `apps/api/wrangler.jsonc`, so this streams real requests as they arrive:

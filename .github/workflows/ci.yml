@@ -16,10 +16,9 @@ name: CI
 # typecheck, lint, the tests and a browser pass by hand throughout a unit of
 # work, and opens the pull request only once that is already done.
 #
-# The push-to-main trigger overlaps slightly with deploy-staging.yml, which
-# gates itself before deploying. That is deliberate: the merge commit on main
-# is a tree that has never been tested as such, and the jobs below attribute
-# a failure faster than the same checks inlined into a deploy job.
+# **A push to main that passes is what staging deploys**, and production after
+# it: neither deploy runs a test of its own (scripts/lib/deployable.mjs), so a
+# check dropped from this run is dropped from both.
 on:
   push:
     branches: [main]
