@@ -52,7 +52,8 @@ import {
  * A connection following the label brings in a conversation as an Item: one
  * that gains the `Cockpit` label, or a label that names a Panel of its
  * Workspace, from now on (issue 2209). Which labels name a Panel the host says,
- * once a run, from every label name the mailbox holds; the connector watches
+ * from every label name the mailbox holds, at the start of a run and again where
+ * the history names a label made since; the connector watches
  * those and `Cockpit` and nothing else, in the mailbox's whole history. A
  * Panel-named label already on a conversation when the connection is made, or
  * before the Panel was, brings nothing in. One following the star brings in the conversation of an email starred as one

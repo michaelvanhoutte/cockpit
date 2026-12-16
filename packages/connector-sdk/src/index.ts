@@ -809,7 +809,7 @@ export interface ConnectorHost extends ConnectedAccountHost {
   /**
    * Which of these names, as the source spells them, name a Panel of this
    * connection's Workspace, by the one rule the host files by. A connector
-   * asks once a run, with every name its mailbox holds, and watches only
+   * asks each run, with every name its mailbox holds, and watches only
    * those (issue 2209). Answered in one call however many names, each as it
    * was given. A run that no longer holds its connection is refused, since an
    * empty answer would read as nothing being watched.
