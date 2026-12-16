@@ -248,7 +248,8 @@ test.describe('Whiteboard', () => {
       await pointAtTheBoard();
       const [scrolledBefore, cameraBefore] = [(await scrolled(page)).dashboard, await cameraInPanel()];
       await page.mouse.wheel(0, -60);
-      await expect.poll(async () => (await scrolled(page)).dashboard).toBeLessThan(scrolledBefore);
+      // All 60 of it, so that the Dashboard is at rest for what follows.
+      await expect.poll(async () => (await scrolled(page)).dashboard).toBeLessThan(scrolledBefore - 59);
       expect(await cameraInPanel()).toBe(cameraBefore);
       // With Ctrl held it zooms the board and leaves the Dashboard.
       await pointAtTheBoard();
