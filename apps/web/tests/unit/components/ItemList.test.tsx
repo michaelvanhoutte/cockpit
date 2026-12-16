@@ -77,6 +77,9 @@ vi.mock('@tanstack/react-router', async () => ({
   useNavigate: () => held.navigate,
 }));
 
+/** The Split window is `SplitDialog.test.tsx`'s: here, only that a menu opens it and on which Item. */
+vi.mock('../../../src/components/SplitDialog', () => ({ default: ({ itemId }: { itemId: string }) => <div role="dialog" aria-label={`Split ${itemId}`} /> }));
+
 /**
  * A mutation, in the shape the real one has: a refusal it *holds* rather than
  * one the test hands out.
@@ -2100,7 +2103,7 @@ describe('Whiteboard', () => {
     const aCard = (extra: Partial<Parameters<typeof showList>[0]> = {}) =>
       showList({ items: [BART], openDashboardId: TODAY.id, panelId: BOARD, onTakeOffTheWhiteboard: vi.fn(), asACardMenu: true, capture, ...extra });
 
-    it('offers Move to…, Also show on… and Remove from this panel in Place ▸, and Add a child item… before Split… in Children ▸', async () => {
+    it('offers Move to…, Also show on… and Remove from this panel in Place ▸, and Add a child item… before Split… in Children ▸, which opens the Split window on its Item', async () => {
       const user = await aCard({ items: [{ ...BART, description: 'Pay the rent.\n\nBook the ferry.' }] });
 
       await user.click(await screen.findByRole('button', { name: 'Item actions' }));
@@ -2108,6 +2111,8 @@ describe('Whiteboard', () => {
       expect(await submenuEntries(user, 'Place')).toEqual(['Move to…', 'Also show on…', 'Remove from this panel']);
       await user.keyboard('{ArrowLeft}');
       expect(await submenuEntries(user, 'Children')).toEqual(['Add a child item…', 'Split…']);
+      await user.click(screen.getByRole('menuitem', { name: 'Split…' }));
+      expect(await screen.findByRole('dialog', { name: `Split ${BART.id}` })).toBeInTheDocument();
     });
 
     it('offers Move to this workspace where a row would, and not where it would not', async () => {
