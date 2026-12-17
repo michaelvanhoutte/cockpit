@@ -30,9 +30,10 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { readAlerts } from './lib/dependency-alerts.mjs';
-import { BRANCH_PREFIX, ISSUE_LABEL, ISSUE_TITLE, isOwn, reasonText, setupProblem } from './lib/dependency-issue.mjs';
-import { editRange, overridesBlock, releaseAgeBlock } from './lib/dependency-lockfile.mjs';
+import { onActions, pushEnvironment, redact, renderOutcome } from './lib/dependency-log.mjs';
+import { BRANCH_PREFIX, ISSUE_LABEL, ISSUE_TITLE, NightError, failedStep, isOwn, isOwnPull, setupProblem } from './lib/dependency-issue.mjs';
 import { reportFailure, runNight } from './lib/dependency-night.mjs';
+import { resolveIn } from './lib/dependency-resolve.mjs';
 
 const API = 'https://api.github.com';
 /** Three days, in the minutes pnpm's own age check counts in. */
@@ -66,7 +67,8 @@ async function call(token, method, path, body) {
     headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'cockpit-dependency-fixes', authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  if (!response.ok) throw new Error(`GitHub answered ${response.status} for ${method} ${path}: ${(await response.text()).slice(0, 300)}`);
+  // The status and the address only: a response body can hold anything, and this ends up in a public log.
+  if (!response.ok) throw new Error(`GitHub answered ${response.status} for ${method} ${path}`);
   return response.status === 204 ? null : response.json();
 }
 
@@ -111,36 +113,9 @@ function pnpm(dir) {
   if (result.status !== 0) throw new Error(`pnpm could not resolve the set: ${(result.stderr || result.stdout || `exit ${result.status}`).trim().split('\n').slice(0, 6).join(' | ')}`);
 }
 
-/**
- * Forces the versions, resolves, takes the force away and resolves again, in `dir`.
- * The force is only a way to write the versions into the lockfile: what the parents do not
- * allow on their own does not survive the second resolve, and is then listed as stuck.
- */
-function resolveIn(dir, { forced, edits, exempt }) {
-  const edited = new Map();
-  for (const edit of edits) {
-    const path = `${edit.importer === '.' ? '' : `${edit.importer}/`}package.json`;
-    const text = edited.get(path) ?? readFileSync(join(dir, path), 'utf8');
-    edited.set(path, editRange(text, edit.name, edit.from, edit.to));
-  }
-  for (const [path, text] of edited) writeFileSync(join(dir, path), text);
-
-  const settings = join(dir, 'pnpm-workspace.yaml');
-  const original = readFileSync(settings, 'utf8');
-  try {
-    // Ages are checked by the job first; pnpm's own check is the net for what the new versions bring with them, and is told which fixes may be younger.
-    writeFileSync(settings, `${original}${overridesBlock(forced)}${releaseAgeBlock(MINIMUM_RELEASE_AGE_MINUTES, exempt)}`);
-    pnpm(dir);
-  } finally {
-    writeFileSync(settings, original);
-  }
-  pnpm(dir);
-  return { lockfile: readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8'), files: [...edited].map(([path, text]) => ({ path, text })) };
-}
-
-function git(dir, args) {
-  const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
-  if (result.status !== 0) throw new Error(`git ${args[0]} failed: ${(result.stderr || '').trim()}`);
+function git(dir, args, { token } = {}) {
+  const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: token ? pushEnvironment(process.env, token) : process.env });
+  if (result.status !== 0) throw new Error(redact(`git ${args[0]} failed: ${(result.stderr || '').trim()}`, [token]));
   return result.stdout;
 }
 
@@ -148,7 +123,7 @@ function githubPorts({ repo, dir, token, appToken, today }) {
   return {
     async openPulls() {
       const pulls = await call(appToken, 'GET', `/repos/${repo}/pulls?state=open&per_page=100`);
-      return pulls.filter((pull) => pull.head?.ref?.startsWith(BRANCH_PREFIX) && pull.head.repo?.full_name === repo).map((pull) => ({ number: pull.number, branch: pull.head.ref }));
+      return pulls.filter((pull) => isOwnPull(pull, repo)).map((pull) => ({ number: pull.number, branch: pull.head.ref }));
     },
     async closePull(number, note) {
       const pull = await call(appToken, 'GET', `/repos/${repo}/pulls/${number}`);
@@ -162,7 +137,7 @@ function githubPorts({ repo, dir, token, appToken, today }) {
       for (const file of files) writeFileSync(join(dir, file.path), file.text);
       git(dir, ['add', '--', ...files.map((file) => file.path)]);
       git(dir, ['-c', 'user.name=Cockpit dependency fixes', '-c', 'user.email=dependency-fixes@users.noreply.github.com', 'commit', '--no-verify', '-m', `Security fixes for dependencies, ${today}`]);
-      git(dir, ['push', 'origin', `HEAD:refs/heads/${branch}`]);
+      git(dir, ['push', 'origin', `HEAD:refs/heads/${branch}`], { token: appToken });
       const pull = await call(appToken, 'POST', `/repos/${repo}/pulls`, { title: `Security fixes for dependencies, ${today}`, head: branch, base: 'main', body });
       return { url: pull.html_url };
     },
@@ -184,20 +159,6 @@ function githubPorts({ repo, dir, token, appToken, today }) {
       }
     },
   };
-}
-
-function print(outcome, { dryRun }) {
-  const out = [];
-  out.push(`${dryRun ? 'DRY RUN, nothing was written to GitHub. ' : ''}${outcome.alerts} open alerts on the app's lockfile.`);
-  out.push('', `Forced into the lockfile (${outcome.forced.length}):`);
-  for (const entry of outcome.forced) out.push(`  ${entry.name}@${entry.line} -> ${entry.version}${entry.exempt ? '  (critical, no wait)' : ''}`);
-  out.push('', `What moved after resolving (${outcome.moves.length}):`);
-  for (const move of outcome.moves) out.push(`  ${move.name} ${move.line}: ${move.from.join(', ') || '-'} -> ${move.to.join(', ') || '-'}`);
-  out.push('', `Left out, as the issue would list it (${outcome.stuck.length}):`);
-  for (const line of outcome.stuck) out.push(`  ${line.package} ${line.line}${line.partly ? ' (partly stuck)' : ''}: ${reasonText(line.reason)}`);
-  if (!dryRun) out.push('', `Closed pull requests: ${outcome.closed.join(', ') || 'none'}`, `Pull request: ${outcome.pull?.url ?? 'none'}`, `Issue: ${outcome.issue.kind}`);
-  else out.push('', outcome.issue.kind === 'none' ? 'No issue would be opened.' : `The issue, if none existed, would read:\n${outcome.issue.body}`);
-  process.stdout.write(`${out.join('\n')}\n`);
 }
 
 export async function main(argv) {
@@ -223,8 +184,10 @@ export async function main(argv) {
   if (args.failed) {
     const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
     const runUrl = process.env.GITHUB_RUN_ID ? `${server}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}` : undefined;
-    const message = process.env.DEPENDENCY_FIXES_ERROR_FILE && existsSync(process.env.DEPENDENCY_FIXES_ERROR_FILE) ? readFileSync(process.env.DEPENDENCY_FIXES_ERROR_FILE, 'utf8') : undefined;
-    await reportFailure({ github: githubPorts({ repo, dir: source, token, appToken: token, today }), failed: { message, runUrl } });
+    // The issue is public: it gets which step failed from a fixed list, never the error's own text.
+    const recorded = process.env.DEPENDENCY_FIXES_ERROR_FILE && existsSync(process.env.DEPENDENCY_FIXES_ERROR_FILE) ? readFileSync(process.env.DEPENDENCY_FIXES_ERROR_FILE, 'utf8') : undefined;
+    const step = failedStep({ recorded, setup: process.env.SETUP_OUTCOME, token: process.env.TOKEN_OUTCOME });
+    await reportFailure({ github: githubPorts({ repo, dir: source, token, appToken: token, today }), failed: { step, runUrl } });
     return 0;
   }
 
@@ -235,6 +198,7 @@ export async function main(argv) {
     return 2;
   }
   // A dry run resolves in a copy, so nothing here changes.
+  const quiet = onActions();
   const work = dryRun ? mkdtempSync(join(tmpdir(), 'dependency-fixes-')) : source;
   try {
     if (dryRun) copyWorkspace(source, work);
@@ -242,20 +206,22 @@ export async function main(argv) {
     const outcome = await runNight({
       date: today,
       log: (line) => process.stderr.write(`${line}\n`),
+      quiet,
       ports: {
         readAlerts: () => readAlerts({ repo, token }),
         readWorkspace: async () => ({ lockfile: readFileSync(join(work, 'pnpm-lock.yaml'), 'utf8'), workspace: readFileSync(join(work, 'pnpm-workspace.yaml'), 'utf8') }),
         registry: readRegistry,
-        resolve: async (plan) => resolveIn(work, plan),
+        resolve: async (plan) => resolveIn(work, plan, { run: pnpm, minimumReleaseAgeMinutes: MINIMUM_RELEASE_AGE_MINUTES }),
         now: () => Date.now(),
         ...(dryRun ? {} : { github: githubPorts({ repo, dir: work, token, appToken, today }) }),
       },
     });
-    print(outcome, { dryRun });
+    process.stdout.write(renderOutcome(outcome, { dryRun, quiet }));
     return 0;
   } catch (error) {
-    process.stderr.write(`The night failed: ${error.message}\n`);
-    if (process.env.DEPENDENCY_FIXES_ERROR_FILE) writeFileSync(process.env.DEPENDENCY_FIXES_ERROR_FILE, error.message);
+    // The detail stays in the run log, where the App's token is masked and taken out here as well; only the step goes in the file the issue is written from.
+    process.stderr.write(`The night failed: ${redact(error.message, [token, appToken])}\n`);
+    if (process.env.DEPENDENCY_FIXES_ERROR_FILE) writeFileSync(process.env.DEPENDENCY_FIXES_ERROR_FILE, error instanceof NightError ? error.step : 'other');
     return 1;
   } finally {
     if (dryRun) rmSync(work, { recursive: true, force: true });

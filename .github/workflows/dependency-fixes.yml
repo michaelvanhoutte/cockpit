@@ -3,7 +3,8 @@ name: Dependency fixes
 # Every night one pull request carries every security fix that can be applied to
 # the app, and one issue lists each package left out and why ("Open one pull
 # request a night with every fix that can be applied, and list the rest", issue
-# 2420; the design is in issue 2414). The engineer merges it. The rules are in
+# 2420; the design is in the parent issue, "Security fixes for dependencies wait
+# for a manual merge..."). The engineer merges it. The rules are in
 # scripts/lib/dependency-fixes.mjs, the order of a night in
 # scripts/lib/dependency-night.mjs, and docs/deployment.md, "Security fixes for
 # dependencies", has the setup by hand.
@@ -65,6 +66,7 @@ jobs:
         with:
           node-version-file: package.json
       - name: Say what to set up where the App's id or key is missing
+        id: setup
         run: node scripts/dependency-fixes.mjs --check-setup
         env:
           APP_ID: ${{ vars.DEPENDENCY_FIXES_APP_ID }}
@@ -75,15 +77,19 @@ jobs:
         with:
           app-id: ${{ vars.DEPENDENCY_FIXES_APP_ID }}
           private-key: ${{ secrets.DEPENDENCY_FIXES_APP_KEY }}
-      - name: Push as the App, so CI starts on what it pushes
-        run: git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-        env:
-          APP_TOKEN: ${{ steps.app.outputs.token }}
+          # Only what the job uses, whatever else the App was given.
+          permission-contents: write
+          permission-pull-requests: write
+      # The branch is pushed as the App too, with the token in a header git never prints, not in the remote's address.
       - name: Apply the fixes
         run: node scripts/dependency-fixes.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
           APP_TOKEN: ${{ steps.app.outputs.token }}
-      # A job that stopped looks the same as one with nothing to fix, so the issue says so.
+      # A job that stopped looks the same as one with nothing to fix, so the issue says so, naming the step and never the error: it is public, and only the run log is masked.
+      # It needs no App token: the issue is written with the workflow's own.
       - name: Say in the issue that the night failed
         if: ${{ failure() && !inputs.dry_run }}
         run: node scripts/dependency-fixes.mjs --failed
+        env:
+          SETUP_OUTCOME: ${{ steps.setup.outcome }}
+          TOKEN_OUTCOME: ${{ steps.app.outcome }}

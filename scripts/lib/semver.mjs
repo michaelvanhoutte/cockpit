@@ -79,7 +79,7 @@ function expandPartial(text) {
   const pre = match[4] ? `-${match[4]}` : '';
   if (wild(major)) return { floor: '0.0.0', ceiling: null, exact: false, any: true, parts: 0 };
   const parts = wild(minor) ? 1 : wild(patch) ? 2 : 3;
-  return { major: Number(major), minor: Number(minor ?? 0), patch: Number(patch ?? 0), pre, parts, any: false };
+  return { major: Number(major), minor: wild(minor) ? 0 : Number(minor), patch: wild(patch) ? 0 : Number(patch), pre, parts, any: false };
 }
 
 function comparatorsOf(token) {

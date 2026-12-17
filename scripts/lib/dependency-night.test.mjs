@@ -78,9 +78,23 @@ describe('Harness Monitor', () => {
       assert.deepEqual(calls, []);
     });
 
+    it('says which step failed, so the public issue can name it without the error’s own text', async () => {
+      await assert.rejects(runNight({ ports: night({ failAlerts: true }).ports, date: '2026-12-17' }), (error) => error.step === 'alerts');
+      await assert.rejects(runNight({ ports: night({ failRegistry: true }).ports, date: '2026-12-17' }), (error) => error.step === 'registry');
+      const resolving = night();
+      resolving.ports.resolve = async () => { throw new Error('pnpm said something with @someone in it'); };
+      await assert.rejects(runNight({ ports: resolving.ports, date: '2026-12-17' }), (error) => error.step === 'resolve');
+      const publishing = night();
+      publishing.ports.github.publish = async () => { throw new Error('git push failed'); };
+      await assert.rejects(runNight({ ports: publishing.ports, date: '2026-12-17' }), (error) => error.step === 'publish');
+      const writing = night({ resolved: LOCK });
+      writing.ports.github.writeIssue = async () => { throw new Error('403'); };
+      await assert.rejects(runNight({ ports: writing.ports, date: '2026-12-17' }), (error) => error.step === 'issue');
+    });
+
     it('the failure goes into the issue, which is never closed by it', async () => {
       const { ports, calls } = night({ issue: { number: 3, state: 'open', body: '<!-- dependency-fixes -->\n<!-- list -->\n- x\n<!-- /list -->' } });
-      const action = await reportFailure({ github: ports.github, failed: { message: 'the alerts could not be read' } });
+      const action = await reportFailure({ github: ports.github, failed: { step: 'alerts' } });
       assert.equal(action.kind, 'edit');
       assert.deepEqual(calls, ['issue edit']);
     });

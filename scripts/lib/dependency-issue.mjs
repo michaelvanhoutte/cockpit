@@ -51,10 +51,42 @@ function listOf(body) {
   return from === -1 || to === -1 ? null : body.slice(from, to + LIST_CLOSE.length);
 }
 
-/** The body for a night that failed: what happened, then the list as the last good night left it. */
-export function renderFailure(previous, { message, runUrl }) {
+/**
+ * Where a night stopped, as the only words about it that reach the public issue. The error's own text can hold
+ * a response body, a command's output or an @mention, and log masking does not apply to an issue; it stays in the run log.
+ */
+export const FAILED_STEPS = {
+  alerts: 'the open alerts could not be read.',
+  registry: 'the npm registry did not answer.',
+  resolve: 'the versions could not be resolved into the lockfile.',
+  publish: 'the branch could not be pushed or the pull request opened.',
+  issue: 'this issue could not be written.',
+  token: "the GitHub App's token could not be created.",
+  setup: 'the GitHub App is not set up. See docs/deployment.md, "Security fixes for dependencies".',
+  other: 'the job stopped for another reason.',
+};
+
+/** A failure that knows which step of the night it came from; `message` is for the run log only. */
+export class NightError extends Error {
+  constructor(step, message, options) {
+    super(message, options);
+    this.step = step;
+  }
+}
+
+/** The step a failed night is reported as: the one the job wrote down, else what the workflow's own steps say, else `other`. */
+export function failedStep({ recorded, setup, token } = {}) {
+  const wanted = String(recorded ?? '').trim();
+  if (Object.hasOwn(FAILED_STEPS, wanted)) return wanted;
+  if (setup === 'failure') return 'setup';
+  if (token === 'failure') return 'token';
+  return 'other';
+}
+
+/** The body for a night that failed: which step, then the list as the last good night left it. */
+export function renderFailure(previous, { step, runUrl }) {
   const list = listOf(previous);
-  const about = `**The last night failed**, so nothing was changed.${message ? ` ${String(message).split('\n')[0].slice(0, 300)}` : ''}${runUrl ? ` Run: ${runUrl}` : ''}`;
+  const about = `**The last night failed**, so nothing was changed: ${FAILED_STEPS[failedStep({ recorded: step })]}${runUrl ? ` Run: ${runUrl}` : ''}`;
   return `${MARKER}\n${about}\n\n${INTRO}${list ? `\n\n${list}` : ''}\n`;
 }
 
@@ -65,7 +97,7 @@ export const isOwn = (issue) => String(issue?.body ?? '').includes(MARKER);
  * What to do with the issue after a night.
  *
  * @param {{ number: number, state: 'open'|'closed', body: string } | null} existing the newest issue carrying the marker
- * @param {{ stuck: { package: string, line: string, reason: { kind: string, detail?: string }, partly: boolean }[] } | { failed: { message?: string, runUrl?: string } }} night
+ * @param {{ stuck: { package: string, line: string, reason: { kind: string, detail?: string }, partly: boolean }[] } | { failed: { step?: string, runUrl?: string } }} night
  * @returns {{ kind: 'none' } | { kind: 'create', title: string, body: string } | { kind: 'edit', number: number, body: string, reopen: boolean } | { kind: 'close', number: number, body: string }}
  */
 export function decideIssue(existing, night) {
@@ -87,10 +119,14 @@ export function decideIssue(existing, night) {
 /** The head of every branch the job opens a pull request from; the next night finds last night's by it. */
 export const BRANCH_PREFIX = 'dependency-fixes/';
 
+/** Whether a pull request is one this job opened: from a branch of this repository with its prefix, and carrying its marker. */
+export const isOwnPull = (pull, repo) => Boolean(pull?.head?.ref?.startsWith(BRANCH_PREFIX) && pull.head.repo?.full_name === repo && String(pull.body ?? '').includes(MARKER));
+
 /** A pull request's text: what moved, and where the rest is listed. No alert is named. */
 export function renderPull(moves, { date }) {
   const rows = moves.map((move) => `| ${code(move.name)} ${move.line} | ${move.from.join(', ') || '-'} | ${move.to.join(', ') || '-'} |`);
   return [
+    MARKER,
     `The security fixes that could be applied on ${date}. Only the lockfile and the ranges in the \`package.json\` files below changed; nothing was installed or run to make it.`,
     '',
     '| Package | From | To |',

@@ -47,6 +47,18 @@ describe('Harness Monitor', () => {
       assert.deepEqual(job.permissions, { contents: 'read', issues: 'write', 'vulnerability-alerts': 'read' });
     });
 
+    it('puts the App’s token in no address and gives it only what the job uses', () => {
+      assert.ok(!steps.some((step) => /x-access-token|remote set-url/.test(step)));
+      const app = job.steps.find((step) => step.id === 'app');
+      assert.deepEqual(Object.keys(app.with).filter((key) => key.startsWith('permission-')).sort(), ['permission-contents', 'permission-pull-requests']);
+    });
+
+    it('says which step failed without the App’s token, and without reading what the failure step does not need', () => {
+      const failed = job.steps.find((step) => /--failed/.test(step.run ?? ''));
+      assert.ok(!JSON.stringify(failed.env).includes('steps.app.outputs'));
+      assert.deepEqual(Object.keys(failed.env).sort(), ['SETUP_OUTCOME', 'TOKEN_OUTCOME']);
+    });
+
     it('checks the setup before it asks for the token, so a missing key is said and not a stack trace', () => {
       const order = job.steps.map((step) => step.uses ?? step.run ?? '');
       assert.ok(order.findIndex((step) => step.includes('--check-setup')) < order.findIndex((step) => step.includes('create-github-app-token')));

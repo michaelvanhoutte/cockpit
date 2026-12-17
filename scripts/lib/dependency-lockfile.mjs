@@ -130,8 +130,15 @@ export function patchedPackages(workspaceText) {
  */
 export function editRange(text, name, from, to) {
   const needle = `"${name}": "${from}"`;
-  if (!String(text).includes(needle)) throw new Error(`${name} is not written as "${from}" here`);
-  return text.split(needle).join(`"${name}": "${to}"`);
+  let found = false;
+  // Only inside the maps that install the package; the same text in `peerDependencies` or an override is somebody's other decision.
+  const edited = String(text).replace(/("(?:dependencies|devDependencies|optionalDependencies)"\s*:\s*\{)([^{}]*)(\})/g, (whole, open, body, close) => {
+    if (!body.includes(needle)) return whole;
+    found = true;
+    return `${open}${body.split(needle).join(`"${name}": "${to}"`)}${close}`;
+  });
+  if (!found) throw new Error(`${name} is not written as "${from}" here`);
+  return edited;
 }
 
 /** `overrides:` lines for `pnpm-workspace.yaml`, one `name@line` key each, as the job forces versions. */

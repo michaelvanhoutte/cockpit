@@ -74,6 +74,14 @@ snapshots:
       assert.throws(() => editRange(text, 'hono', '^4.0.0', '^4.1.0'), /not written as/);
     });
 
+    it('edits the range where it is a dependency, never the same text in the peers or the overrides', () => {
+      const text = '{\n  "peerDependencies": {\n    "zod": "^4.0.0"\n  },\n  "dependencies": {\n    "zod": "^4.0.0"\n  },\n  "pnpm": {\n    "overrides": {\n      "zod": "^4.0.0"\n    }\n  }\n}\n';
+      const edited = editRange(text, 'zod', '^4.0.0', '^4.1.0');
+      assert.equal(JSON.parse(edited).dependencies.zod, '^4.1.0');
+      assert.equal(JSON.parse(edited).peerDependencies.zod, '^4.0.0');
+      assert.equal(JSON.parse(edited).pnpm.overrides.zod, '^4.0.0');
+    });
+
     it('writes the forced versions as overrides', () => {
       assert.equal(overridesBlock([{ name: 'hono', line: '4', version: '4.13.16' }]), "\noverrides:\n  'hono@4': '4.13.16'\n");
     });

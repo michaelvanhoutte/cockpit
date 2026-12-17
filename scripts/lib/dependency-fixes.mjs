@@ -1,8 +1,9 @@
 //
 // Which versions the nightly dependency fixes put in the lockfile, and which
 // alerts they leave open ("Open one pull request a night with every fix that can
-// be applied, and list the rest", issue 2420; the design is in issue 2414,
-// "Technical design"). Alerts, lockfile and the registry's answers go in, a
+// be applied, and list the rest", issue 2420; the design is in the parent issue
+// "Security fixes for dependencies wait for a manual merge...", "Technical
+// design"). Alerts, lockfile and the registry's answers go in, a
 // plan comes out; nothing here reads a file, the network or the clock, so every
 // rule is asserted by `node --test`. scripts/dependency-fixes.mjs does the reading.
 //
@@ -292,7 +293,7 @@ export async function decideFixes({ alerts, lockfile, registry, patched = [], no
   }
   // An edit whose package was dropped meanwhile is no edit.
   const kept = [...edits.values()].filter((edit) => {
-    const entry = [...entries.values()].find((each) => each.name === edit.name);
+    const entry = [...entries.values()].find((each) => each.name === edit.name && each.line === lineOf(edit.to));
     return entry !== undefined && satisfiesRange(entry.version, edit.to);
   });
 

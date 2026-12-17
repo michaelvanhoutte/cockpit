@@ -273,6 +273,16 @@ describe('Harness Monitor', () => {
       assert.deepEqual(result.decided.edits.map((edit) => `${edit.name} ${edit.from} -> ${edit.to}`), ['miniflare 1.0.0 -> 1.1.0']);
     });
 
+    it('a range is still edited where the package has a second line that is raised too', async () => {
+      const result = await plan({
+        alerts: [alert('brace-expansion', '>= 5.0.0, < 5.0.12', '5.0.12'), alert('brace-expansion', '< 2.1.7', '2.1.7')],
+        installed: [['brace-expansion', '5.0.9'], ['brace-expansion', '2.1.4']],
+        direct: [['brace-expansion', '2.1.4', '2.1.4']],
+        registry: { 'brace-expansion': { '5.0.12': {}, '2.1.7': {} } },
+      });
+      assert.deepEqual(result.decided.edits.map((edit) => `${edit.name} ${edit.from} -> ${edit.to}`), ['brace-expansion 2.1.4 -> 2.1.7']);
+    });
+
     it('with no parent that allows it, it is left out and the parent is named', async () => {
       const result = await plan(parentWorld({ '1.0.0': { deps: { undici: '7.0.0' } }, '2.0.0': { deps: { undici: '7.1.0' } } }));
       assert.deepEqual(result.forced, []);

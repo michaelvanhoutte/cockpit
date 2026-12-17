@@ -7,12 +7,13 @@
 // `node --test`; scripts/dependency-fixes.mjs supplies the real ones.
 //
 // The seams the next pieces use: `decide` and `resolve` are separate steps
-// (issue 2421 tries smaller sets between them), and what is done with a green
-// pull request is not here at all (issue 2422).
+// ("Find the package that breaks CI, leave it out and list it" tries smaller
+// sets between them), and what is done with a green pull request is not here at
+// all ("Merge the green pull request, then switch off Dependabot's own").
 //
 
 import { decideFixes, appliedMoves, stuckAfter } from './dependency-fixes.mjs';
-import { decideIssue, renderPull } from './dependency-issue.mjs';
+import { NightError, decideIssue, renderPull } from './dependency-issue.mjs';
 import { parseLockfile, patchedPackages } from './dependency-lockfile.mjs';
 
 /**
@@ -25,11 +26,21 @@ import { parseLockfile, patchedPackages } from './dependency-lockfile.mjs';
  * @property {{ openPulls: () => Promise<{ number: number }[]>, closePull: (number: number, note: string) => Promise<void>, publish: (pull: { date: string, files: { path: string, text: string }[], body: string }) => Promise<{ url: string }>, findIssue: () => Promise<{ number: number, state: 'open'|'closed', body: string } | null>, writeIssue: (action: object) => Promise<void> }} [github] left out in a dry run, where nothing is written to GitHub
  */
 
+/** Runs one step of the night; a failure leaves it as a `NightError` that says which step, so the public issue can say so in a fixed sentence. */
+async function within(step, work) {
+  try {
+    return await work();
+  } catch (error) {
+    throw error instanceof NightError ? error : new NightError(step, error?.message ?? String(error), { cause: error });
+  }
+}
+
 /**
- * @param {{ ports: Ports, date: string, log?: (line: string) => void }} options
+ * @param {{ ports: Ports, date: string, log?: (line: string) => void, quiet?: boolean }} options `quiet` keeps counts of alerts and of what waits out of the log, which on GitHub Actions of a public repository anybody can read
  */
-export async function runNight({ ports, date, log = () => {} }) {
-  const alerts = await ports.readAlerts();
+export async function runNight({ ports, date, log: write = () => {}, quiet = false }) {
+  const log = quiet ? () => {} : write;
+  const alerts = await within('alerts', () => ports.readAlerts());
   log(`${alerts.length} open alerts on the app's lockfile`);
 
   let moves = [];
@@ -39,13 +50,13 @@ export async function runNight({ ports, date, log = () => {} }) {
   if (alerts.length > 0) {
     const { lockfile: before, workspace } = await ports.readWorkspace();
     const lockfile = parseLockfile(before);
-    const decided = await decideFixes({ alerts, lockfile, registry: ports.registry, patched: patchedPackages(workspace), now: ports.now() });
+    const decided = await decideFixes({ alerts, lockfile, registry: (name) => within('registry', () => ports.registry(name)), patched: patchedPackages(workspace), now: ports.now() });
     forced = decided.forced;
     log(`${forced.length} package lines to move, ${decided.edits.length} ranges to edit, ${decided.waitingGroups.size} lines waiting for a release to turn 3 days old`);
 
     let after = lockfile;
     if (forced.length > 0) {
-      const resolved = await ports.resolve({ forced, edits: decided.edits, exempt: forced.filter((entry) => entry.exempt).map((entry) => `${entry.name}@${entry.version}`) });
+      const resolved = await within('resolve', () => ports.resolve({ forced, edits: decided.edits, exempt: forced.filter((entry) => entry.exempt).map((entry) => `${entry.name}@${entry.version}`) }));
       after = parseLockfile(resolved.lockfile);
       files = [{ path: 'pnpm-lock.yaml', text: resolved.lockfile }, ...resolved.files];
       moves = appliedMoves(forced, lockfile, after);
@@ -62,18 +73,18 @@ export async function runNight({ ports, date, log = () => {} }) {
   }
 
   // From here on GitHub is written to: last night's pull request is closed first, so there is never a second one open.
-  for (const pull of await github.openPulls()) {
-    await github.closePull(pull.number, "Closed by tonight's run, which starts again from today's alerts.");
+  for (const pull of await within('publish', () => github.openPulls())) {
+    await within('publish', () => github.closePull(pull.number, "Closed by tonight's run, which starts again from today's alerts."));
     outcome.closed.push(pull.number);
   }
-  if (moves.length > 0) outcome.pull = await github.publish({ date, files, body: renderPull(moves, { date }) });
+  if (moves.length > 0) outcome.pull = await within('publish', () => github.publish({ date, files, body: renderPull(moves, { date }) }));
 
-  outcome.issue = decideIssue(await github.findIssue(), { stuck });
-  if (outcome.issue.kind !== 'none') await github.writeIssue(outcome.issue);
+  outcome.issue = decideIssue(await within('issue', () => github.findIssue()), { stuck });
+  if (outcome.issue.kind !== 'none') await within('issue', () => github.writeIssue(outcome.issue));
   return outcome;
 }
 
-/** The issue after a night that failed: says so, changes no pull request, and never closes the issue. */
+/** The issue after a night that failed: says which step, changes no pull request, and never closes the issue. */
 export async function reportFailure({ github, failed }) {
   const action = decideIssue(await github.findIssue(), { failed });
   await github.writeIssue(action);

@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { decideIssue, renderIssue, renderPull, setupProblem } from './dependency-issue.mjs';
+import { FAILED_STEPS, decideIssue, failedStep, isOwnPull, renderIssue, renderPull, setupProblem } from './dependency-issue.mjs';
 
 const line = (name, kind, extra = {}) => ({ package: name, line: '7', reason: { kind, ...extra }, partly: false });
 const STUCK = [line('undici', 'patched', { detail: 'wrangler@4.128.0' }), line('glob', 'major')];
@@ -51,34 +51,48 @@ describe('Harness Monitor', () => {
 
     it('names no vulnerability and no severity, whatever the reason', () => {
       const every = ['patched', 'major', 'no-fix', 'companion', 'parent'].map((kind) => line('somepackage', kind, { detail: 'other' }));
-      const text = [renderIssue(every), decideIssue(null, { failed: { message: 'GitHub answered 403', runUrl: 'https://github.com/o/r/actions/runs/1' } }).body].join('\n');
+      const text = [renderIssue(every), decideIssue(null, { failed: { step: 'alerts', runUrl: 'https://github.com/o/r/actions/runs/1' } }).body, ...Object.keys(FAILED_STEPS).map((step) => decideIssue(null, { failed: { step } }).body)].join('\n');
       assert.doesNotMatch(text, /vulnerab|severity|critical|\bhigh\b|medium|\blow\b|GHSA|CVE|advisory/i);
     });
   });
 
   describe('a dependency fixes night that failed says so and closes nothing', () => {
     it('opens the issue with the failure when there is none', () => {
-      const action = decideIssue(null, { failed: { message: 'the alerts could not be read: GitHub answered 502', runUrl: 'https://github.com/o/r/actions/runs/9' } });
+      const action = decideIssue(null, { failed: { step: 'alerts', runUrl: 'https://github.com/o/r/actions/runs/9' } });
       assert.equal(action.kind, 'create');
       assert.match(action.body, /The last night failed/);
-      assert.match(action.body, /GitHub answered 502/);
+      assert.match(action.body, /open alerts could not be read/);
       assert.match(action.body, /actions\/runs\/9/);
     });
 
     it('keeps last night’s list under the failure, and the issue open', () => {
-      const action = decideIssue(issue('open', renderIssue(STUCK)), { failed: { message: 'the npm registry answered 503 for hono' } });
+      const action = decideIssue(issue('open', renderIssue(STUCK)), { failed: { step: 'registry' } });
       assert.equal(action.kind, 'edit');
       assert.match(action.body, /The last night failed/);
       assert.match(action.body, /`glob` 7: only a new major version/);
     });
 
+    it('says only which step failed, from a fixed list, whatever the error said', () => {
+      const body = decideIssue(null, { failed: { step: 'GitHub answered 403: @octocat ghp_secret', message: 'GitHub answered 403: @octocat ghp_secret' } }).body;
+      assert.match(body, /the job stopped for another reason/);
+      assert.doesNotMatch(body, /403|octocat|ghp_/);
+      for (const step of Object.keys(FAILED_STEPS)) assert.match(decideIssue(null, { failed: { step } }).body, new RegExp(FAILED_STEPS[step].slice(0, 20)));
+    });
+
+    it('takes the step from what the job wrote down, else from the workflow’s own steps', () => {
+      assert.equal(failedStep({ recorded: 'resolve' }), 'resolve');
+      assert.equal(failedStep({ recorded: 'junk\n@someone', setup: 'failure' }), 'setup');
+      assert.equal(failedStep({ token: 'failure' }), 'token');
+      assert.equal(failedStep({}), 'other');
+    });
+
     it('reopens a closed issue, so the failure is seen', () => {
-      const action = decideIssue(issue('closed', renderIssue([])), { failed: { message: 'x' } });
+      const action = decideIssue(issue('closed', renderIssue([])), { failed: { step: 'other' } });
       assert.equal(action.reopen, true);
     });
 
     it('a good night after it clears the failure', () => {
-      const failed = decideIssue(issue('open', renderIssue(STUCK)), { failed: { message: 'x' } }).body;
+      const failed = decideIssue(issue('open', renderIssue(STUCK)), { failed: { step: 'other' } }).body;
       assert.doesNotMatch(decideIssue(issue('open', failed), { stuck: STUCK }).body, /failed/);
     });
   });
@@ -88,6 +102,23 @@ describe('Harness Monitor', () => {
       const text = renderPull([{ name: 'hono', line: '4', from: ['4.13.1'], to: ['4.13.16'] }], { date: '2026-12-17' });
       assert.match(text, /\| `hono` 4 \| 4\.13\.1 \| 4\.13\.16 \|/);
       assert.doesNotMatch(text, /vulnerab|severity|GHSA|CVE/i);
+    });
+  });
+
+  describe('a dependency fixes night closes only a pull request it opened itself', () => {
+    const own = { head: { ref: 'dependency-fixes/2026-12-16', repo: { full_name: 'o/r' } }, body: renderPull([], { date: '2026-12-16' }) };
+
+    it('takes one from its branch with its marker in the text', () => {
+      assert.equal(isOwnPull(own, 'o/r'), true);
+    });
+
+    it('leaves alone a person’s pull request on a branch with the same prefix', () => {
+      assert.equal(isOwnPull({ ...own, body: 'my own change' }, 'o/r'), false);
+    });
+
+    it('leaves alone another branch, and a pull request from a fork', () => {
+      assert.equal(isOwnPull({ ...own, head: { ...own.head, ref: 'feature/x' } }, 'o/r'), false);
+      assert.equal(isOwnPull({ ...own, head: { ...own.head, repo: { full_name: 'someone/r' } } }, 'o/r'), false);
     });
   });
 
