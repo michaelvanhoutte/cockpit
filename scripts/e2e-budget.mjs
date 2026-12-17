@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { THE_REGISTRY } from './lib/e2e-ceilings.mjs';
+import { THE_REGISTRY } from './lib/e2e-listing.mjs';
 import { budgetIn, checkShardBudget } from './lib/e2e-budget.mjs';
 import { parseShard } from './lib/e2e-record.mjs';
 

@@ -14,7 +14,7 @@ import { dirname, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
-import { basicTestOf } from './e2e-ceilings.mjs';
+import { basicTestOf } from './e2e-listing.mjs';
 import { nameOf, planE2eRun, REGISTRY, STACK, STACK_RULE } from './e2e-selection.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -308,7 +308,7 @@ describe('planE2eRun', () => {
 
 describe('the repository’s own registry', () => {
   const { concepts } = JSON.parse(readFileSync(`${root}${REGISTRY}`, 'utf8'));
-  const withTests = concepts.filter((concept) => typeof concept.browserWalks === 'number');
+  const withTests = concepts.filter((concept) => typeof concept.basicBrowserTest === 'string');
 
   it('has areas with browser tests', () => {
     assert.ok(withTests.length >= 20);
@@ -325,8 +325,8 @@ describe('the repository’s own registry', () => {
     });
   }
 
-  it('a pull request that adds one test and raises its limit runs fewer tests than there are', () => {
-    // Every area holds its basic test and two more, each area's two in a file of its own; the pull request changes the first area's file, as adding a test does, and the registry, as raising its limit does.
+  it('a pull request that adds one test and changes a label runs fewer tests than there are', () => {
+    // Every area holds its basic test and two more, each area's two in a file of its own; the pull request changes the first area's file, as adding a test does, and the registry, as changing a label does.
     const extra = (concept) => `${concept.key.replace(/\W+/g, '-').toLowerCase()}-more.test.ts`;
     const walks = withTests.flatMap((concept) => {
       const [where, area, ...titles] = concept.basicBrowserTest.split(' › ');

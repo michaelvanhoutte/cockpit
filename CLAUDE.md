@@ -97,7 +97,7 @@ Three of its rules are restated here because this file is in context always and 
 | while building, and after each review fix | the test files for what you are changing, by name |
 | before the first push | those same files once, and the app opened to look at the result |
 | after the push | nothing: CI's round runs all the fast tests |
-| just before a merge, when `main` has moved since CI's round (`node scripts/merge-recheck.mjs <number>`) | the type check and the build, no tests |
+| just before a merge (`node scripts/merge-recheck.mjs <number>`) | the limit on test time, and where `main` has moved since CI's round, the type check and the build, no tests |
 
 **A change confined to documentation (`docs/` except `docs/architecture.yml`, which CI reads, `.claude/` or root markdown) or to test files alone has no browser pass.** The first line of `local-changes.mjs`'s answer says which it is.
 
@@ -146,6 +146,8 @@ node scripts/pull-request.mjs <number> ready
 **List each declined finding of a local `/code-review` or `/security-review` in the pull request body's `## Review` paragraph, with a one-line reason**, because local reviews post no thread and `/periodic-review` learns what the reviewer got wrong from the body.
 
 **Merge `main` into the branch only when GitHub reports the pull request conflicted, or when `node scripts/merge-recheck.mjs <number>` refuses the merge against today's `main`.** Any other merge buys nothing that lands, since the pull request lands squashed and CI already tests the branch merged with `main`, and only restarts CI.
+
+**The tests may take a set time, and over it no feature merges.** The limit stands in `apps/harness-monitor/src/test-time-limit.json`: the middle value of the last ten rounds and the slowest but one, which the Cycle time page of the Harness Monitor shows. `merge-recheck.mjs` exits 3 on a pull request that changes the app while either is over (documentation, tests and the Monitor do not count as the app). The next change makes the tests faster, moves them to a cheaper kind or removes them; adding runners does not count. A pull request that does says so in its body, `Lowers test time: <from> to <to>, <how>`, even one that changes only tests, and features go on as soon as it has merged. **Only the engineer raises the limit**, and decides on merging an urgent fix over it; a pull request that raises it is refused unless its body quotes them, `Engineer's decision on the test time limit: "<their words>"`.
 
 **Read what `main` has gained before running a skill and before finishing, not only what it has changed.** This file is read into a session once, at the start, and a skill is read from the worktree's own copy, so a rule that merges while you work changes nothing you believe until you look. Before a skill runs mid-session, narrow the diff below to its folder and, where `main` has a newer version, follow `main`'s (`git show origin/main:.claude/skills/<name>/SKILL.md`): on "Architecture page: the Harness Monitor is missing and nothing shows where the code departs from the intended design…" (issue 1651) the engineering plan was first run without "Make engineering-plan answer seven lenses and draw each one that moves" (pull request 1648) and "Make engineering-plan open with how it works, and draw its diagrams by boundary" (pull request 1650), and had to be run again. Diff against the commit you started from — not the merge-base with `origin/main`, which the conflict-merge above moves to `origin/main` itself, silencing the diff on exactly what that merge brought in.
 

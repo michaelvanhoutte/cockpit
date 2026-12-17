@@ -25,6 +25,16 @@ const redAt = (number: number, step: string, file: string) =>
     ],
   });
 
+/** `minutes`-long rounds, one to a pull request, each pushed after the day counting starts and running tests. */
+const roundsOf = (minutes: number[]) =>
+  minutes.map((m, n) => {
+    const pushed = Date.parse('2026-12-18T09:00:00Z') + n * 3_600_000;
+    return cyclePull(500 + n, {
+      mergedAt: new Date(pushed + m * 60_000).toISOString(),
+      rounds: [cycleRound([cycleCheck('Test', m * 60_000, { last: true, runningMs: 400_000 })], { pushedAt: new Date(pushed).toISOString(), endedAt: new Date(pushed + m * 60_000).toISOString(), ms: m * 60_000 })],
+    });
+  });
+
 describe('Harness Monitor', () => {
   describe("cycle time's stored pull requests answer for the period asked, as JSON, with what the harness cost review reads", () => {
     it('with nothing stored, the answer is empty and names the period', async () => {
@@ -167,6 +177,28 @@ describe('Harness Monitor', () => {
       expect(answer.windows[0]!.checks.find((c) => c.name === 'Test')).toMatchObject({ rounds: 2, flukes: 2, flukePulls: 2, last: 2, runs: 4 });
       expect(answer.pulls[0]!.rounds[0]).toMatchObject({ last: 'Test', failed: [] });
       expect(answer.pulls[0]!.flukes).toEqual([{ name: 'Test', sha: 'b'.repeat(40), ms: 100_000 }]);
+    });
+  });
+
+  describe('the answer carries the test time against its limit, whatever the period asked for', () => {
+    it('with nine rounds counted, the figures are null and the count says why', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T12:00:00Z') });
+      await sendPulls(roundsOf([5, 5, 5, 5, 5, 5, 5, 5, 5]));
+
+      const { testTime } = await theAnswer('?period=7d');
+
+      expect(testTime).toMatchObject({ counted: 9, middleMs: null, slowestButOneMs: null, lastUnder: null, oldestPushedAt: null });
+      expect(testTime.limit).toMatchObject({ typicalMinutes: 10, maximumMinutes: 10, rounds: 10 });
+    });
+
+    it('with ten rounds counted, gives the middle value and the slowest but one, and whether each is over', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T12:00:00Z') });
+      await sendPulls(roundsOf([4, 4, 4, 4, 4, 4, 4, 4, 11, 14]));
+
+      const { testTime } = await theAnswer('?period=7d');
+
+      expect(testTime).toMatchObject({ counted: 10, middleMs: 4 * 60_000, slowestButOneMs: 11 * 60_000, middleOver: false, slowestButOneOver: true, oldestPushedAt: '2026-12-18T09:00:00.000Z' });
+      expect(testTime.lastUnder).toBeNull();
     });
   });
 });

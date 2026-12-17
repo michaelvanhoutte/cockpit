@@ -154,7 +154,7 @@ describe('a shard whose tests failed shows one red, not two', () => {
 describe('the tier\'s budget number carries its reason', () => {
   const registry = JSON.parse(readFileSync(fileURLToPath(new URL('../../tools/test-explorer/concepts.json', import.meta.url)), 'utf8'));
 
-  it('is held beside the ceilings, with the typical it was set above and the reason in words', () => {
+  it('is held in the registry, with the typical it was set above and the reason in words', () => {
     const { seconds, typicalSeconds, reason } = budgetIn(registry);
 
     assert.ok(reason.length > 0);

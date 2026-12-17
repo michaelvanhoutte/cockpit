@@ -144,7 +144,7 @@ Verify against `package.json` before relying on this; it goes stale.
 | `pnpm --filter @cockpit/api test:simulation [file]` | the same files on Cloudflare's own simulation (`apps/api/vitest.simulation.config.ts`), as every one does after a merge. Before one only those `apps/api/tests/on-cloudflare.ts` names do: add a file there when it leans on Cloudflare in a way none listed does |
 | `pnpm test:e2e` | the browser tests on their own stack ([references/browser-tests.md](references/browser-tests.md)) |
 | `pnpm test:node <files>` | Node's test runner over the named repository test files (`scripts/`, `tests/lint/`, `tests/runners/`), recorded on the session record as `test:scripts` is |
-| `pnpm test:all` | `test:fast`, the API's tests with storage and the browser tests with their ceilings; CI runs it on merge |
+| `pnpm test:all` | `test:fast`, the API's tests with storage and the browser tests; CI runs it on merge |
 | `pnpm test` | `-r test` across packages |
 | `test:contract` | the live tier, in neither `test:fast` nor `test:all`, which stay free of anything that costs money or reaches a third party ([references/third-parties.md](references/third-parties.md)) |
 
@@ -154,7 +154,8 @@ Each kind has its own runner command where it exists (`test:unit`, `test:integra
 
 - **The fast tests complete in under 5 minutes, those with nothing real in seconds.** A hard gate, since CI runs them in full on every push and a merge waits for that round. Past it, restore it (push tests down, delete redundant ones, parallelize); never skip runs.
 - **Keep tests across services and browser tests few and thin.** Before adding one, ask what it proves that nothing below can, and whether an assertion in a test that already reaches that state would do.
-- **A browser test takes at most 15 seconds on CI, and each area has a ceiling on its tests.** Where one passes it, cut it back to the normal way the feature is used. Limits, shard budget and how they are measured: [references/browser-tests.md](references/browser-tests.md).
+- **A backend or screen test a change adds or edits takes at most 1 second, a browser test 15.** Past it the round fails naming the test; cut it back to the normal way the feature is used. A test the change did not touch is never judged, since the same test swings 2 to 4 times between runs. The API's run on Cloudflare's simulation is left out. Browser limits, the shard budget and how they are measured: [references/browser-tests.md](references/browser-tests.md).
+- **A pull request's tests take at most the time in the limit file**, `apps/harness-monitor/src/test-time-limit.json`: the middle value of the last ten rounds and the slowest but one of them. Over it, the next change makes the tests faster, moves them to a cheaper kind or removes them before another feature merges; adding runners does not count. Only the engineer raises it.
 
 ## Flakiness
 
@@ -175,5 +176,5 @@ Reject: tests of the wrong kind; coverage duplicated upward; a new test where an
 **Make a violation impossible rather than catch it in review.** Built today:
 
 - `eslint.config.mjs`, run by CI's `Lint` job and `pnpm lint`, fails a filesystem, network or database import under a `tests/unit/` folder, a focused test (`it.only`, `test.describe.only`) in any test file, and a component formatting a date itself rather than through `apps/web/src/dateFormat.ts`. A misplaced dependency is a red check: move the test up a kind, never widen the glob.
-- `pnpm test:scripts` holds the clock rule, the outside-services list and the browser-test conventions; CI's `E2E (F3)` shards hold the per-area ceilings and the shard budget.
+- `pnpm test:scripts` holds the clock rule, the outside-services list and the browser-test conventions; CI's `E2E (F3)` shards hold each area's basic test and the shard budget.
 - `CLAUDE.md` requires following this skill and documents the one-command start, because "the application was started" is only enforceable while starting it is trivial.

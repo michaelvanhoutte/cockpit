@@ -2,11 +2,10 @@
 // The time one E2E (F3) shard's tests may take, held as one number for the tier
 // ("Hold each E2E shard's walks under a tier-wide time budget", issue 1280).
 //
-// The per-area ceilings (scripts/lib/e2e-ceilings.mjs) cap how many tests the
-// tier holds; this caps what a shard's share of them costs, so the tier growing
-// is a red check rather than a slow run nobody notices. The number lives beside
-// the ceilings, in tools/test-explorer/concepts.json under `e2eShardBudget`,
-// with the measurements it was set from.
+// This caps what a shard's share of the tests costs, so the tier growing is a red
+// check rather than a slow run nobody notices. The number lives in
+// tools/test-explorer/concepts.json under `e2eShardBudget`, with the
+// measurements it was set from.
 //
 // **Read off Playwright's own report, never the job's wall clock**: the report's
 // `stats.duration` is the run as Playwright measured it, stack boot included and
@@ -17,7 +16,7 @@
 // the reading and the exit code around it.
 //
 
-import { THE_REGISTRY } from './e2e-ceilings.mjs';
+import { THE_REGISTRY } from './e2e-listing.mjs';
 
 /** What runner load swings a shard's duration by; the budget sits above the slowest typical by at least this. */
 export const LOAD_MARGIN = 1.3;

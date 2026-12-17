@@ -85,6 +85,16 @@ async function costing(number: number, dollars: number | null, issue: number | n
     .run();
 }
 
+/** `minutes`-long rounds, one to a pull request, each pushed after the day counting starts and running tests. */
+const testRounds = (minutes: number[]) =>
+  minutes.map((m, n) => {
+    const pushed = Date.parse('2026-12-18T09:00:00Z') + n * 3_600_000;
+    return cyclePull(500 + n, {
+      mergedAt: new Date(pushed + m * 60_000).toISOString(),
+      rounds: [cycleRound([cycleCheck('Test', m * 60_000, { last: true, runningMs: 400_000 })], { pushedAt: new Date(pushed).toISOString(), endedAt: new Date(pushed + m * 60_000).toISOString(), ms: m * 60_000 })],
+    });
+  });
+
 describe('Harness Monitor', () => {
   describe("cycle time's stored pull requests are a page, and the same address answers JSON to a request that asks", () => {
     it('opens as a page from its own tab in the top bar, between the Claude calls and CI stability', async () => {
@@ -111,6 +121,35 @@ describe('Harness Monitor', () => {
       const response = await SELF.fetch('https://monitor.test/cycle-time', { headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } });
 
       expect(response.headers.get('content-type')).toContain('text/html');
+    });
+  });
+
+  describe('the page shows the test time against its limit, apart from the filters', () => {
+    it('with fewer than ten rounds says how many there are and that the limit is not checked yet', async () => {
+      await sendPulls(testRounds([5, 5, 5]));
+
+      const html = await thePage('?period=3d');
+
+      expect(text(tileOf(html, 'Typical test round'))).toContain('3 of 10 rounds so far the limit is not checked yet');
+    });
+
+    it('within the limit shows both figures against it', async () => {
+      await sendPulls(testRounds([5, 5, 5, 5, 5, 5, 5, 5, 5, 7]));
+
+      const html = await thePage();
+
+      expect(text(tileOf(html, 'Typical test round'))).toContain('5.0 of 10 min');
+      expect(text(tileOf(html, 'Slowest but one'))).toContain('5.0 of 10 min second slowest of the rounds Within the 10 min limit');
+    });
+
+    it('over the limit says so in words and a mark, not by colour alone', async () => {
+      await sendPulls(testRounds([5, 5, 5, 5, 5, 5, 5, 5, 11, 14]));
+
+      const html = await thePage('?period=3d&size=xs');
+
+      expect(text(tileOf(html, 'Slowest but one'))).toContain('▲ 11.0 of 10 min second slowest of the rounds Over the 10 min limit');
+      expect(tileOf(html, 'Slowest but one')).toMatch(/^up/);
+      expect(text(tileOf(html, 'Typical test round'))).toContain('Within the 10 min limit');
     });
   });
 
@@ -968,9 +1007,9 @@ describe('Harness Monitor', () => {
       const buttons = [...html.matchAll(/<button [^>]*data-pop="(x-[^"]*)"/g)].map((m) => m[1]);
       const panels = [...html.matchAll(/<div id="(x-[^"]*)" popover="manual"/g)].map((m) => m[1]);
 
-      // Five tiles, three charts and the table.
-      expect(buttons).toHaveLength(9);
-      expect(new Set(buttons).size).toBe(9);
+      // Five tiles, the test time, three charts and the table.
+      expect(buttons).toHaveLength(10);
+      expect(new Set(buttons).size).toBe(10);
       expect(panels.sort()).toEqual([...buttons].sort());
     });
   });
