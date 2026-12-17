@@ -10,8 +10,8 @@ name: CodeQL
 #
 # Removing the pull-request trigger needed CodeQL's three contexts out of the
 # *live* required_status_checks before this landed, and checking the payload in
-# (branch-protection.json) is not applying it. They were not applied until 13
-# September 2026, and deployment.md's "Bootstrap runbook" has what that cost.
+# (branch-protection.json) is not applying it: deployment.md, "Changing a
+# required check", has the order.
 #
 # Deliberately no path filters on this workflow.
 # A required status check whose *workflow* never triggers does not report green -

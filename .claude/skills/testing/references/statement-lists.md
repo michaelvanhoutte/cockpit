@@ -2,7 +2,7 @@
 
 A statement list is what gets reviewed before any test is written: the statements a piece of work must make true, in product language, each with the situations that exercise it. It is drafted while the scope is still small enough to reason about, and it does not stay in the issue: it ends up in the source as describe and test names, per "Name it after the product" in SKILL.md, because a statement written against a change goes stale silently.
 
-The method was worked out on "Render actions in panels, backed by one shared action list" (issue 36); the result is [docs/statements-issue-36-experiment.md](../../../../docs/statements-issue-36-experiment.md). The abstract version of this guidance produced a bad list twice, so every step here carries its example.
+The method was worked out on "Render actions in panels, backed by one shared action list" (issue 36). The abstract version of this guidance produced a bad list twice, so every step here carries its example.
 
 ## The passes, in order
 
@@ -59,6 +59,17 @@ Cut a row when either holds.
 > Keep: "a deleted action is gone from the action list." A different query with a different filter, and forgetting the deleted-row filter in one read path while getting it right in another is one of the commonest ways this breaks.
 
 The signal: is there a distinct query, branch or decision behind this row? If yes, keep it however obvious it looks.
+
+Other cuts made on issue 36, each for a reason that comes back:
+
+| Cut | Why |
+|---|---|
+| the Inbox is turned off again and hides | the same setter as turning it on |
+| right click on an Item in the Inbox | the same component as on a Panel |
+| two Panels with one name keep their own Items | proves the same as renaming a Panel: filing goes by id |
+| an overlong title is cut off | that is CSS, and the test would check a stylesheet |
+| several hundred Items scroll smoothly | speed, not correctness: look at it once by hand |
+| a title of only spaces is refused | nothing said titles are trimmed: a question, not a test |
 
 ## Where a row is checked
 

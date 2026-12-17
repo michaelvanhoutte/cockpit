@@ -7,7 +7,7 @@ export default defineConfig({
   test: {
     reporters: ['default', sessionRunReporter],
     // Only collected when run with `--coverage` (tools/test-explorer's
-    // "branches nothing takes" column, docs/test-explorer-spec.md §6.3) —
+    // "branches nothing takes" column, tools/test-explorer/README.md, "Coverage") —
     // `pnpm test` stays fast, coverage is opt-in.
     coverage: {
       provider: 'v8',

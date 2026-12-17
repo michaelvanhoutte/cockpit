@@ -79,7 +79,7 @@ describe('analyze (end to end against a fixture repo)', () => {
     expect(capture.counts.F1).toBe(0);
 
     // The rule and its case each carry their own location and a source-context window, not just
-    // a case count — docs/test-explorer-spec.md, "How the built tool got its current shape" (§2b).
+    // a case count.
     expect(rule.cases).toHaveLength(1);
     expect(rule.cases[0].text).toBe('returns 1');
     expect(rule.cases[0].context.some((l) => l.line === rule.cases[0].line && l.text.includes("it('returns 1'"))).toBe(true);
@@ -183,8 +183,8 @@ describe('analyze (end to end against a fixture repo)', () => {
     const pkg = path.join(repo, 'packages/demo');
     // Only thing.ts was ever instrumented (a real package's coverage config might exclude a file,
     // or another package might never run test:coverage at all) — untouched.ts has no entry in the
-    // merged map, which coverage.js's branchesNotTaken reports as null, not [] (docs/test-explorer-spec.md's
-    // "a missing measurement must never look like a clean one" invariant, at the per-file level).
+    // merged map, which coverage.js's branchesNotTaken reports as null, not [] (tools/test-explorer/README.md,
+    // "Coverage": a missing measurement must never look like a clean one, at the per-file level).
     mkdirSync(path.join(pkg, 'coverage'), { recursive: true });
     writeFileSync(
       path.join(pkg, 'coverage/coverage-final.json'),

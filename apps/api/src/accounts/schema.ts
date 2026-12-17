@@ -1809,8 +1809,7 @@ export const associations = sqliteTable(
  * reorganizing move of an already-filed Item, which the "first filing only"
  * rule above already keeps out - so the original entry always stands.
  * Weighting a reorganizing filing's own, separately-recorded rows
- * differently from a first settling is `docs/routing-learning.md` §13
- * decision 4, deliberately not decided here - this table simply never
+ * differently from a first settling is not decided here - this table simply never
  * creates those separate rows in the first place while every reorganizing
  * move keeps the Item filed throughout.
  *

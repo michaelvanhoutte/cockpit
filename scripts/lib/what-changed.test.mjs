@@ -823,7 +823,7 @@ describe('the mechanical checks', () => {
     // 289), not this file's own finding - `Test Explorer` skips a
     // documentation-only diff on the answer `test` publishes, not a
     // classifier of its own. A rewrite that drops the Concepts step or this chain loses both that
-    // saving and the artifact hop `test-explorer-spec.md` documents, silently:
+    // saving and the artifact hop the job's own comment in ci.yml documents, silently:
     // every job here still exists and still passes.
     const yaml = workflow('ci.yml');
     // Sorted before comparing: YAML gives `needs:` no order of its own, so

@@ -646,8 +646,8 @@ jobs:
   # Works out which product concepts own which tests and writes the model, for
   # main-after-ci.yml to send on `main` and for pr-tests.yml to send a pull
   # request's own; the Harness Monitor draws the Tests page from it. Does not
-  # gate: docs/test-explorer-spec.md's "CLI, scripts, CI" (§8) deliberately
-  # stops short of failing the build on the model's content, only on
+  # gate (tools/test-explorer/README.md, "What it deliberately does not do"):
+  # it stops short of failing the build on the model's content, only on
   # concepts.json drift, which the Concepts step of `checks` guards.
   #
   # `needs: [test, checks]` rather than running either itself: the coverage

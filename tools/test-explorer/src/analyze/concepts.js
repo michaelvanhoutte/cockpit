@@ -1,5 +1,5 @@
 /**
- * The area registry: docs/test-explorer-spec.md §5, amended by §2a.
+ * The area registry: tools/test-explorer/README.md, "The area registry".
  *
  * Loads concepts.json and matches source files against each area's glob
  * patterns. A file can legitimately match more than one area's patterns now
@@ -9,7 +9,7 @@
  * areas as different rules in the same file (`captureItem` for Capture,
  * `applySetStatus`/`applySnoozeUntil` for Triage and Offline). The original
  * "exactly one concept per file" invariant assumed the dotted-entity shape
- * and does not survive that change; see §2a for the full account.
+ * and does not survive that change.
  *
  * A file matching zero registered areas falls into the implicit
  * `infrastructure` bucket, same as before.
@@ -140,7 +140,7 @@ export function withInfrastructure(concepts) {
 
 /**
  * Turns the flat registry into a tree via each entry's optional `parent` key
- * (docs/test-explorer-spec.md, "The area registry") — the rows nest the way the
+ * (tools/test-explorer/README.md, "The area registry") — the rows nest the way the
  * product does, a Workspace holding an Inbox and Dashboards, without the
  * describe convention having to encode any of it: a reorganisation is a line in
  * the registry rather than a rename across test code.
@@ -208,7 +208,7 @@ export function buildTree(concepts, makeNode) {
  *
  * Branches are counted once per file, not summed. One source file
  * legitimately belongs to several areas ("The area registry" in
- * docs/test-explorer-spec.md), and `Menu.tsx` under both Dashboards and Panels
+ * tools/test-explorer/README.md), and `Menu.tsx` under both Dashboards and Panels
  * holds its gaps once, not twice. They go through `countBranchGaps` in
  * model.js, which the masthead's totals share so the two cannot drift.
  *
@@ -250,7 +250,7 @@ function annotate(node, ancestorLabels) {
 }
 
 /**
- * The mechanical check CI runs (§7, amended by §2a): every feature area a
+ * The mechanical check CI runs (tools/test-explorer/README.md, "The concepts.json CI check"): every feature area a
  * test file actually declares (its outer describe) must be a registered
  * area. This replaced the original "every source file matches exactly one
  * area" check, which stopped being a coherent invariant once multi-membership

@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => ({
      */
     setupFiles: ['./tests/no-model.ts'],
     // Only collected when run with `--coverage` (tools/test-explorer's
-    // "branches nothing takes" column, docs/test-explorer-spec.md §6.3) —
+    // "branches nothing takes" column, tools/test-explorer/README.md, "Coverage") —
     // CI's run after a merge collects it, and nothing else pays for it.
     //
     // provider is 'istanbul', not 'v8', unlike the other two packages: the
