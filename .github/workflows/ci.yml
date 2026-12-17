@@ -199,7 +199,7 @@ jobs:
   # decides it): on a pull request on Node, with the few that lean on Cloudflare
   # itself on its simulation as well (apps/api/tests/on-cloudflare.ts), which is
   # what keeps the round in minutes; on a push to `main`, the gate before
-  # staging, all of them on the simulation.
+  # staging, all of them on the simulation, except one that starts it itself.
   #
   # fetch-depth: 0 is what makes the merge-base computable, which the record
   # names beside what changed - see ci-test.mjs's own comment for why no other

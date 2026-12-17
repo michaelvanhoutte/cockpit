@@ -106,6 +106,9 @@ layers:
       - path: apps/api/src/auth
         name: 'auth'
         description: 'Sign-in with OIDC, sessions, the gate in front of every route, operator and admin access, attachment links.'
+      - path: apps/api/src/assistant
+        name: 'assistant'
+        description: 'The ReplyRunner Durable Object, one per account, where the assistant will run its replies. Empty, and nothing reaches it yet.'
       - path: apps/api/src/mcp
         name: 'mcp'
         description: 'The MCP server at /mcp: OAuth for connected apps, consent, grants and its tools: create_item, report_run, find_items, update_item, delete_item, restore_item, read_whiteboard, create_whiteboard, edit_whiteboard, read_structure, edit_workspaces, edit_dashboards and edit_panels.'
@@ -203,6 +206,7 @@ design:
       items:
         - - { id: http }
           - { id: auth }
+          - { id: assistant }
           - { id: mcp }
           - { id: jobs }
 

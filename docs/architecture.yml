@@ -85,6 +85,7 @@ cockpit:
       parts:
         http: { name: Application API, what: 'REST /v1, live updates', code: apps/api/src/http }
         auth: { name: 'Sign-in & gate', what: 'sessions, the gate', code: apps/api/src/auth }
+        assistant: { name: Assistant, what: where its replies will run, code: apps/api/src/assistant }
         mcp: { name: 'OAuth, MCP, apps API', what: '/oauth, /mcp, /apps/v1', code: apps/api/src/mcp }
         jobs: { name: Jobs, what: 'queue consumer, cron', code: apps/api/src/jobs }
       calls:
@@ -175,12 +176,12 @@ cockpit:
       source: System shape ("packages/shared is the contract")
       agreed: false
 
-    - rule: 'The API folders import in one direction only: http, mcp, jobs, engines, connectors, auth, accounts, db, then ai, embeddings and transcription, then gateway, then domain'
+    - rule: 'The API folders import in one direction only: http, assistant, mcp, jobs, engines, connectors, auth, accounts, db, then ai, embeddings and transcription, then gateway, then domain'
       check: import-order
       folder: apps/api/src
       root files: [worker.ts, index.ts, env.ts, share-target.ts]
       shared root files: [env.ts]
-      order: [[http], [mcp], [jobs], [engines], [connectors], [auth], [accounts], [db], [ai, embeddings, transcription], [gateway], [domain]]
+      order: [[http], [assistant], [mcp], [jobs], [engines], [connectors], [auth], [accounts], [db], [ai, embeddings, transcription], [gateway], [domain]]
       reason: Domain imports nothing from the other layers, which makes its tests a property of the design rather than a mocking exercise.
       source: Hono + Zod on Cloudflare Workers ("The dependency rule is one-directional")
       question: This order lets engines and connectors import auth, which the layers above forbid (Business logic may not call the API layer). Which is right?

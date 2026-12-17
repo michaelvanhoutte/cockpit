@@ -10,8 +10,8 @@
 //
 // - **On a pull request** they run on Node, and the ones that lean on Cloudflare
 //   itself (apps/api/tests/on-cloudflare.ts) run on its simulation as well.
-// - **On a push to `main`** they all run on the simulation, instrumented for
-//   coverage, the one place its report is published.
+// - **On a push to `main`** they all run on the simulation, except one that starts
+//   it itself, instrumented for coverage, the one place its report is published.
 //
 // Pure: no git, no filesystem, no process.env, so each rule is asserted by
 // `node --test`.

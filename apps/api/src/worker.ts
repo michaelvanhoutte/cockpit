@@ -3,11 +3,11 @@
  * binding names.
  *
  * Separate from `index.ts`, which is this package's entry for `apps/web`, and
- * separate for a reason worth knowing before merging the two back together. The
- * store's class extends `DurableObject` from `cloudflare:workers`, a module that
+ * separate for a reason worth knowing before merging the two back together. Each
+ * such class extends `DurableObject` from `cloudflare:workers`, a module that
  * exists only in the Workers runtime's own type definitions. `apps/web` compiles
  * this package's source to infer the API contract and cannot resolve it, so
- * exporting the class from `index.ts` breaks the web app's typecheck - loudly,
+ * exporting one from `index.ts` breaks the web app's typecheck - loudly,
  * and nowhere near the change that caused it. The OAuth library behind `/mcp`
  * names the same module in its types, which is why it is wired here too.
  */
@@ -23,6 +23,7 @@ import { AccountStoreBase } from './accounts/store.js';
 import { mirroringConnectorIds, pulledConnectorIds } from './connectors/registry.js';
 
 export type { AppType } from './index.js';
+export { ReplyRunner } from './assistant/reply-runner.js';
 
 /**
  * The account's store, told here which connectors are pulled, since the
