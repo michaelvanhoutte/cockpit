@@ -184,17 +184,18 @@ test.describe('Phone shell', () => {
       await openDashboardsSheet(page);
       await sheet.getByRole('button', { name: /New Dashboard/ }).tap();
       await expect(page.getByLabel('Name of the new dashboard')).toBeVisible();
-      await page.keyboard.press('Escape');
+      // Cancel and not Escape, which still belongs to the sheet for a moment after the window is drawn; Cancel takes no press until the window has it.
+      await page.getByRole('button', { name: 'Cancel' }).tap();
+      await expect(sheet).toBeVisible();
 
       // The shown Workspace's ⋯ carries its tab's menu; an entry that opens a window closes the sheet and leaves the window over the screen.
-      await openDashboardsSheet(page);
       await sheet.getByRole('button', { name: /^Actions for / }).tap();
       for (const entry of ['Edit…', 'Delete', 'Show All items tab', 'Add Dashboard…', 'New Workspace…'])
         await expect(page.getByRole('menuitem', { name: entry })).toBeVisible();
       await page.getByRole('menuitem', { name: 'Add Dashboard…' }).tap();
       await expect(sheet).toBeHidden();
       await expect(page.getByLabel('Name of the new dashboard')).toBeVisible();
-      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Cancel' }).tap();
 
       // The chip at the end of the row asks the name a desk asks for a new Workspace.
       await openDashboardsSheet(page);
