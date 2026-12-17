@@ -31,9 +31,8 @@
 // `outcome.merge` says what became of the green pull request.
 //
 
-
 import { decideFixes, appliedMoves, stuckAfter } from './dependency-fixes.mjs';
-import { BRANCH_PREFIX, NightError, decideIssue, heldFrom, readMemory, renderPull, renderTrial, runLink } from './dependency-issue.mjs';
+import { BRANCH_PREFIX, TRIAL_BRANCH, NightError, decideIssue, heldFrom, readMemory, renderPull, renderTrial, runLink } from './dependency-issue.mjs';
 import { MERGE_METHOD, isOurMerge, judge } from './dependency-merge.mjs';
 import { parseLockfile, patchedPackages } from './dependency-lockfile.mjs';
 import { MOST_ROUNDS, searchAtFault, worstTrials } from './dependency-search.mjs';
@@ -47,7 +46,7 @@ import { MOST_ROUNDS, searchAtFault, worstTrials } from './dependency-search.mjs
  * @property {() => number} now
  * @property {() => Promise<{ red: boolean, runUrl?: string }>} [mainIsRed] a read, so a dry run has it too; a real night has it among the `github` ports
  * @property {() => Promise<{ number: number, state: 'open'|'closed', body: string } | null>} [findIssue] a read, so a dry run has it too
- * @property {{ openPulls: () => Promise<{ number: number, trial?: boolean }[]>, closePull: (number: number, note: string) => Promise<void>, publish: (pull: { kind: 'pull'|'trial'|'clean', date: string, files: { path: string, text: string }[], body: string, draft?: boolean, existing?: number }) => Promise<{ url: string, number?: number, sha?: string }>, markReady?: (number: number) => Promise<void>, findIssue: () => Promise<{ number: number, state: 'open'|'closed', body: string } | null>, writeIssue: (action: object) => Promise<void>, ci?: { wait: (input: { sha: string, after?: number }) => Promise<{ answer: 'green'|'red'|'none', detail: string, solid?: boolean, runId?: number, attempt?: number }>, rerun: (input: { sha: string }) => Promise<void> }, viewPull?: (number: number) => Promise<import('./dependency-merge.mjs').View>, updateBranch?: (input: { number: number, expected: string, main: string }) => Promise<{ sha?: string }>, merge?: (input: { number: number, sha: string, method: string }) => Promise<{ merged: boolean, status?: number }> }} [github] (with `mainIsRed` too) left out in a dry run, where nothing is written to GitHub; without `ci` the night does not wait for it, and with it the night needs `viewPull`, `updateBranch` and `merge` too (`missingPorts`), so a night cannot quietly never merge
+ * @property {{ openPulls: () => Promise<{ number: number, trial?: boolean }[]>, closePull: (number: number, note: string) => Promise<void>, publish: (pull: { kind: 'pull'|'trial'|'clean', date: string, files: { path: string, text: string }[], body: string, draft?: boolean, existing?: number }) => Promise<{ url: string, number?: number, sha?: string }>, markReady?: (number: number) => Promise<void>, findIssue: () => Promise<{ number: number, state: 'open'|'closed', body: string } | null>, writeIssue: (action: object) => Promise<void>, ci?: { wait: (input: { sha: string, branch: string, after?: number }) => Promise<{ answer: 'green'|'red'|'none', detail: string, solid?: boolean, runId?: number, attempt?: number }>, rerun: (input: { sha: string, branch: string }) => Promise<void> }, viewPull?: (number: number) => Promise<import('./dependency-merge.mjs').View>, updateBranch?: (input: { number: number, expected: string, main: string }) => Promise<{ sha?: string }>, merge?: (input: { number: number, sha: string, method: string }) => Promise<{ merged: boolean, status?: number }> }} [github] (with `mainIsRed` too) left out in a dry run, where nothing is written to GitHub; without `ci` the night does not wait for it, and with it the night needs `viewPull`, `updateBranch` and `merge` too (`missingPorts`), so a night cannot quietly never merge
  */
 
 /** Every port a night that waits for CI calls on GitHub, which is the whole of a real night. */
@@ -181,15 +180,16 @@ async function prove({ github, ports, decided, outcome, date, repo, lockfile, fi
   const full = outcome.pull;
   const link = (result) => (result?.runId ? runLink(repo, result.runId) : undefined);
   const ask = asker({ github, outcome, log });
+  const branch = `${BRANCH_PREFIX}${date}`;
 
-  const first = await ask(full.sha, 0, "the night's pull request");
+  const first = await ask(full.sha, 0, "the night's pull request", branch);
   if (first.answer === 'green') return { after: null, solid: Boolean(first.solid) };
   if (first.answer === 'none') {
     outcome.notes.push({ kind: 'no-answer' });
     return { after: null, solid: false };
   }
-  await within('ci', () => github.ci.rerun({ sha: full.sha }));
-  const second = await ask(full.sha, first.attempt ?? 1, 'the failed part once more');
+  await within('ci', () => github.ci.rerun({ sha: full.sha, branch }));
+  const second = await ask(full.sha, first.attempt ?? 1, 'the failed part once more', branch);
   if (second.answer === 'green') return { after: null, solid: Boolean(second.solid) };
   if (second.answer === 'none') {
     outcome.notes.push({ kind: 'no-answer' });
@@ -205,7 +205,7 @@ async function prove({ github, ports, decided, outcome, date, repo, lockfile, fi
     const published = await within('publish', () => github.publish({ kind: 'trial', date, files: [{ path: 'pnpm-lock.yaml', text: resolved.lockfile }, ...resolved.files], body: renderTrial({ date }), draft: true, existing: trialNumber ?? undefined }));
     trialNumber = published.number ?? trialNumber;
     setTrial(trialNumber);
-    const result = await ask(published.sha, 0, `a set of ${set.length} of ${ids.length} units`);
+    const result = await ask(published.sha, 0, `a set of ${set.length} of ${ids.length} units`, TRIAL_BRANCH);
     if (result.answer === 'green') lastGreen = { set, resolved };
     return { answer: result.answer, runUrl: link(result) };
   };
@@ -234,7 +234,7 @@ async function prove({ github, ports, decided, outcome, date, repo, lockfile, fi
   const clean = await within('publish', () => github.publish({ kind: 'clean', date, files: cleanFiles, body: renderPull(moves, { date }), draft: true }));
   outcome.pull = { ...clean, ready: false };
   outcome.moves = moves;
-  const result = await ask(clean.sha, 0, 'the pull request without the packages at fault');
+  const result = await ask(clean.sha, 0, 'the pull request without the packages at fault', branch);
   let solid = false;
   if (result.answer === 'green') {
     solid = Boolean(result.solid);
@@ -253,11 +253,11 @@ async function prove({ github, ports, decided, outcome, date, repo, lockfile, fi
   return { after: parseLockfile(resolved.lockfile), solid };
 }
 
-/** One round of CI: waits for the answer on a commit, and counts it towards the night's ${MOST_ROUNDS}. */
+/** One round of CI: waits for the answer on a commit pushed to its branch, and counts it towards the night's ${MOST_ROUNDS}. */
 function asker({ github, outcome, log }) {
-  return async (sha, after, what) => {
+  return async (sha, after, what, branch) => {
     outcome.rounds += 1;
-    const result = await within('ci', () => github.ci.wait({ sha, after }));
+    const result = await within('ci', () => github.ci.wait({ sha, after, branch }));
     outcome.proof.push(`${what}: ${result.answer}${result.answer === 'none' ? ` (${result.detail})` : ''}`);
     log(`round ${outcome.rounds}, ${what}: ${result.answer}`);
     return result;
@@ -299,7 +299,7 @@ async function mergeWhenGreen({ github, outcome, date, repo, log }) {
     if (!brought.sha) return stay('not-updated');
     expected.sha = brought.sha;
     built = view.main;
-    const result = await ask(expected.sha, 0, 'after bringing main in');
+    const result = await ask(expected.sha, 0, 'after bringing main in', expected.branch);
     if (result.answer !== 'green' || !result.solid) return stay('not-green');
     view = await within('merge', () => github.viewPull(number));
     verdict = judge(view, expected);
@@ -322,6 +322,11 @@ async function mergeWhenGreen({ github, outcome, date, repo, log }) {
   if (after.merged) return stay('merged');
   // 409 is GitHub saying the head is not the commit CI passed: a later push, which is not a refusal of the merge itself.
   if (answer.status === 409) return stay('head-moved');
+  // Only a 4xx is GitHub saying no. A 5xx, or no answer at all, says nothing about the pull request: it stays, and the next night tries again.
+  if (!(answer.status >= 400 && answer.status < 500)) {
+    log(`the merge got no answer from GitHub (${answer.status ?? 'none'})`);
+    return stay('no-answer');
+  }
   outcome.merge = { merged: false, why: 'refused', refused: true, url: `https://github.com/${repo}/pull/${number}` };
   log(`GitHub refused the merge (${answer.status ?? 'no answer'})`);
 }

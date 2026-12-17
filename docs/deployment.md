@@ -423,7 +423,7 @@ Set them on the repository, with `gh secret set <NAME>` and `gh variable set <NA
 2. Create the environment `dependency-fixes` (Settings, Environments) and limit its deployment branches to `main`, so a run from another branch cannot read the key.
 3. In that environment, set the variable `DEPENDENCY_FIXES_APP_ID` to the App's id and the secret `DEPENDENCY_FIXES_APP_KEY` to a private key generated for it. The job makes its own token from them as it goes, since one lasts an hour.
 4. Run the workflow once with `dry_run`, then once without. Check that CI starts on the pull request without a click, that it merges, that the job's log shows no install, and that the issue reads right.
-5. **After the first night that merges by itself, switch off Dependabot's own pull requests.** Run `gh api -X DELETE repos/michaelvanhoutte/cockpit/automated-security-fixes`, then close its open ones for the app (`gh pr list --search "author:app/dependabot"`, `gh pr close <number>`); the one for `poc/` stays. Alerts stay on (the job reads them): `gh api repos/michaelvanhoutte/cockpit/vulnerability-alerts --silent && echo enabled`. To put Dependabot back, run the same call with `-X PUT`.
+5. **After the first night that merges by itself, switch off Dependabot's own pull requests.** Run `gh api -X DELETE repos/michaelvanhoutte/cockpit/automated-security-fixes`, then close its open ones (`gh pr list --author app/dependabot`, `gh pr close <number>`); the one for `poc/` stays and gets no newer one. Alerts stay on: `gh api repos/michaelvanhoutte/cockpit/vulnerability-alerts --silent && echo enabled`. To put Dependabot back, run the same call with `-X PUT`.
 
 Until the id and key are set, a run says what is missing and stops.
 

@@ -13,7 +13,7 @@ import { isOurMerge, judge, viewOf } from './dependency-merge.mjs';
 
 const REPO = 'o/r';
 const BRANCH = 'dependency-fixes/2026-12-17';
-const raw = (over = {}) => ({ state: 'open', merged: false, draft: false, body: '<!-- dependency-fixes -->', user: { login: 'app[bot]' }, head: { ref: BRANCH, sha: 'abc', repo: { full_name: REPO } }, ...over });
+const raw = (over = {}) => ({ state: 'open', merged: false, draft: false, body: '<!-- dependency-fixes -->', user: { login: 'app[bot]' }, base: { ref: 'main' }, head: { ref: BRANCH, sha: 'abc', repo: { full_name: REPO } }, ...over });
 const view = (over = {}, extra = {}) => ({ ...viewOf({ pull: raw(over), repo: REPO, main: 'm1', unresolved: false }), ...extra });
 const expected = { sha: 'abc', branch: BRANCH, author: 'app[bot]' };
 
@@ -29,6 +29,9 @@ describe('Harness Monitor', () => {
       { situation: 'a pull request from a fork', over: { head: { ref: BRANCH, sha: 'abc', repo: { full_name: 'evil/r' } } }, why: 'not-ours' },
       { situation: 'a body without the job’s marker', over: { body: 'hello' }, why: 'not-ours' },
       { situation: 'opened by another account', over: { user: { login: 'someone' } }, why: 'not-ours' },
+      { situation: 'a pull request retargeted at another branch', over: { base: { ref: 'release' } }, why: 'not-ours' },
+      { situation: 'a pull request whose base was not read', over: { base: undefined }, why: 'not-ours' },
+      { situation: 'a pull request whose opener was not read', over: { user: undefined }, why: 'not-ours' },
       { situation: 'the trial draft', over: { head: { ref: TRIAL_BRANCH, sha: 'abc', repo: { full_name: REPO } } }, why: 'not-ours' },
       { situation: 'a push after CI passed', over: { head: { ref: BRANCH, sha: 'def', repo: { full_name: REPO } } }, why: 'head-moved' },
       { situation: 'a draft', over: { draft: true }, why: 'draft' },
@@ -37,6 +40,10 @@ describe('Harness Monitor', () => {
         assert.deepEqual(judge(view(row.over), expected), { ok: false, why: row.why });
       });
     }
+
+    it('nobody known to have opened it: not merged, even where the pull request has an opener', () => {
+      assert.deepEqual(judge(view(), { sha: 'abc', branch: BRANCH }), { ok: false, why: 'not-ours' });
+    });
 
     it('an unresolved conversation is not merged', () => {
       assert.deepEqual(judge(view({}, { unresolved: true }), expected), { ok: false, why: 'conversation' });

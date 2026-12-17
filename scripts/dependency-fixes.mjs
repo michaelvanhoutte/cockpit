@@ -160,12 +160,12 @@ function ciPorts({ repo, token, timing }) {
     now: timing?.now ?? (() => Date.now()),
   };
   return {
-    async wait({ sha, after }) {
-      const result = await waitForAnswer({ io, sha, after, limitMs: timing?.limitMs ?? ROUND_LIMIT_MS, pollMs: timing?.pollMs ?? POLL_MS });
+    async wait({ sha, after, branch }) {
+      const result = await waitForAnswer({ io, sha, repo, branch, after, limitMs: timing?.limitMs ?? ROUND_LIMIT_MS, pollMs: timing?.pollMs ?? POLL_MS });
       return result;
     },
-    async rerun({ sha }) {
-      const run = pickRun(await io.runs(sha));
+    async rerun({ sha, branch }) {
+      const run = pickRun(await io.runs(sha), { repo, branch });
       if (!run) throw new Error('no run of CI to run again');
       await call(token, 'POST', `/repos/${repo}/actions/runs/${run.id}/rerun-failed-jobs`);
     },

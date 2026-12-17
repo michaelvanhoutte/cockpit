@@ -73,10 +73,16 @@ export function mainState(runs) {
   return { red: latest.conclusion !== 'success', run: { id: latest.id, number: latest.run_number } };
 }
 
-/** The run of CI for a commit that a wait is about: the newest, and past `after` attempts. */
-export function pickRun(runs, { after = 0 } = {}) {
+/**
+ * The run of CI for a commit that a wait is about: the newest, past `after` attempts, and only the pull request's own.
+ * A commit is public, so somebody can push the same one to a fork and open a pull request from it, which makes a newer
+ * run of CI for that commit. Only a run of this repository (`repo`), for a pull request, on the branch the night
+ * pushed (`branch`) answers; without either, none does.
+ */
+export function pickRun(runs, { after = 0, repo, branch } = {}) {
+  if (!repo || !branch) return null;
   return (runs ?? [])
-    .filter((run) => run.name === CI_WORKFLOW && (run.run_attempt ?? 1) > after)
+    .filter((run) => run.name === CI_WORKFLOW && run.event === 'pull_request' && run.head_branch === branch && run.head_repository?.full_name?.toLowerCase() === repo.toLowerCase() && (run.run_attempt ?? 1) > after)
     .sort((a, b) => Date.parse(b.created_at ?? 0) - Date.parse(a.created_at ?? 0) || (b.run_attempt ?? 1) - (a.run_attempt ?? 1))[0] ?? null;
 }
 
@@ -89,19 +95,21 @@ const MOST_UNREADABLE = 5;
  * @param {{
  *   io: { runs: (sha: string) => Promise<object[]>, jobs: (runId: number) => Promise<object[]>, sleep: (ms: number) => Promise<void>, now: () => number },
  *   sha: string,
+ *   repo: string,
+ *   branch: string,
  *   after?: number,
  *   limitMs: number,
  *   pollMs: number,
  * }} input `after` is the attempt a re-run starts from: only a later one answers
  * @returns {Promise<{ answer: 'green' | 'red' | 'none', detail: string, solid: boolean, runId?: number, attempt?: number }>}
  */
-export async function waitForAnswer({ io, sha, after = 0, limitMs, pollMs }) {
+export async function waitForAnswer({ io, sha, repo, branch, after = 0, limitMs, pollMs }) {
   const start = io.now();
   let unreadable = 0;
   let seen = null;
   for (;;) {
     try {
-      const run = pickRun(await io.runs(sha), { after });
+      const run = pickRun(await io.runs(sha), { after, repo, branch });
       unreadable = 0;
       seen = run;
       if (run && run.status === 'completed') {

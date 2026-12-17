@@ -16,6 +16,9 @@ import { TRIAL_BRANCH, isOwnPull } from './dependency-issue.mjs';
 /** The merge method: this repository always squashes. */
 export const MERGE_METHOD = 'squash';
 
+/** The branch the night's pull request targets and merges into. */
+const MAIN = 'main';
+
 /**
  * A pull request, flattened to what the decision reads.
  *
@@ -28,6 +31,7 @@ export function viewOf({ pull, repo, main, unresolved }) {
     draft: Boolean(pull.draft),
     sha: pull.head?.sha,
     branch: pull.head?.ref,
+    base: pull.base?.ref,
     author: pull.user?.login,
     own: isOwnPull(pull, repo),
     main,
@@ -39,13 +43,14 @@ export function viewOf({ pull, repo, main, unresolved }) {
  * Whether the pull request may be merged at `expected.sha`.
  *
  * @param {ReturnType<typeof viewOf>} view
- * @param {{ sha: string, branch: string, author?: string }} expected what the night made: the commit, the branch of the day, and who opened the pull request
+ * @param {{ sha: string, branch: string, author: string }} expected what the night made: the commit, the branch of the day, and who opened the pull request
  * @returns {{ ok: true } | { ok: false, why: 'merged' | 'closed' | 'not-ours' | 'head-moved' | 'draft' | 'conversation' }}
  */
 export function judge(view, expected) {
   if (view.merged) return { ok: false, why: 'merged' };
   if (!view.open) return { ok: false, why: 'closed' };
-  if (!view.own || view.branch !== expected.branch || view.branch === TRIAL_BRANCH || (expected.author && view.author !== expected.author)) return { ok: false, why: 'not-ours' };
+  // The base is `main` and the author is known: a pull request retargeted, or one whose opener was not read, is not the night's.
+  if (!view.own || view.base !== MAIN || view.branch !== expected.branch || view.branch === TRIAL_BRANCH || !expected.author || view.author !== expected.author) return { ok: false, why: 'not-ours' };
   if (view.sha !== expected.sha) return { ok: false, why: 'head-moved' };
   if (view.draft) return { ok: false, why: 'draft' };
   if (view.unresolved) return { ok: false, why: 'conversation' };

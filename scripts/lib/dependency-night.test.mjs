@@ -168,7 +168,7 @@ const fixedOf = (text) => new Set([...text.matchAll(/^ {2}([\w-]+)@1\.0\.1:/gm)]
 function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], faulty = (fixed) => fixed.has('zod'), open = [], issue = null, main = { red: false }, answer, failTrial = false, failReady = false, readyError, resolves, views = [], bring = 'ok', mergeAnswer = { merged: true }, solid = true } = {}) {
   const calls = [];
   const published = new Map();
-  const state = { next: 0, waits: 0, resolves: [], marked: [], views: 0, head: new Map(), mergedAt: [] };
+  const state = { next: 0, waits: 0, resolves: [], marked: [], views: 0, head: new Map(), mergedAt: [], kinds: new Map(), asked: [] };
   const alerts = names.map((name, index) => ({ number: index + 1, package: name, range: '< 1.0.1', fixed: '1.0.1', severity: 'high' }));
   const github = {
     openPulls: async () => open,
@@ -178,6 +178,7 @@ function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], 
       const sha = `sha${state.next}`;
       const text = files.find((file) => file.path === 'pnpm-lock.yaml').text;
       published.set(sha, text);
+      state.kinds.set(sha, kind);
       const number = kind === 'trial' ? (existing ?? 100) : kind === 'clean' ? 200 : 300;
       state.head.set(number, sha);
       calls.push(`${existing ? 'push to' : 'open'} ${kind}${draft ? ' draft' : ''} #${number} with ${fixedOf(text).size} fixed`);
@@ -194,7 +195,7 @@ function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], 
     viewPull: async (number) => {
       const over = views[Math.min(state.views, views.length - 1)] ?? {};
       state.views += 1;
-      return { open: true, merged: false, draft: false, own: true, author: 'the-app[bot]', branch: `dependency-fixes/${DATE}`, unresolved: false, main: 'main0', sha: state.head.get(number), ...over };
+      return { open: true, merged: false, draft: false, own: true, author: 'the-app[bot]', base: 'main', branch: `dependency-fixes/${DATE}`, unresolved: false, main: 'main0', sha: state.head.get(number), ...over };
     },
     updateBranch: async ({ number, expected, main }) => {
       calls.push(`update #${number} from ${expected} with ${main}`);
@@ -202,6 +203,7 @@ function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], 
       state.next += 1;
       const sha = `sha${state.next}`;
       published.set(sha, published.get(expected));
+      state.kinds.set(sha, state.kinds.get(expected));
       state.head.set(number, sha);
       return { sha };
     },
@@ -212,15 +214,19 @@ function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], 
       return mergeAnswer;
     },
     ci: {
-      wait: async ({ sha, after = 0 }) => {
+      wait: async ({ sha, after = 0, branch }) => {
         state.waits += 1;
+        state.asked.push({ sha, branch });
         if (failTrial && published.get(sha) && fixedOf(published.get(sha)).size < names.length && state.waits > 2) throw new Error('GitHub answered 502');
         const custom = answer?.({ sha, text: published.get(sha), waits: state.waits });
         const result = custom ?? { answer: faulty(fixedOf(published.get(sha))) ? 'red' : 'green' };
         calls.push(`wait ${sha}: ${result.answer}`);
         return { detail: '', solid: result.answer === 'green' && solid, runId: 5000 + state.waits, attempt: after + 1, ...result };
       },
-      rerun: async ({ sha }) => calls.push(`rerun ${sha}`),
+      rerun: async ({ sha, branch }) => {
+        state.asked.push({ sha, branch });
+        calls.push(`rerun ${sha}`);
+      },
     },
   };
   const ports = {
@@ -477,6 +483,14 @@ describe('Harness Monitor', () => {
       assert.deepEqual(outcome.merge, { merged: true });
     });
 
+    it('every wait and re-run names the branch its commit was pushed to, so only that pull request’s own run can answer', async () => {
+      for (const w of [world(), world({ ...green, views: [{ main: 'main1' }, { main: 'main1' }] })]) {
+        await tonight(w);
+        assert.ok(w.state.asked.length >= 2);
+        for (const { sha, branch } of w.state.asked) assert.equal(branch, w.state.kinds.get(sha) === 'trial' ? `dependency-fixes/trial` : `dependency-fixes/${DATE}`, sha);
+      }
+    });
+
     it('main moved again meanwhile: not merged, nothing is closed, and the next night starts over', async () => {
       const w = world({ ...green, views: [{ main: 'main1' }, { main: 'main2' }] });
       const outcome = await tonight(w);
@@ -598,6 +612,19 @@ describe('Harness Monitor', () => {
       assert.match(outcome.issue.body, /GitHub would not merge tonight's pull request, which is green, so it stays open\. Pull request: https:\/\/github\.com\/o\/r\/pull\/300 Merge it by hand/);
       assert.doesNotMatch(outcome.issue.body, /GHSA|@someone|422|severity|critical/);
     });
+
+    for (const row of [
+      { situation: 'GitHub answered with a server error', status: 502 },
+      { situation: 'GitHub did not answer at all', status: undefined },
+    ]) {
+      it(`the merge call got no real answer (${row.situation}): the pull request stays, and the issue is not told GitHub refused`, async () => {
+        const w = world({ ...green, mergeAnswer: Object.assign(new Error('fetch failed'), { status: row.status }) });
+        const outcome = await tonight(w);
+        assert.equal(outcome.merge.why, 'no-answer');
+        assert.equal(outcome.merge.refused, undefined);
+        assert.equal(outcome.issue.kind, 'none');
+      });
+    }
 
     it('the same refusal the next night leaves the issue as it is', async () => {
       const first = await tonight(world({ ...green, mergeAnswer: { merged: false, status: 405 } }));

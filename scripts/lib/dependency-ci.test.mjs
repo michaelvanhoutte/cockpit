@@ -11,7 +11,10 @@ import { describe, it } from 'node:test';
 
 import { REQUIRED, answerOf, mainState, pickRun, waitForAnswer } from './dependency-ci.mjs';
 
+const REPO = 'o/r';
+const BRANCH = 'dependency-fixes/2026-12-17';
 const job = (name, conclusion, status = 'completed') => ({ name, conclusion, status });
+const OURS = { repo: REPO, branch: BRANCH };
 const all = (conclusion) => REQUIRED.map((name) => job(name, conclusion));
 
 describe('Harness Monitor', () => {
@@ -86,38 +89,38 @@ describe('Harness Monitor', () => {
       let at = 0;
       return { now: () => at, sleep: async (ms) => { at += ms; } };
     }
-    const done = (extra = {}) => ({ id: 7, name: 'CI', status: 'completed', conclusion: 'success', run_attempt: 1, created_at: '2026-12-17T04:00:00Z', ...extra });
+    const done = (extra = {}) => ({ id: 7, name: 'CI', status: 'completed', conclusion: 'success', run_attempt: 1, created_at: '2026-12-17T04:00:00Z', event: 'pull_request', head_branch: BRANCH, head_repository: { full_name: REPO }, ...extra });
 
     it('answers at once when the run is finished', async () => {
       const io = { ...clock(), runs: async () => [done()], jobs: async () => all('success') };
-      const result = await waitForAnswer({ io, sha: 'a', limitMs: 25 * 60_000, pollMs: 30_000 });
+      const result = await waitForAnswer({ io, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 25 * 60_000, pollMs: 30_000 });
       assert.deepEqual([result.answer, result.runId, result.attempt], ['green', 7, 1]);
     });
 
     it('waits through a run that is still going, then answers', async () => {
       let polls = 0;
       const io = { ...clock(), runs: async () => [done({ status: polls++ < 3 ? 'in_progress' : 'completed' })], jobs: async () => [job('Test', 'failure'), job('E2E (F3)', 'success'), job('Checks', 'success')] };
-      assert.equal((await waitForAnswer({ io, sha: 'a', limitMs: 25 * 60_000, pollMs: 30_000 })).answer, 'red');
+      assert.equal((await waitForAnswer({ io, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 25 * 60_000, pollMs: 30_000 })).answer, 'red');
       assert.equal(polls, 4);
     });
 
     it('gives no answer, and says it never ended, when the run is still going at the limit', async () => {
       const c = clock();
       const io = { ...c, runs: async () => [done({ status: 'in_progress', conclusion: null })], jobs: async () => assert.fail('no jobs of a run that has not ended') };
-      const result = await waitForAnswer({ io, sha: 'a', limitMs: 25 * 60_000, pollMs: 30_000 });
+      const result = await waitForAnswer({ io, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 25 * 60_000, pollMs: 30_000 });
       assert.deepEqual([result.answer, result.detail], ['none', 'never ended']);
       assert.ok(c.now() <= 25 * 60_000 + 30_000);
     });
 
     it('gives no answer when no run ever started', async () => {
       const io = { ...clock(), runs: async () => [], jobs: async () => [] };
-      const result = await waitForAnswer({ io, sha: 'a', limitMs: 25 * 60_000, pollMs: 30_000 });
+      const result = await waitForAnswer({ io, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 25 * 60_000, pollMs: 30_000 });
       assert.deepEqual([result.answer, result.detail], ['none', 'missing']);
     });
 
     it('reads a run cancelled with no jobs as cancelled', async () => {
       const io = { ...clock(), runs: async () => [done({ conclusion: 'cancelled' })], jobs: async () => [] };
-      assert.equal((await waitForAnswer({ io, sha: 'a', limitMs: 25 * 60_000, pollMs: 30_000 })).detail, 'cancelled');
+      assert.equal((await waitForAnswer({ io, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 25 * 60_000, pollMs: 30_000 })).detail, 'cancelled');
     });
 
     it('after a re-run, waits for the later attempt and not for the one it ran again', async () => {
@@ -127,22 +130,45 @@ describe('Harness Monitor', () => {
         runs: async () => [polls++ === 0 ? done({ conclusion: 'failure' }) : done({ run_attempt: 2 })],
         jobs: async () => all('success'),
       };
-      const result = await waitForAnswer({ io, sha: 'a', after: 1, limitMs: 25 * 60_000, pollMs: 30_000 });
+      const result = await waitForAnswer({ io, sha: 'a', repo: REPO, branch: BRANCH, after: 1, limitMs: 25 * 60_000, pollMs: 30_000 });
       assert.deepEqual([result.answer, result.attempt], ['green', 2]);
     });
 
     it('gives up on a read that keeps failing, and not on one that fails once', async () => {
       let polls = 0;
       const once = { ...clock(), runs: async () => { if (polls++ === 0) throw new Error('502'); return [done()]; }, jobs: async () => all('success') };
-      assert.equal((await waitForAnswer({ io: once, sha: 'a', limitMs: 25 * 60_000, pollMs: 30_000 })).answer, 'green');
+      assert.equal((await waitForAnswer({ io: once, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 25 * 60_000, pollMs: 30_000 })).answer, 'green');
       const always = { ...clock(), runs: async () => { throw new Error('502'); }, jobs: async () => [] };
-      await assert.rejects(waitForAnswer({ io: always, sha: 'a', limitMs: 25 * 60_000, pollMs: 30_000 }), /502/);
+      await assert.rejects(waitForAnswer({ io: always, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 25 * 60_000, pollMs: 30_000 }), /502/);
     });
 
     it('takes only the workflow CI, and the newest of it', () => {
       const runs = [done({ id: 1, created_at: '2026-12-17T04:00:00Z' }), done({ id: 2, name: 'CodeQL', created_at: '2026-12-17T05:00:00Z' }), done({ id: 3, created_at: '2026-12-17T04:30:00Z' })];
-      assert.equal(pickRun(runs).id, 3);
-      assert.equal(pickRun([done({ name: 'CodeQL' })]), null);
+      assert.equal(pickRun(runs, OURS).id, 3);
+      assert.equal(pickRun([done({ name: 'CodeQL' })], OURS), null);
     });
-  });
+
+    it('takes only a run of this repository, for a pull request, on the branch the night pushed', () => {
+      const ours = done({ id: 1, created_at: '2026-12-17T04:00:00Z' });
+      const newer = { created_at: '2026-12-17T05:00:00Z' };
+      for (const [situation, other] of [
+        ['a fork that pushed the same commit', done({ ...newer, id: 2, head_repository: { full_name: 'evil/r' } })],
+        ['a repository whose name only starts the same', done({ ...newer, id: 2, head_repository: { full_name: 'o/r2' } })],
+        ['a run for a push, not a pull request', done({ ...newer, id: 2, event: 'push' })],
+        ['a run on another branch', done({ ...newer, id: 2, head_branch: 'main' })],
+        ['a run without a repository', done({ ...newer, id: 2, head_repository: null })],
+      ]) {
+        assert.equal(pickRun([ours, other], OURS).id, 1, situation);
+      }
+      assert.equal(pickRun([done({ head_repository: { full_name: 'O/R' } })], OURS).id, 7);
+      assert.equal(pickRun([ours], { repo: REPO }), null);
+      assert.equal(pickRun([ours], { branch: BRANCH }), null);
+    });
+
+    it('waits for the pull request’s own run, not a newer one a fork made', async () => {
+      const fork = done({ id: 2, conclusion: 'failure', created_at: '2026-12-17T05:00:00Z', head_repository: { full_name: 'evil/r' } });
+      const io = { ...clock(), runs: async () => [fork, done()], jobs: async (id) => (id === 2 ? all('failure') : all('success')) };
+      const result = await waitForAnswer({ io, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 25 * 60_000, pollMs: 30_000 });
+      assert.deepEqual([result.answer, result.runId], ['green', 7]);
+    });  });
 });
