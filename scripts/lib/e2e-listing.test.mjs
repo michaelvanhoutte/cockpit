@@ -1,13 +1,13 @@
 //
-// The ceiling as something that fails. Every case here is written against a
-// listing shaped exactly as `playwright test --list --reporter=json` produces
-// one - each spec repeated per project, which is the detail the count turns on.
+// What the browser tier holds, written against a listing shaped exactly as
+// `playwright test --list --reporter=json` produces one: each spec repeated
+// per project, which is the detail the count turns on.
 //
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { asReport, basicTestOf, reviewBasicTests, reviewTheTier, walksIn } from './e2e-ceilings.mjs';
+import { basicTestOf, reviewBasicTests, walksIn } from './e2e-listing.mjs';
 
 const PROJECTS = ['desktop', 'phone'];
 
@@ -48,90 +48,11 @@ function listing(file, areas) {
   };
 }
 
-describe('the size of the browser tier is held per product area', () => {
-  it('passes while every area is within its ceiling', () => {
-    const review = reviewTheTier(
-      listing('item-editing.test.ts', {
-        'Item editing': { 'a form keeps what is written in it': ['keeps it', 'throws it away'] },
-      }),
-      { 'Item editing': 2 },
-    );
-
-    assert.equal(review.held, true);
-    assert.deepEqual(asReport(review).problems, []);
-    assert.equal(review.walks, 2);
-  });
-
-  it('fails a test added past the ceiling of its area, naming the area, its ceiling and its count', () => {
-    const review = reviewTheTier(
-      listing('item-editing.test.ts', {
-        'Item editing': { 'a form keeps what is written in it': ['keeps it', 'throws it away', 'one too many'] },
-      }),
-      { 'Item editing': 2 },
-    );
-
-    assert.equal(review.held, false);
-    assert.deepEqual(review.over, [{ area: 'Item editing', ceiling: 2, count: 3 }]);
-    const [problem] = asReport(review).problems;
-    assert.match(problem, /Item editing/);
-    assert.match(problem, /ceiling of 2/);
-    assert.match(problem, /3 tests/);
-  });
-
-  it('passes an area left under its ceiling, and reports the slack', () => {
-    const review = reviewTheTier(
-      listing('item-editing.test.ts', {
-        'Item editing': { 'a form keeps what is written in it': ['keeps it'] },
-      }),
-      { 'Item editing': 3 },
-    );
-
-    assert.equal(review.held, true);
-    assert.deepEqual(review.slack, [{ area: 'Item editing', ceiling: 3, count: 1 }]);
-    assert.ok(
-      asReport(review).lines.some((line) => /Item editing is 2 under its ceiling/.test(line)),
-      'the slack is reported, so bringing the ceiling down is the obvious next move',
-    );
-  });
-
-  it('fails a ceiling no test declares, rather than passing vacuously', () => {
-    const review = reviewTheTier(
-      listing('item-editing.test.ts', {
-        'Item editing': { 'a form keeps what is written in it': ['keeps it'] },
-      }),
-      { 'Item editing': 1, Focus: 2 },
-    );
-
-    assert.equal(review.held, false);
-    assert.deepEqual(review.empty, [{ area: 'Focus', ceiling: 2 }]);
-    assert.match(asReport(review).problems.join('\n'), /Focus has a ceiling of 2 .* and no test declares it/);
-  });
-
-  it('fails a test whose outer describe is in no area, naming the test', () => {
-    const review = reviewTheTier(
-      listing('item-editing.test.ts', {
-        'Item forms': { 'a form keeps what is written in it': ['keeps it'] },
-      }),
-      { 'Item editing': 1 },
-    );
-
-    assert.equal(review.held, false);
-    assert.equal(review.unbudgeted.length, 1);
-    const problems = asReport(review).problems.join('\n');
-    assert.match(problems, /item-editing\.test\.ts › Item forms › a form keeps what is written in it › keeps it/);
-    assert.match(problems, /"Item forms", which is not an area with a ceiling/);
-  });
-
+describe('the tests the runner lists', () => {
   it('counts a test once however many projects the runner runs it under', () => {
-    const review = reviewTheTier(
-      listing('item-editing.test.ts', {
-        'Item editing': { 'a form keeps what is written in it': ['keeps it'] },
-      }),
-      { 'Item editing': 1 },
-    );
+    const walks = walksIn(listing('item-editing.test.ts', { 'Item editing': { 'a form keeps what is written in it': ['keeps it'] } }));
 
-    assert.equal(review.walks, 1);
-    assert.equal(review.held, true);
+    assert.equal(walks.length, 1);
   });
 
   it('counts a rule whose cases come from a table as the runner counts them, not as the source reads', () => {
@@ -177,14 +98,9 @@ describe('the size of the browser tier is held per product area', () => {
       column: 8,
       tests: [{ projectName }],
     }));
-    const review = reviewTheTier(
-      { suites: [{ title: file, file, specs: setup }, ...listing('triage.test.ts', { Triage: { 'a rule': ['a test'] } }).suites] },
-      { Triage: 1 },
-    );
+    const walks = walksIn({ suites: [{ title: file, file, specs: setup }, ...listing('triage.test.ts', { Triage: { 'a rule': ['a test'] } }).suites] });
 
-    assert.equal(review.walks, 1);
-    assert.deepEqual(review.unbudgeted, []);
-    assert.equal(review.held, true);
+    assert.equal(walks.length, 1);
   });
 });
 
@@ -192,35 +108,61 @@ describe('the basic test of each area', () => {
   const walks = walksIn(listing('triage.test.ts', { Triage: { 'dismissing': ['leaves the inbox', 'comes back'] }, Capture: { 'a thought': ['is listed'] } }));
   const triage = 'triage.test.ts › Triage › dismissing › leaves the inbox';
   const capture = 'triage.test.ts › Capture › a thought › is listed';
+  const AREAS = ['Triage', 'Capture', 'Ahead of its code'];
 
   it('names each walk as the registry writes a basic test', () => {
     assert.equal(basicTestOf(walks[0]), triage);
   });
 
   it('holds where every area with browser tests names one that exists under it', () => {
-    assert.deepEqual(reviewBasicTests(walks, { Triage: triage, Capture: capture }), []);
+    assert.deepEqual(reviewBasicTests(walks, { Triage: triage, Capture: capture }, AREAS), []);
   });
 
   it('fails an area with browser tests that names none', () => {
-    const problems = reviewBasicTests(walks, { Triage: triage });
+    const problems = reviewBasicTests(walks, { Triage: triage }, AREAS);
     assert.equal(problems.length, 1);
     assert.match(problems[0], /Capture has browser tests and names no basicBrowserTest/);
-    assert.match(reviewBasicTests(walks, { Triage: triage, Capture: '' })[0], /Capture has browser tests and names no/);
+    assert.match(reviewBasicTests(walks, { Triage: triage, Capture: '' }, AREAS)[0], /Capture has browser tests and names no/);
   });
 
   it('fails an area that names a test that does not exist, naming it, as a renamed test is', () => {
-    const problems = reviewBasicTests(walks, { Triage: 'triage.test.ts › Triage › dismissing › was renamed', Capture: capture });
+    const problems = reviewBasicTests(walks, { Triage: 'triage.test.ts › Triage › dismissing › was renamed', Capture: capture }, AREAS);
     assert.equal(problems.length, 1);
     assert.match(problems[0], /Triage names "triage\.test\.ts › Triage › dismissing › was renamed".*no browser test is called that/);
   });
 
   it('fails an area that names a test belonging to another area', () => {
-    const problems = reviewBasicTests(walks, { Triage: capture, Capture: capture });
+    const problems = reviewBasicTests(walks, { Triage: capture, Capture: capture }, AREAS);
     assert.equal(problems.length, 1);
     assert.match(problems[0], /Triage names .*written under Capture/);
   });
 
   it('asks nothing of an area with no browser test, however it is registered', () => {
-    assert.deepEqual(reviewBasicTests(walks, { Triage: triage, Capture: capture, 'Ahead of its code': undefined }), []);
+    assert.deepEqual(reviewBasicTests(walks, { Triage: triage, Capture: capture, 'Ahead of its code': undefined }, AREAS), []);
+  });
+});
+
+describe('the areas the tests sit under', () => {
+  const triage = 'triage.test.ts › Triage › dismissing › leaves the inbox';
+
+  it('fails a browser test under no describe at all, naming it', () => {
+    const walks = walksIn({ suites: [{ title: 'loose.test.ts', file: 'loose.test.ts', specs: [{ title: 'floats free', file: 'loose.test.ts', line: 3, column: 1, tests: [] }] }] });
+    const problems = reviewBasicTests(walks, {}, ['Triage']);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /loose\.test\.ts › floats free is under no describe at all/);
+  });
+
+  it('fails a browser test under an area the registry does not hold', () => {
+    const walks = walksIn(listing('triage.test.ts', { 'Item forms': { 'a rule': ['a test'] } }));
+    const problems = reviewBasicTests(walks, {}, ['Triage']);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /under "Item forms", which is not an area/);
+  });
+
+  it('fails an area that names a basic test while no browser test is left under it', () => {
+    const walks = walksIn(listing('triage.test.ts', { Triage: { dismissing: ['leaves the inbox'] } }));
+    const problems = reviewBasicTests(walks, { Triage: triage, Focus: 'focus.test.ts › Focus › a rule › a test' }, ['Triage', 'Focus']);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /Focus names a basicBrowserTest .* no browser test is under it any more/);
   });
 });

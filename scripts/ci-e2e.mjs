@@ -32,12 +32,14 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { basicTestOf, walksIn } from './lib/e2e-ceilings.mjs';
+import { basicTestOf, walksIn } from './lib/e2e-listing.mjs';
 import { buildE2eRecord, parseShard, renderE2eSummary } from './lib/e2e-record.mjs';
 import { planE2eRun, REGISTRY } from './lib/e2e-selection.mjs';
 import { dealShard, listTests } from './lib/e2e-shards.mjs';
 import { placeMergeBase } from './lib/merge-base.mjs';
 import { paint } from './lib/processes.mjs';
+import { judgeChange, keepTimes } from './lib/test-times-run.mjs';
+import { playwrightRecords } from './lib/test-times.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const shell = process.platform === 'win32';
@@ -138,7 +140,7 @@ let listing = null;
 try {
   // Inside the `try`: what cannot be read is a full run, never a smaller one.
   const { concepts } = JSON.parse(readFileSync(join(root, REGISTRY), 'utf8'));
-  // `--list` starts no stack and needs no browser (scripts/e2e-ceilings.mjs).
+  // `--list` starts no stack and needs no browser (scripts/e2e-basic-tests.mjs).
   listing = JSON.parse(capture('pnpm', ['exec', 'playwright', 'test', '--list', '--reporter=json']));
   walks = walksIn(listing);
   const { testPaths, areasIn } = await packageTests();
@@ -195,6 +197,28 @@ if (plan.mode === 'full') {
 }
 
 writeRecord();
+
+/** The times of this run's tests, from the report Playwright wrote; none where it wrote none. */
+function timesOfRun() {
+  try {
+    return playwrightRecords(JSON.parse(readFileSync(reportFile, 'utf8')));
+  } catch {
+    return [];
+  }
+}
+const warnTimes = (message) => {
+  console.error(paint('33', `\n${message}`));
+  if (process.env.GITHUB_ACTIONS) console.log(`::warning::${message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
+};
+// On `main` the times are kept for the merge check to compare; on a pull request the tests the change adds or edits are held to their limit.
+if (event === 'push') keepTimes(join(root, 'e2e-times', 'times.json'), timesOfRun(), warnTimes);
+else if (event === 'pull_request') {
+  const tooSlow = judgeChange({ root, records: timesOfRun(), mergeBase, warn: warnTimes });
+  if (tooSlow) {
+    console.error(paint('31', `\n${tooSlow}`));
+    if (code === 0) code = 1;
+  }
+}
 // process.exitCode rather than process.exit(): stdout is a pipe on CI, where a
 // write is asynchronous, and the summary above must be flushed first.
 process.exitCode = code;

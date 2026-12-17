@@ -60,7 +60,7 @@ export const STACK = [
   'scripts/ci-e2e.mjs',
   'scripts/lib/e2e-selection.mjs',
   'scripts/lib/e2e-shards.mjs',
-  'scripts/lib/e2e-ceilings.mjs', // the listing the step reads
+  'scripts/lib/e2e-listing.mjs', // the listing the step reads
   'scripts/lib/merge-base.mjs', // the diff the step reads
   // The stack and what it imports.
   'scripts/e2e-stack.mjs',

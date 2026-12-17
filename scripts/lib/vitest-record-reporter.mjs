@@ -32,13 +32,14 @@ export default class RecordReporter {
 
       // Every test's duration beside the timeout it ran under (a test's own
       // option is resolved against the config's testTimeout by the runner), for
-      // the slow-test list in test-record.mjs.
+      // the slow-test list in test-record.mjs and the single-test limit (test-times.mjs), which
+      // also needs the line each test starts on (the run is asked for it with --includeTaskLocation).
       const timings = [];
       for (const module of testModules) {
         for (const test of module.children.allTests()) {
           const duration = test.diagnostic()?.duration;
           const timeout = test.options.timeout ?? module.project.config.testTimeout ?? 5000;
-          if (duration !== undefined) timings.push({ file: rel(module.moduleId), name: test.fullName, duration, timeout });
+          if (duration !== undefined) timings.push({ file: rel(module.moduleId), name: test.fullName, duration, timeout, line: test.location?.line ?? null });
         }
       }
 

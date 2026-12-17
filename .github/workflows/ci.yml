@@ -281,6 +281,18 @@ jobs:
           overwrite: true
           # Long enough that a nightly job failing for a week loses no failed test's name.
           retention-days: 30
+      # How long each test took, on `main` only: the merge check compares two of
+      # these to name what grew (scripts/lib/test-times.mjs). Kept apart from the
+      # selection record above, which the reports read by name, and it can only add.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.classify.outputs.product_changed != 'false' }}
+        continue-on-error: true
+        with:
+          name: test-times-${{ matrix.shard }}
+          path: test-times/times.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 30
       # `main` only: a pull request's uninstrumented run writes no coverage, and
       # an upload of nothing would put a warning on every green run. Staged under
       # `coverage-part/` with each file's repository path kept, because an upload
@@ -442,15 +454,13 @@ jobs:
         continue-on-error: true
       - uses: ./.github/actions/setup
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
-      # The tests-per-area budget, ahead of the browser download and the tier itself
-      # ("Bring the browser tier back inside a budget", issue 509): `--list`
-      # loads the specs and reports what would run, which needs no browser and
-      # no stack. A breach is a decision to take rather than a failure to
-      # diagnose, so half a minute here beats thirteen. Every shard runs it, in
-      # about four seconds, rather than one job upstream of them.
-      - name: Tests per area
+      # Each area's basic test, ahead of the browser download and the tier itself:
+      # `--list` loads the specs and reports what would run, which needs no
+      # browser and no stack. Every shard runs it, in about four seconds, rather
+      # than one job upstream of them.
+      - name: Basic test per area
         if: ${{ steps.classify.outputs.product_changed != 'false' }}
-        run: pnpm test:e2e:ceilings
+        run: pnpm test:e2e:basics
       # Only Chromium: both Playwright projects (desktop and phone) are
       # Chromium, because this is a viewport and input matrix, not a browser
       # matrix. --with-deps because the runner lacks the shared libraries a
@@ -497,6 +507,16 @@ jobs:
           if-no-files-found: warn
           # A re-run of this shard alone uploads under the first attempt's name,
           # which v4 otherwise refuses, leaving the fan-in the failed record.
+          overwrite: true
+          retention-days: 30
+      # How long each test took, on `main` only, as the Test job's runners keep theirs.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.classify.outputs.product_changed != 'false' }}
+        continue-on-error: true
+        with:
+          name: e2e-times-${{ matrix.shard }}
+          path: e2e-times/times.json
+          if-no-files-found: warn
           overwrite: true
           retention-days: 30
       # Traces and screenshots are kept on failure only (playwright.config.ts),

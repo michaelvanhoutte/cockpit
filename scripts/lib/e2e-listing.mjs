@@ -1,20 +1,11 @@
 //
-// The browser tier's budget, held per product area rather than as one number
-// for the tier ("Bring the browser tier back inside a budget", issue 509).
-//
-// Per area, because the areas are what grow separately: `Item editing` reached
-// 33 tests while `Connector management` had one, and a single tier-wide number
-// would have let either pay for the other. The ceilings live beside the areas
-// themselves, in tools/test-explorer/concepts.json, so there is one list of
-// areas rather than two that drift.
-//
-// **Counted from what the runner will run**, `playwright test --list`, not from
-// a read of the source: a test whose cases come from a table is one `test()`
-// call in the file and two tests in the run (`tests/e2e/triage.test.ts`), and
-// the budget is about the run.
+// What the browser tier holds, read from what the runner will run
+// (`playwright test --list`), not from the source: a test whose cases come from
+// a table is one `test()` call in the file and two tests in the run
+// (`tests/e2e/triage.test.ts`).
 //
 // Pure, so all of it is tested by `node --test` with no browser and no stack;
-// scripts/e2e-ceilings.mjs is the listing and the printing around it.
+// scripts/e2e-basic-tests.mjs is the listing and the printing around it.
 //
 
 /**
@@ -75,110 +66,35 @@ function keep(found, path, area, spec) {
   found.set(`${path}:${spec.line}:${spec.column}:${walk}`, { area, where: path, walk });
 }
 
-/**
- * What the tier holds against what it is allowed.
- *
- * Three ways to fail, and the last two matter as much as the first: a ceiling
- * for an area no test declares would sit there passing vacuously while the
- * tests it was written for had gone, and a test under an area with no ceiling
- * is a test nothing budgets for.
- *
- * @param {{ suites?: unknown[] }} listing `playwright test --list --reporter=json`, parsed
- * @param {Record<string, number>} ceilings area key to the tests it may hold
- */
-export function reviewTheTier(listing, ceilings) {
-  const walks = walksIn(listing);
-  const counted = new Map();
-  const unbudgeted = [];
-  for (const walk of walks) {
-    if (walk.area === null || !Object.hasOwn(ceilings, walk.area)) {
-      unbudgeted.push(walk);
-      continue;
-    }
-    counted.set(walk.area, (counted.get(walk.area) ?? 0) + 1);
-  }
-
-  const over = [];
-  const slack = [];
-  const empty = [];
-  for (const area of Object.keys(ceilings).sort()) {
-    const count = counted.get(area) ?? 0;
-    const ceiling = ceilings[area];
-    if (count === 0) empty.push({ area, ceiling });
-    else if (count > ceiling) over.push({ area, ceiling, count });
-    else if (count < ceiling) slack.push({ area, ceiling, count });
-  }
-
-  return {
-    walks: walks.length,
-    counted,
-    over,
-    slack,
-    empty,
-    unbudgeted,
-    held: over.length === 0 && empty.length === 0 && unbudgeted.length === 0,
-  };
-}
-
-/** Where a ceiling is raised, named in every failure so the answer is never a hunt. */
+/** Where the areas and their basic tests are written, named in every failure so the answer is never a hunt. */
 export const THE_REGISTRY = 'tools/test-explorer/concepts.json';
-
-/**
- * The review as something to read: what each area holds, then what failed.
- *
- * The slack is reported rather than only the breaches, because an area sitting
- * well under its ceiling is the moment to bring the ceiling down - which is the
- * half of this that keeps working after the first cut.
- *
- * @returns {{ lines: string[], problems: string[] }}
- */
-export function asReport(review) {
-  const lines = [`${review.walks} tests in the browser tier`];
-  for (const [area, count] of [...review.counted].sort(([a], [b]) => a.localeCompare(b))) {
-    lines.push(`  ${area}: ${count}`);
-  }
-  for (const { area, ceiling, count } of review.slack) {
-    lines.push(`  ${area} is ${ceiling - count} under its ceiling of ${ceiling}; bring the ceiling down to ${count}.`);
-  }
-
-  const problems = [];
-  for (const { area, ceiling, count } of review.over) {
-    problems.push(
-      `${area} holds ${count} tests, past its ceiling of ${ceiling}. Remove a test whose behaviour a lower tier already proves, or raise the ceiling in ${THE_REGISTRY} in this same pull request.`,
-    );
-  }
-  for (const { area, ceiling } of review.empty) {
-    problems.push(
-      `${area} has a ceiling of ${ceiling} in ${THE_REGISTRY} and no test declares it. Take the entry out rather than lowering it: an area with no browser test carries no ceiling, and 0 is a number nothing can satisfy.`,
-    );
-  }
-  for (const { where, walk, area } of review.unbudgeted) {
-    problems.push(
-      `${where} › ${walk} is under ${area === null ? 'no describe at all' : `"${area}"`}, which is not an area with a ceiling in ${THE_REGISTRY}.`,
-    );
-  }
-  return { lines, problems };
-}
 
 /** The basic browser test as the listing names it: where it is written and its titles, `file › Area › … › title`. */
 export const basicTestOf = (walk) => `${walk.where} › ${walk.walk}`;
 
 /**
  * Each area with browser tests names one basic test in the registry, which a
- * pull request's round runs when the change does not touch the area. A check
- * apart from the ceilings, so it stays when they go.
+ * pull request's round runs when the change does not touch the area.
  *
- * Three ways to fail: an area names none, names one the listing does not hold,
- * or names one that sits under another area.
+ * Ways to fail: a test sits under no area or one the registry does not hold; an
+ * area with tests names no basic test, or one the listing does not hold, or one
+ * that sits under another area; an area names a basic test and has no browser
+ * test left.
  *
  * @param {{ area: string | null, where: string, walk: string }[]} walks `walksIn`
  * @param {Record<string, string | undefined>} basics area key to its `basicBrowserTest`
- * @returns {string[]} what to fix, empty where every area names a basic test that exists
+ * @param {string[]} areas every area key the registry holds
+ * @returns {string[]} what to fix, empty where all of it holds
  */
-export function reviewBasicTests(walks, basics) {
+export function reviewBasicTests(walks, basics, areas) {
   const problems = [];
-  const areas = [...new Set(walks.map((walk) => walk.area).filter((area) => area !== null))].sort();
-  for (const area of areas) {
+  for (const walk of walks) {
+    if (walk.area === null) problems.push(`${walk.where} › ${walk.walk} is under no describe at all. Put it under the describe of its product area in ${THE_REGISTRY}.`);
+    else if (!areas.includes(walk.area)) problems.push(`${walk.where} › ${walk.walk} is under "${walk.area}", which is not an area in ${THE_REGISTRY}.`);
+  }
+
+  const withTests = [...new Set(walks.map((walk) => walk.area).filter((area) => area !== null && areas.includes(area)))].sort();
+  for (const area of withTests) {
     const name = basics[area];
     if (typeof name !== 'string' || name === '') {
       problems.push(`${area} has browser tests and names no basicBrowserTest in ${THE_REGISTRY}. Name the one that is its plain, everyday use and runs on a desktop.`);
@@ -187,6 +103,12 @@ export function reviewBasicTests(walks, basics) {
     const found = walks.find((walk) => basicTestOf(walk) === name);
     if (!found) problems.push(`${area} names "${name}" as its basicBrowserTest in ${THE_REGISTRY}, and no browser test is called that. A renamed basic test is renamed there too.`);
     else if (found.area !== area) problems.push(`${area} names "${name}" as its basicBrowserTest in ${THE_REGISTRY}, which is written under ${found.area === null ? 'no area' : found.area}.`);
+  }
+
+  for (const area of Object.keys(basics).sort()) {
+    if (typeof basics[area] === 'string' && basics[area] !== '' && !withTests.includes(area)) {
+      problems.push(`${area} names a basicBrowserTest in ${THE_REGISTRY} and no browser test is under it any more. Take the entry out.`);
+    }
   }
   return problems;
 }

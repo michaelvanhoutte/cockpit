@@ -1,17 +1,16 @@
 #!/usr/bin/env node
+#!/usr/bin/env node
 //
-// The browser tier's budget, run before the tier itself (the `E2E (F3)` job in
-// .github/workflows/ci.yml). Asks Playwright what it would run, counts the
-// tests per product area, and holds each area to the ceiling beside it in
-// tools/test-explorer/concepts.json. It also holds each area to naming a basic
-// test that exists, which a pull request's round runs where it does not touch
-// the area (scripts/lib/e2e-selection.mjs).
+// Holds each product area to its basic browser test, run before the tier itself
+// (the `E2E (F3)` job in .github/workflows/ci.yml): asks Playwright what it
+// would run and checks it against tools/test-explorer/concepts.json. A pull
+// request's round runs an area's basic test where it does not touch the area
+// (scripts/lib/e2e-selection.mjs).
 //
 // Before the suite rather than after, and before the browser is even
-// downloaded: a breach is a decision to take, not a failure to diagnose, and
-// finding out in half a minute beats finding out in thirteen.
+// downloaded: finding out in half a minute beats finding out in thirteen.
 //
-// The arithmetic is in scripts/lib/e2e-ceilings.mjs and tested there with no
+// The checks are in scripts/lib/e2e-listing.mjs and tested there with no
 // browser; everything here is running the listing and printing.
 //
 
@@ -20,22 +19,14 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { THE_REGISTRY, asReport, reviewBasicTests, reviewTheTier, walksIn } from './lib/e2e-ceilings.mjs';
+import { THE_REGISTRY, reviewBasicTests, walksIn } from './lib/e2e-listing.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** The areas that carry a ceiling, read off the one registry the areas already live in. */
-function ceilings() {
+/** The areas, and the basic browser test each names, read off the registry. */
+function registry() {
   const { concepts } = JSON.parse(readFileSync(join(root, THE_REGISTRY), 'utf8'));
-  return Object.fromEntries(
-    concepts.filter((area) => typeof area.browserWalks === 'number').map((area) => [area.key, area.browserWalks]),
-  );
-}
-
-/** The basic browser test each area names, read off the same registry. */
-function basics() {
-  const { concepts } = JSON.parse(readFileSync(join(root, THE_REGISTRY), 'utf8'));
-  return Object.fromEntries(concepts.map((area) => [area.key, area.basicBrowserTest]));
+  return { areas: concepts.map((area) => area.key), basics: Object.fromEntries(concepts.map((area) => [area.key, area.basicBrowserTest])) };
 }
 
 let listing;
@@ -56,10 +47,10 @@ try {
   process.exit(1);
 }
 
-const review = reviewTheTier(listing, ceilings());
-const { lines, problems: pastCeilings } = asReport(review);
-const problems = [...pastCeilings, ...reviewBasicTests(walksIn(listing), basics())];
-for (const line of lines) console.log(line);
+const walks = walksIn(listing);
+const { areas, basics } = registry();
+const problems = reviewBasicTests(walks, basics, areas);
+console.log(`${walks.length} tests in the browser tier`);
 
 if (problems.length === 0) process.exit(0);
 

@@ -35,6 +35,8 @@ import { spawnSync } from 'node:child_process';
 
 import { placeMergeBase } from './lib/merge-base.mjs';
 import { buildRecord, renderSlowTests, renderSummary, slowTests, slowTestsWarning } from './lib/test-record.mjs';
+import { keepTimes, judgeChange } from './lib/test-times-run.mjs';
+import { vitestRecords } from './lib/test-times.mjs';
 import { TEST_RUNNERS, dealPlan, parseRunner, planTests, shardArgs } from './lib/test-shards.mjs';
 import { testablePackages } from './lib/workspace.mjs';
 import { paint, pnpmWorkspaceList, start } from './lib/processes.mjs';
@@ -85,11 +87,12 @@ const COLORS = ['36', '35', '33', '32', '31', '34'];
 
 /** Runs one suite; resolves with its exit code, never rejects. */
 function runOne(pkg, index) {
+  // --includeTaskLocation gives each test's line, which says what a change to a file edits (test-times.mjs).
   const args = ['--filter', pkg.name, pkg.script, ...shardArgs(pkg)];
   // Our own reporter beside Vitest's usual ones (github-actions only where
   // GITHUB_ACTIONS is set, which is what Vitest itself adds by default), so
   // the record of what ran is written by the process that ran it.
-  args.push('--reporter=default', ...(process.env.GITHUB_ACTIONS ? ['--reporter=github-actions'] : []), `--reporter=${reporter}`);
+  args.push('--includeTaskLocation', '--reporter=default', ...(process.env.GITHUB_ACTIONS ? ['--reporter=github-actions'] : []), `--reporter=${reporter}`);
   const env = { COCKPIT_TEST_REPORT: reportFor(pkg), COCKPIT_REPO_ROOT: root };
   const child = start(args, pkg.suite, COLORS[index % COLORS.length], root, env);
 
@@ -175,6 +178,30 @@ function writeRecord() {
   }
 }
 writeRecord();
+
+/** This run's test times, one record per test of the suites that were read. */
+function timesOfRun() {
+  return plan.packages.flatMap((pkg) => {
+    try {
+      return vitestRecords(pkg.suite, JSON.parse(readFileSync(reportFor(pkg), 'utf8')).timings ?? []);
+    } catch {
+      return [];
+    }
+  });
+}
+const warnTimes = (message) => {
+  console.error(paint('33', `\n${message}`));
+  if (process.env.GITHUB_ACTIONS) console.log(`::warning::${message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
+};
+// On `main` the times are kept for the merge check to compare; on a pull request the tests the change adds or edits are held to their limit.
+if (event === 'push') keepTimes(join(root, 'test-times', 'times.json'), timesOfRun(), warnTimes);
+else if (event === 'pull_request') {
+  const tooSlow = judgeChange({ root, records: timesOfRun(), mergeBase, warn: warnTimes });
+  if (tooSlow) {
+    console.error(paint('31', `\n${tooSlow}`));
+    process.exitCode = 1;
+  }
+}
 if (failed.length > 0) {
   console.error(paint('31', `\n${failed.join(', ')} failed.`));
   // process.exitCode rather than process.exit(): stdout/stderr are pipes on
