@@ -233,7 +233,7 @@ import { foundItem, pageOfMatches, type ChangeCursor, type FindAnswer, type Foun
 import { distinctPanelNames, itemsOnPanelsNamed, panelsNamed, type WorkspaceBoard } from '../domain/panel-search.js';
 import { ITEMS_BY_ID_LIMIT, itemsOfDashboard, type DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import { ASSISTANT_DOLLARS_PER_DAY, spentAlso, spentOn, type AssistantSpending, type SaidMessage } from '../domain/assistant.js';
-import { addToReply, beginReply, deleteConversation, readConversation, settleReply, type ConversationRead, type ReplyBegun } from './assistant.js';
+import { addToReply, beginReply, continueReply, deleteConversation, readConversation, settleReply, type ContinueBegun, type ConversationRead, type ReplyBegun } from './assistant.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
@@ -1265,6 +1265,14 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   /** A message to the assistant saved with its reply, running, or the reply it already has (`assistant.ts`). */
   assistantReplyBegun(accountName: string, message: { replyId: string; text: string; where: AssistantWhere }): Answer<ReplyBegun> {
     return this.#answer(accountName, (db) => beginReply(db, accountName, message, new Date().toISOString()));
+  }
+
+  /** *Continue*: the reply that goes on from the interrupted `from`, saved running; or the reply an earlier press began; or why none is (`assistant.ts`). */
+  assistantReplyContinued(accountName: string, from: string, where: AssistantWhere): Answer<ContinueBegun> {
+    return this.#answer(accountName, (db) => {
+      const at = new Date().toISOString();
+      return continueReply(db, accountName, from, where, this.assistantMoneyLeft(at), at);
+    });
   }
 
   /** What was said in a running reply, saved; `gone` where the conversation was deleted meanwhile. */

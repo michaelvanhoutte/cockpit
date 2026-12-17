@@ -85,7 +85,7 @@ function messagesOf(said: readonly SpokenMessage[]): SentMessage[] {
       if (content.length > 0) messages.push({ role: 'assistant', content });
       continue;
     }
-    const unanswered = message.role === 'person' ? whatWasCutOff(said[at - 1]) : [];
+    const unanswered = message.role !== 'person' ? [] : goesOn(message) ? lookupsCutOff(said[at - 1]) : whatWasCutOff(said[at - 1]);
     const content = [...unanswered, ...(message.role === 'person' ? personBlocks(message) : resultBlocks(message))];
     if (content.length > 0) messages.push({ role: 'user', content });
   }
@@ -111,9 +111,13 @@ function assistantBlocks(message: SaidMessage): SentBlock[] {
   });
 }
 
+/** Whether this message is *Continue*, which carries no words of the person's. */
+const goesOn = (message: SaidMessage): boolean => message.content.some((part) => part.type === 'continue');
+
 function personBlocks(message: SaidMessage): SentBlock[] {
   return message.content.flatMap((part): SentBlock[] => {
     if (part.type === 'where') return [{ type: 'text', text: whereTheyAre(part.where) }];
+    if (part.type === 'continue') return [{ type: 'text', text: 'Your last answer was cut off. Go on from where it stopped, and do not repeat what you already wrote. If it had not answered yet, answer the question.' }];
     return part.type === 'text' ? [{ type: 'text', text: part.text }] : [];
   });
 }
@@ -141,12 +145,21 @@ function resultBlocks(message: SaidMessage): SentBlock[] {
  */
 function whatWasCutOff(before: SaidMessage | undefined): SentBlock[] {
   if (before === undefined) return [];
-  const lookups = before.role === 'assistant' ? before.content.filter((part) => part.type === 'tool_use') : [];
-  if (before.role === 'assistant' && lookups.length === 0) return [];
+  if (before.role === 'assistant' && !before.content.some((part) => part.type === 'tool_use')) return [];
   return [
-    ...lookups.map((part): SentBlock => ({ type: 'tool_result', tool_use_id: part.id, content: 'This lookup was cut off and gave nothing.', is_error: true })),
+    ...lookupsCutOff(before),
     { type: 'text', text: 'Your answer to the message before this one was cut off. Leave that one; answer only what follows.' },
   ];
+}
+
+/**
+ * The answers every lookup of the message before needs, which a reply that
+ * stopped or was cut off never got. **All that *Continue* sends of this**: it
+ * goes on with the question, so the line that has Claude leave it is not sent.
+ */
+function lookupsCutOff(before: SaidMessage | undefined): SentBlock[] {
+  const lookups = before?.role === 'assistant' ? before.content.filter((part) => part.type === 'tool_use') : [];
+  return lookups.map((part): SentBlock => ({ type: 'tool_result', tool_use_id: part.id, content: 'This lookup was cut off and gave nothing.', is_error: true }));
 }
 
 const onOneLine = (text: string) => text.replace(/\s+/g, ' ').trim();

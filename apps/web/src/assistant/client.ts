@@ -7,6 +7,7 @@ import {
   type AssistantEvent,
   type AssistantMessage,
   type AssistantReply,
+  type AssistantWhere,
 } from '@cockpit/shared/assistant';
 import { refusal } from '../api/client';
 
@@ -45,6 +46,29 @@ export async function sendMessage(message: AssistantMessage, signal: AbortSignal
   if (res.status === 409) return BUSY;
   if (!res.ok || !res.body) throw refusal('the assistant', res.status);
   return eventsIn(res.body);
+}
+
+/** Ends the reply, keeping its words. Answers once the Worker has, which nothing on screen waits for. */
+export async function stopReply(replyId: string): Promise<void> {
+  const res = await fetch(`${ADDRESS}/replies/${encodeURIComponent(replyId)}/stop`, { method: 'POST' });
+  if (!res.ok) throw refusal('stopping the assistant', res.status);
+}
+
+/** What *Continue* came to: the new reply's stream, or why there is none. */
+export type Continued = { events: AsyncIterable<AssistantEvent> } | 'busy' | 'spent' | 'cannot';
+
+/** Goes on from the interrupted reply `from`, in a new reply whose id the Worker works out from it, so two tabs pressing it begin one. */
+export async function continueReply(from: string, where: AssistantWhere, signal: AbortSignal): Promise<Continued> {
+  const res = await fetch(`${ADDRESS}/replies/${encodeURIComponent(from)}/continue`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ where }),
+    signal,
+  });
+  if (res.status === 429) return 'spent';
+  if (res.status === 409) return ((await res.json()) as { busy?: true }).busy ? 'busy' : 'cannot';
+  if (!res.ok || !res.body) throw refusal('the assistant', res.status);
+  return { events: eventsIn(res.body) };
 }
 
 /** The rest of a reply that is being written, beginning with all there is so far; `null` where it is no longer being written. */

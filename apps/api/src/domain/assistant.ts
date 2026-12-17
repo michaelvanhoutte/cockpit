@@ -27,6 +27,8 @@ export type SaidPart =
   | { type: 'text'; text: string }
   /** Where you were when you sent it. */
   | { type: 'where'; where: AssistantWhere }
+  /** What *Continue* saves in place of words: the reply goes on from the one before it. */
+  | { type: 'continue' }
   /** How much of the conversation the reply to this message was given (`rememberedFor`). */
   | { type: 'memory'; memory: Memory }
   | { type: 'tool_use'; id: string; name: string; input: unknown }

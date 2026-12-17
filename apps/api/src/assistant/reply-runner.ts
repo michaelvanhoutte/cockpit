@@ -7,7 +7,10 @@ import {
   type AssistantMessage,
   type AssistantReply,
   type AssistantReplyStatus,
+  type AssistantWhere,
+  continuationOf,
 } from '@cockpit/shared/assistant';
+import type { ReplyBegun } from '../accounts/assistant.js';
 import { openAccount, type Account } from '../accounts/index.js';
 import { AssistantBrokeOff, type AssistantAi } from '../ai/assistant-ai.js';
 import { assistantAiFor } from '../ai/index.js';
@@ -74,18 +77,40 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       const begun = await account.assistant.replyBegun(message);
       if (!begun.begun) return { busy: false as const, stream: justThis({ type: 'reply', reply: begun.reply, remembersFrom: begun.remembersFrom }) };
 
-      const running: Running = {
-        reply: shownReply(begun.reply, begun.said),
-        remembersFrom: begun.remembersFrom,
-        listeners: new Set(),
-        abort: new AbortController(),
-        finished: Promise.resolve(),
-      };
-      this.#running = running;
-      const stream = this.#listen(running);
-      running.finished = this.#run(account, accountName, running, begun.said);
-      this.ctx.waitUntil(running.finished);
-      return { busy: false as const, stream };
+      return { busy: false as const, stream: this.#start(account, accountName, begun) };
+    });
+  }
+
+  /** Begins running a reply that was just saved, and returns the stream of it. */
+  #start(account: Account, accountName: string, begun: Extract<ReplyBegun, { begun: true }>): ReadableStream<Uint8Array> {
+    const running: Running = {
+      reply: shownReply(begun.reply, begun.said),
+      remembersFrom: begun.remembersFrom,
+      listeners: new Set(),
+      abort: new AbortController(),
+      finished: Promise.resolve(),
+    };
+    this.#running = running;
+    const stream = this.#listen(running);
+    running.finished = this.#run(account, accountName, running, begun.said);
+    this.ctx.waitUntil(running.finished);
+    return stream;
+  }
+
+  async continueReply(
+    accountName: string,
+    from: string,
+    where: AssistantWhere,
+  ): Promise<{ refused: 'busy' | 'cannot' | 'spent'; stream?: undefined } | { refused?: undefined; stream: ReadableStream<Uint8Array> }> {
+    return this.#inTurn(async () => {
+      const held = this.#running;
+      if (held) return held.reply.id === continuationOf(from) ? { stream: this.#listen(held) } : { refused: 'busy' as const };
+
+      const account = await openAccount(this.env, accountName);
+      const begun = await account.assistant.replyContinued(from, where);
+      if (begun.reply === null) return { refused: begun.why };
+      if (!begun.begun) return { stream: justThis({ type: 'reply', reply: begun.reply, remembersFrom: begun.remembersFrom }) };
+      return { stream: this.#start(account, accountName, begun) };
     });
   }
 
@@ -105,6 +130,15 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
 
   async stop(): Promise<void> {
     await this.#inTurn(() => this.#stopped());
+  }
+
+  async stopReply(replyId: string): Promise<'stopped' | 'nothing'> {
+    return this.#inTurn(async () => {
+      // Only the reply the tab means: a Stop that arrives late must not end the next one.
+      if (this.#running?.reply.id !== replyId) return 'nothing';
+      await this.#stopped();
+      return 'stopped';
+    });
   }
 
   /** Nothing is due: being called is what keeps the object alive while a reply waits on Claude and no tab listens. */
@@ -209,6 +243,8 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
 
       const results: SaidPart[] = [];
       for (const { id, name, input } of lookups) {
+        // Stopped between two lookups: no more are made, and the ones asked for stay unanswered, which what Claude is next sent says.
+        signal.throwIfAborted();
         this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: 'running' } });
         const found = fitted(await lookUp(account, this.env.APP_ORIGIN, name, input, new Date()), left);
         left -= found.text.length;

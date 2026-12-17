@@ -1,5 +1,5 @@
 import type { Rpc } from '@cloudflare/workers-types';
-import type { AssistantConversation, AssistantMessage } from '@cockpit/shared/assistant';
+import type { AssistantConversation, AssistantMessage, AssistantWhere } from '@cockpit/shared/assistant';
 
 /**
  * What the Worker asks of an account's reply runner (`reply-runner.ts`). Apart
@@ -14,6 +14,15 @@ export interface ReplyRunnerRpc extends Rpc.DurableObjectBranded {
   conversation(accountName: string, before: number | null): Promise<AssistantConversation>;
   /** A message: its reply's stream, or that another reply is running, which takes nothing. The same message again is answered with the same reply. */
   send(accountName: string, message: AssistantMessage): Promise<{ busy: true } | { busy: false; stream: ReadableStream<Uint8Array> }>;
+  /**
+   * *Continue*: a new reply that goes on from the interrupted reply `from`. Its
+   * stream; or that another reply is running (`busy`), that `from` is not the
+   * interrupted last reply (`cannot`), or that the day's money is spent (`spent`).
+   * Pressed again, in this tab or another, it answers the reply the first began.
+   */
+  continueReply(accountName: string, from: string, where: AssistantWhere): Promise<{ refused: 'busy' | 'cannot' | 'spent'; stream?: undefined } | { refused?: undefined; stream: ReadableStream<Uint8Array> }>;
+  /** Ends the reply `replyId` if it is the one running, keeping its words, and returns once it writes nothing more. Any other id, or none running, changes nothing. */
+  stopReply(replyId: string): Promise<'stopped' | 'nothing'>;
   /** The stream of the reply now running, or null where it is not this one. */
   follow(replyId: string): Promise<{ stream: ReadableStream<Uint8Array> } | null>;
   /** *New conversation*: the conversation of this first reply goes whole, its running reply stopped. Any other id deletes nothing. */

@@ -47,6 +47,16 @@ export const assistantMessageSchema = z.object({
 });
 export type AssistantMessage = z.infer<typeof assistantMessageSchema>;
 
+/** What *Continue* sends: where you are now. Which reply it goes on from is in the address. */
+export const assistantContinueSchema = z.object({ where: assistantWhereSchema });
+
+/**
+ * The id of the reply that goes on from the interrupted reply `from`. **Worked
+ * out, not made up by a tab**, so two tabs pressing *Continue* name the same
+ * reply, and the second finds the first's.
+ */
+export const continuationOf = (from: string): string => `${from}.continued`;
+
 /** `waiting` is a reply whose card waits for Yes or No; nothing here makes one yet. */
 export const ASSISTANT_REPLY_STATUSES = ['running', 'waiting', 'done', 'stopped', 'failed', 'interrupted'] as const;
 export type AssistantReplyStatus = (typeof ASSISTANT_REPLY_STATUSES)[number];
@@ -142,7 +152,14 @@ export function replyAfter(reply: AssistantReply, event: AssistantEvent): Assist
         ? { ...reply, parts: reply.parts.map((part) => (part.id === event.part.id ? event.part : part)) }
         : { ...reply, parts: [...reply.parts, event.part] };
     case 'settled':
-      return { ...reply, status: event.status, reason: event.reason, settledAt: event.settledAt };
+      // A lookup still running when its reply ended will not finish.
+      return {
+        ...reply,
+        parts: reply.parts.map((part) => (part.kind === 'lookup' && part.state === 'running' ? { ...part, state: 'failed' as const } : part)),
+        status: event.status,
+        reason: event.reason,
+        settledAt: event.settledAt,
+      };
     default:
       return reply;
   }
