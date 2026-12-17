@@ -156,7 +156,8 @@ export class Chat {
       // It may still be writing, so what the Worker has is shown, and the person is told.
       return this.read().then(() => this.#show({ notice: 'Stop did not reach Cockpit, so the answer may still be written.' }));
     });
-    this.#stopping = stopping;
+    // After any Stop still unanswered too, so a message waits for all of them.
+    this.#stopping = Promise.all([this.#stopping, stopping]);
   }
 
   /**
@@ -236,8 +237,11 @@ export class Chat {
     await this.#stopping;
     try {
       signal.throwIfAborted();
-      // Stop was pressed on it while it waited: the Worker is never told of it, and it stays drawn stopped.
-      if (this.#shown.replies.find((one) => one.id === reply.id)?.status === 'stopped') return 'taken';
+      // Stop was pressed on it while it waited: the Worker is never told of it, and its words go back in the box.
+      if (this.#shown.replies.find((one) => one.id === reply.id)?.status === 'stopped') {
+        this.#show({ replies: this.#shown.replies.filter((one) => one.id !== reply.id) });
+        return 'busy';
+      }
       const posting = sendMessage({ replyId: reply.id, text: reply.asked, where }, signal);
       this.#posted.set(reply.id, posting.then(() => this.#posted.delete(reply.id), () => this.#posted.delete(reply.id)));
       const events = await posting;
@@ -296,7 +300,9 @@ export class Chat {
           if (here && here.position !== event.reply.position) return void this.read();
           this.#show({ remembersFrom: event.remembersFrom });
         }
-        this.#change(replyId, (was) => replyAfter(was, event));
+        // Stop pressed while the request was on its way: the reply is drawn stopped, and the Worker's word that it runs is not the end of it.
+        const stoppedHere = event.type === 'reply' && event.reply.status === 'running' && this.#shown.replies.some((reply) => reply.id === replyId && reply.status === 'stopped');
+        this.#change(replyId, (was) => (stoppedHere ? { ...replyAfter(was, event), status: 'stopped' } : replyAfter(was, event)));
         // What was said about this answer being written no longer holds.
         if (event.type === 'settled') this.#show({ notice: null });
         settled = this.#shown.replies.find((reply) => reply.id === replyId)?.status !== 'running';

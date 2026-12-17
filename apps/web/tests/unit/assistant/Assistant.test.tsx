@@ -432,6 +432,10 @@ describe('Assistant', () => {
       stopAnswered();
       await act(async () => {});
 
+      // Never sent, so it was no answer that was stopped: it leaves the chat and its words are back in the box.
+      expect(log().getAllByText('Stopped.')).toHaveLength(1);
+      expect(box()).toHaveValue('Something else');
+
       expect(sent().filter((request) => request.path.endsWith('/messages'))).toHaveLength(1);
     });
 
@@ -502,7 +506,9 @@ describe('Assistant', () => {
       await user.click(await log().findByRole('button', { name: 'Continue' }));
       await user.click(screen.getByRole('button', { name: 'Stop' }));
 
+      await stream.sends({ type: 'reply', reply: reply({ id: 'r1.continued', position: 2, asked: '', status: 'running', settledAt: null }), remembersFrom: null });
       expect(log().getByText('Stopped.')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
       const order = sent().map((request) => request.path);
       expect(order.indexOf('/v1/assistant/replies/r1/continue')).toBeLessThan(order.indexOf('/v1/assistant/replies/r1.continued/stop'));
     });
@@ -576,6 +582,45 @@ describe('Assistant', () => {
 
       await vi.waitFor(() => expect(asked.filter((request) => request.path.includes('/conversation')).length).toBeGreaterThan(reads));
       expect(log().getByText('Two Items')).toBe(words);
+    });
+
+    it('does not bring back a conversation that this tab is deleting', async () => {
+      let letDelete = () => {};
+      answers = ({ method }) =>
+        method === 'DELETE' ? new Promise<Response>((resolve) => (letDelete = () => resolve(json({ result: 'deleted' })))) : json(holding(reply({ id: 'r1', parts: says('Old answer') })));
+      const user = openTheChat();
+      await log().findByText('Old answer');
+      await user.click(screen.getByRole('button', { name: 'New conversation' }));
+      expect(log().queryByText('Old answer')).toBeNull();
+
+      await comesBack();
+
+      expect(log().queryByText('Old answer')).toBeNull();
+      letDelete();
+    });
+
+    it('does not drop a message that was sent and answered while its read was on the way', async () => {
+      const stream = aStream();
+      let letRead = () => {};
+      let slow = false;
+      answers = ({ method }) => {
+        if (method === 'POST') return stream.response;
+        return slow ? new Promise<Response>((resolve) => (letRead = () => resolve(json(nothingYet)))) : json(nothingYet);
+      };
+      const user = openTheChat();
+      await screen.findByText(/What can I do for you/);
+      slow = true;
+      window.dispatchEvent(new Event('focus'));
+      await user.type(box(), 'What is overdue?{Enter}');
+      const { replyId } = sent()[0]!.body;
+      await stream.sends({ type: 'reply', reply: reply({ id: replyId, status: 'running', settledAt: null }), remembersFrom: null });
+      await stream.sends({ type: 'words', part: '1-0', text: 'Two Items' });
+      await stream.sends({ type: 'settled', status: 'done', reason: null, settledAt: A_TIME });
+
+      letRead();
+      await act(async () => {});
+
+      expect(log().getByText('Two Items')).toBeVisible();
     });
 
     it('empties where another tab deleted the conversation', async () => {
