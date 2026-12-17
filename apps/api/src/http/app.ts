@@ -1,5 +1,5 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
-import type { Context } from 'hono';
+import type { Context, Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import {
   accountHoldingsSchema,
@@ -295,8 +295,8 @@ app.use('*', guestConnectionGate());
  * written again, since an address that answers here without being waved through
  * the gate answers nobody.
  *
- * **Registered here rather than in the chain below**, which is not tidiness:
- * that chain is what `AppType` is inferred from, and a route registered on
+ * **Registered here rather than in the list of routes below**, which is not
+ * tidiness: that list is what `AppType` is inferred from, and a route registered on
  * several paths at once widens the inference to a wildcard that swallows every
  * other route with it - the typed client stops knowing that `/v1/workspaces`
  * exists at all. Found by the compiler, in one line of this file, reported in
@@ -314,7 +314,7 @@ for (const path of RETIRED_PATHS) {
  * A different sentence from the one above because a different caller reads it -
  * a command line rather than a browser - and `auth/operator.ts` is where that
  * is argued, along with what these prefixes forbid being served under them.
- * Here rather than in the chain below for the reason the loop above records.
+ * Here rather than in the list of routes below for the reason the loop above records.
  */
 for (const prefix of MOVED_OPERATOR_PREFIXES) {
   app.all(`${prefix}*`, (c) =>
@@ -1437,24 +1437,27 @@ function batchSize(asked: string | undefined): number | 'not a batch size' {
 }
 
 // --- route registration ------------------------------------------------------
-// Chained so the exported AppType gives the web client end-to-end inference.
+// The routes with a contract are a list, which AppType is worked out from. A list
+// and not a chain, because the type checker describes the whole app again after
+// every link of a chain, which took over a third of a full type check. The routes
+// without a contract follow as statements and are not in AppType.
 
-const routes = app
-  .openapi(signOutRoute, async (c) => {
+const routes = [
+  app.openapi(signOutRoute, async (c) => {
     await endSession(c.env, c.get('sessionId'));
     forgetSessionCookie(c);
     return c.json({ signedOut: true }, 200);
-  })
-  .openapi(meRoute, (c) => {
+  }),
+  app.openapi(meRoute, (c) => {
     const { userId, name, role } = c.get('visitor');
     return c.json({ user: { id: userId, name, role } }, 200);
-  })
-  .openapi(adminUsersRoute, async (c) => c.json({ users: await registeredUsers(c.env) }, 200))
-  .openapi(adminUsageRoute, async (c) => {
+  }),
+  app.openapi(adminUsersRoute, async (c) => c.json({ users: await registeredUsers(c.env) }, 200)),
+  app.openapi(adminUsageRoute, async (c) => {
     const { days, timeZone } = c.req.valid('query');
     return c.json(await readUsage(c.env, days, new Date(), timeZone), 200);
-  })
-  .openapi(addUserRoute, async (c) => {
+  }),
+  app.openapi(addUserRoute, async (c) => {
     const { name, email } = c.req.valid('json');
     const added = await addUser(c.env, { name, address: email }, new Date());
     if (!added.added) return c.json({ error: added.refused }, 409);
@@ -1463,8 +1466,8 @@ const routes = app
     // admin who added them rather than by that person's first sign-in.
     const accountReady = await accountOpened(c.env, added.accountId, `${added.user.id} was added`);
     return c.json({ user: added.user, accountReady }, 201);
-  })
-  .openapi(changeUserRoute, async (c) => {
+  }),
+  app.openapi(changeUserRoute, async (c) => {
     const { userId } = c.req.valid('param');
     const changed = await changeUser(c.env, { userId, ...c.req.valid('json') }, c.get('visitor').userId);
     if (!changed.changed) {
@@ -1473,8 +1476,8 @@ const routes = app
         : c.json({ error: changed.refused }, 409);
     }
     return c.json({ user: changed.user }, 200);
-  })
-  .openapi(setAccessRoute, async (c) => {
+  }),
+  app.openapi(setAccessRoute, async (c) => {
     const { userId } = c.req.valid('param');
     const { disabled } = c.req.valid('json');
     const changed = await setAccess(
@@ -1493,8 +1496,8 @@ const routes = app
     // after the change, and never in its way (`mcp/revoke.ts`).
     if (disabled) await revokeAppsOf(c.env, userId);
     return c.json({ user: changed.user }, 200);
-  })
-  .openapi(deleteUserRoute, async (c) => {
+  }),
+  app.openapi(deleteUserRoute, async (c) => {
     const { userId } = c.req.valid('param');
     const deleted = await deleteUser(c.env, userId, c.get('visitor').userId);
     if (!deleted.deleted) {
@@ -1505,14 +1508,14 @@ const routes = app
     // And so does being deleted, the same way.
     await revokeAppsOf(c.env, userId);
     return c.json({ deleted: true as const }, 200);
-  })
-  .openapi(accountHoldingsRoute, async (c) => {
+  }),
+  app.openapi(accountHoldingsRoute, async (c) => {
     const { userId } = c.req.valid('param');
     const holdings = await accountHoldings(c.env, userId);
     if (!holdings) return c.json({ error: nobodyHere(userId).refused }, 404);
     return c.json(holdings, 200);
-  })
-  .openapi(healthRoute, async (c) => {
+  }),
+  app.openapi(healthRoute, async (c) => {
     const { register, store, ai, embeddings, transcription, failure, allowanceSpent: spent } = await checkHealth(c.env);
     // The reason goes to the logs and not into the body: this endpoint answers
     // anyone at all, and why a change would not apply names tables and columns.
@@ -1524,16 +1527,16 @@ const routes = app
       { ok: register && store, register, store, ai, embeddings, transcription, ...(spent ? { allowanceSpent: true } : {}) },
       200,
     );
-  })
-  .openapi(workspacesRoute, async (c) => {
+  }),
+  app.openapi(workspacesRoute, async (c) => {
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json({ workspaces: await account.workspaces() }, 200);
-  })
-  .openapi(mostUsedPanelsRoute, async (c) => {
+  }),
+  app.openapi(mostUsedPanelsRoute, async (c) => {
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json({ panels: await account.mostUsedPanels() }, 200);
-  })
-  .openapi(snapshotRoute, async (c) => {
+  }),
+  app.openapi(snapshotRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     const { connections = [], ...snapshot } = await account.snapshot(workspaceId);
@@ -1556,13 +1559,13 @@ const routes = app
       },
       200,
     );
-  })
-  .openapi(finishedItemsRoute, async (c) => {
+  }),
+  app.openapi(finishedItemsRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json(await account.finishedItems(workspaceId), 200);
-  })
-  .openapi(closedItemsRoute, async (c) => {
+  }),
+  app.openapi(closedItemsRoute, async (c) => {
     const { workspaceId, panelId } = c.req.valid('param');
     const { ending, beforeAt, beforeId } = c.req.valid('query');
     const account = await openAccount(c.env, c.get('visitor').accountName);
@@ -1570,8 +1573,8 @@ const routes = app
       await account.closedItems(workspaceId, panelId, ending === 'none' ? null : ending, beforeAt && beforeId ? { completedAt: beforeAt, id: beforeId } : null),
       200,
     );
-  })
-  .openapi(sourceAccountsRoute, async (c) => {
+  }),
+  app.openapi(sourceAccountsRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     // Whose Workspace this is needs no check of its own: `openAccount`
@@ -1604,15 +1607,15 @@ const routes = app
       },
       200,
     );
-  })
-  .openapi(connectionHistoryRoute, async (c) => {
+  }),
+  app.openapi(connectionHistoryRoute, async (c) => {
     const { workspaceId, sourceAccountId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     // Throws where the row is not a live connection of this Workspace, which
     // `onError` answers with the 404 every connection route gives.
     return c.json(await account.connectionHistory(workspaceId, sourceAccountId), 200);
-  })
-  .openapi(draftRoute, async (c) => {
+  }),
+  app.openapi(draftRoute, async (c) => {
     const { workspaceId, itemId } = c.req.valid('param');
     const asked = c.req.valid('json');
     const { sourceAccountId, withClaude, points } = asked;
@@ -1636,57 +1639,57 @@ const routes = app
       if (error instanceof DraftNotMadeError) return c.json({ error: error.message, putBack: error.putBack }, 502);
       throw error;
     }
-  })
-  .openapi(splitProposalRoute, async (c) => {
+  }),
+  app.openapi(splitProposalRoute, async (c) => {
     const { workspaceId, itemId } = c.req.valid('param');
     const accountName = c.get('visitor').accountName;
     return c.json(await proposeASplit(c.env, await openAccount(c.env, accountName), accountName, workspaceId, itemId), 200);
-  })
-  .openapi(sendPlanRoute, async (c) => {
+  }),
+  app.openapi(sendPlanRoute, async (c) => {
     const { workspaceId, itemId } = c.req.valid('param');
     const { attachmentIds } = c.req.valid('json');
     const accountName = c.get('visitor').accountName;
     return c.json(await sendPlanFor(c.env, await openAccount(c.env, accountName), accountName, workspaceId, itemId, attachmentIds), 200);
-  })
-  .openapi(claudeOfferRoute, async (c) => {
+  }),
+  app.openapi(claudeOfferRoute, async (c) => {
     const { workspaceId, runId } = c.req.valid('param');
     const accountName = c.get('visitor').accountName;
     return c.json(await claudeOfferFor(c.env, await openAccount(c.env, accountName), accountName, workspaceId, runId), 200);
-  })
-  .openapi(sentEmailsRoute, async (c) => {
+  }),
+  app.openapi(sentEmailsRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json(await listSentEmails(c.env, account, workspaceId), 200);
-  })
-  .openapi(emailsRoute, async (c) => {
+  }),
+  app.openapi(emailsRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json(await listEmails(c.env, account, workspaceId, c.req.valid('query').mailbox), 200);
-  })
-  .openapi(sentEmailsAvailableRoute, async (c) => {
+  }),
+  app.openapi(sentEmailsAvailableRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json({ available: await sentMailCanBeListed(c.env, account, workspaceId) }, 200);
-  })
-  .openapi(followSentEmailRoute, async (c) => {
+  }),
+  app.openapi(followSentEmailRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const accountName = c.get('visitor').accountName;
     const account = await openAccount(c.env, accountName);
     return c.json(await followSentEmail(c.env, account, accountName, workspaceId, c.req.valid('json')), 200);
-  })
-  .openapi(checkConnectionNowRoute, async (c) => {
+  }),
+  app.openapi(checkConnectionNowRoute, async (c) => {
     const { workspaceId, sourceAccountId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     // Throws where it is not a live pulled connection of this Workspace,
     // which `onError` answers with the 404 every connection route gives.
     return c.json(await account.checkNow(workspaceId, sourceAccountId), 200);
-  })
-  .openapi(checkWorkspaceConnectionsNowRoute, async (c) => {
+  }),
+  app.openapi(checkWorkspaceConnectionsNowRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json(await account.checkWorkspaceNow(workspaceId), 200);
-  })
-  .openapi(registeredConnectorsRoute, async (c) => {
+  }),
+  app.openapi(registeredConnectorsRoute, async (c) => {
     // Listed only where Connect would go through: the sign-in, client and
     // sealing key the connect route requires.
     const sealable = (await sealingKey(c.env.CONNECTOR_CREDENTIAL_KEY)) !== null;
@@ -1734,85 +1737,85 @@ const routes = app
       },
       200,
     );
-  })
-  .openapi(connectedAppsRoute, async (c) => {
+  }),
+  app.openapi(connectedAppsRoute, async (c) => {
     return c.json({ apps: await connectedAppsOf(c.env, c.get('visitor').userId) }, 200);
-  })
-  .openapi(disconnectAppRoute, async (c) => {
+  }),
+  app.openapi(disconnectAppRoute, async (c) => {
     const { appId } = c.req.valid('param');
     if (!(await disconnectApp(c.env, c.get('visitor').userId, appId))) {
       return c.json({ error: 'no such app' }, 404);
     }
     return c.json({ disconnected: true as const }, 200);
-  })
-  .openapi(attachmentLinksRoute, async (c) => {
+  }),
+  app.openapi(attachmentLinksRoute, async (c) => {
     const { attachmentIds } = c.req.valid('json');
     const accountName = c.get('visitor').accountName;
     return c.json({ links: await attachmentLinksFor(c.env, await openAccount(c.env, accountName), accountName, attachmentIds) }, 200);
-  })
-  .openapi(rewriteHistoryForItemRoute, async (c) => {
+  }),
+  app.openapi(rewriteHistoryForItemRoute, async (c) => {
     const { itemId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json({ entries: forTheTab(c.req.header(KNOWS_REWRITE_ROWS_HEADER), await account.rewriteHistoryForItem(itemId)) }, 200);
-  })
-  .openapi(
+  }),
+  app.openapi(
     commandRoute('create_workspace', { conflict: 'A workspace already has that name' }),
     async (c) => c.json(await change(c, 'create_workspace', c.req.valid('json')), 200),
-  )
-  .openapi(
+  ),
+  app.openapi(
     commandRoute('rename_workspace', { conflict: 'A workspace already has that name' }),
     async (c) => c.json(await change(c, 'rename_workspace', c.req.valid('json')), 200),
-  )
-  .openapi(
+  ),
+  app.openapi(
     commandRoute('add_dashboard', { conflict: 'The workspace already has a dashboard by that name' }),
     async (c) => c.json(await change(c, 'add_dashboard', c.req.valid('json')), 200),
-  )
-  .openapi(
+  ),
+  app.openapi(
     commandRoute('rename_dashboard', {
       conflict: 'The workspace already has a dashboard by that name',
     }),
     async (c) => c.json(await change(c, 'rename_dashboard', c.req.valid('json')), 200),
-  )
-  .openapi(
+  ),
+  app.openapi(
     commandRoute('delete_dashboard', { conflict: 'A workspace keeps at least one dashboard' }),
     async (c) => c.json(await change(c, 'delete_dashboard', c.req.valid('json')), 200),
-  )
-  .openapi(
+  ),
+  app.openapi(
     commandRoute('reorder_dashboards', {
       conflict: 'The dashboards changed while they were being put in order',
     }),
     async (c) => c.json(await change(c, 'reorder_dashboards', c.req.valid('json')), 200),
-  )
-  .openapi(
+  ),
+  app.openapi(
     commandRoute('reorder_workspaces', {
       conflict: 'The workspaces changed while they were being put in order',
     }),
     async (c) => c.json(await change(c, 'reorder_workspaces', c.req.valid('json')), 200),
-  )
-  .openapi(
+  ),
+  app.openapi(
     commandRoute('add_panel', { conflict: 'The dashboard already has a panel by that name' }),
     async (c) => c.json(await change(c, 'add_panel', c.req.valid('json')), 200),
-  )
-  .openapi(
+  ),
+  app.openapi(
     commandRoute('rename_panel', { conflict: 'The dashboard already has a panel by that name' }),
     async (c) => c.json(await change(c, 'rename_panel', c.req.valid('json')), 200),
-  )
-  .openapi(
+  ),
+  app.openapi(
     commandRoute('set_panel_settings', { conflict: 'The dashboard already has a panel by that name' }),
     async (c) => c.json(await change(c, 'set_panel_settings', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('delete_panel'), async (c) => c.json(await change(c, 'delete_panel', c.req.valid('json')), 200))
-  .openapi(commandRoute('move_panel_to_dashboard'), async (c) => c.json(await change(c, 'move_panel_to_dashboard', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_panel_never_propose'), async (c) => c.json(await change(c, 'set_panel_never_propose', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_panel_colour'), async (c) => c.json(await change(c, 'set_panel_colour', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_panel_stages'), async (c) => c.json(await change(c, 'set_panel_stages', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_panel_filter'), async (c) => c.json(await change(c, 'set_panel_filter', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_panel_sort'), async (c) => c.json(await change(c, 'set_panel_sort', c.req.valid('json')), 200))
-  .openapi(commandRoute('save_layout'), async (c) => c.json(await change(c, 'save_layout', c.req.valid('json')), 200))
+  ),
+  app.openapi(commandRoute('delete_panel'), async (c) => c.json(await change(c, 'delete_panel', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('move_panel_to_dashboard'), async (c) => c.json(await change(c, 'move_panel_to_dashboard', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_panel_never_propose'), async (c) => c.json(await change(c, 'set_panel_never_propose', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_panel_colour'), async (c) => c.json(await change(c, 'set_panel_colour', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_panel_stages'), async (c) => c.json(await change(c, 'set_panel_stages', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_panel_filter'), async (c) => c.json(await change(c, 'set_panel_filter', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_panel_sort'), async (c) => c.json(await change(c, 'set_panel_sort', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('save_layout'), async (c) => c.json(await change(c, 'save_layout', c.req.valid('json')), 200)),
   // The other half of connecting is not a command endpoint at all: it is the
-  // callback Microsoft returns to, further down this chain ("Connect a
+  // callback Microsoft returns to, further down, among the plain routes ("Connect a
   // Microsoft Teams source account", issue 485).
-  .openapi(commandRoute('disconnect_source_account'), async (c) => {
+  app.openapi(commandRoute('disconnect_source_account'), async (c) => {
     const cmd = c.req.valid('json');
     // A source that revokes has its credential read before it is forgotten,
     // and its revoke called once the row has gone (issue 941). Only this
@@ -1838,8 +1841,8 @@ const routes = app
       );
     }
     return c.json(result, 200);
-  })
-  .openapi(commandRoute('set_connection_choice'), async (c) => {
+  }),
+  app.openapi(commandRoute('set_connection_choice'), async (c) => {
     const cmd = c.req.valid('json');
     // The value has to be one the connection's connector offers, which only
     // this layer can say: the store is blind to connectors. Read from this
@@ -1853,8 +1856,8 @@ const routes = app
       throw new RefusedByAccountError('that is not a choice this connection offers');
     }
     return c.json(await account.applyChange('set_connection_choice', cmd), 200);
-  })
-  .openapi(commandRoute('set_connection_files_by_name'), async (c) => {
+  }),
+  app.openapi(commandRoute('set_connection_files_by_name'), async (c) => {
     const cmd = c.req.valid('json');
     // Only a connection whose connector reports names can file by them, which
     // only this layer can say, as for a choice (issue 1146).
@@ -1865,8 +1868,8 @@ const routes = app
       throw new RefusedByAccountError('this connection does not file by name');
     }
     return c.json(await account.applyChange('set_connection_files_by_name', cmd), 200);
-  })
-  .openapi(commandRoute('set_connection_due_in_days'), async (c) => {
+  }),
+  app.openapi(commandRoute('set_connection_due_in_days'), async (c) => {
     const cmd = c.req.valid('json');
     // Only a connection Cockpit pulls from can give its Items a due date, which
     // only this layer can say, as for names (issue 1409).
@@ -1877,8 +1880,8 @@ const routes = app
       throw new RefusedByAccountError('this connection does not give a due date');
     }
     return c.json(await account.applyChange('set_connection_due_in_days', cmd), 200);
-  })
-  .openapi(commandRoute('set_connection_own_alias'), async (c) => {
+  }),
+  app.openapi(commandRoute('set_connection_own_alias'), async (c) => {
     const cmd = c.req.valid('json');
     // Only a connection whose connector asks for an alias keeps one, which only
     // this layer can say, as for the days (issue 1760).
@@ -1889,18 +1892,18 @@ const routes = app
       throw new RefusedByAccountError('this connection does not keep an alias');
     }
     return c.json(await account.applyChange('set_connection_own_alias', cmd), 200);
-  })
-  .openapi(
+  }),
+  app.openapi(
     commandRoute('send_item_to_claude', { conflict: 'The item is done, dismissed, or Claude is already on it' }),
     async (c) => c.json(await change(c, 'send_item_to_claude', c.req.valid('json')), 200),
-  )
+  ),
   // Cockpit no longer remembers sentences (issue 2143): a tab on an older release still sends these, and each is accepted and changes nothing.
-  .openapi(commandRoute('remember_sentence'), async (c) => c.json(await change(c, 'remember_sentence', c.req.valid('json')), 200))
-  .openapi(commandRoute('edit_remembered_sentence'), async (c) => c.json(await change(c, 'edit_remembered_sentence', c.req.valid('json')), 200))
-  .openapi(commandRoute('delete_remembered_sentence'), async (c) => c.json(await change(c, 'delete_remembered_sentence', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_workspace_theme'), async (c) => c.json(await change(c, 'set_workspace_theme', c.req.valid('json')), 200))
-  .openapi(commandRoute('delete_workspace'), async (c) => c.json(await change(c, 'delete_workspace', c.req.valid('json')), 200))
-  .openapi(commandRoute('capture_item'), async (c) => {
+  app.openapi(commandRoute('remember_sentence'), async (c) => c.json(await change(c, 'remember_sentence', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('edit_remembered_sentence'), async (c) => c.json(await change(c, 'edit_remembered_sentence', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('delete_remembered_sentence'), async (c) => c.json(await change(c, 'delete_remembered_sentence', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_workspace_theme'), async (c) => c.json(await change(c, 'set_workspace_theme', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('delete_workspace'), async (c) => c.json(await change(c, 'delete_workspace', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('capture_item'), async (c) => {
     // **Where a capture says it came from is dropped from anything a client
     // posts** ("Save a Teams message to Cockpit", issue 486): only an ingress
     // route may say that, having proved the push genuine first, so a browser
@@ -1939,8 +1942,8 @@ const routes = app
       }
     }
     return c.json(result, 200);
-  })
-  .openapi(commandRoute('append_to_item'), async (c) => {
+  }),
+  app.openapi(commandRoute('append_to_item'), async (c) => {
     const payload = c.req.valid('json');
     const result = await change(c, 'append_to_item', payload);
     // What the Item is about has grown, so what it repeats is read again
@@ -1950,26 +1953,26 @@ const routes = app
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, c.get('visitor').accountName, payload.itemId));
     }
     return c.json(result, 200);
-  })
-  .openapi(
+  }),
+  app.openapi(
     commandRoute('move_item_to_panel', {
       conflict: 'The order sent is not the order of that panel any more',
     }),
     async (c) =>
       c.json(await changeThatMightSettleARouting(c, 'move_item_to_panel', c.req.valid('json')), 200),
-  )
-  .openapi(
+  ),
+  app.openapi(
     commandRoute('add_item_to_panel', {
       conflict: 'The order sent is not the order of that panel any more',
     }),
     async (c) =>
       c.json(await changeThatMightSettleARouting(c, 'add_item_to_panel', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('remove_item_from_panel'), async (c) => c.json(await change(c, 'remove_item_from_panel', c.req.valid('json')), 200))
-  .openapi(commandRoute('add_children'), async (c) => c.json(await changeThatMightFileIntoAnItem(c, 'add_children', c.req.valid('json')), 200))
-  .openapi(commandRoute('put_inside', { conflict: 'The item it goes inside has changed since the order was made' }), async (c) => c.json(await changeThatMightFileIntoAnItem(c, 'put_inside', c.req.valid('json')), 200))
-  .openapi(commandRoute('remove_child'), async (c) => c.json(await change(c, 'remove_child', c.req.valid('json')), 200))
-  .openapi(commandRoute('merge_items'), async (c) => {
+  ),
+  app.openapi(commandRoute('remove_item_from_panel'), async (c) => c.json(await change(c, 'remove_item_from_panel', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('add_children'), async (c) => c.json(await changeThatMightFileIntoAnItem(c, 'add_children', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('put_inside', { conflict: 'The item it goes inside has changed since the order was made' }), async (c) => c.json(await changeThatMightFileIntoAnItem(c, 'put_inside', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('remove_child'), async (c) => c.json(await change(c, 'remove_child', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('merge_items'), async (c) => {
     const payload = c.req.valid('json');
     // The row a ticked merge opened is the Worker's to queue, and never the browser's to read.
     const { rewriteAsked, ...result } = await change(c, 'merge_items', payload);
@@ -1987,8 +1990,8 @@ const routes = app
       if (rewriteAsked) c.executionCtx.waitUntil(enqueueDescriptionRewrite(c.env, accountName, rewriteAsked.itemId, rewriteAsked.attemptId, 'story-changed'));
     }
     return c.json(result, 200);
-  })
-  .openapi(commandRoute('unmerge_items'), async (c) => {
+  }),
+  app.openapi(commandRoute('unmerge_items'), async (c) => {
     const { unmergedFrom, ...result } = await change(c, 'unmerge_items', c.req.valid('json'));
     // The Item a Merge into it was taken back from stays without the words it gained ("Merge: an Item merged into
     // another…", issue 2090): read again for what it means, as the merge route asked for it.
@@ -1997,8 +2000,8 @@ const routes = app
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, unmergedFrom, 'item-changed'));
     }
     return c.json(result, 200);
-  })
-  .openapi(commandRoute('split_item'), async (c) => {
+  }),
+  app.openapi(commandRoute('split_item'), async (c) => {
     const payload = c.req.valid('json');
     const { splitTexts, ...result } = await change(c, 'split_item', payload);
     // Only where it was made, so a resend buys nothing. Each new Item is read for what it means, as a capture is ("Brainstorming:
@@ -2017,8 +2020,8 @@ const routes = app
       }
     }
     return c.json(result, 200);
-  })
-  .openapi(commandRoute('ask_for_a_rewrite'), async (c) => {
+  }),
+  app.openapi(commandRoute('ask_for_a_rewrite'), async (c) => {
     const payload = c.req.valid('json');
     const result = await change(c, 'ask_for_a_rewrite', payload);
     // Only where a row was opened, so a resend, a second ask while one is under way and a refusal queue nothing: the job needs
@@ -2027,8 +2030,8 @@ const routes = app
       c.executionCtx.waitUntil(enqueueDescriptionRewrite(c.env, c.get('visitor').accountName, payload.itemId, payload.attemptId, 'item-changed'));
     }
     return c.json(result, 200);
-  })
-  .openapi(commandRoute('unsplit_item'), async (c) => {
+  }),
+  app.openapi(commandRoute('unsplit_item'), async (c) => {
     const payload = c.req.valid('json');
     const result = await change(c, 'unsplit_item', payload);
     // The original has its words back.
@@ -2036,1091 +2039,1093 @@ const routes = app
       c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, c.get('visitor').accountName, payload.itemId, 'item-changed'));
     }
     return c.json(result, 200);
-  })
-  .openapi(commandRoute('combine_under_new_parent'), async (c) => c.json(await change(c, 'combine_under_new_parent', c.req.valid('json')), 200))
+  }),
+  app.openapi(commandRoute('combine_under_new_parent'), async (c) => c.json(await change(c, 'combine_under_new_parent', c.req.valid('json')), 200)),
   // A whiteboard Panel's board ("Whiteboard Panels: the whiteboard is a pane every Dashboard carries…", issue 1917).
-  .openapi(commandRoute('place_card'), async (c) => c.json(await change(c, 'place_card', c.req.valid('json')), 200))
-  .openapi(commandRoute('move_card'), async (c) => c.json(await change(c, 'move_card', c.req.valid('json')), 200))
-  .openapi(commandRoute('take_card_off'), async (c) => c.json(await change(c, 'take_card_off', c.req.valid('json')), 200))
-  .openapi(commandRoute('put_cards_back'), async (c) => c.json(await change(c, 'put_cards_back', c.req.valid('json')), 200))
-  .openapi(commandRoute('draw_box'), async (c) => c.json(await change(c, 'draw_box', c.req.valid('json')), 200))
-  .openapi(commandRoute('move_box'), async (c) => c.json(await change(c, 'move_box', c.req.valid('json')), 200))
-  .openapi(commandRoute('resize_box'), async (c) => c.json(await change(c, 'resize_box', c.req.valid('json')), 200))
-  .openapi(commandRoute('rename_box'), async (c) => c.json(await change(c, 'rename_box', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_box_colour'), async (c) => c.json(await change(c, 'set_box_colour', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_box_collapsed'), async (c) => c.json(await change(c, 'set_box_collapsed', c.req.valid('json')), 200))
-  .openapi(commandRoute('delete_box'), async (c) => c.json(await change(c, 'delete_box', c.req.valid('json')), 200))
-  .openapi(commandRoute('restore_box'), async (c) => c.json(await change(c, 'restore_box', c.req.valid('json')), 200))
-  .openapi(commandRoute('remove_from_board'), async (c) => c.json(await change(c, 'remove_from_board', c.req.valid('json')), 200))
-  .openapi(commandRoute('restore_to_board'), async (c) => c.json(await change(c, 'restore_to_board', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_dashboard_view'), async (c) => c.json(await change(c, 'set_dashboard_view', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_dashboard_split'), async (c) => c.json(await change(c, 'set_dashboard_split', c.req.valid('json')), 200))
+  app.openapi(commandRoute('place_card'), async (c) => c.json(await change(c, 'place_card', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('move_card'), async (c) => c.json(await change(c, 'move_card', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('take_card_off'), async (c) => c.json(await change(c, 'take_card_off', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('put_cards_back'), async (c) => c.json(await change(c, 'put_cards_back', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('draw_box'), async (c) => c.json(await change(c, 'draw_box', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('move_box'), async (c) => c.json(await change(c, 'move_box', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('resize_box'), async (c) => c.json(await change(c, 'resize_box', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('rename_box'), async (c) => c.json(await change(c, 'rename_box', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_box_colour'), async (c) => c.json(await change(c, 'set_box_colour', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_box_collapsed'), async (c) => c.json(await change(c, 'set_box_collapsed', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('delete_box'), async (c) => c.json(await change(c, 'delete_box', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('restore_box'), async (c) => c.json(await change(c, 'restore_box', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('remove_from_board'), async (c) => c.json(await change(c, 'remove_from_board', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('restore_to_board'), async (c) => c.json(await change(c, 'restore_to_board', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_dashboard_view'), async (c) => c.json(await change(c, 'set_dashboard_view', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_dashboard_split'), async (c) => c.json(await change(c, 'set_dashboard_split', c.req.valid('json')), 200)),
   // Links between Items, line kinds and free lines ("Brainstorming: the whiteboard can't show how Items connect", issue 1831).
-  .openapi(commandRoute('link_items'), async (c) => c.json(await change(c, 'link_items', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_link_kind'), async (c) => c.json(await change(c, 'set_link_kind', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_link_label'), async (c) => c.json(await change(c, 'set_link_label', c.req.valid('json')), 200))
-  .openapi(commandRoute('unlink_items'), async (c) => c.json(await change(c, 'unlink_items', c.req.valid('json')), 200))
-  .openapi(commandRoute('restore_link'), async (c) => c.json(await change(c, 'restore_link', c.req.valid('json')), 200))
-  .openapi(commandRoute('add_line_kind', { conflict: LINE_KIND_NAME_TAKEN }), async (c) => c.json(await change(c, 'add_line_kind', c.req.valid('json')), 200))
-  .openapi(commandRoute('edit_line_kind', { conflict: LINE_KIND_NAME_TAKEN }), async (c) => c.json(await change(c, 'edit_line_kind', c.req.valid('json')), 200))
-  .openapi(commandRoute('delete_line_kind'), async (c) => c.json(await change(c, 'delete_line_kind', c.req.valid('json')), 200))
-  .openapi(commandRoute('restore_line_kind', { conflict: LINE_KIND_NAME_TAKEN }), async (c) => c.json(await change(c, 'restore_line_kind', c.req.valid('json')), 200))
-  .openapi(commandRoute('draw_line'), async (c) => c.json(await change(c, 'draw_line', c.req.valid('json')), 200))
+  app.openapi(commandRoute('link_items'), async (c) => c.json(await change(c, 'link_items', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_link_kind'), async (c) => c.json(await change(c, 'set_link_kind', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_link_label'), async (c) => c.json(await change(c, 'set_link_label', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('unlink_items'), async (c) => c.json(await change(c, 'unlink_items', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('restore_link'), async (c) => c.json(await change(c, 'restore_link', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('add_line_kind', { conflict: LINE_KIND_NAME_TAKEN }), async (c) => c.json(await change(c, 'add_line_kind', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('edit_line_kind', { conflict: LINE_KIND_NAME_TAKEN }), async (c) => c.json(await change(c, 'edit_line_kind', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('delete_line_kind'), async (c) => c.json(await change(c, 'delete_line_kind', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('restore_line_kind', { conflict: LINE_KIND_NAME_TAKEN }), async (c) => c.json(await change(c, 'restore_line_kind', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('draw_line'), async (c) => c.json(await change(c, 'draw_line', c.req.valid('json')), 200)),
   // A free line's ends held to their dots ("Whiteboard lines: a free line drawn to a card's dot is left behind when the card moves…", issue 2066).
-  .openapi(commandRoute('move_line_end'), async (c) => c.json(await change(c, 'move_line_end', c.req.valid('json')), 200))
-  .openapi(commandRoute('hold_ends'), async (c) => c.json(await change(c, 'hold_ends', c.req.valid('json')), 200))
+  app.openapi(commandRoute('move_line_end'), async (c) => c.json(await change(c, 'move_line_end', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('hold_ends'), async (c) => c.json(await change(c, 'hold_ends', c.req.valid('json')), 200)),
   // A link's end moved by its grip ("Whiteboard lines: a link ignores the dots it was drawn between…", issue 2067).
-  .openapi(commandRoute('move_link_end', { conflict: LINK_END_REFUSED }), async (c) => c.json(await change(c, 'move_link_end', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_line_label'), async (c) => c.json(await change(c, 'set_line_label', c.req.valid('json')), 200))
-  .openapi(commandRoute('delete_line'), async (c) => c.json(await change(c, 'delete_line', c.req.valid('json')), 200))
-  .openapi(commandRoute('restore_line'), async (c) => c.json(await change(c, 'restore_line', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_keeps_story'), async (c) => c.json(await change(c, 'set_keeps_story', c.req.valid('json')), 200))
-  .openapi(commandRoute('rewrite_story'), async (c) => c.json(await change(c, 'rewrite_story', c.req.valid('json')), 200))
-  .openapi(commandRoute('use_story'), async (c) => c.json(await change(c, 'use_story', c.req.valid('json')), 200))
-  .openapi(commandRoute('keep_my_story'), async (c) => c.json(await change(c, 'keep_my_story', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_done'), async (c) => c.json(await change(c, 'set_done', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_started'), async (c) => c.json(await change(c, 'set_started', c.req.valid('json')), 200))
-  .openapi(commandRoute('wait_for_reply'), async (c) => c.json(await change(c, 'wait_for_reply', c.req.valid('json')), 200))
-  .openapi(commandRoute('stop_waiting'), async (c) => c.json(await change(c, 'stop_waiting', c.req.valid('json')), 200))
-  .openapi(commandRoute('follow_email'), async (c) => c.json(await change(c, 'follow_email', c.req.valid('json')), 200))
-  .openapi(commandRoute('stop_following'), async (c) => c.json(await change(c, 'stop_following', c.req.valid('json')), 200))
-  .openapi(commandRoute('end_claude_run'), async (c) => c.json(await change(c, 'end_claude_run', c.req.valid('json')), 200))
-  .openapi(commandRoute('save_claude_start'), async (c) => c.json(await change(c, 'save_claude_start', c.req.valid('json')), 200))
-  .openapi(commandRoute('decline_claude_start'), async (c) => c.json(await change(c, 'decline_claude_start', c.req.valid('json')), 200))
-  .openapi(commandRoute('finish_agent_run'), async (c) =>
+  app.openapi(commandRoute('move_link_end', { conflict: LINK_END_REFUSED }), async (c) => c.json(await change(c, 'move_link_end', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_line_label'), async (c) => c.json(await change(c, 'set_line_label', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('delete_line'), async (c) => c.json(await change(c, 'delete_line', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('restore_line'), async (c) => c.json(await change(c, 'restore_line', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_keeps_story'), async (c) => c.json(await change(c, 'set_keeps_story', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('rewrite_story'), async (c) => c.json(await change(c, 'rewrite_story', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('use_story'), async (c) => c.json(await change(c, 'use_story', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('keep_my_story'), async (c) => c.json(await change(c, 'keep_my_story', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_done'), async (c) => c.json(await change(c, 'set_done', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_started'), async (c) => c.json(await change(c, 'set_started', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('wait_for_reply'), async (c) => c.json(await change(c, 'wait_for_reply', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('stop_waiting'), async (c) => c.json(await change(c, 'stop_waiting', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('follow_email'), async (c) => c.json(await change(c, 'follow_email', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('stop_following'), async (c) => c.json(await change(c, 'stop_following', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('end_claude_run'), async (c) => c.json(await change(c, 'end_claude_run', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('save_claude_start'), async (c) => c.json(await change(c, 'save_claude_start', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('decline_claude_start'), async (c) => c.json(await change(c, 'decline_claude_start', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('finish_agent_run'), async (c) =>
     c.json(await change(c, 'finish_agent_run', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('set_dismissed'), async (c) => c.json(await change(c, 'set_dismissed', c.req.valid('json')), 200))
-  .openapi(commandRoute('associate'), async (c) => c.json(await change(c, 'associate', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_next_action'), async (c) => c.json(await change(c, 'set_next_action', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_priority'), async (c) => c.json(await change(c, 'set_priority', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_item_category'), async (c) => c.json(await change(c, 'set_item_category', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_item_colour'), async (c) => c.json(await change(c, 'set_item_colour', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_due_date'), async (c) => c.json(await change(c, 'set_due_date', c.req.valid('json')), 200))
-  .openapi(commandRoute('set_repeat'), async (c) => c.json(await change(c, 'set_repeat', c.req.valid('json')), 200))
-  .openapi(commandRoute('create_recurring_item'), async (c) =>
+  ),
+  app.openapi(commandRoute('set_dismissed'), async (c) => c.json(await change(c, 'set_dismissed', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('associate'), async (c) => c.json(await change(c, 'associate', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_next_action'), async (c) => c.json(await change(c, 'set_next_action', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_priority'), async (c) => c.json(await change(c, 'set_priority', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_item_category'), async (c) => c.json(await change(c, 'set_item_category', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_item_colour'), async (c) => c.json(await change(c, 'set_item_colour', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_due_date'), async (c) => c.json(await change(c, 'set_due_date', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_repeat'), async (c) => c.json(await change(c, 'set_repeat', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('create_recurring_item'), async (c) =>
     c.json(await change(c, 'create_recurring_item', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('write_recurring_item'), async (c) =>
+  ),
+  app.openapi(commandRoute('write_recurring_item'), async (c) =>
     c.json(await change(c, 'write_recurring_item', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('delete_recurring_item'), async (c) =>
+  ),
+  app.openapi(commandRoute('delete_recurring_item'), async (c) =>
     c.json(await change(c, 'delete_recurring_item', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('set_title'), async (c) =>
+  ),
+  app.openapi(commandRoute('set_title'), async (c) =>
     c.json(await changeThatRewritesTheTexts(c, 'set_title', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('set_description'), async (c) =>
+  ),
+  app.openapi(commandRoute('set_description'), async (c) =>
     c.json(await changeThatRewritesTheTexts(c, 'set_description', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('remove_attachment'), async (c) =>
+  ),
+  app.openapi(commandRoute('remove_attachment'), async (c) =>
     c.json(await change(c, 'remove_attachment', c.req.valid('json')), 200),
-  )
+  ),
   // Only *Stop using as thumbnail* comes this way: a pick carries the device's
   // small copy and is written by the thumbnail upload route below, so an id
   // posted here would name a picture with nothing to draw.
-  .openapi(commandRoute('set_thumbnail'), async (c) => {
+  app.openapi(commandRoute('set_thumbnail'), async (c) => {
     const cmd = c.req.valid('json');
     if (cmd.attachmentId !== null) throw new RefusedByAccountError('A thumbnail is picked by sending its small copy.');
     return c.json(await change(c, 'set_thumbnail', cmd), 200);
   }
-  )
-  .openapi(commandRoute('set_duplicate_settled'), async (c) =>
+  ),
+  app.openapi(commandRoute('set_duplicate_settled'), async (c) =>
     c.json(await change(c, 'set_duplicate_settled', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('set_item_form_presentation'), async (c) =>
+  ),
+  app.openapi(commandRoute('set_item_form_presentation'), async (c) =>
     c.json(await change(c, 'set_item_form_presentation', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('set_follow_up_days'), async (c) =>
+  ),
+  app.openapi(commandRoute('set_follow_up_days'), async (c) =>
     c.json(await change(c, 'set_follow_up_days', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('set_reply_days'), async (c) =>
+  ),
+  app.openapi(commandRoute('set_reply_days'), async (c) =>
     c.json(await change(c, 'set_reply_days', c.req.valid('json')), 200),
-  )
-  .openapi(commandRoute('settle_guide'), async (c) =>
+  ),
+  app.openapi(commandRoute('settle_guide'), async (c) =>
     c.json(await change(c, 'settle_guide', c.req.valid('json')), 200),
-  )
-  // --- dictation ("Dictate in Write with Whisper", issue 1041): outside the
-  // OpenAPI/JSON contract for the reason attachments are - the body is the
-  // recording's own bytes. Behind the sign-in gate like everything not named
-  // there, and answered in the request: the person is waiting on the words.
-  .post(TRANSCRIPTION_PATH, async (c) => {
-    // Refused from the headers alone, before a byte of the body is read or the
-    // model is reached.
-    if (!/^audio\//i.test(c.req.header('content-type') ?? '')) {
-      return c.json({ error: 'that is not a recording' }, 415);
-    }
-    // Only English and Dutch are dictated, and a language named outside them is refused before
-    // anything is counted or transcribed. Not a 400, which this route means as "nothing was recorded".
-    const named = c.req.query(TRANSCRIPTION_LANGUAGE_PARAM);
-    const language = named === undefined ? undefined : dictationLanguageSchema.safeParse(named);
-    if (language && !language.success) {
-      return c.json({ error: 'that is not a language Cockpit transcribes' }, 422);
-    }
-    const transcriber = transcriberFor(c.env);
-    if (!transcriber) return c.json({ error: 'this environment cannot transcribe' }, 503);
-    // Counted before the body is read, and every request is counted, refused
-    // ones included: the guest account on production is shared by every visitor.
-    const account = await openAccount(c.env, c.get('visitor').accountName);
-    if ((await account.transcriptionArrived(new Date().toISOString())) === 'too-many') {
-      return c.json({ error: 'too many transcriptions in the last minute' }, 429);
-    }
-    const audio = await bytesWithin(c.req.raw, MAX_RECORDING_BYTES);
-    if (audio === null) return c.json({ error: 'that recording is longer than Cockpit transcribes' }, 413);
-    if (audio.byteLength === 0) return c.json({ error: 'nothing was recorded' }, 400);
-    // Held in memory for this call and passed on; never written anywhere.
-    const text = await transcriber.transcribe(audio, c.get('visitor').accountName, language?.data);
-    return c.json({ text }, 200);
-  })
-  // --- attachments ("Attach a file to an item", issue 441): outside the
-  // OpenAPI/JSON contract, the same as the ingress and operator routes below
-  // - a file's bytes cannot ride in a `commandRoute`'s JSON body, and a
-  // download answers with the bytes themselves rather than JSON.
-  .post('/v1/items/:itemId/attachments', async (c) => {
-    const itemId = c.req.param('itemId');
+  ),
+] as const;
 
-    // Both refused from headers alone, before anything reads the body - the
-    // upload's own two refusal test cases (issue 441): "refused before the
-    // upload route reads a byte of the body", "nothing written" either way.
-    const contentType = attachmentContentTypeSchema.safeParse(c.req.header('content-type'));
-    if (!contentType.success) {
-      return c.json({ error: 'that kind of file is not one Cockpit accepts' }, 400);
-    }
-    const declaredSize = Number(c.req.header('content-length'));
-    if (!Number.isInteger(declaredSize) || declaredSize <= 0 || declaredSize > MAX_ATTACHMENT_SIZE) {
-      return c.json({ error: `an attachment may be at most ${MAX_ATTACHMENT_SIZE} bytes` }, 413);
-    }
+// --- dictation ("Dictate in Write with Whisper", issue 1041): outside the
+// OpenAPI/JSON contract for the reason attachments are - the body is the
+// recording's own bytes. Behind the sign-in gate like everything not named
+// there, and answered in the request: the person is waiting on the words.
+app.post(TRANSCRIPTION_PATH, async (c) => {
+  // Refused from the headers alone, before a byte of the body is read or the
+  // model is reached.
+  if (!/^audio\//i.test(c.req.header('content-type') ?? '')) {
+    return c.json({ error: 'that is not a recording' }, 415);
+  }
+  // Only English and Dutch are dictated, and a language named outside them is refused before
+  // anything is counted or transcribed. Not a 400, which this route means as "nothing was recorded".
+  const named = c.req.query(TRANSCRIPTION_LANGUAGE_PARAM);
+  const language = named === undefined ? undefined : dictationLanguageSchema.safeParse(named);
+  if (language && !language.success) {
+    return c.json({ error: 'that is not a language Cockpit transcribes' }, 422);
+  }
+  const transcriber = transcriberFor(c.env);
+  if (!transcriber) return c.json({ error: 'this environment cannot transcribe' }, 503);
+  // Counted before the body is read, and every request is counted, refused
+  // ones included: the guest account on production is shared by every visitor.
+  const account = await openAccount(c.env, c.get('visitor').accountName);
+  if ((await account.transcriptionArrived(new Date().toISOString())) === 'too-many') {
+    return c.json({ error: 'too many transcriptions in the last minute' }, 429);
+  }
+  const audio = await bytesWithin(c.req.raw, MAX_RECORDING_BYTES);
+  if (audio === null) return c.json({ error: 'that recording is longer than Cockpit transcribes' }, 413);
+  if (audio.byteLength === 0) return c.json({ error: 'nothing was recorded' }, 400);
+  // Held in memory for this call and passed on; never written anywhere.
+  const text = await transcriber.transcribe(audio, c.get('visitor').accountName, language?.data);
+  return c.json({ text }, 200);
+});
+// --- attachments ("Attach a file to an item", issue 441): outside the
+// OpenAPI/JSON contract, the same as the ingress and operator routes below
+// - a file's bytes cannot ride in a `commandRoute`'s JSON body, and a
+// download answers with the bytes themselves rather than JSON.
+app.post('/v1/items/:itemId/attachments', async (c) => {
+  const itemId = c.req.param('itemId');
 
-    // `decodeURIComponent` throws on a malformed escape rather than
-    // answering false, so a bad header is caught here - the ordinary refusal
-    // path below, not the app-wide 500 an uncaught `URIError` would fall
-    // into.
-    const filenameHeader = c.req.header('x-filename');
-    let filename: string | undefined;
-    try {
-      filename = filenameHeader === undefined ? undefined : decodeURIComponent(filenameHeader);
-    } catch {
-      return c.json({ error: 'the filename was not a validly encoded header value' }, 400);
-    }
+  // Both refused from headers alone, before anything reads the body - the
+  // upload's own two refusal test cases (issue 441): "refused before the
+  // upload route reads a byte of the body", "nothing written" either way.
+  const contentType = attachmentContentTypeSchema.safeParse(c.req.header('content-type'));
+  if (!contentType.success) {
+    return c.json({ error: 'that kind of file is not one Cockpit accepts' }, 400);
+  }
+  const declaredSize = Number(c.req.header('content-length'));
+  if (!Number.isInteger(declaredSize) || declaredSize <= 0 || declaredSize > MAX_ATTACHMENT_SIZE) {
+    return c.json({ error: `an attachment may be at most ${MAX_ATTACHMENT_SIZE} bytes` }, 413);
+  }
 
-    const parsedCommand = addAttachmentSchema.safeParse({
-      commandId: c.req.header('x-command-id'),
-      issuedAt: c.req.header('x-issued-at'),
-      workspaceId: c.req.header('x-workspace-id'),
-      attachmentId: c.req.header('x-attachment-id'),
-      itemId,
-      filename,
-      size: declaredSize,
-      contentType: contentType.data,
-    });
-    if (!parsedCommand.success) {
-      return c.json({ error: 'validation failed', issues: parsedCommand.error.issues }, 400);
-    }
+  // `decodeURIComponent` throws on a malformed escape rather than
+  // answering false, so a bad header is caught here - the ordinary refusal
+  // path below, not the app-wide 500 an uncaught `URIError` would fall
+  // into.
+  const filenameHeader = c.req.header('x-filename');
+  let filename: string | undefined;
+  try {
+    filename = filenameHeader === undefined ? undefined : decodeURIComponent(filenameHeader);
+  } catch {
+    return c.json({ error: 'the filename was not a validly encoded header value' }, 400);
+  }
 
-    const accountName = c.get('visitor').accountName;
-    const account = await openAccount(c.env, accountName);
-    // Checked before R2 is touched, the same as the two refusals above -
-    // narrower than a transaction can make it (`command-service.ts`'s own
-    // comment on `add_attachment`), but it is what keeps the ordinary case
-    // (an item deleted from another tab) from ever reaching R2 at all.
-    const item = await account.item(itemId);
-    if (!item || item.deletedAt) return c.json({ error: `item ${itemId} not found` }, 404);
-
-    // Checked before R2 is ever touched, not only before it: an id reusing
-    // an existing attachment's must never let a second upload's bytes reach
-    // the object the existing row already names, whether that reuse turns
-    // out to be a genuine replay or a refusal - `add_attachment`'s own
-    // handler (`command-service.ts`) is where that distinction is made, and
-    // it is only safe to make *after* nothing has been overwritten to reach
-    // it. A fresh id skips straight to the upload below. Whether it exists
-    // is asked of the account's own row, not of R2 directly: an orphaned R2
-    // object with no row naming it (the accepted cost of a race the route's
-    // own item pre-check narrows but cannot close) must not be mistaken for
-    // one, or a fresh upload reusing that key would record a new row
-    // pointing at bytes nobody just uploaded.
-    if (await account.attachmentExists(parsedCommand.data.attachmentId)) {
-      // Checked against R2's own measured size, not the stored row's - a
-      // reused id naming a genuinely different upload has to be caught
-      // *here*, from what this new request itself declares, or forcing
-      // `cmd.size` to whatever is already stored would make `command-
-      // service.ts`'s own size comparison compare that stored value with
-      // itself: always equal, never catching anything. A size R2 confirms
-      // agrees with what was just declared is the one case safe to accept
-      // as a replay; `command-service.ts` still checks filename/contentType
-      // on top of this, for the same reason. A declared size can disagree
-      // for two reasons this route cannot tell apart - a genuinely
-      // different file, or the very first upload landing short of what it
-      // declared - and since this branch never reads a body to settle it
-      // either way, both are refused alike; a short original's id stays
-      // refused for good, and a real retry needs a fresh one.
-      const existingObject = await c.env.ATTACHMENTS.head(
-        attachmentR2Key(accountName, itemId, parsedCommand.data.attachmentId),
-      );
-      if (existingObject && existingObject.size !== parsedCommand.data.size) {
-        return c.json(
-          { error: `attachment ${parsedCommand.data.attachmentId} already names a different upload` },
-          409,
-        );
-      }
-      const cmd = { ...parsedCommand.data, size: existingObject?.size ?? parsedCommand.data.size };
-      return c.json(await account.applyChange('add_attachment', cmd), 201);
-    }
-
-    const body = c.req.raw.body;
-    if (!body) return c.json({ error: 'nothing was uploaded' }, 400);
-    // Streamed straight into R2, never buffered here (issue 441) - `body` is
-    // the request's own `ReadableStream`, piped through rather than read.
-    //
-    // The `any` is not a style choice: `apps/web` also compiles this file (to
-    // infer `AppType` for the typed client), and its own tsconfig carries the
-    // DOM lib alongside `@cloudflare/workers-types` - two ambient
-    // declarations of `ReadableStream` that Cloudflare's own types docs say
-    // not to mix, and do not merge cleanly where they are. `body` is a real
-    // `ReadableStream` either way; only its *type* disagrees with itself
-    // depending on which of the two compiles this file.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
-    const object = await c.env.ATTACHMENTS.put(
-      attachmentR2Key(accountName, itemId, parsedCommand.data.attachmentId),
-      body as any,
-      { httpMetadata: { contentType: parsedCommand.data.contentType } },
-    );
-    // R2's own account of what it actually stored, not the `Content-Length`
-    // the client claimed - a dropped connection or a truncating proxy must
-    // not leave this row disagreeing with the object it names.
-    const cmd = { ...parsedCommand.data, size: object.size };
-
-    return c.json(await account.applyChange('add_attachment', cmd), 201);
-  })
-  // --- an Item's thumbnail ("Item form: there is no way to mark which image
-  // stands for an Item", issue 1863): the small copy the device made of one of
-  // its image attachments, stored beside the original and recorded by
-  // `set_thumbnail`. Outside the OpenAPI/JSON contract for the reason the
-  // attachment upload above is.
-  .post('/v1/items/:itemId/attachments/:attachmentId/thumbnail', async (c) => {
-    const itemId = c.req.param('itemId');
-    const attachmentId = c.req.param('attachmentId');
-
-    // Refused from the headers alone, before anything reads the body.
-    const contentType = thumbnailCopyTypeSchema.safeParse(c.req.header('content-type'));
-    if (!contentType.success) return c.json({ error: 'a thumbnail is a PNG, JPEG or WebP picture' }, 400);
-    const declaredSize = Number(c.req.header('content-length'));
-    if (!Number.isInteger(declaredSize) || declaredSize <= 0 || declaredSize > MAX_THUMBNAIL_SIZE) {
-      return c.json({ error: `a thumbnail may be at most ${MAX_THUMBNAIL_SIZE} bytes` }, 413);
-    }
-    const parsedCommand = setThumbnailSchema.safeParse({
-      commandId: c.req.header('x-command-id'),
-      issuedAt: c.req.header('x-issued-at'),
-      workspaceId: c.req.header('x-workspace-id'),
-      itemId,
-      attachmentId,
-    });
-    if (!parsedCommand.success) {
-      return c.json({ error: 'validation failed', issues: parsedCommand.error.issues }, 400);
-    }
-
-    const accountName = c.get('visitor').accountName;
-    const account = await openAccount(c.env, accountName);
-    // One of this Item's own pictures, asked of this account's own rows: an
-    // id that is another account's, another Item's or gone is the same 404.
-    const attachment = await account.attachmentForDownload(attachmentId);
-    if (!attachment || attachment.itemId !== itemId) {
-      return c.json({ error: `attachment ${attachmentId} not found` }, 404);
-    }
-    if (!canBeThumbnail(attachment.contentType)) {
-      return c.json({ error: 'Only a picture can be the thumbnail.' }, 400);
-    }
-
-    // The bytes themselves are counted, since a header is only a claim, and
-    // this is checked before R2 is touched.
-    const copy = await c.req.arrayBuffer();
-    if (copy.byteLength === 0 || copy.byteLength > MAX_THUMBNAIL_SIZE) {
-      return c.json({ error: `a thumbnail may be at most ${MAX_THUMBNAIL_SIZE} bytes` }, 413);
-    }
-    await c.env.ATTACHMENTS.put(thumbnailR2Key(attachment.r2Key), copy, {
-      httpMetadata: { contentType: contentType.data },
-    });
-    return c.json(await account.applyChange('set_thumbnail', parsedCommand.data), 200);
-  })
-  .get('/v1/attachments/:attachmentId/thumbnail', async (c) => {
-    const attachmentId = c.req.param('attachmentId');
-    const account = await openAccount(c.env, c.get('visitor').accountName);
-    const attachment = await account.attachmentForDownload(attachmentId);
-    const object = attachment && (await c.env.ATTACHMENTS.get(thumbnailR2Key(attachment.r2Key)));
-    // The stored type or nothing: a copy is only ever one of the three the upload accepts.
-    const type = thumbnailCopyTypeSchema.safeParse(object?.httpMetadata?.contentType);
-    if (!object || !type.success) return c.json({ error: `attachment ${attachmentId} has no thumbnail` }, 404);
-    return new Response(object.body as unknown as ReadableStream, {
-      status: 200,
-      headers: { 'Content-Type': type.data, 'X-Content-Type-Options': 'nosniff' },
-    });
-  })
-  .get('/v1/attachments/:attachmentId', async (c) => {
-    const attachmentId = c.req.param('attachmentId');
-    const account = await openAccount(c.env, c.get('visitor').accountName);
-    // Authenticated and workspace-scoped by construction, not by a check
-    // named here: `openAccount` resolves the signed-in visitor's own account,
-    // and a different account's Durable Object is a different SQLite
-    // database entirely, so there is no id this request could name that
-    // reaches somebody else's attachment.
-    const attachment = await account.attachmentForDownload(attachmentId);
-    const served = attachment && (await serveAttachment(c.env, attachment));
-    return served || c.json({ error: `attachment ${attachmentId} not found` }, 404);
-  })
-  /**
-   * One attachment, for an agent's session that cannot sign in ("Send an
-   * item's attachments along when an agent starts", issue 573). **Outside
-   * the sign-in gate**: the sealed token is the whole authentication, naming
-   * the account and the attachment and when it stops working
-   * (`auth/attachment-link.ts`). Every refusal is the same 404, so a link
-   * says nothing about why it no longer opens.
-   */
-  .get(`${ATTACHMENT_LINK_PREFIX}:token`, async (c) => {
-    const refused = () => c.json({ error: 'this link does not open anything' }, 404);
-    const key = await attachmentLinkKey(c.env.CONNECTOR_CREDENTIAL_KEY);
-    const named = key ? await openAttachmentLink(key, c.req.param('token'), new Date()) : null;
-    if (!named) return refused();
-    let attachment: AttachmentForDownload | null;
-    try {
-      attachment = await (await openAccount(c.env, named.accountName)).attachmentForDownload(named.attachmentId);
-    } catch (error) {
-      // An account removed since the link was made.
-      if (error instanceof AccountNotInRegisterError) return refused();
-      throw error;
-    }
-    const served = attachment && (await serveAttachment(c.env, attachment));
-    if (!served) return refused();
-    // The address is the credential: kept out of any cache that would
-    // outlive its hour, and out of the Referer of anything the file links to.
-    served.headers.set('Cache-Control', 'no-store');
-    served.headers.set('Referrer-Policy', 'no-referrer');
-    return served;
-  })
-  // --- connecting a source account: two navigations, like signing in ---------
-  /**
-   * Sends the browser to a source to be asked whose account this is, for any
-   * registered connector whose manifest describes an OAuth sign-in, keeping
-   * what it has to come back with and which Workspace asked ("Connect and
-   * disconnect a source through one generic sign-in flow", issue 892; Teams
-   * was the first, "Connect a Microsoft Teams source account", issue 485).
-   *
-   * **An id nothing is registered under, or one whose sign-in is `none`, is
-   * not found** rather than refused: there is no connector here to have
-   * refused anything.
-   *
-   * **Behind the gate**, and that is the whole shape of it: connecting is
-   * something a signed-in person does to one of their own Workspaces, so the
-   * session is what says whose account the connection lands in and the
-   * browser never names it. A navigation rather than a request the page
-   * makes, for the reason signing in is one: it ends somewhere else entirely.
-   */
-  .get('/v1/workspaces/:workspaceId/connections/:connectorId/connect', async (c) => {
-    const workspaceId = c.req.param('workspaceId');
-    const sign = signInOf(c.env, c.req.param('connectorId'));
-    if (!sign) return c.notFound();
-    // The choice the connector asks, answered before anybody leaves: a value
-    // among its options, or the Connect is refused and nothing is started
-    // (issue 942). A source that asks nothing carries nothing.
-    const asked = sign.connector.manifest.choice;
-    const choice = c.req.query('choice');
-    if (asked && !asked.options.some((option) => option.value === choice)) {
-      return refuseConnection(c, workspaceId, 'the choice is not one the source offers');
-    }
-    // Whether it files by the names the source gives mail, answered the same
-    // way for a connector that reports names: a yes or a no, or the Connect is
-    // refused and nothing is started (issue 1147). Not asked at all - a tab
-    // opened before Connect asked it - carries no answer, so a new connection
-    // starts off and a reconnect keeps what it holds. A source that reports
-    // none carries nothing.
-    const filesByNameAsked = c.req.query('filesByName');
-    const filesByName = filesByNameAnswered(filesByNameAsked);
-    if (sign.connector.manifest.names && filesByNameAsked !== undefined && filesByName === undefined) {
-      return refuseConnection(c, workspaceId, 'whether to file by name was not answered');
-    }
-    // How many days after it arrives each Item is due, answered the same way
-    // for a connector that is pulled: a number in range or none, or the Connect
-    // is refused and nothing is started (issue 1409).
-    const pulled = sign.connector.manifest.pulled === true;
-    const dueInDays = dueInDaysAnswered(c.req.query('dueInDays'));
-    if (pulled && dueInDays === 'not an answer') {
-      return refuseConnection(c, workspaceId, 'how many days to give a due date was not answered');
-    }
-    // Your Cockpit alias, answered the same way for a connector that asks for
-    // one: an email address or none, or the Connect is refused and nothing is
-    // started (issue 1760).
-    const asksOwnAlias = sign.connector.manifest.asksOwnAlias === true;
-    const ownAlias = ownAliasAnswered(c.req.query('ownAlias'));
-    if (asksOwnAlias && ownAlias === 'not an answer') {
-      return refuseConnection(c, workspaceId, 'the alias is not an email address');
-    }
-    try {
-      // Theirs, and still there - asked before anybody is sent away, so a
-      // Workspace deleted in another tab refuses here rather than after a
-      // round trip through the source.
-      const account = await openAccount(c.env, c.get('visitor').accountName);
-      if (!(await account.workspaces()).some((workspace) => workspace.id === workspaceId)) {
-        return refuseConnection(c, workspaceId, 'no such workspace');
-      }
-      const client = clientOf(c.env, sign.auth);
-      if (!client || !(await sealingKey(c.env.CONNECTOR_CREDENTIAL_KEY))) {
-        return refuseConnection(c, workspaceId, 'this environment cannot connect a source account');
-      }
-
-      // The account goes in the attempt as well as the Workspace, because the
-      // Workspace alone does not name one (`ConnectAttempt`, auth/gate.ts).
-      const attempt = {
-        ...newAttempt(),
-        workspaceId,
-        accountName: c.get('visitor').accountName,
-        connectorId: sign.connector.manifest.id,
-        ...(asked && choice ? { choice } : {}),
-        ...(sign.connector.manifest.names && filesByName !== undefined ? { filesByName } : {}),
-        ...(pulled && dueInDays !== undefined && dueInDays !== 'not an answer' ? { dueInDays } : {}),
-        ...(asksOwnAlias && ownAlias !== undefined && ownAlias !== 'not an answer' ? { ownAlias } : {}),
-        // A source that asks in tiers is asked from the top every time, a
-        // reconnect included (issue 1754).
-        ...firstTier(sign.auth),
-      };
-      rememberConnectAttempt(c, attempt);
-      // `client.clientId`, never the setting again: the two have to be
-      // character-for-character the same value the callback exchanges with,
-      // and a secret stored with a stray newline is otherwise two ids.
-      return c.redirect(await authorizationRequest(c.env, sign, client, attempt), 302);
-    } catch (error) {
-      return refuseConnection(c, workspaceId, 'the issuer could not be reached', error);
-    }
-  })
-  /**
-   * Where the source sends the browser back.
-   *
-   * Everything arriving here came through the person connecting, so nothing is
-   * believed until it has been checked against the attempt this application
-   * started (src/auth/oidc.ts) - and the attempt is spent before any of it is
-   * acted on, so a reply delivered twice (the back button, a bookmarked
-   * address) gets nowhere the second time and cannot write a second row.
-   *
-   * **Nothing is stored until the source has said who this is and the
-   * credential has been sealed**, and the storing itself is one command
-   * ("Connect a Microsoft Teams source account", issue 485). So the two ends
-   * are the only ends there are: a row that is there and visible, or nothing
-   * at all and a refusal in the window.
-   */
-  .get('/v1/connections/:connectorId/callback', async (c) => {
-    const sign = signInOf(c.env, c.req.param('connectorId'));
-    if (!sign) return c.notFound();
-    const connectorId = sign.connector.manifest.id;
-    const held = connectAttemptHeld(c);
-    forgetConnectAttempt(c);
-    // An attempt started for another source did not begin here.
-    const attempt = held?.connectorId === connectorId ? held : null;
-    const reply = c.req.query();
-
-    const wrong = replyBelongsTo(attempt, reply);
-    // **An administrator's approval asked for is the one refusal that is
-    // answered by asking for less** (issue 1754): the next tier the source
-    // describes, as a new attempt of the same account. Checked only once the
-    // state has matched and the account that started it is the one that came
-    // back, and only for a source that asks in tiers - anything else, a
-    // cancelled consent included, is refused below as it always was.
-    if (
-      wrong === 'the issuer refused the sign-in' &&
-      attempt!.accountName === c.get('visitor').accountName &&
-      adminApprovalNeeded(reply)
-    ) {
-      const lower = steppedDown(sign.auth, attempt!, newAttempt());
-      const client = clientOf(c.env, sign.auth);
-      if (lower && client) {
-        try {
-          rememberConnectAttempt(c, lower);
-          return c.redirect(await authorizationRequest(c.env, sign, client, lower), 302);
-        } catch (error) {
-          forgetConnectAttempt(c);
-          return refuseConnection(c, attempt!.workspaceId, 'the issuer could not be reached', error);
-        }
-      }
-    }
-    // Including the source's own refusal - somebody who declined the consent
-    // screen is told so in the window they started from, unlike a cancelled
-    // sign-in, which simply leaves you where you already were.
-    if (wrong) return refuseConnection(c, attempt?.workspaceId, wrong);
-
-    // **The account that started it has to be the account that comes back.**
-    // The session is what decides whose store the row lands in, and every
-    // account is handed a workspace under the same id (`0015-first-workspace`),
-    // so without this a sign-out and a different sign-in while somebody was
-    // away at the source would seal their credential into whoever is signed in
-    // now. Sent nowhere in particular, because the Workspace the attempt names
-    // is not this visitor's to be shown.
-    if (attempt!.accountName !== c.get('visitor').accountName) {
-      return refuseConnection(c, undefined, 'the connection was started by another account');
-    }
-
-    // The choice the attempt carries is the one the person made at the start;
-    // one that is not among the connector's options is refused and nothing is
-    // stored (issue 942).
-    const asked = sign.connector.manifest.choice;
-    if (asked && !asked.options.some((option) => option.value === attempt!.choice)) {
-      return refuseConnection(c, attempt!.workspaceId, 'the choice is not one the source offers');
-    }
-    // The tier the attempt reached has to be one the connector describes; the
-    // codes stored as granted are that tier's and nothing the browser said
-    // (issue 1754).
-    const reached = tierAsked(sign.auth, attempt!);
-    if (!reached) {
-      return refuseConnection(c, attempt!.workspaceId, 'the permissions are not ones the source offers');
-    }
-    // Whether it files by name rides along as asked: an attempt carrying
-    // anything but a yes or no is not read at all, and one carrying none - a
-    // tab opened before Connect asked it - leaves a new connection off and a
-    // reconnected one as it was (issue 1147).
-    const reportsNames = sign.connector.manifest.names !== undefined;
-    // And so does the days, for a connector that is pulled (issue 1409).
-    const givesADueDate = sign.connector.manifest.pulled === true;
-    // And the alias, for a connector that asks for one (issue 1760).
-    const asksOwnAlias = sign.connector.manifest.asksOwnAlias === true;
-
-    try {
-      const client = clientOf(c.env, sign.auth);
-      const key = await sealingKey(c.env.CONNECTOR_CREDENTIAL_KEY);
-      if (!client || !key) {
-        return refuseConnection(c, attempt!.workspaceId, 'this environment cannot connect a source account');
-      }
-
-      const signedIn = await accountSignedIn(c.env, sign, client, reply.code!, attempt!, new Date());
-      if (!signedIn.signedIn) {
-        return refuseConnection(
-          c,
-          attempt!.workspaceId,
-          signedIn.refusal,
-          undefined,
-          signedIn.because === undefined ? undefined : { connectorId, code: signedIn.because },
-        );
-      }
-      const { account, asIssued } = signedIn;
-
-      // Sealed here, so the credential exists in the clear only inside this
-      // request and never in a command payload a log would keep (`forTheLog`,
-      // accounts/command-service.ts).
-      const sealed = await seal(asIssued, key);
-      const connectedAt = new Date().toISOString();
-      await change(c, 'connect_source_account', {
-        commandId: uuidv7(),
-        issuedAt: connectedAt,
-        workspaceId: attempt!.workspaceId,
-        sourceAccountId: uuidv7(),
-        connectorId,
-        externalAccountKey: account.key,
-        displayName: account.displayName,
-        ...sealed,
-        ...(asked ? { choice: attempt!.choice! } : {}),
-        ...(reportsNames && attempt!.filesByName !== undefined ? { filesByName: attempt!.filesByName } : {}),
-        ...(givesADueDate && attempt!.dueInDays !== undefined ? { dueInDays: attempt!.dueInDays } : {}),
-        ...(asksOwnAlias && attempt!.ownAlias !== undefined ? { ownAlias: attempt!.ownAlias } : {}),
-        ...(reached.grants ? { granted: reached.grants } : {}),
-      });
-      // The register's index, after the connection is stored and never failing
-      // it (`rememberConnectionAfterStoring`, connectors/directory.ts): what
-      // lets a push find this Workspace later ("Save a Teams message to
-      // Cockpit", issue 486). Only a source that pushes has anything to be
-      // found by, and a source that revokes is where a disconnect finds out
-      // whether another Workspace holds the same account.
-      if (sign.connector.manifest.supportsPush || sign.connector.revoke) {
-        const where = { accountName: c.get('visitor').accountName, workspaceId: attempt!.workspaceId };
-        await rememberConnectionAfterStoring(c.env, where, connectorId, account.key, connectedAt);
-      }
-      return backToConnections(c, attempt!.workspaceId, 'connected');
-    } catch (error) {
-      return refuseConnection(c, attempt!.workspaceId, 'the connection could not be finished', error);
-    }
-  })
-  // --- signing in: two navigations, not two requests -------------------------
-  /**
-   * Sends the browser to Google to be asked who it is, keeping what it has to
-   * come back with.
-   *
-   * **`return` is where to go afterwards, and only ever a path here**
-   * (`auth/return-path.ts`): the consent page an app opened sends somebody who
-   * is not signed in through this and expects them back ("Connect Claude to
-   * Cockpit, and capture an item from it", issue 599). Anything that is not a
-   * plain path on this application is dropped rather than refused, so the
-   * sign-in still happens and lands on `/` as it always did.
-   */
-  .get('/v1/sign-in/google', async (c) => {
-    try {
-      const endpoints = await endpointsFor(issuerFor(c.env));
-      const attempt = newAttempt();
-      const returnTo = returnPathFrom(c.req.query('return'));
-      rememberAttempt(c, returnTo ? { ...attempt, returnTo } : attempt);
-      const url = await authorizationUrl(
-        endpoints,
-        c.env.GOOGLE_CLIENT_ID,
-        callbackUrl(c),
-        attempt,
-      );
-      return c.redirect(url, 302);
-    } catch (error) {
-      return refuseSignIn(c,'the issuer could not be reached', error);
-    }
-  })
-  /**
-   * Where Google sends the browser back.
-   *
-   * Everything arriving here came through the person signing in, so nothing is
-   * believed until it has been checked against the attempt this application
-   * started (src/auth/oidc.ts) - and the attempt is spent before any of it is
-   * acted on, so the same reply delivered twice gets nowhere the second time.
-   */
-  .get('/v1/sign-in/google/callback', async (c) => {
-    const attempt = attemptHeld(c);
-    forgetAttempt(c);
-    const reply = c.req.query();
-
-    const wrong = replyBelongsTo(attempt, reply);
-    // Somebody pressing cancel on Google's own screen is not a failure to
-    // report: they are simply back where they started.
-    if (wrong === 'the issuer refused the sign-in') return c.redirect('/signin', 302);
-    if (wrong) return refuseSignIn(c,wrong);
-
-    try {
-      const endpoints = await endpointsFor(issuerFor(c.env));
-      // Only the identity is kept here; the rest of what the issuer answered
-      // is a credential for a source account rather than for a sign-in
-      // (`ExchangedTokens`, auth/issuer.ts).
-      const exchanged = await exchangeCode(
-        endpoints,
-        { clientId: c.env.GOOGLE_CLIENT_ID, clientSecret: c.env.GOOGLE_CLIENT_SECRET },
-        {
-          code: reply.code!,
-          codeVerifier: attempt!.codeVerifier,
-          redirectUri: callbackUrl(c),
-        },
-      );
-      if (!exchanged) return refuseSignIn(c,'the exchange was refused');
-
-      const verdict = await identityFrom(
-        exchanged.idToken,
-        keysOf(endpoints),
-        {
-          issuer: endpoints.issuer,
-          clientId: c.env.GOOGLE_CLIENT_ID,
-          nonce: attempt!.nonce,
-        },
-        new Date(),
-      );
-      if (!verdict.identified) return refuseSignIn(c,verdict.refusal);
-
-      const signedIn = await signInWithGoogle(
-        c.env,
-        verdict.identity,
-        new Date(),
-        { country: countryOf(c.req.raw), referrerHost: null },
-      );
-      // These are the two refusals the person can act on, so they are the two
-      // the logon page is told about - and they are told apart, because a
-      // colleague whose access was removed must not be sent looking for a
-      // sign-in problem that is not theirs.
-      if (!signedIn.signedIn) {
-        const refused = signedIn.because === 'access removed' ? 'access-removed' : 'unknown-account';
-        return c.redirect(`/signin?refused=${refused}`, 302);
-      }
-
-      // Somebody the register had never seen, whose account this sign-in just
-      // made: opened before they land in it, for the reason adding somebody
-      // opens theirs. They are signed in whether or not it opens - their first
-      // request makes it if this could not.
-      if (signedIn.newAccount) {
-        await accountOpened(
-          c.env,
-          signedIn.newAccount,
-          `${signedIn.user.id} signed in for the first time`,
-        );
-      }
-
-      rememberSessionCookie(c, signedIn.sessionId);
-      return c.redirect(attempt!.returnTo ?? '/', 302);
-    } catch (error) {
-      return refuseSignIn(c,'the sign-in could not be finished', error);
-    }
-  })
-  /**
-   * The way in that asks nobody anything: one press, into the one guest account
-   * everybody shares ("Sign in as a guest, without a password", issue 354).
-   *
-   * A navigation like the two above rather than a request, for the same reason:
-   * it ends somewhere else, and the browser already knows how to follow a link.
-   * That is also its exposure - a plain `GET` a cross-site page can send
-   * somebody to without their doing anything - so a browser already holding a
-   * live sign-in is sent straight to `/` untouched rather than having its
-   * cookie replaced: the one thing this must never do is quietly move a real
-   * person into the account every stranger reads. **Asked first, before
-   * anything about the environment**, so a signed-in visitor on a deployment
-   * that does not offer guest sign-in is sent home the same way rather than
-   * refused and left wondering whether they are still signed in at all.
-   *
-   * **Offered only where the environment says so**, which is production
-   * (wrangler.jsonc). The control is in one built SPA that both deployments
-   * serve, so this is the only place the two can be told apart - and an
-   * environment that does not offer it answers a direct request exactly as it
-   * answers the control being pressed.
-   *
-   * Refused in the same words as everything else that will not be completed:
-   * there is nothing a visitor can do about a way in this deployment does not
-   * have, so the reason goes to the log and the page says the sign-in failed.
-   * That covers a failure reading the existing cookie too, which is why the
-   * check above is inside the same `try` rather than ahead of it.
-   */
-  .get('/v1/sign-in/guest', async (c) => {
-    try {
-      const held = heldSessionId(c);
-      if (held && (await stillSignedIn(c.env, held))) return c.redirect('/', 302);
-
-      if (c.env.GUEST_SIGN_IN !== 'true') return refuseSignIn(c,'this environment offers no guest sign-in');
-
-      const signedIn = await signInAsGuest(c.env, new Date(), {
-        country: countryOf(c.req.raw),
-        referrerHost: referrerHostOf(c.req.query('referrer'), new URL(c.req.url).hostname),
-      });
-      if (!signedIn.signedIn) return refuseSignIn(c,'the guest account is not available');
-      rememberSessionCookie(c, signedIn.sessionId);
-      // Only here, past the already-signed-in return above: a fresh guest sign-in
-      // is what a mail and a Teams message arrive for (issue 775).
-      await enqueueGuestArrivals(c.env);
-      return c.redirect('/', 302);
-    } catch (error) {
-      return refuseSignIn(c,'the guest sign-in could not be finished', error);
-    }
-  })
-  // --- push invalidation: an SSE doorbell, not a data channel ----------------
-  .get('/v1/events', (c) =>
-    streamSSE(
-      c,
-      async (stream) => {
-        // The account is resolved once, outside the loop: which account this
-        // person owns cannot change while the stream is open, so asking again
-        // would be the same question of the same row for as long as a tab
-        // stays open.
-        const account = await openAccount(c.env, c.get('visitor').accountName);
-        const sessionId = c.get('sessionId');
-        let cursor = new Date().toISOString();
-        // Read after the cursor is set, so a change is either at or before this
-        // stamp (the tab compares it with the copy it holds) or after the cursor
-        // (announced below), as long as this Worker's clock is not ahead of the
-        // store's, which stamps the change. It is also the first message,
-        // so it doubles as the sign the stream is live.
-        const upTo = await account.newestChange();
-        let lastPing = Date.now();
-        await stream.writeSSE({ event: 'opened', data: JSON.stringify(upTo === undefined ? {} : { upTo }) });
-        while (!stream.aborted) {
-          // Whether the sign-in is still current *is* a question whose answer
-          // changes, which is why it is asked again where the account is not.
-          // The gate answers it once on the way in, and that is enough for a
-          // request; a stream outlives its own admission by hours, so without
-          // this it would go on delivering an account's changes long after
-          // somebody signed out - and signing out is meant to be final, not to
-          // take effect on the next request the browser happens to make.
-          //
-          // Every time round rather than on a slower cadence of its own: the
-          // loop already wakes every three seconds and already reads the
-          // account's store, so this is one small read beside one that is
-          // happening anyway, and it saves a second interval to get wrong.
-          if (!(await stillSignedIn(c.env, sessionId))) break;
-
-          const { events, cursor: next } = await account.changesSince(cursor);
-          cursor = next;
-          for (const event of events) {
-            await stream.writeSSE({ event: 'change', data: JSON.stringify(event) });
-          }
-          // Heartbeat keeps intermediaries from closing the idle stream.
-          if (Date.now() - lastPing > 25_000) {
-            await stream.writeSSE({ event: 'ping', data: '' });
-            lastPing = Date.now();
-          }
-          await stream.sleep(3_000);
-        }
-      },
-      async (error, stream) => {
-        if (!worthReporting(stream)) return;
-        console.error(
-          JSON.stringify({ level: 'error', message: error.message, stack: error.stack }),
-        );
-      },
-    ),
-  )
-  // --- generic webhook ingress: no source-specific routes here ---------------
-  /**
-   * Where a source pushes ("Save a Teams message to Cockpit", issue 486).
-   *
-   * **Outside the sign-in gate, and that is what makes the connector's own
-   * verification the only door.** Nobody is signed in: a saved message arrives
-   * from Microsoft rather than from a browser, so what stands here instead is
-   * the connector proving the call genuine and the host matching what it names
-   * to a stored connection (`connectors/push-host.ts`).
-   *
-   * The request goes through verbatim, headers and body alike - a signature is
-   * over what was sent, so anything read or rewritten on the way would be a
-   * second copy to keep in step.
-   */
-  .post('/ingress/:connectorId/*', async (c) => {
-    const connector = getConnector(c.env, c.req.param('connectorId'));
-    if (!connector?.handleWebhook) {
-      return c.json({ error: 'unknown connector' }, 404);
-    }
-    return handlePush(connector, c.req.raw, {
-      env: c.env,
-      filed: (accountName, itemId, filedBy) => {
-        c.executionCtx.waitUntil(enqueueCleanUp(c.env, accountName, itemId, `connector:${filedBy}`));
-        c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, itemId, `connector:${filedBy}`));
-      },
-    });
-  })
-  // --- the operator's backup routes ------------------------------------------
-  // Behind the secret in `auth/operator.ts` and outside the sign-in gate, because
-  // whoever calls these holds no session cookie. Plain routes rather than
-  // `.openapi(...)`, like ingress above: nothing generated from this
-  // application's contract calls them, and they are not part of the shape
-  // apps/web infers.
-  //
-  // Two routes rather than one answer, because an account is read whole in a
-  // single call - which is what makes a backup one moment rather than a smear
-  // (src/accounts/backup.ts) - and one answer carrying every account would put
-  // every account's data in one Worker's memory at once.
-  .get('/v1/operator/backup/register', async (c) => {
-    const [register, accounts] = await Promise.all([
-      registerContents(c.env),
-      registeredAccountNames(c.env),
-    ]);
-    return c.json({ ...register, accounts }, 200);
-  })
-  .get('/v1/operator/backup/accounts/:name', async (c) => {
-    const accountName = c.req.param('name');
-    try {
-      return c.json({ account: accountName, ...(await backUpAccount(c.env, accountName)) }, 200);
-    } catch (error) {
-      // A 404 rather than the 500 `onError` gives this error everywhere else,
-      // and the difference is which of the two shapes of caller made it: every
-      // other route resolves the account from whoever signed in, so a name that
-      // is not in the register means the server is confused. Here the caller
-      // typed it, so it is theirs to fix and saying which name was wrong is the
-      // useful answer.
-      if (error instanceof AccountNotInRegisterError) {
-        return c.json({ error: `no account ${accountName}` }, 404);
-      }
-      // Nothing is written out. A store holding somebody else's rows is a
-      // question about the data rather than about the request, so it says what
-      // it found and refuses rather than backing up a mixture.
-      if (error instanceof RowsFromAnotherAccountError) {
-        return c.json({ error: error.message }, 409);
-      }
-      throw error;
-    }
-  })
-  // The usage records ("Export a period's usage records as CSV with pnpm
-  // usage:export", issue 918): read-only, behind the same secret, a page at a
-  // time because a year of records is more than one answer should carry.
-  .get('/v1/operator/usage/records', async (c) => {
-    const since = c.req.query('since') ?? '';
-    const after = Number(c.req.query('after') ?? 0);
-    // A caller typed these, so a bad one is theirs to fix and says which.
-    if (Number.isNaN(Date.parse(since)) || !/^\d{4}-\d{2}-\d{2}T/.test(since)) {
-      return c.json({ error: 'since has to be a UTC time, like 2026-10-01T00:00:00Z' }, 400);
-    }
-    if (!Number.isSafeInteger(after) || after < 0) {
-      return c.json({ error: 'after has to be a record number, or left out' }, 400);
-    }
-    return c.json(await readUsageRecords(c.env, new Date(since).toISOString(), after), 200);
-  })
-  // Where staging and a laptop send the records of their Claude calls ("Record
-  // staging's and local Claude calls in production, under a token per
-  // environment", issue 1458). Outside the sign-in gate and not behind the
-  // operator's secret: each sending environment's own recording token is what
-  // admits it, checked in `gateway/receive.ts`, and opens this and nothing else.
-  .post(USAGE_RECORDS_PATH, async (c) => {
-    const received = await receiveRecord(c.env, c.req.header('authorization'), () => c.req.json());
-    return received.status === 201 ? c.body(null, 201) : c.json({ error: received.error }, received.status);
-  })
-  // What the Harness Monitor reads of Cockpit's Claude calls ("Let the Harness
-  // Monitor read Cockpit's Claude calls, without users, under a token of its
-  // own", issue 1481): the same address, read rather than written. Admitted by
-  // `USAGE_READ_TOKEN` alone, checked in `gateway/feed.ts`; unset, it refuses
-  // every request and says why, the one state worth telling the Monitor's
-  // operator about.
-  .get(USAGE_RECORDS_PATH, async (c) => {
-    if (!c.env.USAGE_READ_TOKEN) {
-      return c.json({ error: 'reading is not set up here' }, 503);
-    }
-    if (!(await readTokenAccepted(c.env.USAGE_READ_TOKEN, c.req.header('authorization')))) {
-      return c.json({ error: 'not allowed' }, 401);
-    }
-    const asked = c.req.query('after') ?? '0';
-    const after = /^\d+$/.test(asked) ? Number(asked) : Number.NaN;
-    if (!Number.isSafeInteger(after)) {
-      return c.json({ error: 'after has to be a row number, or left out' }, 400);
-    }
-    return c.json(await readClaudeCalls(c.env, after), 200);
-  })
-  // Restoring, which is the half that destroys something. Accounts go in first
-  // and the register after, so a user never exists pointing at a store that has
-  // not arrived - the order is the caller's to keep, and the CLI keeps it.
-  .post('/v1/operator/restore/accounts/:name', async (c) => {
-    const accountName = c.req.param('name');
-    if (!accountNameSchema.safeParse(accountName).success) {
-      return c.json({ error: `${accountName} cannot be an account's name` }, 400);
-    }
-    const force = c.req.query('force') === 'true';
-    const read = accountBackupSchema.safeParse(await readJsonBody(c));
-    if (!read.success) {
-      return c.json({ error: `that is not a backup: ${firstProblem(read.error)}` }, 400);
-    }
-    // Before anything is dropped, and before the rows are looked at: a file
-    // says whose it is, and a file that says somebody else's may not be poured
-    // in however few rows it has to disagree with.
-    if (read.data.account !== accountName) {
-      return c.json(
-        {
-          error: `that is ${read.data.account}'s backup, and it was going into ${accountName} - nothing was restored`,
-        },
-        400,
-      );
-    }
-    const backup = read.data as AccountBackup;
-    try {
-      return c.json(await restoreAccount(c.env, accountName, backup, force), 200);
-    } catch (error) {
-      // Already holds data and nobody asked to replace it.
-      if (error instanceof ConflictInAccountError) {
-        return c.json({ error: error.message }, 409);
-      }
-      // A backup from a newer version, or one carrying another account's rows.
-      // The request is well formed and the answer is that this file may not go
-      // into this store, which is the caller's to fix.
-      if (error instanceof RefusedByAccountError) {
-        return c.json({ error: error.message }, 400);
-      }
-      throw error;
-    }
-  })
-  .post('/v1/operator/restore/register', async (c) => {
-    const read = registerBackupSchema.safeParse(await readJsonBody(c));
-    if (!read.success) {
-      return c.json({ error: `that is not a register: ${firstProblem(read.error)}` }, 400);
-    }
-    const incoming = read.data as RegisterBackup;
-    try {
-      const plan = await restoreRegister(c.env, incoming);
-      return c.json(
-        { accountsCreated: plan.tenantsToCreate.length, usersCreated: plan.usersToCreate.length },
-        200,
-      );
-    } catch (error) {
-      // A row nothing could write, whatever is here - a broken file rather than
-      // a disagreement, so it reads as the caller's to fix like every other
-      // malformed body, and not as something about this register.
-      if (error instanceof RegisterRowUnusableError) {
-        return c.json({ error: error.message }, 400);
-      }
-      // The backup and this environment disagree about who somebody is, which
-      // is not a thing a restore may decide.
-      if (error instanceof RegisterDisagreesError) {
-        return c.json({ error: error.message }, 409);
-      }
-      throw error;
-    }
-  })
-  // Putting the shared guest account back to its demonstration by hand - the
-  // same reset the nightly run does (jobs/index.ts), for a demo due before it
-  // comes round. It names no account because there is only one it can mean.
-  .post('/v1/operator/guest/reset', async (c) => {
-    try {
-      if ((await resetGuestAccount(c.env)) === 'no guest account') {
-        return c.json({ error: 'this environment has no guest account to reset' }, 404);
-      }
-      return c.json({ reset: GUEST_ACCOUNT_NAME }, 200);
-    } catch (error) {
-      // The guest's id held by somebody real, or a store holding another
-      // account's rows: `onError`'s 409 says which.
-      if (error instanceof ConflictInAccountError) throw error;
-      // Anything else is ours rather than the caller's - nothing was sent that
-      // could cause it - so it is logged. The sentence still goes back, because
-      // the operator is the one person who can act on it, and because the one
-      // thing they need to know is that the account was left as it was.
-      const why = error instanceof Error ? error.message : String(error);
-      console.error(JSON.stringify({ level: 'error', message: `the guest account was not reset: ${why}` }));
-      return c.json({ error: `the guest account was not reset, and holds what it held: ${why}` }, 500);
-    }
-  })
-  // Reading the notes that were already in the Inbox when duplicate flagging
-  // shipped ("Give every item already there a vector", issue 409). Two routes,
-  // the same shape as the backup pair above and for a second reason: one batch
-  // per call is what bounds the work a single request does, so the command can
-  // say how far it got and carry on from there.
-  //
-  // **The guest account is left off this list.** It is dropped and reseeded
-  // every night (`resetGuestAccount`), so nothing a run reads there survives
-  // to the next one - every unnamed run would read it again for good, against
-  // the very pacing this command exists to respect. Naming it with `--user`
-  // still reaches it; nothing about the route refuses that.
-  .get('/v1/operator/duplicates/accounts', async (c) => {
-    const accounts = await registeredAccountNames(c.env);
-    return c.json({ accounts: accounts.filter((name) => name !== GUEST_ACCOUNT_NAME) }, 200);
-  })
-  .post('/v1/operator/duplicates/accounts/:name', async (c) => {
-    const accountName = c.req.param('name');
-    const limit = batchSize(c.req.query('batch'));
-    if (limit === 'not a batch size') {
-      return c.json({ error: `a batch is a whole number of items, 1 to ${LARGEST_BATCH}` }, 400);
-    }
-    // Empty and absent are the same thing - the start of the walk - because a
-    // command that builds a query string from a cursor it has not got yet sends
-    // the one rather than omitting the other.
-    const after = c.req.query('after') || null;
-    try {
-      return c.json({ account: accountName, ...(await readWhatTheseNotesMean(c.env, accountName, { after, limit })) }, 200);
-    } catch (error) {
-      // The caller typed the name, so saying which one was wrong is the useful
-      // answer - the same reason the backup route above answers 404 rather than
-      // letting `onError` call it a 500.
-      if (error instanceof AccountNotInRegisterError) {
-        return c.json({ error: `no account ${accountName}` }, 404);
-      }
-      // Nothing was written. The request is well formed and it is the
-      // environment that cannot answer it, which is the operator's to fix - by
-      // pointing this at one with the AI binding, or by giving this one it.
-      if (error instanceof CannotReadMeaningError) {
-        return c.json({ error: error.message }, 409);
-      }
-      throw error;
-    }
-  })
-  // Scoring the filing suggestion on notes already filed ("Inbox filing
-  // suggestions: there is no way to tell how often the suggestion is right",
-  // issue 2107): `pnpm filings:score`, run against a local Worker holding a
-  // restored backup. **Both routes answer on a Worker that is neither staging
-  // nor production and nothing else**, because the second spends a model call a
-  // note on demand, which deployed Cockpit gains no way to do. They write
-  // nothing to the account.
-  .get('/v1/operator/scoring/accounts/:name/notes', async (c) => {
-    const asked = c.req.query('count') ?? '';
-    const count = /^\d+$/.test(asked) ? Number(asked) : 0;
-    if (count < 1 || count > MOST_NOTES_PER_RUN) {
-      return c.json({ error: `a run scores 1 to ${MOST_NOTES_PER_RUN} notes` }, 400);
-    }
-    try {
-      return c.json({ notes: await notesToScore(c.env, c.req.param('name'), count) }, 200);
-    } catch (error) {
-      return scoringRefused(c, error, c.req.param('name'));
-    }
-  })
-  .post('/v1/operator/scoring/accounts/:name/replay', async (c) => {
-    const body: unknown = await c.req.json().catch(() => null);
-    const ids = (body as { noteIds?: unknown } | null)?.noteIds;
-    if (!Array.isArray(ids) || ids.length < 1 || ids.length > NOTES_PER_REQUEST || ids.some((id) => typeof id !== 'string')) {
-      return c.json({ error: `a request replays 1 to ${NOTES_PER_REQUEST} notes, named by id` }, 400);
-    }
-    try {
-      return c.json({ notes: await replayNotes(c.env, c.req.param('name'), ids as string[]) }, 200);
-    } catch (error) {
-      return scoringRefused(c, error, c.req.param('name'));
-    }
+  const parsedCommand = addAttachmentSchema.safeParse({
+    commandId: c.req.header('x-command-id'),
+    issuedAt: c.req.header('x-issued-at'),
+    workspaceId: c.req.header('x-workspace-id'),
+    attachmentId: c.req.header('x-attachment-id'),
+    itemId,
+    filename,
+    size: declaredSize,
+    contentType: contentType.data,
   });
+  if (!parsedCommand.success) {
+    return c.json({ error: 'validation failed', issues: parsedCommand.error.issues }, 400);
+  }
+
+  const accountName = c.get('visitor').accountName;
+  const account = await openAccount(c.env, accountName);
+  // Checked before R2 is touched, the same as the two refusals above -
+  // narrower than a transaction can make it (`command-service.ts`'s own
+  // comment on `add_attachment`), but it is what keeps the ordinary case
+  // (an item deleted from another tab) from ever reaching R2 at all.
+  const item = await account.item(itemId);
+  if (!item || item.deletedAt) return c.json({ error: `item ${itemId} not found` }, 404);
+
+  // Checked before R2 is ever touched, not only before it: an id reusing
+  // an existing attachment's must never let a second upload's bytes reach
+  // the object the existing row already names, whether that reuse turns
+  // out to be a genuine replay or a refusal - `add_attachment`'s own
+  // handler (`command-service.ts`) is where that distinction is made, and
+  // it is only safe to make *after* nothing has been overwritten to reach
+  // it. A fresh id skips straight to the upload below. Whether it exists
+  // is asked of the account's own row, not of R2 directly: an orphaned R2
+  // object with no row naming it (the accepted cost of a race the route's
+  // own item pre-check narrows but cannot close) must not be mistaken for
+  // one, or a fresh upload reusing that key would record a new row
+  // pointing at bytes nobody just uploaded.
+  if (await account.attachmentExists(parsedCommand.data.attachmentId)) {
+    // Checked against R2's own measured size, not the stored row's - a
+    // reused id naming a genuinely different upload has to be caught
+    // *here*, from what this new request itself declares, or forcing
+    // `cmd.size` to whatever is already stored would make `command-
+    // service.ts`'s own size comparison compare that stored value with
+    // itself: always equal, never catching anything. A size R2 confirms
+    // agrees with what was just declared is the one case safe to accept
+    // as a replay; `command-service.ts` still checks filename/contentType
+    // on top of this, for the same reason. A declared size can disagree
+    // for two reasons this route cannot tell apart - a genuinely
+    // different file, or the very first upload landing short of what it
+    // declared - and since this branch never reads a body to settle it
+    // either way, both are refused alike; a short original's id stays
+    // refused for good, and a real retry needs a fresh one.
+    const existingObject = await c.env.ATTACHMENTS.head(
+      attachmentR2Key(accountName, itemId, parsedCommand.data.attachmentId),
+    );
+    if (existingObject && existingObject.size !== parsedCommand.data.size) {
+      return c.json(
+        { error: `attachment ${parsedCommand.data.attachmentId} already names a different upload` },
+        409,
+      );
+    }
+    const cmd = { ...parsedCommand.data, size: existingObject?.size ?? parsedCommand.data.size };
+    return c.json(await account.applyChange('add_attachment', cmd), 201);
+  }
+
+  const body = c.req.raw.body;
+  if (!body) return c.json({ error: 'nothing was uploaded' }, 400);
+  // Streamed straight into R2, never buffered here (issue 441) - `body` is
+  // the request's own `ReadableStream`, piped through rather than read.
+  //
+  // The `any` is not a style choice: `apps/web` also compiles this file (to
+  // infer `AppType` for the typed client), and its own tsconfig carries the
+  // DOM lib alongside `@cloudflare/workers-types` - two ambient
+  // declarations of `ReadableStream` that Cloudflare's own types docs say
+  // not to mix, and do not merge cleanly where they are. `body` is a real
+  // `ReadableStream` either way; only its *type* disagrees with itself
+  // depending on which of the two compiles this file.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
+  const object = await c.env.ATTACHMENTS.put(
+    attachmentR2Key(accountName, itemId, parsedCommand.data.attachmentId),
+    body as any,
+    { httpMetadata: { contentType: parsedCommand.data.contentType } },
+  );
+  // R2's own account of what it actually stored, not the `Content-Length`
+  // the client claimed - a dropped connection or a truncating proxy must
+  // not leave this row disagreeing with the object it names.
+  const cmd = { ...parsedCommand.data, size: object.size };
+
+  return c.json(await account.applyChange('add_attachment', cmd), 201);
+});
+// --- an Item's thumbnail ("Item form: there is no way to mark which image
+// stands for an Item", issue 1863): the small copy the device made of one of
+// its image attachments, stored beside the original and recorded by
+// `set_thumbnail`. Outside the OpenAPI/JSON contract for the reason the
+// attachment upload above is.
+app.post('/v1/items/:itemId/attachments/:attachmentId/thumbnail', async (c) => {
+  const itemId = c.req.param('itemId');
+  const attachmentId = c.req.param('attachmentId');
+
+  // Refused from the headers alone, before anything reads the body.
+  const contentType = thumbnailCopyTypeSchema.safeParse(c.req.header('content-type'));
+  if (!contentType.success) return c.json({ error: 'a thumbnail is a PNG, JPEG or WebP picture' }, 400);
+  const declaredSize = Number(c.req.header('content-length'));
+  if (!Number.isInteger(declaredSize) || declaredSize <= 0 || declaredSize > MAX_THUMBNAIL_SIZE) {
+    return c.json({ error: `a thumbnail may be at most ${MAX_THUMBNAIL_SIZE} bytes` }, 413);
+  }
+  const parsedCommand = setThumbnailSchema.safeParse({
+    commandId: c.req.header('x-command-id'),
+    issuedAt: c.req.header('x-issued-at'),
+    workspaceId: c.req.header('x-workspace-id'),
+    itemId,
+    attachmentId,
+  });
+  if (!parsedCommand.success) {
+    return c.json({ error: 'validation failed', issues: parsedCommand.error.issues }, 400);
+  }
+
+  const accountName = c.get('visitor').accountName;
+  const account = await openAccount(c.env, accountName);
+  // One of this Item's own pictures, asked of this account's own rows: an
+  // id that is another account's, another Item's or gone is the same 404.
+  const attachment = await account.attachmentForDownload(attachmentId);
+  if (!attachment || attachment.itemId !== itemId) {
+    return c.json({ error: `attachment ${attachmentId} not found` }, 404);
+  }
+  if (!canBeThumbnail(attachment.contentType)) {
+    return c.json({ error: 'Only a picture can be the thumbnail.' }, 400);
+  }
+
+  // The bytes themselves are counted, since a header is only a claim, and
+  // this is checked before R2 is touched.
+  const copy = await c.req.arrayBuffer();
+  if (copy.byteLength === 0 || copy.byteLength > MAX_THUMBNAIL_SIZE) {
+    return c.json({ error: `a thumbnail may be at most ${MAX_THUMBNAIL_SIZE} bytes` }, 413);
+  }
+  await c.env.ATTACHMENTS.put(thumbnailR2Key(attachment.r2Key), copy, {
+    httpMetadata: { contentType: contentType.data },
+  });
+  return c.json(await account.applyChange('set_thumbnail', parsedCommand.data), 200);
+});
+app.get('/v1/attachments/:attachmentId/thumbnail', async (c) => {
+  const attachmentId = c.req.param('attachmentId');
+  const account = await openAccount(c.env, c.get('visitor').accountName);
+  const attachment = await account.attachmentForDownload(attachmentId);
+  const object = attachment && (await c.env.ATTACHMENTS.get(thumbnailR2Key(attachment.r2Key)));
+  // The stored type or nothing: a copy is only ever one of the three the upload accepts.
+  const type = thumbnailCopyTypeSchema.safeParse(object?.httpMetadata?.contentType);
+  if (!object || !type.success) return c.json({ error: `attachment ${attachmentId} has no thumbnail` }, 404);
+  return new Response(object.body as unknown as ReadableStream, {
+    status: 200,
+    headers: { 'Content-Type': type.data, 'X-Content-Type-Options': 'nosniff' },
+  });
+});
+app.get('/v1/attachments/:attachmentId', async (c) => {
+  const attachmentId = c.req.param('attachmentId');
+  const account = await openAccount(c.env, c.get('visitor').accountName);
+  // Authenticated and workspace-scoped by construction, not by a check
+  // named here: `openAccount` resolves the signed-in visitor's own account,
+  // and a different account's Durable Object is a different SQLite
+  // database entirely, so there is no id this request could name that
+  // reaches somebody else's attachment.
+  const attachment = await account.attachmentForDownload(attachmentId);
+  const served = attachment && (await serveAttachment(c.env, attachment));
+  return served || c.json({ error: `attachment ${attachmentId} not found` }, 404);
+});
+/**
+ * One attachment, for an agent's session that cannot sign in ("Send an
+ * item's attachments along when an agent starts", issue 573). **Outside
+ * the sign-in gate**: the sealed token is the whole authentication, naming
+ * the account and the attachment and when it stops working
+ * (`auth/attachment-link.ts`). Every refusal is the same 404, so a link
+ * says nothing about why it no longer opens.
+ */
+app.get(`${ATTACHMENT_LINK_PREFIX}:token`, async (c) => {
+  const refused = () => c.json({ error: 'this link does not open anything' }, 404);
+  const key = await attachmentLinkKey(c.env.CONNECTOR_CREDENTIAL_KEY);
+  const named = key ? await openAttachmentLink(key, c.req.param('token'), new Date()) : null;
+  if (!named) return refused();
+  let attachment: AttachmentForDownload | null;
+  try {
+    attachment = await (await openAccount(c.env, named.accountName)).attachmentForDownload(named.attachmentId);
+  } catch (error) {
+    // An account removed since the link was made.
+    if (error instanceof AccountNotInRegisterError) return refused();
+    throw error;
+  }
+  const served = attachment && (await serveAttachment(c.env, attachment));
+  if (!served) return refused();
+  // The address is the credential: kept out of any cache that would
+  // outlive its hour, and out of the Referer of anything the file links to.
+  served.headers.set('Cache-Control', 'no-store');
+  served.headers.set('Referrer-Policy', 'no-referrer');
+  return served;
+});
+// --- connecting a source account: two navigations, like signing in ---------
+/**
+ * Sends the browser to a source to be asked whose account this is, for any
+ * registered connector whose manifest describes an OAuth sign-in, keeping
+ * what it has to come back with and which Workspace asked ("Connect and
+ * disconnect a source through one generic sign-in flow", issue 892; Teams
+ * was the first, "Connect a Microsoft Teams source account", issue 485).
+ *
+ * **An id nothing is registered under, or one whose sign-in is `none`, is
+ * not found** rather than refused: there is no connector here to have
+ * refused anything.
+ *
+ * **Behind the gate**, and that is the whole shape of it: connecting is
+ * something a signed-in person does to one of their own Workspaces, so the
+ * session is what says whose account the connection lands in and the
+ * browser never names it. A navigation rather than a request the page
+ * makes, for the reason signing in is one: it ends somewhere else entirely.
+ */
+app.get('/v1/workspaces/:workspaceId/connections/:connectorId/connect', async (c) => {
+  const workspaceId = c.req.param('workspaceId');
+  const sign = signInOf(c.env, c.req.param('connectorId'));
+  if (!sign) return c.notFound();
+  // The choice the connector asks, answered before anybody leaves: a value
+  // among its options, or the Connect is refused and nothing is started
+  // (issue 942). A source that asks nothing carries nothing.
+  const asked = sign.connector.manifest.choice;
+  const choice = c.req.query('choice');
+  if (asked && !asked.options.some((option) => option.value === choice)) {
+    return refuseConnection(c, workspaceId, 'the choice is not one the source offers');
+  }
+  // Whether it files by the names the source gives mail, answered the same
+  // way for a connector that reports names: a yes or a no, or the Connect is
+  // refused and nothing is started (issue 1147). Not asked at all - a tab
+  // opened before Connect asked it - carries no answer, so a new connection
+  // starts off and a reconnect keeps what it holds. A source that reports
+  // none carries nothing.
+  const filesByNameAsked = c.req.query('filesByName');
+  const filesByName = filesByNameAnswered(filesByNameAsked);
+  if (sign.connector.manifest.names && filesByNameAsked !== undefined && filesByName === undefined) {
+    return refuseConnection(c, workspaceId, 'whether to file by name was not answered');
+  }
+  // How many days after it arrives each Item is due, answered the same way
+  // for a connector that is pulled: a number in range or none, or the Connect
+  // is refused and nothing is started (issue 1409).
+  const pulled = sign.connector.manifest.pulled === true;
+  const dueInDays = dueInDaysAnswered(c.req.query('dueInDays'));
+  if (pulled && dueInDays === 'not an answer') {
+    return refuseConnection(c, workspaceId, 'how many days to give a due date was not answered');
+  }
+  // Your Cockpit alias, answered the same way for a connector that asks for
+  // one: an email address or none, or the Connect is refused and nothing is
+  // started (issue 1760).
+  const asksOwnAlias = sign.connector.manifest.asksOwnAlias === true;
+  const ownAlias = ownAliasAnswered(c.req.query('ownAlias'));
+  if (asksOwnAlias && ownAlias === 'not an answer') {
+    return refuseConnection(c, workspaceId, 'the alias is not an email address');
+  }
+  try {
+    // Theirs, and still there - asked before anybody is sent away, so a
+    // Workspace deleted in another tab refuses here rather than after a
+    // round trip through the source.
+    const account = await openAccount(c.env, c.get('visitor').accountName);
+    if (!(await account.workspaces()).some((workspace) => workspace.id === workspaceId)) {
+      return refuseConnection(c, workspaceId, 'no such workspace');
+    }
+    const client = clientOf(c.env, sign.auth);
+    if (!client || !(await sealingKey(c.env.CONNECTOR_CREDENTIAL_KEY))) {
+      return refuseConnection(c, workspaceId, 'this environment cannot connect a source account');
+    }
+
+    // The account goes in the attempt as well as the Workspace, because the
+    // Workspace alone does not name one (`ConnectAttempt`, auth/gate.ts).
+    const attempt = {
+      ...newAttempt(),
+      workspaceId,
+      accountName: c.get('visitor').accountName,
+      connectorId: sign.connector.manifest.id,
+      ...(asked && choice ? { choice } : {}),
+      ...(sign.connector.manifest.names && filesByName !== undefined ? { filesByName } : {}),
+      ...(pulled && dueInDays !== undefined && dueInDays !== 'not an answer' ? { dueInDays } : {}),
+      ...(asksOwnAlias && ownAlias !== undefined && ownAlias !== 'not an answer' ? { ownAlias } : {}),
+      // A source that asks in tiers is asked from the top every time, a
+      // reconnect included (issue 1754).
+      ...firstTier(sign.auth),
+    };
+    rememberConnectAttempt(c, attempt);
+    // `client.clientId`, never the setting again: the two have to be
+    // character-for-character the same value the callback exchanges with,
+    // and a secret stored with a stray newline is otherwise two ids.
+    return c.redirect(await authorizationRequest(c.env, sign, client, attempt), 302);
+  } catch (error) {
+    return refuseConnection(c, workspaceId, 'the issuer could not be reached', error);
+  }
+});
+/**
+ * Where the source sends the browser back.
+ *
+ * Everything arriving here came through the person connecting, so nothing is
+ * believed until it has been checked against the attempt this application
+ * started (src/auth/oidc.ts) - and the attempt is spent before any of it is
+ * acted on, so a reply delivered twice (the back button, a bookmarked
+ * address) gets nowhere the second time and cannot write a second row.
+ *
+ * **Nothing is stored until the source has said who this is and the
+ * credential has been sealed**, and the storing itself is one command
+ * ("Connect a Microsoft Teams source account", issue 485). So the two ends
+ * are the only ends there are: a row that is there and visible, or nothing
+ * at all and a refusal in the window.
+ */
+app.get('/v1/connections/:connectorId/callback', async (c) => {
+  const sign = signInOf(c.env, c.req.param('connectorId'));
+  if (!sign) return c.notFound();
+  const connectorId = sign.connector.manifest.id;
+  const held = connectAttemptHeld(c);
+  forgetConnectAttempt(c);
+  // An attempt started for another source did not begin here.
+  const attempt = held?.connectorId === connectorId ? held : null;
+  const reply = c.req.query();
+
+  const wrong = replyBelongsTo(attempt, reply);
+  // **An administrator's approval asked for is the one refusal that is
+  // answered by asking for less** (issue 1754): the next tier the source
+  // describes, as a new attempt of the same account. Checked only once the
+  // state has matched and the account that started it is the one that came
+  // back, and only for a source that asks in tiers - anything else, a
+  // cancelled consent included, is refused below as it always was.
+  if (
+    wrong === 'the issuer refused the sign-in' &&
+    attempt!.accountName === c.get('visitor').accountName &&
+    adminApprovalNeeded(reply)
+  ) {
+    const lower = steppedDown(sign.auth, attempt!, newAttempt());
+    const client = clientOf(c.env, sign.auth);
+    if (lower && client) {
+      try {
+        rememberConnectAttempt(c, lower);
+        return c.redirect(await authorizationRequest(c.env, sign, client, lower), 302);
+      } catch (error) {
+        forgetConnectAttempt(c);
+        return refuseConnection(c, attempt!.workspaceId, 'the issuer could not be reached', error);
+      }
+    }
+  }
+  // Including the source's own refusal - somebody who declined the consent
+  // screen is told so in the window they started from, unlike a cancelled
+  // sign-in, which simply leaves you where you already were.
+  if (wrong) return refuseConnection(c, attempt?.workspaceId, wrong);
+
+  // **The account that started it has to be the account that comes back.**
+  // The session is what decides whose store the row lands in, and every
+  // account is handed a workspace under the same id (`0015-first-workspace`),
+  // so without this a sign-out and a different sign-in while somebody was
+  // away at the source would seal their credential into whoever is signed in
+  // now. Sent nowhere in particular, because the Workspace the attempt names
+  // is not this visitor's to be shown.
+  if (attempt!.accountName !== c.get('visitor').accountName) {
+    return refuseConnection(c, undefined, 'the connection was started by another account');
+  }
+
+  // The choice the attempt carries is the one the person made at the start;
+  // one that is not among the connector's options is refused and nothing is
+  // stored (issue 942).
+  const asked = sign.connector.manifest.choice;
+  if (asked && !asked.options.some((option) => option.value === attempt!.choice)) {
+    return refuseConnection(c, attempt!.workspaceId, 'the choice is not one the source offers');
+  }
+  // The tier the attempt reached has to be one the connector describes; the
+  // codes stored as granted are that tier's and nothing the browser said
+  // (issue 1754).
+  const reached = tierAsked(sign.auth, attempt!);
+  if (!reached) {
+    return refuseConnection(c, attempt!.workspaceId, 'the permissions are not ones the source offers');
+  }
+  // Whether it files by name rides along as asked: an attempt carrying
+  // anything but a yes or no is not read at all, and one carrying none - a
+  // tab opened before Connect asked it - leaves a new connection off and a
+  // reconnected one as it was (issue 1147).
+  const reportsNames = sign.connector.manifest.names !== undefined;
+  // And so does the days, for a connector that is pulled (issue 1409).
+  const givesADueDate = sign.connector.manifest.pulled === true;
+  // And the alias, for a connector that asks for one (issue 1760).
+  const asksOwnAlias = sign.connector.manifest.asksOwnAlias === true;
+
+  try {
+    const client = clientOf(c.env, sign.auth);
+    const key = await sealingKey(c.env.CONNECTOR_CREDENTIAL_KEY);
+    if (!client || !key) {
+      return refuseConnection(c, attempt!.workspaceId, 'this environment cannot connect a source account');
+    }
+
+    const signedIn = await accountSignedIn(c.env, sign, client, reply.code!, attempt!, new Date());
+    if (!signedIn.signedIn) {
+      return refuseConnection(
+        c,
+        attempt!.workspaceId,
+        signedIn.refusal,
+        undefined,
+        signedIn.because === undefined ? undefined : { connectorId, code: signedIn.because },
+      );
+    }
+    const { account, asIssued } = signedIn;
+
+    // Sealed here, so the credential exists in the clear only inside this
+    // request and never in a command payload a log would keep (`forTheLog`,
+    // accounts/command-service.ts).
+    const sealed = await seal(asIssued, key);
+    const connectedAt = new Date().toISOString();
+    await change(c, 'connect_source_account', {
+      commandId: uuidv7(),
+      issuedAt: connectedAt,
+      workspaceId: attempt!.workspaceId,
+      sourceAccountId: uuidv7(),
+      connectorId,
+      externalAccountKey: account.key,
+      displayName: account.displayName,
+      ...sealed,
+      ...(asked ? { choice: attempt!.choice! } : {}),
+      ...(reportsNames && attempt!.filesByName !== undefined ? { filesByName: attempt!.filesByName } : {}),
+      ...(givesADueDate && attempt!.dueInDays !== undefined ? { dueInDays: attempt!.dueInDays } : {}),
+      ...(asksOwnAlias && attempt!.ownAlias !== undefined ? { ownAlias: attempt!.ownAlias } : {}),
+      ...(reached.grants ? { granted: reached.grants } : {}),
+    });
+    // The register's index, after the connection is stored and never failing
+    // it (`rememberConnectionAfterStoring`, connectors/directory.ts): what
+    // lets a push find this Workspace later ("Save a Teams message to
+    // Cockpit", issue 486). Only a source that pushes has anything to be
+    // found by, and a source that revokes is where a disconnect finds out
+    // whether another Workspace holds the same account.
+    if (sign.connector.manifest.supportsPush || sign.connector.revoke) {
+      const where = { accountName: c.get('visitor').accountName, workspaceId: attempt!.workspaceId };
+      await rememberConnectionAfterStoring(c.env, where, connectorId, account.key, connectedAt);
+    }
+    return backToConnections(c, attempt!.workspaceId, 'connected');
+  } catch (error) {
+    return refuseConnection(c, attempt!.workspaceId, 'the connection could not be finished', error);
+  }
+});
+// --- signing in: two navigations, not two requests -------------------------
+/**
+ * Sends the browser to Google to be asked who it is, keeping what it has to
+ * come back with.
+ *
+ * **`return` is where to go afterwards, and only ever a path here**
+ * (`auth/return-path.ts`): the consent page an app opened sends somebody who
+ * is not signed in through this and expects them back ("Connect Claude to
+ * Cockpit, and capture an item from it", issue 599). Anything that is not a
+ * plain path on this application is dropped rather than refused, so the
+ * sign-in still happens and lands on `/` as it always did.
+ */
+app.get('/v1/sign-in/google', async (c) => {
+  try {
+    const endpoints = await endpointsFor(issuerFor(c.env));
+    const attempt = newAttempt();
+    const returnTo = returnPathFrom(c.req.query('return'));
+    rememberAttempt(c, returnTo ? { ...attempt, returnTo } : attempt);
+    const url = await authorizationUrl(
+      endpoints,
+      c.env.GOOGLE_CLIENT_ID,
+      callbackUrl(c),
+      attempt,
+    );
+    return c.redirect(url, 302);
+  } catch (error) {
+    return refuseSignIn(c,'the issuer could not be reached', error);
+  }
+});
+/**
+ * Where Google sends the browser back.
+ *
+ * Everything arriving here came through the person signing in, so nothing is
+ * believed until it has been checked against the attempt this application
+ * started (src/auth/oidc.ts) - and the attempt is spent before any of it is
+ * acted on, so the same reply delivered twice gets nowhere the second time.
+ */
+app.get('/v1/sign-in/google/callback', async (c) => {
+  const attempt = attemptHeld(c);
+  forgetAttempt(c);
+  const reply = c.req.query();
+
+  const wrong = replyBelongsTo(attempt, reply);
+  // Somebody pressing cancel on Google's own screen is not a failure to
+  // report: they are simply back where they started.
+  if (wrong === 'the issuer refused the sign-in') return c.redirect('/signin', 302);
+  if (wrong) return refuseSignIn(c,wrong);
+
+  try {
+    const endpoints = await endpointsFor(issuerFor(c.env));
+    // Only the identity is kept here; the rest of what the issuer answered
+    // is a credential for a source account rather than for a sign-in
+    // (`ExchangedTokens`, auth/issuer.ts).
+    const exchanged = await exchangeCode(
+      endpoints,
+      { clientId: c.env.GOOGLE_CLIENT_ID, clientSecret: c.env.GOOGLE_CLIENT_SECRET },
+      {
+        code: reply.code!,
+        codeVerifier: attempt!.codeVerifier,
+        redirectUri: callbackUrl(c),
+      },
+    );
+    if (!exchanged) return refuseSignIn(c,'the exchange was refused');
+
+    const verdict = await identityFrom(
+      exchanged.idToken,
+      keysOf(endpoints),
+      {
+        issuer: endpoints.issuer,
+        clientId: c.env.GOOGLE_CLIENT_ID,
+        nonce: attempt!.nonce,
+      },
+      new Date(),
+    );
+    if (!verdict.identified) return refuseSignIn(c,verdict.refusal);
+
+    const signedIn = await signInWithGoogle(
+      c.env,
+      verdict.identity,
+      new Date(),
+      { country: countryOf(c.req.raw), referrerHost: null },
+    );
+    // These are the two refusals the person can act on, so they are the two
+    // the logon page is told about - and they are told apart, because a
+    // colleague whose access was removed must not be sent looking for a
+    // sign-in problem that is not theirs.
+    if (!signedIn.signedIn) {
+      const refused = signedIn.because === 'access removed' ? 'access-removed' : 'unknown-account';
+      return c.redirect(`/signin?refused=${refused}`, 302);
+    }
+
+    // Somebody the register had never seen, whose account this sign-in just
+    // made: opened before they land in it, for the reason adding somebody
+    // opens theirs. They are signed in whether or not it opens - their first
+    // request makes it if this could not.
+    if (signedIn.newAccount) {
+      await accountOpened(
+        c.env,
+        signedIn.newAccount,
+        `${signedIn.user.id} signed in for the first time`,
+      );
+    }
+
+    rememberSessionCookie(c, signedIn.sessionId);
+    return c.redirect(attempt!.returnTo ?? '/', 302);
+  } catch (error) {
+    return refuseSignIn(c,'the sign-in could not be finished', error);
+  }
+});
+/**
+ * The way in that asks nobody anything: one press, into the one guest account
+ * everybody shares ("Sign in as a guest, without a password", issue 354).
+ *
+ * A navigation like the two above rather than a request, for the same reason:
+ * it ends somewhere else, and the browser already knows how to follow a link.
+ * That is also its exposure - a plain `GET` a cross-site page can send
+ * somebody to without their doing anything - so a browser already holding a
+ * live sign-in is sent straight to `/` untouched rather than having its
+ * cookie replaced: the one thing this must never do is quietly move a real
+ * person into the account every stranger reads. **Asked first, before
+ * anything about the environment**, so a signed-in visitor on a deployment
+ * that does not offer guest sign-in is sent home the same way rather than
+ * refused and left wondering whether they are still signed in at all.
+ *
+ * **Offered only where the environment says so**, which is production
+ * (wrangler.jsonc). The control is in one built SPA that both deployments
+ * serve, so this is the only place the two can be told apart - and an
+ * environment that does not offer it answers a direct request exactly as it
+ * answers the control being pressed.
+ *
+ * Refused in the same words as everything else that will not be completed:
+ * there is nothing a visitor can do about a way in this deployment does not
+ * have, so the reason goes to the log and the page says the sign-in failed.
+ * That covers a failure reading the existing cookie too, which is why the
+ * check above is inside the same `try` rather than ahead of it.
+ */
+app.get('/v1/sign-in/guest', async (c) => {
+  try {
+    const held = heldSessionId(c);
+    if (held && (await stillSignedIn(c.env, held))) return c.redirect('/', 302);
+
+    if (c.env.GUEST_SIGN_IN !== 'true') return refuseSignIn(c,'this environment offers no guest sign-in');
+
+    const signedIn = await signInAsGuest(c.env, new Date(), {
+      country: countryOf(c.req.raw),
+      referrerHost: referrerHostOf(c.req.query('referrer'), new URL(c.req.url).hostname),
+    });
+    if (!signedIn.signedIn) return refuseSignIn(c,'the guest account is not available');
+    rememberSessionCookie(c, signedIn.sessionId);
+    // Only here, past the already-signed-in return above: a fresh guest sign-in
+    // is what a mail and a Teams message arrive for (issue 775).
+    await enqueueGuestArrivals(c.env);
+    return c.redirect('/', 302);
+  } catch (error) {
+    return refuseSignIn(c,'the guest sign-in could not be finished', error);
+  }
+});
+// --- push invalidation: an SSE doorbell, not a data channel ----------------
+app.get('/v1/events', (c) =>
+  streamSSE(
+    c,
+    async (stream) => {
+      // The account is resolved once, outside the loop: which account this
+      // person owns cannot change while the stream is open, so asking again
+      // would be the same question of the same row for as long as a tab
+      // stays open.
+      const account = await openAccount(c.env, c.get('visitor').accountName);
+      const sessionId = c.get('sessionId');
+      let cursor = new Date().toISOString();
+      // Read after the cursor is set, so a change is either at or before this
+      // stamp (the tab compares it with the copy it holds) or after the cursor
+      // (announced below), as long as this Worker's clock is not ahead of the
+      // store's, which stamps the change. It is also the first message,
+      // so it doubles as the sign the stream is live.
+      const upTo = await account.newestChange();
+      let lastPing = Date.now();
+      await stream.writeSSE({ event: 'opened', data: JSON.stringify(upTo === undefined ? {} : { upTo }) });
+      while (!stream.aborted) {
+        // Whether the sign-in is still current *is* a question whose answer
+        // changes, which is why it is asked again where the account is not.
+        // The gate answers it once on the way in, and that is enough for a
+        // request; a stream outlives its own admission by hours, so without
+        // this it would go on delivering an account's changes long after
+        // somebody signed out - and signing out is meant to be final, not to
+        // take effect on the next request the browser happens to make.
+        //
+        // Every time round rather than on a slower cadence of its own: the
+        // loop already wakes every three seconds and already reads the
+        // account's store, so this is one small read beside one that is
+        // happening anyway, and it saves a second interval to get wrong.
+        if (!(await stillSignedIn(c.env, sessionId))) break;
+
+        const { events, cursor: next } = await account.changesSince(cursor);
+        cursor = next;
+        for (const event of events) {
+          await stream.writeSSE({ event: 'change', data: JSON.stringify(event) });
+        }
+        // Heartbeat keeps intermediaries from closing the idle stream.
+        if (Date.now() - lastPing > 25_000) {
+          await stream.writeSSE({ event: 'ping', data: '' });
+          lastPing = Date.now();
+        }
+        await stream.sleep(3_000);
+      }
+    },
+    async (error, stream) => {
+      if (!worthReporting(stream)) return;
+      console.error(
+        JSON.stringify({ level: 'error', message: error.message, stack: error.stack }),
+      );
+    },
+  ),
+);
+// --- generic webhook ingress: no source-specific routes here ---------------
+/**
+ * Where a source pushes ("Save a Teams message to Cockpit", issue 486).
+ *
+ * **Outside the sign-in gate, and that is what makes the connector's own
+ * verification the only door.** Nobody is signed in: a saved message arrives
+ * from Microsoft rather than from a browser, so what stands here instead is
+ * the connector proving the call genuine and the host matching what it names
+ * to a stored connection (`connectors/push-host.ts`).
+ *
+ * The request goes through verbatim, headers and body alike - a signature is
+ * over what was sent, so anything read or rewritten on the way would be a
+ * second copy to keep in step.
+ */
+app.post('/ingress/:connectorId/*', async (c) => {
+  const connector = getConnector(c.env, c.req.param('connectorId'));
+  if (!connector?.handleWebhook) {
+    return c.json({ error: 'unknown connector' }, 404);
+  }
+  return handlePush(connector, c.req.raw, {
+    env: c.env,
+    filed: (accountName, itemId, filedBy) => {
+      c.executionCtx.waitUntil(enqueueCleanUp(c.env, accountName, itemId, `connector:${filedBy}`));
+      c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, accountName, itemId, `connector:${filedBy}`));
+    },
+  });
+});
+// --- the operator's backup routes ------------------------------------------
+// Behind the secret in `auth/operator.ts` and outside the sign-in gate, because
+// whoever calls these holds no session cookie. Plain routes rather than
+// `.openapi(...)`, like ingress above: nothing generated from this
+// application's contract calls them, and they are not part of the shape
+// apps/web infers.
+//
+// Two routes rather than one answer, because an account is read whole in a
+// single call - which is what makes a backup one moment rather than a smear
+// (src/accounts/backup.ts) - and one answer carrying every account would put
+// every account's data in one Worker's memory at once.
+app.get('/v1/operator/backup/register', async (c) => {
+  const [register, accounts] = await Promise.all([
+    registerContents(c.env),
+    registeredAccountNames(c.env),
+  ]);
+  return c.json({ ...register, accounts }, 200);
+});
+app.get('/v1/operator/backup/accounts/:name', async (c) => {
+  const accountName = c.req.param('name');
+  try {
+    return c.json({ account: accountName, ...(await backUpAccount(c.env, accountName)) }, 200);
+  } catch (error) {
+    // A 404 rather than the 500 `onError` gives this error everywhere else,
+    // and the difference is which of the two shapes of caller made it: every
+    // other route resolves the account from whoever signed in, so a name that
+    // is not in the register means the server is confused. Here the caller
+    // typed it, so it is theirs to fix and saying which name was wrong is the
+    // useful answer.
+    if (error instanceof AccountNotInRegisterError) {
+      return c.json({ error: `no account ${accountName}` }, 404);
+    }
+    // Nothing is written out. A store holding somebody else's rows is a
+    // question about the data rather than about the request, so it says what
+    // it found and refuses rather than backing up a mixture.
+    if (error instanceof RowsFromAnotherAccountError) {
+      return c.json({ error: error.message }, 409);
+    }
+    throw error;
+  }
+});
+// The usage records ("Export a period's usage records as CSV with pnpm
+// usage:export", issue 918): read-only, behind the same secret, a page at a
+// time because a year of records is more than one answer should carry.
+app.get('/v1/operator/usage/records', async (c) => {
+  const since = c.req.query('since') ?? '';
+  const after = Number(c.req.query('after') ?? 0);
+  // A caller typed these, so a bad one is theirs to fix and says which.
+  if (Number.isNaN(Date.parse(since)) || !/^\d{4}-\d{2}-\d{2}T/.test(since)) {
+    return c.json({ error: 'since has to be a UTC time, like 2026-10-01T00:00:00Z' }, 400);
+  }
+  if (!Number.isSafeInteger(after) || after < 0) {
+    return c.json({ error: 'after has to be a record number, or left out' }, 400);
+  }
+  return c.json(await readUsageRecords(c.env, new Date(since).toISOString(), after), 200);
+});
+// Where staging and a laptop send the records of their Claude calls ("Record
+// staging's and local Claude calls in production, under a token per
+// environment", issue 1458). Outside the sign-in gate and not behind the
+// operator's secret: each sending environment's own recording token is what
+// admits it, checked in `gateway/receive.ts`, and opens this and nothing else.
+app.post(USAGE_RECORDS_PATH, async (c) => {
+  const received = await receiveRecord(c.env, c.req.header('authorization'), () => c.req.json());
+  return received.status === 201 ? c.body(null, 201) : c.json({ error: received.error }, received.status);
+});
+// What the Harness Monitor reads of Cockpit's Claude calls ("Let the Harness
+// Monitor read Cockpit's Claude calls, without users, under a token of its
+// own", issue 1481): the same address, read rather than written. Admitted by
+// `USAGE_READ_TOKEN` alone, checked in `gateway/feed.ts`; unset, it refuses
+// every request and says why, the one state worth telling the Monitor's
+// operator about.
+app.get(USAGE_RECORDS_PATH, async (c) => {
+  if (!c.env.USAGE_READ_TOKEN) {
+    return c.json({ error: 'reading is not set up here' }, 503);
+  }
+  if (!(await readTokenAccepted(c.env.USAGE_READ_TOKEN, c.req.header('authorization')))) {
+    return c.json({ error: 'not allowed' }, 401);
+  }
+  const asked = c.req.query('after') ?? '0';
+  const after = /^\d+$/.test(asked) ? Number(asked) : Number.NaN;
+  if (!Number.isSafeInteger(after)) {
+    return c.json({ error: 'after has to be a row number, or left out' }, 400);
+  }
+  return c.json(await readClaudeCalls(c.env, after), 200);
+});
+// Restoring, which is the half that destroys something. Accounts go in first
+// and the register after, so a user never exists pointing at a store that has
+// not arrived - the order is the caller's to keep, and the CLI keeps it.
+app.post('/v1/operator/restore/accounts/:name', async (c) => {
+  const accountName = c.req.param('name');
+  if (!accountNameSchema.safeParse(accountName).success) {
+    return c.json({ error: `${accountName} cannot be an account's name` }, 400);
+  }
+  const force = c.req.query('force') === 'true';
+  const read = accountBackupSchema.safeParse(await readJsonBody(c));
+  if (!read.success) {
+    return c.json({ error: `that is not a backup: ${firstProblem(read.error)}` }, 400);
+  }
+  // Before anything is dropped, and before the rows are looked at: a file
+  // says whose it is, and a file that says somebody else's may not be poured
+  // in however few rows it has to disagree with.
+  if (read.data.account !== accountName) {
+    return c.json(
+      {
+        error: `that is ${read.data.account}'s backup, and it was going into ${accountName} - nothing was restored`,
+      },
+      400,
+    );
+  }
+  const backup = read.data as AccountBackup;
+  try {
+    return c.json(await restoreAccount(c.env, accountName, backup, force), 200);
+  } catch (error) {
+    // Already holds data and nobody asked to replace it.
+    if (error instanceof ConflictInAccountError) {
+      return c.json({ error: error.message }, 409);
+    }
+    // A backup from a newer version, or one carrying another account's rows.
+    // The request is well formed and the answer is that this file may not go
+    // into this store, which is the caller's to fix.
+    if (error instanceof RefusedByAccountError) {
+      return c.json({ error: error.message }, 400);
+    }
+    throw error;
+  }
+});
+app.post('/v1/operator/restore/register', async (c) => {
+  const read = registerBackupSchema.safeParse(await readJsonBody(c));
+  if (!read.success) {
+    return c.json({ error: `that is not a register: ${firstProblem(read.error)}` }, 400);
+  }
+  const incoming = read.data as RegisterBackup;
+  try {
+    const plan = await restoreRegister(c.env, incoming);
+    return c.json(
+      { accountsCreated: plan.tenantsToCreate.length, usersCreated: plan.usersToCreate.length },
+      200,
+    );
+  } catch (error) {
+    // A row nothing could write, whatever is here - a broken file rather than
+    // a disagreement, so it reads as the caller's to fix like every other
+    // malformed body, and not as something about this register.
+    if (error instanceof RegisterRowUnusableError) {
+      return c.json({ error: error.message }, 400);
+    }
+    // The backup and this environment disagree about who somebody is, which
+    // is not a thing a restore may decide.
+    if (error instanceof RegisterDisagreesError) {
+      return c.json({ error: error.message }, 409);
+    }
+    throw error;
+  }
+});
+// Putting the shared guest account back to its demonstration by hand - the
+// same reset the nightly run does (jobs/index.ts), for a demo due before it
+// comes round. It names no account because there is only one it can mean.
+app.post('/v1/operator/guest/reset', async (c) => {
+  try {
+    if ((await resetGuestAccount(c.env)) === 'no guest account') {
+      return c.json({ error: 'this environment has no guest account to reset' }, 404);
+    }
+    return c.json({ reset: GUEST_ACCOUNT_NAME }, 200);
+  } catch (error) {
+    // The guest's id held by somebody real, or a store holding another
+    // account's rows: `onError`'s 409 says which.
+    if (error instanceof ConflictInAccountError) throw error;
+    // Anything else is ours rather than the caller's - nothing was sent that
+    // could cause it - so it is logged. The sentence still goes back, because
+    // the operator is the one person who can act on it, and because the one
+    // thing they need to know is that the account was left as it was.
+    const why = error instanceof Error ? error.message : String(error);
+    console.error(JSON.stringify({ level: 'error', message: `the guest account was not reset: ${why}` }));
+    return c.json({ error: `the guest account was not reset, and holds what it held: ${why}` }, 500);
+  }
+});
+// Reading the notes that were already in the Inbox when duplicate flagging
+// shipped ("Give every item already there a vector", issue 409). Two routes,
+// the same shape as the backup pair above and for a second reason: one batch
+// per call is what bounds the work a single request does, so the command can
+// say how far it got and carry on from there.
+//
+// **The guest account is left off this list.** It is dropped and reseeded
+// every night (`resetGuestAccount`), so nothing a run reads there survives
+// to the next one - every unnamed run would read it again for good, against
+// the very pacing this command exists to respect. Naming it with `--user`
+// still reaches it; nothing about the route refuses that.
+app.get('/v1/operator/duplicates/accounts', async (c) => {
+  const accounts = await registeredAccountNames(c.env);
+  return c.json({ accounts: accounts.filter((name) => name !== GUEST_ACCOUNT_NAME) }, 200);
+});
+app.post('/v1/operator/duplicates/accounts/:name', async (c) => {
+  const accountName = c.req.param('name');
+  const limit = batchSize(c.req.query('batch'));
+  if (limit === 'not a batch size') {
+    return c.json({ error: `a batch is a whole number of items, 1 to ${LARGEST_BATCH}` }, 400);
+  }
+  // Empty and absent are the same thing - the start of the walk - because a
+  // command that builds a query string from a cursor it has not got yet sends
+  // the one rather than omitting the other.
+  const after = c.req.query('after') || null;
+  try {
+    return c.json({ account: accountName, ...(await readWhatTheseNotesMean(c.env, accountName, { after, limit })) }, 200);
+  } catch (error) {
+    // The caller typed the name, so saying which one was wrong is the useful
+    // answer - the same reason the backup route above answers 404 rather than
+    // letting `onError` call it a 500.
+    if (error instanceof AccountNotInRegisterError) {
+      return c.json({ error: `no account ${accountName}` }, 404);
+    }
+    // Nothing was written. The request is well formed and it is the
+    // environment that cannot answer it, which is the operator's to fix - by
+    // pointing this at one with the AI binding, or by giving this one it.
+    if (error instanceof CannotReadMeaningError) {
+      return c.json({ error: error.message }, 409);
+    }
+    throw error;
+  }
+});
+// Scoring the filing suggestion on notes already filed ("Inbox filing
+// suggestions: there is no way to tell how often the suggestion is right",
+// issue 2107): `pnpm filings:score`, run against a local Worker holding a
+// restored backup. **Both routes answer on a Worker that is neither staging
+// nor production and nothing else**, because the second spends a model call a
+// note on demand, which deployed Cockpit gains no way to do. They write
+// nothing to the account.
+app.get('/v1/operator/scoring/accounts/:name/notes', async (c) => {
+  const asked = c.req.query('count') ?? '';
+  const count = /^\d+$/.test(asked) ? Number(asked) : 0;
+  if (count < 1 || count > MOST_NOTES_PER_RUN) {
+    return c.json({ error: `a run scores 1 to ${MOST_NOTES_PER_RUN} notes` }, 400);
+  }
+  try {
+    return c.json({ notes: await notesToScore(c.env, c.req.param('name'), count) }, 200);
+  } catch (error) {
+    return scoringRefused(c, error, c.req.param('name'));
+  }
+});
+app.post('/v1/operator/scoring/accounts/:name/replay', async (c) => {
+  const body: unknown = await c.req.json().catch(() => null);
+  const ids = (body as { noteIds?: unknown } | null)?.noteIds;
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > NOTES_PER_REQUEST || ids.some((id) => typeof id !== 'string')) {
+    return c.json({ error: `a request replays 1 to ${NOTES_PER_REQUEST} notes, named by id` }, 400);
+  }
+  try {
+    return c.json({ notes: await replayNotes(c.env, c.req.param('name'), ids as string[]) }, 200);
+  } catch (error) {
+    return scoringRefused(c, error, c.req.param('name'));
+  }
+});
 
 // Behind the gate like everything else not named in `PATHS_OUTSIDE_THE_GATE`.
 // Nothing reads it programmatically - it is here to be opened by hand - so
@@ -3131,5 +3136,21 @@ app.doc('/v1/openapi.json', {
   info: { title: 'Cockpit API', version: '0.0.0' },
 });
 
-export type AppType = typeof routes;
+/*
+ * What the web app's typed client reads: every listed route's type, joined by
+ * path. A path's methods are combined into one entry, since a path typed as "GET
+ * or POST" would let the client call neither.
+ */
+type SchemaOf<T> = T extends Hono<infer _Env, infer Schema, infer _Base> ? Schema : never;
+type RouteSchemas = SchemaOf<(typeof routes)[number]>;
+type PathOf<Schema> = Schema extends unknown ? keyof Schema : never;
+type MethodsAt<Schema, Path extends PropertyKey> = Schema extends Record<Path, infer Methods>
+  ? (methods: Methods) => void
+  : never;
+type AppSchema = {
+  [Path in PathOf<RouteSchemas>]: MethodsAt<RouteSchemas, Path> extends (methods: infer Methods) => void
+    ? Methods
+    : never;
+};
+export type AppType = Hono<AppEnv, AppSchema, '/'>;
 export default app;
