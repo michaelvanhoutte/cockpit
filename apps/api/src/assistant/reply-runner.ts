@@ -12,7 +12,7 @@ import { openAccount, type Account } from '../accounts/index.js';
 import { AssistantBrokeOff, type AssistantAi } from '../ai/assistant-ai.js';
 import { assistantAiFor } from '../ai/index.js';
 import type { SpokenMessage } from '../ai/prompts/assistant.v1.js';
-import { shownReply, type SaidPart } from '../domain/assistant.js';
+import { LOOKUPS_PER_REPLY_CHARACTERS, fitted, shownReply, type SaidPart } from '../domain/assistant.js';
 import type { Env } from '../env.js';
 import type { ReplyRunnerRpc } from './rpc.js';
 import { assistantTools, lookUp } from './tools.js';
@@ -175,9 +175,11 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       }
     };
 
+    let left = LOOKUPS_PER_REPLY_CHARACTERS;
     for (let call = 1; call <= CALLS_PER_REPLY; call += 1) {
       signal.throwIfAborted();
       if (!(await account.assistant.moneyLeft(new Date().toISOString()))) throw new EndedShort('spent');
+      signal.throwIfAborted();
 
       const heard = new Map<number, string>();
       const answer = await ai
@@ -208,7 +210,8 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       const results: SaidPart[] = [];
       for (const { id, name, input } of lookups) {
         this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: 'running' } });
-        const found = await lookUp(account, this.env.APP_ORIGIN, name, input, new Date());
+        const found = fitted(await lookUp(account, this.env.APP_ORIGIN, name, input, new Date()), left);
+        left -= found.text.length;
         this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: found.failed ? 'failed' : 'done' } });
         results.push({ type: 'tool_result', toolUseId: id, text: found.text, failed: found.failed });
       }

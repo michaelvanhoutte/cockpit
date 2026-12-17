@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LOOKUP_CHARACTERS,
   MEMORY_AFTER_A_CUT,
   MEMORY_TOKENS,
+  fitted,
   memoryIn,
   rememberedFor,
   shownReply,
   spentAlso,
   spentOn,
   tokensIn,
+  tokensOutWhenStopped,
   within,
   type SaidMessage,
   type SavedReply,
@@ -109,6 +112,29 @@ describe('Assistant', () => {
         'find_items failed',
       ]);
       expect(JSON.stringify(shown)).not.toContain('Secret title');
+    });
+  });
+
+  describe('what one reply looks up has an end, however long the Items are', () => {
+    const found = (characters: number) => ({ text: 'x'.repeat(characters), failed: false });
+
+    it('gives a lookup whole up to its most, cuts a longer one short and says so, and gives nothing once the reply has had its share', () => {
+      expect(fitted(found(LOOKUP_CHARACTERS), 300_000)).toEqual(found(LOOKUP_CHARACTERS));
+
+      const cut = fitted(found(LOOKUP_CHARACTERS + 1), 300_000);
+      expect(cut.text).toMatch(/^x{100000}\n\(Cut short here/);
+      expect(fitted(found(50), 20).text).toMatch(/^x{20}\n\(Cut short here/);
+      expect(fitted(found(50), 0)).toMatchObject({ failed: true, text: expect.stringContaining('Answer from what you have') });
+    });
+  });
+
+  describe('an answer that was stopped counts as about what Claude had written by then', () => {
+    it.each([
+      { situation: 'nothing heard after 10 seconds', heard: '', ms: 10_000, tokens: 1_000 },
+      { situation: 'more heard than the time says', heard: 'x'.repeat(900), ms: 1_000, tokens: 300 },
+      { situation: 'longer than an answer may take', heard: '', ms: 600_000, tokens: 8_000 },
+    ])('$situation: $tokens tokens', ({ heard, ms, tokens }) => {
+      expect(tokensOutWhenStopped(heard, ms, 8_000)).toBe(tokens);
     });
   });
 

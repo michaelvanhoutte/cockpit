@@ -81,6 +81,7 @@ export function callsQueryString(q: CallsQuery, over: Partial<CallsQuery> = {}):
 export const ENVIRONMENT_NAMES: Record<Environment, string> = { production: 'Production', staging: 'Staging', ci: 'CI', local: 'Local' };
 
 const FEATURE_NAMES: Record<string, string> = {
+  assistant: 'Assistant',
   'clean-up-a-note': 'Clean up a note',
   'propose-for-claude': 'Propose for Claude',
   'choose-a-panel': 'Choose a panel',

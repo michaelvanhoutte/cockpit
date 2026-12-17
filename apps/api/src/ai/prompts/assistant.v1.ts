@@ -81,7 +81,7 @@ function messagesOf(said: readonly SpokenMessage[]): SentMessage[] {
   const messages: SentMessage[] = [];
   for (const [at, message] of said.entries()) {
     if (message.role === 'assistant') {
-      const content = message.asSent ? [...message.asSent] : assistantBlocks(message);
+      const content = message.asSent ? message.asSent.filter(hasSomething) : assistantBlocks(message);
       if (content.length > 0) messages.push({ role: 'assistant', content });
       continue;
     }
@@ -94,6 +94,12 @@ function messagesOf(said: readonly SpokenMessage[]): SentMessage[] {
   const end = newest?.at(-1);
   if (newest && end) newest[newest.length - 1] = { ...end, cache_control: { type: 'ephemeral' } };
   return messages;
+}
+
+/** Whether a block the model sent may go back to it: a blank text, as it can write before a lookup, is one the API refuses. */
+function hasSomething(block: unknown): boolean {
+  const { type, text } = block as { type: string; text?: string };
+  return type !== 'text' || (text ?? '').trim() !== '';
 }
 
 /** The model's own words and lookups. An empty text is left out, which the API refuses. */

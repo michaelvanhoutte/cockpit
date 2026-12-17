@@ -47,14 +47,16 @@ export class AssistantBrokeOff extends Error {
 }
 
 /**
- * A stream that broke off after its first words, with what it had used. **An
- * estimate**: Anthropic counts an answer only once it has ended, and its
- * thinking is never shown, so this counts the words that arrived.
+ * A stream that broke off after it began, or that Cockpit ended, with what it had
+ * used. **An estimate**: Anthropic counts an answer only once it has ended, and
+ * its thinking is never shown.
  */
 export class BrokenOffMidway extends Error {
   constructor(
     cause: unknown,
-    readonly used: Tokens | null,
+    readonly used: Tokens,
+    /** Whether any words are on the screen by now, after which the call is never made again. */
+    readonly wordsCame: boolean,
   ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
   }

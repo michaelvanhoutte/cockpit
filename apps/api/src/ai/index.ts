@@ -27,7 +27,7 @@ import { readFilingSuggestions, type FilingsRead } from './filing-suggestions.js
 import { AssistantBrokeOff, BrokenOffMidway, type AssistantAi, type AssistantAnswer, type AssistantAsk } from './assistant-ai.js';
 import { standInAssistant } from './assistant-stand-in.js';
 import { ASSISTANT_LIMITS, buildAssistant } from './prompts/assistant.v1.js';
-import { tokensIn, type SaidPart } from '../domain/assistant.js';
+import { tokensIn, tokensOutWhenStopped, type SaidPart } from '../domain/assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { CaptureDay } from '../domain/capture-day.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -295,11 +295,20 @@ export const CLAUDE_RETRIES: RetryPolicy = {
   },
 };
 
-/** A streamed call's: the same, but never again once the first words have arrived, which are on the screen by then. */
-const STREAM_RETRIES: RetryPolicy = {
+/**
+ * A streamed call's: the same, but never again once the first words have arrived, which are on the screen by then. Until
+ * then a stream that breaks is worth a second try too, and carries no status: Claude answered 200 before it failed.
+ */
+export const STREAM_RETRIES: RetryPolicy = {
   retries: CLAUDE_RETRIES.retries,
   outcomeOf: (error) => CLAUDE_RETRIES.outcomeOf(error instanceof BrokenOffMidway ? error.cause : error),
-  retryAfter: (error, attempt) => (error instanceof BrokenOffMidway ? null : CLAUDE_RETRIES.retryAfter(error, attempt)),
+  retryAfter(error, attempt) {
+    if (error instanceof BrokenOffMidway && error.wordsCame) return null;
+    const cause = error instanceof BrokenOffMidway ? error.cause : error;
+    const refused = cause instanceof Anthropic.APIError && cause.status !== undefined;
+    const inTheStream = cause instanceof Anthropic.AnthropicError && !(cause instanceof Anthropic.APIUserAbortError) && !refused;
+    return inTheStream ? backoff(attempt) : CLAUDE_RETRIES.retryAfter(cause, attempt);
+  },
   usedBy: (error) => (error instanceof BrokenOffMidway ? error.used : null),
 };
 
@@ -553,8 +562,11 @@ export class ClaudeAiService implements AiService, AssistantAi {
 
   /** One attempt at the streamed call, ended when it says nothing for too long. */
   async #stream(prompt: ReturnType<typeof buildAssistant>, ask: AssistantAsk): Promise<{ value: Anthropic.Message; tokens: Tokens }> {
+    ask.signal.throwIfAborted();
+    const started = Date.now();
     let begun: Anthropic.Usage | null = null;
     let heard = '';
+    let wordsCame = false;
     const stream = this.#client.messages.stream(
       {
         model: prompt.model,
@@ -583,17 +595,27 @@ export class ClaudeAiService implements AiService, AssistantAi {
       listen();
       if (event.type === 'message_start') begun = event.message.usage;
       if (event.type !== 'content_block_delta') return;
-      if (event.delta.type === 'text_delta') ask.heard(event.index, event.delta.text);
-      if (event.delta.type === 'text_delta') heard += event.delta.text;
+      if (event.delta.type === 'text_delta') {
+        ask.heard(event.index, event.delta.text);
+        heard += event.delta.text;
+        wordsCame = true;
+      }
       if (event.delta.type === 'input_json_delta') heard += event.delta.partial_json;
     });
     try {
       const message = await stream.finalMessage();
       return { value: message, tokens: tokensOf(message.usage, message.usage.output_tokens) };
     } catch (error) {
+      if (ask.signal.aborted) {
+        // Ended by Cockpit, which Anthropic charges for all the same: otherwise New conversation, pressed over and over, would spend past the day's dollar.
+        const { system, tools, messages } = prompt;
+        const sent = { input_tokens: tokensIn(JSON.stringify([system, tools, messages])) } as Anthropic.Usage;
+        const out = tokensOutWhenStopped(heard, Date.now() - started, ASSISTANT_LIMITS.maxTokens);
+        throw new BrokenOffMidway(error, tokensOf(begun ?? sent, out), wordsCame);
+      }
       const cause = wentQuiet ? new Anthropic.APIConnectionTimeoutError() : error;
       if (begun === null) throw cause;
-      throw new BrokenOffMidway(cause, tokensOf(begun, tokensIn(heard)));
+      throw new BrokenOffMidway(cause, tokensOf(begun, tokensIn(heard)), wordsCame);
     } finally {
       clearTimeout(quiet);
     }

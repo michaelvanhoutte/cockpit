@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLAUDE_RETRIES } from '../../../src/ai/index.js';
+import { BrokenOffMidway } from '../../../src/ai/assistant-ai.js';
+import { CLAUDE_RETRIES, STREAM_RETRIES } from '../../../src/ai/index.js';
 
 /**
  * Unit level: which failed attempts are worth a second, and after how long, is
@@ -56,6 +57,20 @@ describe('AI usage', () => {
       } else {
         expect(waited).toBe(wait);
       }
+    });
+  });
+
+  describe('an answer that streams in is tried once more only while none of its words are on the screen', () => {
+    const overloaded = new Anthropic.APIError(undefined, { type: 'error', error: { type: 'overloaded_error', message: 'x' } }, undefined, new Headers());
+    const used = { tokensIn: 1, cacheRead: null, cacheWrite: null, tokensOut: 1 };
+    it.each([
+      { situation: 'Claude was overloaded before it began', error: overloaded, again: true },
+      { situation: 'the stream broke while Claude was thinking', error: new BrokenOffMidway(new Anthropic.AnthropicError('x'), used, false), again: true },
+      { situation: 'the stream broke after its first words', error: new BrokenOffMidway(overloaded, used, true), again: false },
+      { situation: 'the reply was stopped', error: new BrokenOffMidway(new Anthropic.APIUserAbortError(), used, false), again: false },
+      { situation: 'Claude refused the request', error: answered(400), again: false },
+    ])('$situation: $again', ({ error, again }) => {
+      expect(STREAM_RETRIES.retryAfter(error, 1) !== null).toBe(again);
     });
   });
 

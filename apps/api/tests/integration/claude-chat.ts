@@ -17,7 +17,9 @@ export interface Answer {
   tokens?: { in: number; out: number };
   /** Breaks the connection after the words, as a dropped one does. */
   breaks?: boolean;
-  /** Waits for this after its first words. */
+  /** Fails in the stream before any words, as an overloaded Claude does after it answered 200. */
+  overloaded?: boolean;
+  /** Waits for this after its first words, or before anything at all where there are none. */
   until?: Promise<unknown>;
 }
 
@@ -46,11 +48,12 @@ export function claudeAnswers(...answers: readonly (Answer | 'unreachable')[]): 
 }
 
 function streamed(answer: Answer, signal: AbortSignal | null): ReadableStream<Uint8Array> {
-  const { says = [], looksUp, tokens = { in: 10, out: 10 }, breaks, until } = answer;
+  const { says = [], looksUp, tokens = { in: 10, out: 10 }, breaks, overloaded, until } = answer;
   const bytes = new TextEncoder();
   const nth = askedOfClaude.length;
   const write = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
     const tell = (type: string, rest: object) => controller.enqueue(bytes.encode(`event: ${type}\ndata: ${JSON.stringify({ type, ...rest })}\n\n`));
+    if (says.length === 0 && until) await until;
     tell('message_start', {
       message: {
         id: 'msg_1',
@@ -63,6 +66,10 @@ function streamed(answer: Answer, signal: AbortSignal | null): ReadableStream<Ui
         usage: { input_tokens: tokens.in, output_tokens: 1 },
       },
     });
+    if (overloaded) {
+      tell('error', { error: { type: 'overloaded_error', message: 'Overloaded' } });
+      return controller.close();
+    }
     let index = 0;
     if (says.length > 0) {
       tell('content_block_start', { index, content_block: { type: 'text', text: '' } });

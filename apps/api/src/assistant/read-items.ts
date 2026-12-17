@@ -2,6 +2,7 @@ import { UNTITLED, type Day } from '@cockpit/shared';
 import type { AssistantTool } from '../ai/prompts/assistant.v1.js';
 import { DASHBOARD_ITEMS_PAGE, ITEMS_BY_ID_LIMIT, type DashboardItem, type DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import { readCursor, type ChangeCursor } from '../domain/item-search.js';
+import { isADay } from '../mcp/find-items.js';
 
 /**
  * The lookup the assistant reads the screen's Items with: one Dashboard's, or
@@ -44,6 +45,9 @@ export function readReadItems(args: unknown): ReadItemsAsk {
   const given = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
   const refused = (refusal: string): ReadItemsAsk => ({ ok: false, refusal });
   const { ids, dashboard, today, cursor } = given;
+  const strange = Object.keys(given).filter((name) => !Object.hasOwn(readItemsTool.inputSchema.properties as object, name));
+  if (strange.length > 0) return refused(`${READ_ITEMS} takes no ${strange.join(', ')}. Give dashboard, with today and cursor, or ids.`);
+  if (ids != null && !Array.isArray(ids)) return refused('ids must be a list of the ids of Items.');
   const named = typeof dashboard === 'string' && dashboard.trim() !== '';
   if (Array.isArray(ids) && ids.length > 0) {
     if (named) return refused('Give dashboard or ids, not both.');
@@ -52,7 +56,7 @@ export function readReadItems(args: unknown): ReadItemsAsk {
     return { ok: true, ids };
   }
   if (!named) return refused('Give the name of a Dashboard, or the ids of Items.');
-  if (today != null && (typeof today !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(today))) return refused('today must be a date written like 2026-10-19.');
+  if (today != null && (typeof today !== 'string' || !isADay(today))) return refused('today must be a date written like 2026-10-19.');
   const after = typeof cursor === 'string' && cursor !== '' ? readCursor(cursor.trim()) : null;
   if (cursor != null && cursor !== '' && !after) return refused('cursor is not one Cockpit gave. Leave it out for the first page.');
   return { ok: true, dashboard: dashboard as string, today: (today as Day | undefined) ?? null, after };

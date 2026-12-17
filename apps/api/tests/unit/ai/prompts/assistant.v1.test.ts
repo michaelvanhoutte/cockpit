@@ -71,6 +71,15 @@ describe('Assistant', () => {
     });
   });
 
+  describe('what the model wrote in this reply goes back to it word for word', () => {
+    it('except a blank text, which the API refuses', () => {
+      const thought = { type: 'thinking', thinking: '', signature: 's' };
+      const asks1 = { type: 'tool_use', id: 't1', name: 'find_items', input: {} };
+      const { messages } = written([asks(1, 'One'), { ...looksUp(1, 't1'), asSent: [thought, { type: 'text', text: '\n\n' }, asks1] }]);
+      expect(messages[1]!.content).toEqual([thought, { ...asks1, cache_control: { type: 'ephemeral' } }]);
+    });
+  });
+
   describe('an answer a deploy cut off does not stop or join the next one', () => {
     it('a lookup is answered as cut off before your new words', () => {
       const { messages } = written([asks(1, 'One'), looksUp(1, 't1'), asks(2, 'Two')]);

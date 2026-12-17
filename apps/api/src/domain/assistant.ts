@@ -71,6 +71,34 @@ export const OLD_LOOKUP_CHARACTERS = 500;
  */
 export const tokensIn = (text: string): number => Math.ceil(text.length / 3);
 
+/**
+ * The most characters one lookup gives Claude, and all the lookups of one reply
+ * together. One Item whole always fits the first (its description runs to
+ * 60,000). The second keeps what a call sends near the 25 cents by which a reply
+ * may pass the day's dollar, and inside what the model reads.
+ */
+export const LOOKUP_CHARACTERS = 100_000;
+export const LOOKUPS_PER_REPLY_CHARACTERS = 300_000;
+
+/** A lookup's answer as Claude is given it, with `left` characters still to give in this reply. */
+export function fitted(found: { text: string; failed: boolean }, left: number): { text: string; failed: boolean } {
+  if (left <= 0) return { text: 'This reply has looked up as much as it may. Answer from what you have, and say what you did not read.', failed: true };
+  const most = Math.min(left, LOOKUP_CHARACTERS);
+  if (found.text.length <= most) return found;
+  return { ...found, text: `${found.text.slice(0, most)}\n(Cut short here, as it was too long. Ask for less at once: fewer ids, or a narrower search.)` };
+}
+
+/**
+ * How fast Claude is taken to write, in tokens a second, thinking included: on
+ * the high side for the assistant's model, since what it wrote unseen is never told.
+ */
+const TOKENS_A_SECOND = 100;
+
+/** About what Claude had written of an answer Cockpit ended after `ms` milliseconds, `most` being what it may write. */
+export function tokensOutWhenStopped(heard: string, ms: number, most: number): number {
+  return Math.min(Math.max(tokensIn(heard), Math.ceil((ms / 1000) * TOKENS_A_SECOND)), most);
+}
+
 /** Which part of the conversation Claude is sent: the replies from `fromReply` on, with the lookups of those before `lookupsFromReply` cut short. */
 export interface Memory {
   fromReply: number;
