@@ -78,6 +78,29 @@ describe('what runs is typecheck and the bundle gate whenever main gained produc
   });
 });
 
+describe('the limit on test time is decided first, on every merge', () => {
+  it('refuses with its own exit before the CI run is looked for or anything is installed', async () => {
+    const edge = { ...io({ gained: ['apps/web/src/a.ts'] }), testTimeLimit: async () => ({ pass: false, exit: 3, message: 'Refused: test time is over its limit' }) };
+    edge.testedBase = async () => {
+      throw new Error('not asked');
+    };
+    const result = await recheck(edge);
+    assert.deepEqual([result.pass, result.exit, result.message], [false, 3, 'Refused: test time is over its limit']);
+    assert.deepEqual(edge.ran, []);
+  });
+
+  it('says it could not check, as exit 2, where the limit could not', async () => {
+    const result = await recheck({ ...io(), testTimeLimit: async () => ({ pass: false, exit: 2, message: 'Could not check' }) });
+    assert.deepEqual([result.pass, result.noRun, result.exit], [false, true, 2]);
+  });
+
+  it('puts its words before the re-check’s when the merge goes on, also when main gained nothing', async () => {
+    const result = await recheck({ ...io({ tip: BASE }), testTimeLimit: async () => ({ pass: true, exit: 0, message: 'Test time is within its limit.' }) });
+    assert.equal(result.pass, true);
+    assert.match(result.message, /^Test time is within its limit\.\nPass: main gained nothing/);
+  });
+});
+
 describe('a passing re-check lets the merge through; a failing one refuses it and names what failed', () => {
   it('lets the merge through, with no test started, when the code type checks and builds', async () => {
     const edge = io({ gained: ['apps/web/src/a.ts'] });

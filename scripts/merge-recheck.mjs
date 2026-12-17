@@ -4,7 +4,10 @@
 // says how the base CI tested is found. /build runs this with the pull request
 // number before every merge it makes and merges only on exit 0.
 //
-// Runs the type check and the web build with its bundle gate, never a test.
+// Runs the type check and the web build with its bundle gate, never a test. Before
+// either, and on every merge, it holds the pull request to the limit on test time
+// (scripts/lib/test-time-limit.mjs): what the Harness Monitor says the last rounds took,
+// and what the pull request changes.
 //
 // Usage: node scripts/merge-recheck.mjs <pull request number>
 //
@@ -12,13 +15,15 @@
 // what failed on the last line - merge main in and fix. Exit 2: could not
 // re-check (no CI run for the head yet, or a fetch, gh call or install
 // failed) - fix that cause and run it again, since merging main fixes
-// nothing there. Nothing is committed or pushed, and this
+// nothing there. Exit 3: refused by the limit on test time, which merging main
+// in does not change - bring the tests faster, or have the engineer decide. Nothing is committed or pushed, and this
 // session's branch and working tree are never touched: the merge exists in a
 // temporary worktree under the OS temp directory, removed afterwards and
 // cleared first if a killed run left it.
 //
 
 import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +31,7 @@ import { spawnSync } from 'node:child_process';
 
 import { baseFromCheckoutLog, gainedPaths, inMergedTree, recheck, WEB_BUILD } from './lib/merge-recheck.mjs';
 import { command } from './lib/processes.mjs';
+import { checkTestTime, LIMIT_FILE, whatGrew } from './lib/test-time-limit.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const number = process.argv[2];
@@ -118,7 +124,85 @@ async function run(check, where) {
   return outcome;
 }
 
+/** The Harness Monitor's address: the variable where it is set, else the repository's. */
+function monitorUrl() {
+  const set = (process.env.HARNESS_MONITOR_URL ?? '').trim();
+  if (set) return set;
+  try {
+    const stored = gh('variable', 'get', 'HARNESS_MONITOR_URL').trim();
+    if (stored) return stored;
+  } catch {
+    // Said below.
+  }
+  throw new Error('HARNESS_MONITOR_URL is not set and the repository variable could not be read');
+}
+
+/** The `testTime` of the Harness Monitor's Cycle time answer for its smallest period; throws with why where there is none. */
+async function testTimeFromMonitor() {
+  const url = `${monitorUrl().replace(/\/$/, '')}/cycle-time?format=json&period=7d`;
+  let response;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(10_000), headers: { accept: 'application/json' } });
+  } catch {
+    throw new Error('the Harness Monitor did not answer within 10 seconds');
+  }
+  if (!response.ok) throw new Error(`the Harness Monitor answered ${response.status}`);
+  return (await response.json()).testTime ?? null;
+}
+
+const textAt = (ref) => {
+  try {
+    return git('show', `${ref}:${LIMIT_FILE}`);
+  } catch {
+    return null;
+  }
+};
+
+/** Every record in the `times.json` files below `dir`. */
+function recordsIn(dir) {
+  const found = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) found.push(...recordsIn(path));
+    else if (name === 'times.json') found.push(...JSON.parse(readFileSync(path, 'utf8')).records);
+  }
+  return found;
+}
+
+/** The test times `main`'s run kept, from its artifacts, in a temporary folder removed afterwards. */
+function timesOfRun(run) {
+  const dir = mkdtempSync(join(tmpdir(), 'cockpit-times-'));
+  try {
+    gh('run', 'download', String(run.id), '--pattern', 'test-times-*', '--pattern', 'e2e-times-*', '--dir', dir);
+    const records = recordsIn(dir);
+    if (records.length === 0) throw new Error(`run ${run.id} kept no test times`);
+    return records;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** What grew between the newest successful push run on main created at or before `lastUnder` and the newest successful one. */
+async function grew(lastUnder) {
+  if (!lastUnder) throw new Error('no window of rounds was ever within the limit, so there is no run to compare with');
+  const runs = JSON.parse(gh('api', 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100', '--jq', '.workflow_runs')).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const after = runs[0];
+  const before = runs.find((run) => Date.parse(run.created_at) <= Date.parse(lastUnder));
+  if (!after || !before) throw new Error('no successful run of main was found at that time');
+  if (after.id === before.id) throw new Error('the newest successful run of main is the one from when the tests were last within the limit');
+  return whatGrew(timesOfRun(before), timesOfRun(after));
+}
+
 const result = await recheck({
+  testTimeLimit: () =>
+    checkTestTime({
+      body: () => gh('pr', 'view', number, '--json', 'body', '--jq', '.body'),
+      changedPaths: () => git('diff', '--name-only', '--no-renames', `${tip}...${head}`).split('\n').filter(Boolean),
+      limitAt: (where) => textAt(where === 'head' ? head : tip),
+      answer: testTimeFromMonitor,
+      closedPulls: () => JSON.parse(gh('api', 'repos/{owner}/{repo}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100', '--jq', '[.[] | {number, title, merged_at, body}]')),
+      whatGrew: grew,
+    }),
   head: () => head,
   testedBase,
   tip: () => tip,
@@ -128,4 +212,4 @@ const result = await recheck({
 });
 
 console.log(result.message);
-process.exit(result.pass ? 0 : result.noRun ? 2 : 1);
+process.exit(result.exit ?? (result.pass ? 0 : result.noRun ? 2 : 1));

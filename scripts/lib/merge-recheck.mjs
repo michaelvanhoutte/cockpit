@@ -79,8 +79,17 @@ function nameFailure(check, output) {
  * @param {(base: string, head: string, tip: string) => string[]} io.gained paths changed by commits in base..tip the head does not contain
  * @param {(work: (dir: string) => Promise<any>) => Promise<{ conflict: string[] } | { result: any }>} io.inMergedTree runs `work` on head merged with tip
  * @param {(check: object, dir: string) => Promise<{ ok: boolean, output?: string }>} io.run
+ * @param {() => Promise<{ pass: boolean, exit: number, message: string }>} [io.testTimeLimit] the limit on test time, decided before anything else; its refusal carries its own exit code
  */
 export async function recheck(io) {
+  // The limit on test time (scripts/lib/test-time-limit.mjs) is decided first and on every merge, whether or not main gained anything: a refusal there costs no install and needs no CI run.
+  const limit = io.testTimeLimit ? await io.testTimeLimit() : null;
+  if (limit && !limit.pass) return { pass: false, noRun: limit.exit === 2, exit: limit.exit, message: limit.message };
+  const result = await recheckAgainstMain(io);
+  return limit?.message ? { ...result, message: `${limit.message}\n${result.message}` } : result;
+}
+
+async function recheckAgainstMain(io) {
   const head = io.head();
   const base = await io.testedBase();
   if (!base) return { pass: false, noRun: true, message: `Could not re-check: no CI run found for ${head}. Push it and let CI run first.` };
