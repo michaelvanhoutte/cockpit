@@ -37,6 +37,25 @@ describe('Harness Monitor', () => {
     }
   });
 
+  describe('the nightly dependency fixes merge only where every required check passed in fact', () => {
+    it('solid: every job of every required name concluded success', () => {
+      assert.equal(answerOf(all('success')).solid, true);
+      assert.equal(answerOf([job('Test', 'success'), job('Test', 'success'), job('E2E (F3)', 'success'), job('Checks', 'success')]).solid, true);
+    });
+
+    it('not solid: a skipped required job is green for GitHub and still not merged on', () => {
+      const result = answerOf([job('Test', 'success'), job('E2E (F3)', 'skipped'), job('Checks', 'success')]);
+      assert.equal(result.answer, 'green');
+      assert.equal(result.solid, false);
+    });
+
+    it('not solid: red, cancelled, missing', () => {
+      assert.equal(answerOf([job('Test', 'failure'), job('E2E (F3)', 'success'), job('Checks', 'success')]).solid, false);
+      assert.equal(answerOf([job('Test', 'success'), job('E2E (F3)', 'cancelled'), job('Checks', 'success')]).solid, false);
+      assert.equal(answerOf([]).solid, false);
+    });
+  });
+
   describe('the nightly dependency fixes do not start while main is red', () => {
     const run = (run_number, conclusion, extra = {}) => ({ run_number, conclusion, status: 'completed', id: run_number * 10, ...extra });
 

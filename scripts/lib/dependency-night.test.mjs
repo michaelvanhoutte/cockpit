@@ -8,8 +8,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { reportFailure, runNight } from './dependency-night.mjs';
-import { NightError, readMemory, runLink } from './dependency-issue.mjs';
+import { missingPorts, reportFailure, runNight } from './dependency-night.mjs';
+import { NightError, TRIAL_BRANCH, readMemory, runLink } from './dependency-issue.mjs';
 import { MOST_ROUNDS } from './dependency-search.mjs';
 
 const LOCK = `lockfileVersion: '9.0'
@@ -165,10 +165,10 @@ ${names.map((name) => `  ${name}@${fixed.has(name) ? '1.0.1' : '1.0.0'}: {}`).jo
 const fixedOf = (text) => new Set([...text.matchAll(/^ {2}([\w-]+)@1\.0\.1:/gm)].map((match) => match[1]));
 
 /** Everything a night reaches, over plain data; `calls` is the order GitHub was written to in. */
-function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], faulty = (fixed) => fixed.has('zod'), open = [], issue = null, main = { red: false }, answer, failTrial = false, failReady = false, readyError, resolves } = {}) {
+function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], faulty = (fixed) => fixed.has('zod'), open = [], issue = null, main = { red: false }, answer, failTrial = false, failReady = false, readyError, resolves, views = [], bring = 'ok', mergeAnswer = { merged: true }, solid = true } = {}) {
   const calls = [];
   const published = new Map();
-  const state = { next: 0, waits: 0, resolves: [], marked: [] };
+  const state = { next: 0, waits: 0, resolves: [], marked: [], views: 0, head: new Map(), mergedAt: [] };
   const alerts = names.map((name, index) => ({ number: index + 1, package: name, range: '< 1.0.1', fixed: '1.0.1', severity: 'high' }));
   const github = {
     openPulls: async () => open,
@@ -179,8 +179,9 @@ function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], 
       const text = files.find((file) => file.path === 'pnpm-lock.yaml').text;
       published.set(sha, text);
       const number = kind === 'trial' ? (existing ?? 100) : kind === 'clean' ? 200 : 300;
+      state.head.set(number, sha);
       calls.push(`${existing ? 'push to' : 'open'} ${kind}${draft ? ' draft' : ''} #${number} with ${fixedOf(text).size} fixed`);
-      return { url: `https://github.com/${REPO}/pull/${number}`, number, sha };
+      return { url: `https://github.com/${REPO}/pull/${number}`, number, sha, base: 'main0', author: 'the-app[bot]' };
     },
     markReady: async (number) => {
       if (failReady) throw readyError ?? new Error('GitHub would not mark the pull request ready');
@@ -189,6 +190,27 @@ function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], 
     },
     findIssue: async () => issue,
     writeIssue: async (action) => calls.push(`issue ${action.kind}`),
+    // The pull request as GitHub shows it: `views[n]` is laid over the n-th look (the last one keeps holding).
+    viewPull: async (number) => {
+      const over = views[Math.min(state.views, views.length - 1)] ?? {};
+      state.views += 1;
+      return { open: true, merged: false, draft: false, own: true, author: 'the-app[bot]', branch: `dependency-fixes/${DATE}`, unresolved: false, main: 'main0', sha: state.head.get(number), ...over };
+    },
+    updateBranch: async ({ number, expected, main }) => {
+      calls.push(`update #${number} from ${expected} with ${main}`);
+      if (bring !== 'ok') return {};
+      state.next += 1;
+      const sha = `sha${state.next}`;
+      published.set(sha, published.get(expected));
+      state.head.set(number, sha);
+      return { sha };
+    },
+    merge: async ({ number, sha, method }) => {
+      calls.push(`merge #${number} at ${sha} by ${method}`);
+      state.mergedAt.push(sha);
+      if (mergeAnswer instanceof Error) throw mergeAnswer;
+      return mergeAnswer;
+    },
     ci: {
       wait: async ({ sha, after = 0 }) => {
         state.waits += 1;
@@ -196,7 +218,7 @@ function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], 
         const custom = answer?.({ sha, text: published.get(sha), waits: state.waits });
         const result = custom ?? { answer: faulty(fixedOf(published.get(sha))) ? 'red' : 'green' };
         calls.push(`wait ${sha}: ${result.answer}`);
-        return { detail: '', runId: 5000 + state.waits, attempt: after + 1, ...result };
+        return { detail: '', solid: result.answer === 'green' && solid, runId: 5000 + state.waits, attempt: after + 1, ...result };
       },
       rerun: async ({ sha }) => calls.push(`rerun ${sha}`),
     },
@@ -231,6 +253,7 @@ describe('Harness Monitor', () => {
         'close 300',
         'open clean draft #200 with 5 fixed',
         'ready 200',
+        'merge #200 at sha5 by squash',
         'close 100',
         'issue create',
       ]);
@@ -258,17 +281,18 @@ describe('Harness Monitor', () => {
       let reds = 0;
       const w = world({ answer: () => (reds++ === 0 ? { answer: 'red' } : { answer: 'green' }) });
       const outcome = await tonight(w);
-      assert.deepEqual(w.calls, ['open pull #300 with 6 fixed', 'wait sha1: red', 'rerun sha1', 'wait sha1: green']);
+      assert.deepEqual(w.calls, ['open pull #300 with 6 fixed', 'wait sha1: red', 'rerun sha1', 'wait sha1: green', 'merge #300 at sha1 by squash']);
       assert.deepEqual(outcome.stuck, []);
       assert.equal(outcome.rounds, 2);
       assert.equal(outcome.pull.number, 300);
     });
 
-    it('green the first time: one round, and the pull request stays for the engineer', async () => {
+    it('green the first time: one round, and the job merges it', async () => {
       const w = world({ faulty: () => false });
       const outcome = await tonight(w);
       assert.equal(outcome.rounds, 1);
-      assert.deepEqual(w.calls, ['open pull #300 with 6 fixed', 'wait sha1: green']);
+      assert.deepEqual(w.calls, ['open pull #300 with 6 fixed', 'wait sha1: green', 'merge #300 at sha1 by squash']);
+      assert.deepEqual(outcome.merge, { merged: true });
     });
 
     it('the clean pull request is red: it is not made ready, and the issue says so with the run', async () => {
@@ -339,6 +363,7 @@ describe('Harness Monitor', () => {
       const w = world({ answer: () => ({ answer: 'none', detail: 'never ended' }) });
       const outcome = await tonight(w);
       assert.deepEqual(w.calls, ['open pull #300 with 6 fixed', 'wait sha1: none']);
+      assert.equal(outcome.merge, null);
       assert.deepEqual(outcome.stuck, []);
     });
 
@@ -413,6 +438,218 @@ describe('Harness Monitor', () => {
       const outcome = await tonight(w);
       const memory = readMemory(outcome.issue.body, { repo: REPO, today: '2026-12-18' });
       assert.deepEqual([...memory.keys()], ['zod@1']);
+    });
+  });
+});
+describe('Harness Monitor', () => {
+  const merges = (w) => w.calls.filter((call) => call.startsWith('merge'));
+  const untouched = (w) => !w.calls.some((call) => /^(merge|update|close 300|issue)/.test(call));
+  const green = { faulty: () => false };
+
+  describe('a dependency fixes night merges only a commit that passed every required check, on today’s main', () => {
+    it('main has not moved: merged, by squash, at the commit CI passed', async () => {
+      const w = world(green);
+      const outcome = await tonight(w);
+      assert.deepEqual(merges(w), ['merge #300 at sha1 by squash']);
+      assert.deepEqual(outcome.merge, { merged: true });
+      assert.equal(outcome.rounds, 1);
+    });
+
+    it('a required check never reported: not merged', async () => {
+      const w = world({ answer: () => ({ answer: 'none', detail: 'missing' }) });
+      const outcome = await tonight(w);
+      assert.deepEqual(merges(w), []);
+      assert.equal(outcome.merge, null);
+    });
+
+    it('a required check was skipped, which GitHub counts as passed: not merged', async () => {
+      const w = world({ ...green, solid: false });
+      const outcome = await tonight(w);
+      assert.deepEqual(merges(w), []);
+      assert.equal(outcome.merge, null);
+    });
+
+    it('main moved once: it is brought in, CI runs once more on that commit, then it merges that commit', async () => {
+      const w = world({ ...green, views: [{ main: 'main1' }, { main: 'main1' }] });
+      const outcome = await tonight(w);
+      assert.deepEqual(w.calls, ['open pull #300 with 6 fixed', 'wait sha1: green', 'update #300 from sha1 with main1', 'wait sha2: green', 'merge #300 at sha2 by squash']);
+      assert.equal(outcome.rounds, 2);
+      assert.deepEqual(outcome.merge, { merged: true });
+    });
+
+    it('main moved again meanwhile: not merged, nothing is closed, and the next night starts over', async () => {
+      const w = world({ ...green, views: [{ main: 'main1' }, { main: 'main2' }] });
+      const outcome = await tonight(w);
+      assert.deepEqual(merges(w), []);
+      assert.equal(outcome.merge.why, 'main-moved');
+      assert.ok(!w.calls.some((call) => call.startsWith('close')));
+      assert.deepEqual(w.calls.filter((call) => call.startsWith('update')), ['update #300 from sha1 with main1']);
+    });
+
+    it('bringing main in conflicts: not merged, and no second round of CI', async () => {
+      const w = world({ ...green, views: [{ main: 'main1' }], bring: 'conflict' });
+      const outcome = await tonight(w);
+      assert.deepEqual(merges(w), []);
+      assert.equal(outcome.merge.why, 'not-updated');
+      assert.equal(outcome.rounds, 1);
+    });
+
+    it('CI after bringing main in is red: not merged', async () => {
+      const w = world({ views: [{ main: 'main1' }], answer: ({ waits }) => (waits === 2 ? { answer: 'red' } : { answer: 'green' }) });
+      const outcome = await tonight(w);
+      assert.deepEqual(merges(w), []);
+      assert.equal(outcome.merge.why, 'not-green');
+      assert.ok(!w.calls.some((call) => call.startsWith('rerun')), 'the extra round is not retried: it would use another round');
+    });
+
+    it('somebody pushed to the branch after CI passed: not merged, and nothing is written', async () => {
+      const w = world({ ...green, views: [{ sha: 'a-persons-commit' }] });
+      const outcome = await tonight(w);
+      assert.deepEqual(merges(w), []);
+      assert.equal(outcome.merge.why, 'head-moved');
+      assert.ok(!w.calls.some((call) => call.startsWith('issue')));
+    });
+
+    it('somebody pushed while main was being brought in: the commit that came back is not the night’s, so it is not merged', async () => {
+      const w = world({ ...green, views: [{ main: 'main1' }, { main: 'main1', sha: 'a-persons-commit' }] });
+      const outcome = await tonight(w);
+      assert.deepEqual(merges(w), []);
+      assert.equal(outcome.merge.why, 'head-moved');
+    });
+
+    for (const row of [
+      { situation: 'somebody else opened a pull request from a branch of the same name', view: { own: false }, why: 'not-ours' },
+      { situation: 'the pull request came from another account', view: { author: 'somebody' }, why: 'not-ours' },
+      { situation: 'the branch is not today’s', view: { branch: 'dependency-fixes/2026-12-16' }, why: 'not-ours' },
+      { situation: 'the pull request is the trial draft', view: { branch: TRIAL_BRANCH }, why: 'not-ours' },
+      { situation: 'the engineer closed it by hand', view: { open: false }, why: 'closed' },
+      { situation: 'the engineer merged it by hand first', view: { open: false, merged: true }, why: 'merged' },
+      { situation: 'it was made a draft again', view: { draft: true }, why: 'draft' },
+      { situation: 'a conversation on it is unresolved', view: { unresolved: true }, why: 'conversation' },
+    ]) {
+      it(`${row.situation}: not merged, not reopened, nothing written`, async () => {
+        const w = world({ ...green, views: [row.view] });
+        const outcome = await tonight(w);
+        assert.equal(outcome.merge.why, row.why);
+        assert.deepEqual(w.calls, ['open pull #300 with 6 fixed', 'wait sha1: green']);
+      });
+    }
+
+    it('the 8 rounds are all used: main moving means no round is left, so it is left for tomorrow', async () => {
+      // 17 units with one at fault: 2 for the first, 5 on the draft (it cannot check the rest), 1 for the clean pull request.
+      const names = Array.from({ length: 17 }, (_, index) => (index === 11 ? 'zod' : `pkg${String(index).padStart(2, '0')}`));
+      const calm = world({ names });
+      const outcome = await tonight(calm);
+      assert.equal(outcome.rounds, MOST_ROUNDS);
+      assert.deepEqual(outcome.merge, { merged: true });
+      assert.equal(calm.calls.filter((call) => /^merge #200 at sha\d+ by squash$/.test(call)).length, 1);
+
+      const moved = world({ names, views: [{ main: 'main1' }] });
+      const late = await tonight(moved);
+      assert.equal(late.rounds, MOST_ROUNDS);
+      assert.equal(late.merge.why, 'no-round');
+      assert.ok(!moved.calls.some((call) => /^(update|merge)/.test(call)));
+    });
+
+    it('the clean pull request merges after the search, once', async () => {
+      const w = world();
+      const outcome = await tonight(w);
+      assert.deepEqual(merges(w), ['merge #200 at sha5 by squash']);
+      assert.deepEqual(outcome.merge, { merged: true });
+    });
+
+    it('the clean pull request could not be made ready: it is a draft, so it is not merged', async () => {
+      const w = world({ failReady: true });
+      const outcome = await tonight(w);
+      assert.deepEqual(merges(w), []);
+      assert.equal(outcome.merge, null);
+    });
+
+    it('the clean pull request is red: not merged', async () => {
+      const w = world({ answer: ({ text, waits }) => (fixedOf(text).has('zod') || waits === 6 ? { answer: 'red' } : { answer: 'green' }) });
+      await tonight(w);
+      assert.deepEqual(merges(w), []);
+    });
+
+    it('a dry run merges nothing', async () => {
+      const w = world(green);
+      delete w.ports.github;
+      const outcome = await tonight(w);
+      assert.equal(outcome.merge, null);
+    });
+
+    it('a night that waits for CI but has no port to merge with fails before it writes anything, and says which', async () => {
+      const w = world(green);
+      assert.deepEqual(missingPorts({ ...w.github, mainIsRed: w.ports.mainIsRed }), []);
+      delete w.github.merge;
+      assert.deepEqual(missingPorts({ ...w.github, mainIsRed: w.ports.mainIsRed }), ['merge']);
+      await assert.rejects(tonight(w), /missing ports: merge/);
+      assert.deepEqual(w.calls, []);
+    });
+  });
+
+  describe('a dependency fixes night that could not merge says so, and the issue is true of what merged', () => {
+    it('GitHub refuses the merge: the pull request stays open, and the issue says so in a fixed sentence with no error text', async () => {
+      const w = world({ ...green, mergeAnswer: Object.assign(new Error('GitHub answered 422 for PUT /x: GHSA-xxxx-yyyy @someone'), { status: 422 }) });
+      const outcome = await tonight(w);
+      assert.ok(!w.calls.some((call) => call.startsWith('close')));
+      assert.equal(outcome.merge.refused, true);
+      assert.equal(outcome.issue.kind, 'create');
+      assert.match(outcome.issue.body, /GitHub would not merge tonight's pull request, which is green, so it stays open\. Pull request: https:\/\/github\.com\/o\/r\/pull\/300 Merge it by hand/);
+      assert.doesNotMatch(outcome.issue.body, /GHSA|@someone|422|severity|critical/);
+    });
+
+    it('the same refusal the next night leaves the issue as it is', async () => {
+      const first = await tonight(world({ ...green, mergeAnswer: { merged: false, status: 405 } }));
+      const again = world({ ...green, mergeAnswer: { merged: false, status: 405 }, issue: { number: 8, state: 'open', body: first.issue.body } });
+      const outcome = await tonight(again);
+      assert.equal(outcome.issue.kind, 'none');
+      assert.ok(!again.calls.some((call) => call.startsWith('issue')));
+    });
+
+    it('a refusal does not come back when the next night merges: the issue closes', async () => {
+      const first = await tonight(world({ ...green, mergeAnswer: { merged: false, status: 405 } }));
+      const next = world({ ...green, issue: { number: 8, state: 'open', body: first.issue.body } });
+      const outcome = await tonight(next);
+      assert.equal(outcome.issue.kind, 'close');
+    });
+
+    it('somebody pushed in the last moment, which GitHub answers with 409: that is not a refusal, and the issue is not written', async () => {
+      const w = world({ ...green, mergeAnswer: { merged: false, status: 409 } });
+      const outcome = await tonight(w);
+      assert.equal(outcome.merge.why, 'head-moved');
+      assert.ok(!w.calls.some((call) => call.startsWith('issue')));
+    });
+
+    it('the engineer merged it by hand between the look and the merge: GitHub refuses, the pull request is found merged, and nothing is written', async () => {
+      const w = world({ ...green, views: [{}, { open: false, merged: true }], mergeAnswer: { merged: false, status: 405 } });
+      const outcome = await tonight(w);
+      assert.equal(outcome.merge.why, 'merged');
+      assert.ok(!w.calls.some((call) => call.startsWith('issue')));
+    });
+
+    it('the merge went through but its answer was lost: the pull request is found merged, and it is not said to be refused', async () => {
+      const w = world({ ...green, views: [{}, { open: false, merged: true }], mergeAnswer: new Error('fetch failed') });
+      const outcome = await tonight(w);
+      assert.equal(outcome.merge.refused, undefined);
+      assert.ok(!w.calls.some((call) => call.startsWith('issue')));
+    });
+
+    it('what merged is not listed as stuck: the package that failed before and passes now goes in, and the list is empty', async () => {
+      const body = `<!-- dependency-fixes -->\nintro\n\n<!-- list -->\n- \`zod\` 1: CI failed with 1.0.1 on 2026-12-17. Run: ${runLink(REPO, 77)}\n<!-- /list -->\n`;
+      const w = world({ ...green, issue: { number: 5, state: 'open', body }, views: [{ branch: 'dependency-fixes/2026-12-24' }] });
+      const outcome = await runNight({ ports: w.ports, date: '2026-12-24', repo: REPO });
+      assert.deepEqual(outcome.merge, { merged: true });
+      assert.deepEqual(outcome.stuck, []);
+      assert.equal(outcome.issue.kind, 'close');
+      assert.deepEqual(w.calls.filter((call) => /^(merge|issue)/.test(call)), ['merge #300 at sha1 by squash', 'issue close']);
+    });
+
+    it('the issue is written after the merge, never before', async () => {
+      const w = world({ names: ['alpha', 'zod'], answer: ({ text }) => (fixedOf(text).has('zod') ? { answer: 'red' } : { answer: 'green' }) });
+      await tonight(w);
+      const merged = w.calls.findIndex((call) => call.startsWith('merge'));
+      assert.ok(merged > -1 && merged < w.calls.findIndex((call) => call.startsWith('issue')));
     });
   });
 });

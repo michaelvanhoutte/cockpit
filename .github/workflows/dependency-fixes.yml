@@ -4,9 +4,10 @@ name: Dependency fixes
 # the app, and one issue lists each package left out and why ("Open one pull
 # request a night with every fix that can be applied, and list the rest", issue
 # 2420; the design is in the parent issue, "Security fixes for dependencies wait
-# for a manual merge..."). The engineer merges it. The rules are in
+# for a manual merge..."). The job merges it itself once CI is green ("Merge the green
+# pull request, then switch off Dependabot's own", issue 2422). The rules are in
 # scripts/lib/dependency-fixes.mjs, the order of a night in
-# scripts/lib/dependency-night.mjs, and docs/deployment.md, "Security fixes for
+# scripts/lib/dependency-night.mjs, scripts/lib/dependency-merge.mjs, and docs/deployment.md, "Security fixes for
 # dependencies", has the setup by hand.
 #
 # **The job runs no package code.** There is no `./.github/actions/setup` and no
@@ -19,7 +20,9 @@ name: Dependency fixes
 # opened with a GitHub App's token, since GitHub starts no CI for what the
 # workflow's own token pushes. The App's key sits in the environment
 # `dependency-fixes`, which only `main` may use, so a run from another branch
-# cannot read it. When CI is red the job halves the set on a draft pull request
+# cannot read it. The App merges, as itself, since a merge made with the workflow's own token starts no CI on `main`, so staging would
+# get nothing; it is the only account that can, and it cannot pass the required checks. The test time limit (scripts/merge-recheck.mjs) is never
+# asked: an upgrade adds no tests. When CI is red the job halves the set on a draft pull request
 # that never merges ("Find the package that breaks CI, leave it out and list
 # it", issue 2421); scripts/lib/dependency-search.mjs holds the search.
 #
@@ -51,7 +54,8 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     # The worst night: 8 rounds of CI, each waited for at most 25 minutes (ROUND_LIMIT_MS in scripts/dependency-fixes.mjs), so 200 minutes,
-    # and under 3 minutes each to resolve and push, so under 224; 240 leaves the rest for the checkout and the issue. GitHub's own limit
+    # and under 3 minutes each to resolve and push, or to bring `main` in (the round after `main` moved is one of the 8, and the merge is a
+    # few calls), so under 224; 240 leaves the rest for the checkout and the issue. GitHub's own limit
     # for a job is 6 hours. A round that never ends is cut at 25 minutes and counts as no answer, so it cannot take the night.
     timeout-minutes: 240
     environment: dependency-fixes

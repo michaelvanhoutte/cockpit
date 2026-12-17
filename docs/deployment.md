@@ -406,21 +406,24 @@ Set them on the repository, with `gh secret set <NAME>` and `gh variable set <NA
 
 ### Security fixes for dependencies
 
-`dependency-fixes.yml` opens one pull request a night (03:43 UTC, or by hand from the Actions tab) with every security fix it can apply to the app's lockfile, and keeps one issue, labelled `dependency-fixes`, listing each package it left out and why. You merge the pull request. `poc/` is left out.
+`dependency-fixes.yml` opens one pull request a night (03:43 UTC, or by hand from the Actions tab) with every security fix it can apply to the app's lockfile, and keeps one issue, labelled `dependency-fixes`, listing each package it left out and why. It merges the pull request itself once CI is green. `poc/` is left out.
 
 - **A fix goes in** at the lowest version that clears the package's alerts, with the same first number (for 0.x, the same second number too), released at least 3 days ago unless one of its alerts is critical. Packages that must share a version (`vitest` and its coverage packages) move together, and so does the direct dependency whose newer version is the only way a parent lets the fix in.
-- **A fix stays out** when only a new major version has it, its parent does not allow it, or Cockpit patches the package at one exact version (`wrangler`). A fix that is only too new waits, and is not listed.
+- **A fix stays out** when only a new major version has it, its parent does not allow it, or Cockpit patches the package at one exact version (`wrangler`). A fix only too new waits, unlisted.
 - **The job runs no package code.** It resolves versions into the lockfile (`pnpm install --lockfile-only --ignore-scripts`) and installs nothing. CI is where package code first runs, so a night's pull request is red whenever an upgrade breaks something.
-- **When `Test`, `E2E (F3)` or `Checks` is red,** the job runs the failed part once more. Still red, it halves the set on a draft that never merges, then opens what held up as a draft, ready once its own CI is green. A package at fault is listed with its version, the day and the failed run, and tried again after 7 days or with a newer fix. No answer (cancelled, timed out, missing) blames nobody.
-- **The job does not start while `main` is red,** and a night stops after 8 rounds of CI, each waited for at most 25 minutes. What it has not settled is listed and tried the next night.
-- **To see a night without writing anything**, run `node scripts/dependency-fixes.mjs --dry-run`, or the workflow with `dry_run`. It reads the live alerts and the registry, resolves in a copy and prints the plan.
+- **When `Test`, `E2E (F3)` or `Checks` is red,** the job runs the failed part once more. Still red, it halves the set on a draft that never merges, then opens what held up as a draft, ready once its own CI is green. A package at fault is listed with its version, the day and the run, and tried again after 7 days or with a newer fix. No answer blames nobody.
+- **The job does not start while `main` is red,** and a night stops after 8 rounds of CI, each waited for at most 25 minutes. What is not settled is tried the next night.
+- **It merges as the App,** squash, at the commit CI passed, so staging gets it; production waits for a promotion. Only its own pull request of that night; a later push, an open conversation or a close by hand stops it. The limit on test time does not apply.
+- **If `main` moved,** it is brought in once and CI runs again, within the 8 rounds; a second move or a conflict leaves the pull request for the next night. If GitHub refuses the merge, the issue says so.
+- **To see a night without writing anything**, run `node scripts/dependency-fixes.mjs --dry-run`, or the workflow with `dry_run`: it prints the plan and writes nothing.
 
 **Set up once, by hand,** before the first real run:
 
 1. Create a GitHub App (Settings, Developer settings, GitHub Apps) with repository permissions *Contents* and *Pull requests*: read and write, and no webhook. Install it on this repository only. The workflow's own token cannot open the pull request, since GitHub starts no CI on what that token pushes.
 2. Create the environment `dependency-fixes` (Settings, Environments) and limit its deployment branches to `main`, so a run from another branch cannot read the key.
 3. In that environment, set the variable `DEPENDENCY_FIXES_APP_ID` to the App's id and the secret `DEPENDENCY_FIXES_APP_KEY` to a private key generated for it. The job makes its own token from them as it goes, since one lasts an hour.
-4. Run the workflow once with `dry_run`, then once without. Check that CI starts on the pull request without a click, that the job's log shows no install, and that the issue reads right.
+4. Run the workflow once with `dry_run`, then once without. Check that CI starts on the pull request without a click, that it merges, that the job's log shows no install, and that the issue reads right.
+5. **After the first night that merges by itself, switch off Dependabot's own pull requests.** Run `gh api -X DELETE repos/michaelvanhoutte/cockpit/automated-security-fixes`, then close its open ones for the app (`gh pr list --search "author:app/dependabot"`, `gh pr close <number>`); the one for `poc/` stays. Alerts stay on (the job reads them): `gh api repos/michaelvanhoutte/cockpit/vulnerability-alerts --silent && echo enabled`. To put Dependabot back, run the same call with `-X PUT`.
 
 Until the id and key are set, a run says what is missing and stops.
 
@@ -603,7 +606,7 @@ The steps below are settings on GitHub. Most need the repository owner's account
    gh api -X PATCH repos/michaelvanhoutte/cockpit -F allow_auto_merge=true
    ```
 
-4. **Turn on the security settings.** Secret scanning and its push protection are free on a public repository, under Settings, Advanced Security. The two for Dependabot are commands:
+4. **Turn on the security settings.** Secret scanning and its push protection are free on a public repository, under Settings, Advanced Security. The two for Dependabot are commands; the second goes off again once "Security fixes for dependencies" says so:
 
    ```bash
    gh api -X PUT repos/michaelvanhoutte/cockpit/vulnerability-alerts      # Dependabot alerts

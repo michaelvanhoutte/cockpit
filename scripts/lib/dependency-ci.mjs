@@ -29,8 +29,11 @@ const PASSING = new Set(['success', 'skipped', 'neutral']);
  *
  * A failure beside a cancelled check is red, since the failure is real whatever else was cancelled.
  *
+ * `solid` is for a merge: green and every job of every required name concluded `success`. GitHub lets a skipped
+ * job satisfy a required check; a merge made by nobody looking does not.
+ *
  * @param {{ name: string, status?: string, conclusion: string | null }[]} jobs
- * @returns {{ answer: 'green' | 'red' | 'none', detail: string }}
+ * @returns {{ answer: 'green' | 'red' | 'none', detail: string, solid: boolean }}
  */
 export function answerOf(jobs) {
   const failed = [];
@@ -46,9 +49,10 @@ export function answerOf(jobs) {
     else if (named.some((job) => job.conclusion === 'cancelled')) other.push('cancelled');
     else if (!named.every((job) => PASSING.has(job.conclusion))) other.push('not finished');
   }
-  if (failed.length > 0) return { answer: 'red', detail: `${failed.join(', ')} failed` };
-  if (other.length > 0) return { answer: 'none', detail: other[0] };
-  return { answer: 'green', detail: 'passed' };
+  if (failed.length > 0) return { answer: 'red', detail: `${failed.join(', ')} failed`, solid: false };
+  if (other.length > 0) return { answer: 'none', detail: other[0], solid: false };
+  const solid = REQUIRED.every((name) => (jobs ?? []).filter((job) => job.name === name).every((job) => job.conclusion === 'success'));
+  return { answer: 'green', detail: 'passed', solid };
 }
 
 /**
@@ -89,7 +93,7 @@ const MOST_UNREADABLE = 5;
  *   limitMs: number,
  *   pollMs: number,
  * }} input `after` is the attempt a re-run starts from: only a later one answers
- * @returns {Promise<{ answer: 'green' | 'red' | 'none', detail: string, runId?: number, attempt?: number }>}
+ * @returns {Promise<{ answer: 'green' | 'red' | 'none', detail: string, solid: boolean, runId?: number, attempt?: number }>}
  */
 export async function waitForAnswer({ io, sha, after = 0, limitMs, pollMs }) {
   const start = io.now();
@@ -105,13 +109,13 @@ export async function waitForAnswer({ io, sha, after = 0, limitMs, pollMs }) {
         const result = answerOf(jobs);
         const onlyCancelled = jobs.length === 0 && run.conclusion === 'cancelled';
         const detail = onlyCancelled ? 'cancelled' : result.detail;
-        return { answer: onlyCancelled ? 'none' : result.answer, detail, runId: run.id, attempt: run.run_attempt ?? 1 };
+        return { answer: onlyCancelled ? 'none' : result.answer, solid: !onlyCancelled && result.solid, detail, runId: run.id, attempt: run.run_attempt ?? 1 };
       }
     } catch (error) {
       unreadable += 1;
       if (unreadable >= MOST_UNREADABLE) throw error;
     }
-    if (io.now() - start >= limitMs) return { answer: 'none', detail: seen ? 'never ended' : 'missing', runId: seen?.id, attempt: seen?.run_attempt ?? 1 };
+    if (io.now() - start >= limitMs) return { answer: 'none', detail: seen ? 'never ended' : 'missing', solid: false, runId: seen?.id, attempt: seen?.run_attempt ?? 1 };
     await io.sleep(pollMs);
   }
 }

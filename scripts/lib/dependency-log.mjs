@@ -30,9 +30,9 @@ export function renderOutcome(outcome, { dryRun, quiet }) {
   for (const line of outcome.stuck) out.push(`  ${line.package} ${line.line}${line.partly ? ' (partly stuck)' : ''}: ${reasonText(line.reason)}`);
   if (!dryRun) {
     if (outcome.rounds > 0) out.push('', `Rounds of CI used: ${outcome.rounds}`, ...outcome.proof.map((line) => `  ${line}`));
-    out.push('', `Closed pull requests: ${outcome.closed.join(', ') || 'none'}`, `Pull request: ${outcome.pull?.url ?? 'none'}${outcome.pull?.ready === false ? ' (draft: not made ready)' : ''}`, `Issue: ${outcome.issue.kind}`);
+    out.push('', `Closed pull requests: ${outcome.closed.join(', ') || 'none'}`, `Pull request: ${outcome.pull?.url ?? 'none'}${outcome.pull?.ready === false ? ' (draft: not made ready)' : ''}`, `Merge: ${outcome.merge ? (outcome.merge.merged ? 'merged' : `not merged (${outcome.merge.why})`) : 'none'}`, `Issue: ${outcome.issue.kind}`);
   } else {
-    out.push('', `main: ${outcome.main?.red ? 'red, a real night would stop here' : 'not red'}. ${outcome.units ?? 0} units that move together; if CI were red twice and one package were at fault, finding it and checking the rest would take ${outcome.worstRounds ?? 0} rounds with no limit; a night stops at ${MOST_ROUNDS}, and the last round checks the rest on the clean pull request.`);
+    out.push('', `main: ${outcome.main?.red ? 'red, a real night would stop here' : 'not red'}. ${outcome.units ?? 0} units that move together; if CI were red twice and one package were at fault, finding it and checking the rest would take ${outcome.worstRounds ?? 0} rounds with no limit; a night stops at ${MOST_ROUNDS}, and the last round checks the rest on the clean pull request. A green pull request is then merged, after one more round if main moved meanwhile, which counts towards the same ${MOST_ROUNDS}.`);
   }
   if (dryRun) out.push('', outcome.issue.kind === 'none' ? 'No issue would be opened.' : `The issue, if none existed, would read:\n${outcome.issue.body}`);
   return `${out.join('\n')}\n`;

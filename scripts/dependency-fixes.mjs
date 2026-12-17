@@ -10,7 +10,10 @@
 // scripts/lib/dependency-night.mjs; this reaches GitHub, the npm registry, git
 // and pnpm. Where CI is red it finds the packages at fault ("Find the package
 // that breaks CI, leave it out and list it", issue 2421; the search is
-// scripts/lib/dependency-search.mjs).
+// scripts/lib/dependency-search.mjs). Where it is green, it merges the pull request itself ("Merge
+// the green pull request, then switch off Dependabot's own", issue 2422; the rules are
+// scripts/lib/dependency-merge.mjs and the order scripts/lib/dependency-night.mjs), as the App,
+// so that CI runs on `main` and staging gets it.
 //
 // **It never runs package code**: pnpm only resolves (`--lockfile-only
 // --ignore-scripts`), and nothing is installed. The workflow does not use
@@ -35,6 +38,7 @@ import { readAlerts } from './lib/dependency-alerts.mjs';
 import { tokenSource } from './lib/dependency-app.mjs';
 import { mainState, pickRun, waitForAnswer } from './lib/dependency-ci.mjs';
 import { git, publishBranch } from './lib/dependency-git.mjs';
+import { isOurMerge, viewOf } from './lib/dependency-merge.mjs';
 import { logText, onActions, renderOutcome, secretsOf, withoutSecrets } from './lib/dependency-log.mjs';
 import { BRANCH_PREFIX, ISSUE_LABEL, ISSUE_TITLE, NightError, TRIAL_BRANCH, failedStep, isOwn, isOwnPull, isTrialPull, runLink, setupProblem } from './lib/dependency-issue.mjs';
 import { reportFailure, runNight } from './lib/dependency-night.mjs';
@@ -76,7 +80,7 @@ async function call(token, method, path, body) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   // The status and the address only: a response body can hold anything, and this ends up in a public log.
-  if (!response.ok) throw new Error(`GitHub answered ${response.status} for ${method} ${path}`);
+  if (!response.ok) throw Object.assign(new Error(`GitHub answered ${response.status} for ${method} ${path}`), { status: response.status });
   return response.status === 204 ? null : response.json();
 }
 
@@ -138,7 +142,7 @@ function githubReaders({ repo, token }) {
 }
 
 /** The workflow token reads CI's runs and jobs and runs the failed part again: `actions: write`, which GitHub lists for these three endpoints. */
-function ciPorts({ repo, token }) {
+function ciPorts({ repo, token, timing }) {
   const io = {
     async runs(sha) {
       return (await call(token, 'GET', `/repos/${repo}/actions/runs?head_sha=${sha}&per_page=30`)).workflow_runs ?? [];
@@ -152,12 +156,12 @@ function ciPorts({ repo, token }) {
       }
       return jobs;
     },
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    now: () => Date.now(),
+    sleep: timing?.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    now: timing?.now ?? (() => Date.now()),
   };
   return {
     async wait({ sha, after }) {
-      const result = await waitForAnswer({ io, sha, after, limitMs: ROUND_LIMIT_MS, pollMs: POLL_MS });
+      const result = await waitForAnswer({ io, sha, after, limitMs: timing?.limitMs ?? ROUND_LIMIT_MS, pollMs: timing?.pollMs ?? POLL_MS });
       return result;
     },
     async rerun({ sha }) {
@@ -168,12 +172,21 @@ function ciPorts({ repo, token }) {
   };
 }
 
-function githubPorts({ repo, dir, token, app, today }) {
+/** How long a branch brought up to date is waited for, and how often it is looked at. GitHub answers 202 and does the merge in the background. */
+const UPDATE_WAIT_MS = 2 * 60_000;
+const UPDATE_POLL_MS = 5_000;
+const THREADS = 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved } } } } }';
+
+/**
+ * Every port a real night calls on GitHub, built over `call`. Exported so a test can hold what the night
+ * asks for (`missingPorts`) against what this builds.
+ */
+export function githubPorts({ repo, dir, token, app, today, timing }) {
   // The commit the night starts on: every set is built on it, and the checkout goes back to it.
   let base;
   return {
     ...githubReaders({ repo, token }),
-    ci: ciPorts({ repo, token }),
+    ci: ciPorts({ repo, token, timing }),
     async openPulls() {
       const pulls = await call(await app(), 'GET', `/repos/${repo}/pulls?state=open&per_page=100`);
       return pulls.filter((pull) => isOwnPull(pull, repo)).map((pull) => ({ number: pull.number, branch: pull.head.ref, trial: isTrialPull(pull) }));
@@ -191,9 +204,58 @@ function githubPorts({ repo, dir, token, app, today }) {
       const key = await app();
       base ??= git(dir, ['rev-parse', 'HEAD']).trim();
       const sha = publishBranch({ dir, branch, files, message: title, token: key, base });
-      if (existing) return { url: `https://github.com/${repo}/pull/${existing}`, number: existing, sha };
+      if (existing) return { url: `https://github.com/${repo}/pull/${existing}`, number: existing, sha, base };
       const pull = await call(key, 'POST', `/repos/${repo}/pulls`, { title, head: branch, base: 'main', body, draft: Boolean(draft) });
-      return { url: pull.html_url, number: pull.number, sha };
+      return { url: pull.html_url, number: pull.number, sha, base, author: pull.user?.login };
+    },
+    /** The pull request as GitHub shows it now, with where `main` is and whether a conversation is unresolved. Contents and pull requests: read, which the App has. */
+    async viewPull(number) {
+      const key = await app();
+      const pull = await call(key, 'GET', `/repos/${repo}/pulls/${number}`);
+      const main = (await call(key, 'GET', `/repos/${repo}/branches/main`)).commit?.sha;
+      const [owner, name] = repo.split('/');
+      const threads = await call(key, 'POST', '/graphql', { query: THREADS, variables: { owner, name, number } });
+      if (threads?.errors?.length) throw new Error('GitHub would not list the conversations');
+      const list = threads?.data?.repository?.pullRequest?.reviewThreads;
+      if (!list) throw new Error('GitHub gave no conversations');
+      return viewOf({ pull, repo, main, unresolved: list.pageInfo?.hasNextPage || list.nodes.some((node) => !node.isResolved) });
+    },
+    /**
+     * Merges `main` into the branch (GitHub: "merging HEAD from the base branch into the pull request branch"), only
+     * if the branch is still at `expected` (`expected_head_sha`; 422 otherwise, as for a conflict). GitHub answers 202
+     * and does it in the background, so the branch is looked at until its head changes. Gives the new commit only
+     * if it is a merge of exactly the commit the night made and the `main` it saw; anything else is not ours.
+     */
+    async updateBranch({ number, expected, main }) {
+      const key = await app();
+      try {
+        await call(key, 'PUT', `/repos/${repo}/pulls/${number}/update-branch`, { expected_head_sha: expected });
+      } catch (error) {
+        if (error?.status === 422) return {};
+        throw error;
+      }
+      const sleep = timing?.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+      const now = timing?.now ?? (() => Date.now());
+      const began = now();
+      for (;;) {
+        const head = (await call(key, 'GET', `/repos/${repo}/pulls/${number}`)).head?.sha;
+        if (head && head !== expected) {
+          const commit = await call(key, 'GET', `/repos/${repo}/commits/${head}`);
+          return isOurMerge({ parents: (commit.parents ?? []).map((parent) => parent.sha) }, { ours: expected, main }) ? { sha: head } : {};
+        }
+        if (now() - began >= (timing?.updateWaitMs ?? UPDATE_WAIT_MS)) return {};
+        await sleep(timing?.updatePollMs ?? UPDATE_POLL_MS);
+      }
+    },
+    /** Squash, and only the commit CI passed: `sha` makes GitHub answer 409 where the head is another. Contents: write. */
+    async merge({ number, sha, method }) {
+      const key = await app();
+      try {
+        await call(key, 'PUT', `/repos/${repo}/pulls/${number}/merge`, { sha, merge_method: method });
+        return { merged: true };
+      } catch (error) {
+        return { merged: false, status: error?.status };
+      }
     },
     async markReady(number) {
       const key = await app();
