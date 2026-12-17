@@ -310,16 +310,9 @@ encode, so a reorganisation is a line here rather than a rename across test code
 `Workspaces`, `Inbox` and `Across the app` exist only to hold other rows and own no
 patterns of their own.
 
-An entry also carries `"browserWalks": <n>` where the area has browser tests: its ceiling on
-them, held by `pnpm test:e2e:ceilings` rather than by anything the explorer does
-(`.claude/skills/testing/references/browser-tests.md`, "Time and size limits"). Here rather than in a list of its own so
-there is one list of areas rather than two that drift. An area with no browser test carries no
-ceiling at all — 0 is a number nothing can satisfy, since the check fails both on a
-ceiling no browser test declares and on a browser test under an area with no ceiling.
+An area with browser tests also carries `"basicBrowserTest": "<file> › <Area> › … › <title>"`: the one test a pull request's round runs on a desktop when the change does not touch the area, written as the browser listing writes it. It is the area's plain, everyday use, short, and not skipped on a desktop. `pnpm test:e2e:basics` fails when an area with browser tests names none, or names one that does not exist or sits under another area, and when an area names one with no browser test left; a renamed basic test is renamed here too. A pull request that changes only this field or a label selects no browser test (`scripts/lib/e2e-selection.mjs`).
 
-An area with browser tests also carries `"basicBrowserTest": "<file> › <Area> › … › <title>"`: the one test a pull request's round runs on a desktop when the change does not touch the area, written as the browser listing writes it. It is the area's plain, everyday use, short, and not skipped on a desktop. `pnpm test:e2e:ceilings` fails when an area with browser tests names none, or names one that does not exist or sits under another area; a renamed basic test is renamed here too. A pull request that changes only this field, a ceiling or a label selects no browser test (`scripts/lib/e2e-selection.mjs`).
-
-The file also holds one number outside the entries, `e2eShardBudget`: the most one CI shard's tests may take, with the slowest shard's typical it was set above and the reason in words. `pnpm test:e2e:budget` holds it (`.claude/skills/testing/references/browser-tests.md`, "Time and size limits"); the explorer reads only `concepts`.
+The file also holds one number outside the entries, `e2eShardBudget`: the most one CI shard's tests may take, with the slowest shard's typical it was set above and the reason in words. `pnpm test:e2e:budget` holds it (`.claude/skills/testing/references/browser-tests.md`, "Time limits"); the explorer reads only `concepts`.
 
 A describe's outer text resolves to an area by exact match on `key`. A source file
 resolves to **every** area whose patterns it matches, which is expected rather than an
