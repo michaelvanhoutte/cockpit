@@ -4,7 +4,9 @@
 // rest", issue 2420). The resolver is handed in, so what is written, restored
 // and read back can be asserted without pnpm; scripts/dependency-fixes.mjs
 // supplies the real one. Whatever the resolver does, a failure leaves the
-// workspace settings and every edited `package.json` and the lockfile as they were.
+// workspace settings and every edited `package.json` and the lockfile as they were,
+// and so does one that works: the result is returned and the checkout is left alone,
+// so each set tried is resolved from the original lockfile and settings.
 //
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -43,12 +45,11 @@ export function resolveIn(dir, { forced, edits, exempt }, { run, minimumReleaseA
     run(dir);
     writeFileSync(settings, `${original}${ages}`);
     run(dir);
-  } catch (error) {
+    return { lockfile: readFileSync(lockfilePath, 'utf8'), files: [...edited].map(([path, text]) => ({ path, text })) };
+  } finally {
+    // Whatever happened, the checkout is as it was found: the next set is resolved from the original lockfile and settings, never from what this one left.
     for (const [path, text] of originals) writeFileSync(join(dir, path), text);
     writeFileSync(lockfilePath, lockfileBefore);
-    throw error;
-  } finally {
     writeFileSync(settings, original);
   }
-  return { lockfile: readFileSync(lockfilePath, 'utf8'), files: [...edited].map(([path, text]) => ({ path, text })) };
 }

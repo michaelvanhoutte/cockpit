@@ -14,11 +14,14 @@ name: Dependency fixes
 # (`--lockfile-only --ignore-scripts`), so a hacked release is read as text and
 # never executed beside the key that opens the pull request.
 #
-# Two tokens, on purpose. The workflow's own token reads the alerts and writes
-# the issue. The pull request is opened with a GitHub App's token, since GitHub
-# starts no CI for what the workflow's own token pushes. The App's key sits in
-# the environment `dependency-fixes`, which only `main` may use, so a run from
-# another branch cannot read it.
+# Two tokens, on purpose. The workflow's own token reads the alerts and CI's
+# runs, runs the failed part once more and writes the issue. The pull request is
+# opened with a GitHub App's token, since GitHub starts no CI for what the
+# workflow's own token pushes. The App's key sits in the environment
+# `dependency-fixes`, which only `main` may use, so a run from another branch
+# cannot read it. When CI is red the job halves the set on a draft pull request
+# that never merges ("Find the package that breaks CI, leave it out and list
+# it", issue 2421); scripts/lib/dependency-search.mjs holds the search.
 #
 # Off the hour, because GitHub delays scheduled runs at the top of an hour; by
 # hand from the Actions tab for a night that was missed. `dry_run` reads the live
@@ -47,12 +50,18 @@ jobs:
     # The environment would refuse another branch its key anyway; this says so before it asks.
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The worst night: 8 rounds of CI, each waited for at most 25 minutes (ROUND_LIMIT_MS in scripts/dependency-fixes.mjs), so 200 minutes,
+    # and under 3 minutes each to resolve and push, so under 224; 240 leaves the rest for the checkout and the issue. GitHub's own limit
+    # for a job is 6 hours. A round that never ends is cut at 25 minutes and counts as no answer, so it cannot take the night.
+    timeout-minutes: 240
     environment: dependency-fixes
     permissions:
       contents: read
       issues: write
       vulnerability-alerts: read
+      # Reads CI's runs and jobs and runs the failed part once more, for the same commit. GitHub lists `actions: write` for the re-run,
+      # and it is the workflow's own token, so the App is given nothing more.
+      actions: write
     env:
       DEPENDENCY_FIXES_ERROR_FILE: ${{ runner.temp }}/dependency-fixes-error.txt
     steps:
@@ -70,21 +79,16 @@ jobs:
         env:
           APP_ID: ${{ vars.DEPENDENCY_FIXES_APP_ID }}
           APP_KEY: ${{ secrets.DEPENDENCY_FIXES_APP_KEY }}
-      - name: Get the GitHub App's token
-        id: app
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ vars.DEPENDENCY_FIXES_APP_ID }}
-          private-key: ${{ secrets.DEPENDENCY_FIXES_APP_KEY }}
-          # Only what the job uses, whatever else the App was given.
-          permission-contents: write
-          permission-pull-requests: write
-      # The branch is pushed as the App too, with the token in a header git never prints, not in the remote's address.
+      # The script asks GitHub for the App's token itself, and again every time it nears its end, since a token lasts an hour and a night
+      # of 8 rounds of CI lasts longer. So the key is in this step's environment, and in this one only; the script takes it out of its
+      # own environment at once and hands no child process (pnpm, git) the key or a token. The branch is pushed as the App, with the
+      # token in a header git never prints, not in the remote's address.
       - name: Apply the fixes
         run: node scripts/dependency-fixes.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          APP_TOKEN: ${{ steps.app.outputs.token }}
+          APP_ID: ${{ vars.DEPENDENCY_FIXES_APP_ID }}
+          APP_KEY: ${{ secrets.DEPENDENCY_FIXES_APP_KEY }}
       # A job that stopped looks the same as one with nothing to fix, so the issue says so, naming the step and never the error: it is public, and only the run log is masked.
       # It needs no App token: the issue is written with the workflow's own.
       - name: Say in the issue that the night failed
@@ -93,4 +97,3 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SETUP_OUTCOME: ${{ steps.setup.outcome }}
-          TOKEN_OUTCOME: ${{ steps.app.outcome }}

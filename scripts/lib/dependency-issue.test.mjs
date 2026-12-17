@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { FAILED_STEPS, decideIssue, failedStep, isOwnPull, renderIssue, renderPull, setupProblem } from './dependency-issue.mjs';
+import { FAILED_STEPS, NOTES, decideIssue, failedStep, heldFrom, isOwnPull, isTrialPull, readMemory, renderIssue, renderPull, renderTrial, runLink, setupProblem, stuckLine } from './dependency-issue.mjs';
 
 const line = (name, kind, extra = {}) => ({ package: name, line: '7', reason: { kind, ...extra }, partly: false });
 const STUCK = [line('undici', 'patched', { detail: 'wrangler@4.128.0' }), line('glob', 'major')];
@@ -82,7 +82,8 @@ describe('Harness Monitor', () => {
     it('takes the step from what the job wrote down, else from the workflow’s own steps', () => {
       assert.equal(failedStep({ recorded: 'resolve' }), 'resolve');
       assert.equal(failedStep({ recorded: 'junk\n@someone', setup: 'failure' }), 'setup');
-      assert.equal(failedStep({ token: 'failure' }), 'token');
+      assert.equal(failedStep({ recorded: 'token' }), 'token');
+      assert.equal(failedStep({ recorded: 'main' }), 'main');
       assert.equal(failedStep({}), 'other');
     });
 
@@ -133,5 +134,109 @@ describe('Harness Monitor', () => {
     it('says nothing when both are set', () => {
       assert.equal(setupProblem({ appId: '1', appKey: 'k' }), null);
     });
+  });
+});
+
+const REPO = 'o/r';
+const fault = (name, version, date, runId = 123, line = '4') => ({ package: name, line, reason: { kind: 'at-fault', version, date, url: runLink(REPO, runId) }, partly: false });
+const memoryOf = (stuck, today = '2026-12-20') => readMemory(renderIssue(stuck), { repo: REPO, today });
+
+describe('Harness Monitor', () => {
+  describe('the stuck issue is the only memory of a package at fault, and it names no alert', () => {
+    it('lists the package, the version tried, the day and the failed run, and nothing else about it', () => {
+      const text = stuckLine(fault('zod', '4.6.6', '2026-12-17', 9876));
+      assert.equal(text, '- `zod` 4: CI failed with 4.6.6 on 2026-12-17. Run: https://github.com/o/r/actions/runs/9876');
+    });
+
+    it('reads back what it wrote, for a scoped name and a 0.x line too', () => {
+      const memory = memoryOf([fault('zod', '4.6.6', '2026-12-17'), fault('@scope/pkg', '0.5.2', '2026-12-18', 5, '0.5')]);
+      assert.deepEqual([...memory], [
+        ['zod@4', { version: '4.6.6', date: '2026-12-17', runId: 123 }],
+        ['@scope/pkg@0.5', { version: '0.5.2', date: '2026-12-18', runId: 5 }],
+      ]);
+    });
+
+    it('writes the same text night after night while the list does not change', () => {
+      const stuck = [fault('zod', '4.6.6', '2026-12-17'), line('glob', 'major')];
+      const first = renderIssue(stuck);
+      assert.deepEqual(decideIssue(issue('open', first), { stuck }), { kind: 'none' });
+      assert.equal(renderIssue(stuck, []), first);
+    });
+
+    it('says in fixed sentences when the night stopped, the pull request is red or CI gave no answer', () => {
+      const body = renderIssue([line('glob', 'major')], [{ kind: 'rounds' }, { kind: 'clean-red', url: 'https://github.com/o/r/actions/runs/4' }, { kind: 'no-answer' }, { kind: 'made-up' }]);
+      assert.match(body, /stopped after 8 rounds of CI/);
+      assert.match(body, /still red, so it was not made ready\. Run: https:\/\/github\.com\/o\/r\/actions\/runs\/4/);
+      assert.match(body, /CI gave no answer in time/);
+      assert.ok(!body.includes('made-up'));
+      assert.deepEqual(Object.keys(NOTES).sort(), ['clean-red', 'no-answer', 'rounds']);
+    });
+
+    it('lists what was not settled without a date, since it is tried again tomorrow', () => {
+      assert.match(stuckLine(line('zod', 'unsettled')), /not settled tonight, so it is tried again tomorrow/);
+      assert.equal(memoryOf([line('zod', 'unsettled')]).size, 0);
+    });
+  });
+
+  describe('a package at fault is not tried every night', () => {
+    const memory = memoryOf([fault('zod', '4.6.6', '2026-12-17')]);
+    const heldOn = (today, version) => heldFrom(memory, { repo: REPO, today })({ group: 'zod@4', version });
+
+    for (const row of [
+      { situation: 'the same version, 6 days later', today: '2026-12-23', version: '4.6.6', held: true },
+      { situation: 'the same version, 7 days later', today: '2026-12-24', version: '4.6.6', held: false },
+      { situation: 'a newer fixing version, the next day', today: '2026-12-18', version: '4.6.7', held: false },
+      { situation: 'an older version than the one that failed', today: '2026-12-18', version: '4.6.5', held: true },
+    ]) {
+      it(row.situation, () => assert.equal(heldOn(row.today, row.version) !== null, row.held));
+    }
+
+    it('keeps the memory as it was while it is held, so the list does not move', () => {
+      assert.deepEqual(heldOn('2026-12-20', '4.6.6'), { kind: 'at-fault', version: '4.6.6', date: '2026-12-17', url: runLink(REPO, 123) });
+    });
+
+    it('does not hold a package line it knows nothing of', () => {
+      assert.equal(heldFrom(memory, { repo: REPO, today: '2026-12-18' })({ group: 'hono@4', version: '4.6.6' }), null);
+    });
+  });
+
+  describe('an issue edited by hand is data, and one that cannot be read means every package is tried again', () => {
+    const wrap = (...lines) => `<!-- dependency-fixes -->\nintro\n\n<!-- list -->\n${lines.join('\n')}\n<!-- /list -->\n`;
+    const good = '- `zod` 4: CI failed with 4.6.6 on 2026-12-17. Run: https://github.com/o/r/actions/runs/9';
+    const read = (body) => readMemory(body, { repo: REPO, today: '2026-12-20' });
+
+    it('reads a good line', () => assert.equal(read(wrap(good)).size, 1));
+
+    for (const row of [
+      { situation: 'a version that is not one', line: good.replace('4.6.6', 'banana') },
+      { situation: 'a day that does not exist', line: good.replace('2026-12-17', '2026-02-31') },
+      { situation: 'a day in the future', line: good.replace('2026-12-17', '2027-01-01') },
+      { situation: 'a link to another repository', line: good.replace('o/r', 'someone/else') },
+      { situation: 'a link that is not a run', line: good.replace('actions/runs/9', 'pull/9') },
+      { situation: 'a package name that is not one', line: good.replace('`zod`', '`zod; rm -rf`') },
+      { situation: 'a line cut in half', line: '- `zod` 4: CI failed with 4.6.6' },
+      { situation: 'text added after the link', line: `${good} and more` },
+    ]) {
+      it(`${row.situation}: nothing is remembered, not even the good lines beside it`, () => {
+        assert.equal(read(wrap(good.replace('zod', 'hono'), row.line)).size, 0);
+      });
+    }
+
+    it('a package listed twice: nothing is remembered', () => assert.equal(read(wrap(good, good)).size, 0));
+    it('a list whose markers were removed: nothing is remembered', () => assert.equal(read('<!-- dependency-fixes -->\n' + good).size, 0));
+    it('no issue at all: nothing is remembered', () => assert.equal(read(undefined).size, 0));
+    it('reads Windows line ends', () => assert.equal(read(wrap(good).replaceAll('\n', '\r\n')).size, 1));
+  });
+
+  describe('the draft pull request smaller sets are tried on is told from the night’s own', () => {
+    const own = { head: { ref: 'dependency-fixes/trial', repo: { full_name: REPO } }, body: renderTrial({ date: '2026-12-17' }) };
+
+    it('is own, by its marker, and is the trial one by its branch', () => {
+      assert.equal(isOwnPull(own, REPO), true);
+      assert.equal(isTrialPull(own), true);
+      assert.equal(isTrialPull({ head: { ref: 'dependency-fixes/2026-12-17' } }), false);
+    });
+
+    it('says in its own text that it never merges', () => assert.match(renderTrial({ date: '2026-12-17' }), /never merges/));
   });
 });

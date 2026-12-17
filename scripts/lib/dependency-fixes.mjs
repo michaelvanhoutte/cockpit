@@ -73,9 +73,10 @@ export function affectedLines(alerts, lockfile) {
  *   registry: (name: string) => Promise<Manifest>,
  *   patched?: { name: string, version: string }[],
  *   now: number,
- * }} input
+ *   held?: (group: { group: string, name: string, line: string, version: string }) => Reason | null,
+ * }} input held says a package line is left out tonight, with the reason, from what an earlier night found (a package at fault, tried again after 7 days or with a newer fix)
  */
-export async function decideFixes({ alerts, lockfile, registry, patched = [], now }) {
+export async function decideFixes({ alerts, lockfile, registry, patched = [], now, held }) {
   const manifests = new Map();
   const manifest = async (name) => {
     if (!manifests.has(name)) manifests.set(name, registry(name));
@@ -240,6 +241,12 @@ export async function decideFixes({ alerts, lockfile, registry, patched = [], no
     const top = (lockfile.installed.get(name) ?? []).map((copy) => copy.version).filter((version) => lineOf(version) === line).sort(compareVersions).at(-1);
     const target = compareVersions(top, chosen.version) > 0 ? top : chosen.version;
 
+    const hold = held?.({ group, name, line, version: target }) ?? null;
+    if (hold) {
+      blocked.set(group, hold);
+      continue;
+    }
+
     const steps = [{ name, line, version: target }];
     let outcome = null;
     for (const old of copies) {
@@ -298,12 +305,58 @@ export async function decideFixes({ alerts, lockfile, registry, patched = [], no
   });
 
   return {
+    units: unitsOf(entries, kept),
     forced: [...entries.values()].map(({ name, line, version, exempt }) => ({ name, line, version, exempt })).sort((a, b) => a.name.localeCompare(b.name) || a.line.localeCompare(b.line)),
     edits: kept,
     blocked,
     waitingGroups,
     waitingAlerts,
   };
+}
+
+/**
+ * The units a night's set is made of: the packages that stand or fall together. Two package lines
+ * that asked for the same entry (a shared parent, a shared companion) are one unit, and so is
+ * everything one of them brought along. A unit's owners are the package lines with an alert
+ * behind them; its members also hold the parents and companions raised for them.
+ *
+ * @returns {{ id: string, owners: { package: string, line: string, version: string }[], members: { name: string, line: string, version: string, exempt: boolean }[], edits: object[] }[]}
+ */
+function unitsOf(entries, edits) {
+  const root = new Map();
+  const find = (key) => {
+    while (root.get(key) !== key) {
+      root.set(key, root.get(root.get(key)));
+      key = root.get(key);
+    }
+    return key;
+  };
+  for (const entry of entries.values()) {
+    const owners = [...entry.owners];
+    for (const owner of owners) if (!root.has(owner)) root.set(owner, owner);
+    for (const owner of owners.slice(1)) root.set(find(owner), find(owners[0]));
+  }
+  const units = new Map();
+  for (const [key, entry] of entries) {
+    const id = [...entry.owners].map(find).sort()[0];
+    if (!units.has(id)) units.set(id, { owners: new Set(), members: [], edits: [] });
+    const unit = units.get(id);
+    for (const owner of entry.owners) unit.owners.add(owner);
+    unit.members.push({ name: entry.name, line: entry.line, version: entry.version, exempt: entry.exempt, key });
+  }
+  for (const edit of edits) {
+    for (const unit of units.values()) if (unit.members.some((member) => member.name === edit.name && satisfiesRange(member.version, edit.to))) unit.edits.push(edit);
+  }
+  return [...units.values()]
+    .map((unit) => {
+      const owners = [...unit.owners].sort().map((owner) => {
+        const at = owner.lastIndexOf('@');
+        return { package: owner.slice(0, at), line: owner.slice(at + 1), version: unit.members.find((member) => member.key === owner)?.version ?? entries.get(owner)?.version ?? '' };
+      });
+      const members = unit.members.map(({ key, ...member }) => member).sort((a, b) => a.name.localeCompare(b.name) || a.line.localeCompare(b.line));
+      return { id: [...unit.owners].sort()[0], owners, members, edits: unit.edits };
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /**
