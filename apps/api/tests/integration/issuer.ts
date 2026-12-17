@@ -60,7 +60,7 @@ let keys: CryptoKeyPair | null = null;
  *
  * Keyed by code rather than one answer for whichever comes next, so two
  * sign-ins in flight at once each get their own - which is what a case about
- * two first sign-ins racing needs.
+ * two tabs connecting one account needs.
  */
 const answers = new Map<string, { claims: Claims; grant: Grant } | 'refuses'>();
 
