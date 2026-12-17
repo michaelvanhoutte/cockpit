@@ -20,7 +20,7 @@
 - **Counts come as a bar chart**, one bar for each name. A zero has no bar but still a number.
 - **It takes you only to what exists**: a Dashboard, the Inbox, All items, an Item, an Item's Panel, a filter set on a Dashboard, or rows picked on it. It does so when you ask to go there, not when you only ask about it.
 - **Only the tab you asked in moves**, once. A second tab, a tab that rejoins and a reload stay where they are.
-- **An Item opens beside the chat, not over it.** The Dashboard gives way on a screen narrower than 1440 pixels until the Item is closed. With the chat closed, an Item opens as the account chose.
+- **An Item opens beside the chat, not over it.** The Dashboard gives way on a screen narrower than 1920 pixels until the Item is closed. With the chat closed, an Item opens as the account chose.
 - **On a phone the chat closes when it takes you somewhere**, and when you tap a card.
 
 ## The conversation

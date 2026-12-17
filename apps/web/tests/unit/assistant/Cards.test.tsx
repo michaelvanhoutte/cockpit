@@ -71,7 +71,7 @@ beforeEach(() => {
   resetStanding();
   stand({ connecting: false });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(workspacesQuery.queryKey, { workspaces: [{ id: 'ws-home', name: 'Home' }, { id: 'ws-work', name: 'Work' }] });
+  client.setQueryData(workspacesQuery.queryKey, { workspaces: ([{ id: 'ws-home', name: 'Home' }, { id: 'ws-work', name: 'Work' }] as unknown) as never });
   client.setQueryData(snapshotQuery('ws-home').queryKey, snapshotOf([item('a'), item('b', { title: 'Call Ada', completedAt: A_TIME }), item('x', { deletedAt: A_TIME, title: 'Old news' })]));
   client.setQueryData(snapshotQuery('ws-work').queryKey, snapshotOf([item('w', { workspaceId: 'ws-work', title: 'Work thing' })], 'panel-w', 'Plan'));
   opened = [];

@@ -77,7 +77,7 @@ describe('Assistant', () => {
       await perform({ kind: 'go_to', workspaceId: 'ws-work', page: 'items', dashboardId: null });
       await perform({ kind: 'go_to', workspaceId: 'ws-work', page: 'workspace', dashboardId: null });
 
-      expect(navigate.mock.calls.map(([to]) => (to as unknown as { to: string }).to)).toEqual([
+      expect((navigate.mock.calls as unknown as [{ to: string }][]).map(([call]) => call.to)).toEqual([
         '/w/$workspaceId/d/$dashboardId',
         '/w/$workspaceId/inbox',
         '/w/$workspaceId/items',
