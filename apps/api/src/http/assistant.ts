@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { assistantMessageSchema } from '@cockpit/shared/assistant';
+import { assistantContinueSchema, assistantMessageSchema } from '@cockpit/shared/assistant';
 import type { GatedEnv } from '../auth/gate.js';
 import { isTheGuest } from '../auth/guest-connections.js';
 import type { Env } from '../env.js';
@@ -42,6 +42,20 @@ export const assistantRoutes = new Hono<GatedEnv>()
     const { accountName } = c.get('visitor');
     const sent = await runnerOf(c.env, accountName).send(accountName, message.data);
     return sent.busy ? c.json({ error: 'another reply is being written', busy: true }, 409) : events(sent.stream);
+  })
+  .post('/replies/:id/stop', async (c) => {
+    // Answers once it has stopped, which the tab does not wait for: it has drawn the reply stopped already.
+    return c.json({ result: await runnerOf(c.env, c.get('visitor').accountName).stopReply(c.req.param('id')) });
+  })
+  .post('/replies/:id/continue', async (c) => {
+    const body = assistantContinueSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'this is not where the assistant can go on from', issues: body.error.issues }, 400);
+    const { accountName } = c.get('visitor');
+    const went = await runnerOf(c.env, accountName).continueReply(accountName, c.req.param('id'), body.data.where);
+    if (went.stream) return events(went.stream);
+    if (went.refused === 'busy') return c.json({ error: 'another reply is being written', busy: true }, 409);
+    if (went.refused === 'spent') return c.json({ error: 'the assistant is done for today', spent: true }, 429);
+    return c.json({ error: 'only the last reply, while it is interrupted or a failed continuation, can be gone on from', cannot: true }, 409);
   })
   .get('/replies/:id/stream', async (c) => {
     const followed = await runnerOf(c.env, c.get('visitor').accountName).follow(c.req.param('id'));

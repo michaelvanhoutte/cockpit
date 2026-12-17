@@ -28,7 +28,7 @@ const iconButton =
   'inline-flex size-7 items-center justify-center rounded-lg text-ink-soft hover:bg-shade/5 focus-visible:outline-2 focus-visible:outline-accent max-md:size-10';
 
 /** Why something did not work, and the way to have it tried again where that can help. */
-export function Trouble({ children, onAgain }: { children: ReactNode; onAgain?: (() => void) | undefined }) {
+export function Trouble({ children, onAgain, label = 'Try again' }: { children: ReactNode; onAgain?: (() => void) | undefined; label?: string | undefined }) {
   return (
     <p role="status" className="text-xs text-over-ink">
       {children}
@@ -36,7 +36,7 @@ export function Trouble({ children, onAgain }: { children: ReactNode; onAgain?: 
         <>
           {' '}
           <button type="button" className="underline" onClick={onAgain}>
-            Try again
+            {label}
           </button>
         </>
       )}

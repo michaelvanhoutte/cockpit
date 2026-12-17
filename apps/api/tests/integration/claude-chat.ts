@@ -136,6 +136,18 @@ export function sendMessage(text: string, more: { replyId?: string; where?: obje
   );
 }
 
+/** The Stop button, pressed for a reply. */
+export const stopReply = async (replyId: string): Promise<string> =>
+  ((await (await asUser(`${CHAT}/replies/${replyId}/stop`, { method: 'POST' })).json()) as { result: string }).result;
+
+/** The Continue button, pressed under the interrupted reply `from`. */
+export const continueFrom = (from: string, where: object = {}): Promise<Response> =>
+  asUser(`${CHAT}/replies/${from}/continue`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ where: { ...NOWHERE, ...where } }),
+  });
+
 /** A tab that joins a reply being written. */
 export const follow = (replyId: string): Promise<Response> => asUser(`${CHAT}/replies/${replyId}/stream`);
 

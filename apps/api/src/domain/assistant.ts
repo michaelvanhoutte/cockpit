@@ -27,6 +27,8 @@ export type SaidPart =
   | { type: 'text'; text: string }
   /** Where you were when you sent it. */
   | { type: 'where'; where: AssistantWhere }
+  /** What *Continue* saves in place of words: the reply goes on from the one before it. */
+  | { type: 'continue' }
   /** How much of the conversation the reply to this message was given (`rememberedFor`). */
   | { type: 'memory'; memory: Memory }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
@@ -127,6 +129,13 @@ export function memoryIn(message: SaidMessage | undefined): Memory | null {
  * newest is always in it.
  */
 export function rememberedFor(position: number, before: Memory | null, said: readonly SaidMessage[]): Memory {
+  const memory = cutBack(position, before, said);
+  return said.at(-1)?.replyPosition === position && isContinue(said.at(-1)!) ? keepingWhatContinues(memory, said, position) : memory;
+}
+
+const isContinue = (message: SaidMessage): boolean => message.content.some((part) => part.type === 'continue');
+
+function cutBack(position: number, before: Memory | null, said: readonly SaidMessage[]): Memory {
   const memory = before ?? WHOLE;
   if (sizeOf(within(memory, said)) <= MEMORY_TOKENS) return memory;
   const starts = [...new Set(said.map((message) => message.replyPosition))]
@@ -137,6 +146,23 @@ export function rememberedFor(position: number, before: Memory | null, said: rea
     if (sizeOf(within(cut, said)) <= MEMORY_AFTER_A_CUT) return cut;
   }
   return { fromReply: position, lookupsFromReply: position };
+}
+
+/**
+ * `memory` with the question that the *Continue* at `position` goes on from
+ * still in it, and the lookups of that reply whole. *Continue* has no words of
+ * its own, so a start after the question leaves Claude only the line to go on.
+ * A reply that went on from another is itself a *Continue*, so it goes back to
+ * the first question of the chain.
+ */
+function keepingWhatContinues(memory: Memory, said: readonly SaidMessage[], position: number): Memory {
+  let start = position - 1;
+  while (start > 1) {
+    const asks = said.find((message) => message.role === 'person' && message.replyPosition === start);
+    if (!asks || !isContinue(asks)) break;
+    start -= 1;
+  }
+  return { fromReply: Math.min(memory.fromReply, start), lookupsFromReply: Math.min(memory.lookupsFromReply, start) };
 }
 
 /** The messages Claude is sent for a memory: from its start on, the older lookups cut short. */

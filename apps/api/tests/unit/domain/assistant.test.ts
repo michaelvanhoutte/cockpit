@@ -71,6 +71,34 @@ describe('Assistant', () => {
       expect(within(rememberedFor(2, null, said), said)).toEqual(said.slice(-1));
     });
 
+    describe('for Continue, which has no words of its own', () => {
+      const goesOn = (position: number): SaidMessage => ({ replyPosition: position, role: 'person', content: [{ type: 'continue' }] });
+      const lookedUp = (position: number): SaidMessage => ({
+        replyPosition: position,
+        role: 'tools',
+        content: [{ type: 'tool_result', toolUseId: 't1', text: 'y'.repeat(2_000), failed: false }],
+      });
+
+      it('keeps the reply it goes on from, however long that one is, with its lookups whole', () => {
+        const said = [...conversation(1, 60_000).slice(0, 2), lookedUp(1), goesOn(2)];
+        const memory = rememberedFor(2, null, said);
+
+        expect(memory).toEqual({ fromReply: 1, lookupsFromReply: 1 });
+        expect(within(memory, said)).toEqual(said);
+      });
+
+      it('goes back to the first question where a reply that went on is itself gone on from', () => {
+        const said: SaidMessage[] = [...conversation(1, 60_000).slice(0, 2), goesOn(2), { replyPosition: 2, role: 'assistant', content: [{ type: 'text', text: 'z'.repeat(90_000) }] }, goesOn(3)];
+
+        expect(rememberedFor(3, null, said).fromReply).toBe(1);
+      });
+
+      it('moves an ordinary message on as before', () => {
+        const said = conversation(1, 60_000);
+        expect(rememberedFor(2, null, said).fromReply).toBe(2);
+      });
+    });
+
     it('cuts what it looked up earlier short before it forgets an answer', () => {
       const list = 'A title\n'.repeat(15_000);
       const said: SaidMessage[] = [

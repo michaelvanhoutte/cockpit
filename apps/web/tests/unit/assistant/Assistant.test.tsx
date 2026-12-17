@@ -165,7 +165,7 @@ describe('Assistant', () => {
     it.each([
       { situation: 'Claude did not answer', over: { status: 'failed', reason: 'unreachable' }, words: /Claude can't be reached/, again: true },
       { situation: 'there is no key', over: { status: 'failed', reason: 'no-key' }, words: /Claude can't be reached: this Cockpit has no key/, again: true },
-      { situation: 'a deploy cut it off', over: { status: 'interrupted' }, words: /Interrupted/, again: true },
+      { situation: 'a deploy cut it off, which has Continue in its place', over: { status: 'interrupted' }, words: /Interrupted/, again: false },
       { situation: 'the day’s money is spent', over: { status: 'failed', reason: 'spent' }, words: /done for today/, again: false },
       { situation: 'the answer got too long', over: { status: 'failed', reason: 'too-long' }, words: /too long/, again: false },
     ] as const)('$situation', async ({ over, words, again }) => {
@@ -362,6 +362,317 @@ describe('Assistant', () => {
 
       expect(await screen.findByText(/could not be deleted/)).toBeVisible();
       expect(log().getByText('Two Items.')).toBeVisible();
+    });
+  });
+
+  describe('Stop ends the answer at once and keeps its words', () => {
+    /** A chat with a reply running in it, its stream open. */
+    async function aRunningReply() {
+      const stream = aStream();
+      let stopped = () => {};
+      const stopAnswered = new Promise<void>((resolve) => (stopped = resolve));
+      answers = ({ method, path }) => {
+        if (path.endsWith('/stop')) return stopAnswered.then(() => json({ result: 'stopped' }));
+        if (method === 'POST') return sent().filter((one) => one.path.endsWith('/messages')).length === 1 ? stream.response : aStream().response;
+        return json(nothingYet);
+      };
+      const user = openTheChat();
+      await screen.findByText(/What can I do for you/);
+      await user.type(box(), 'What is overdue?{Enter}');
+      const { replyId } = sent()[0]!.body;
+      await stream.sends({ type: 'reply', reply: reply({ id: replyId, status: 'running', settledAt: null }), remembersFrom: null });
+      await stream.sends({ type: 'words', part: 'w1', text: 'Two Items' });
+      return { user, stream, replyId, stopAnswered: stopped };
+    }
+
+    it('takes the place of Send while a reply runs, and draws it stopped before the Worker has answered', async () => {
+      const { user, replyId } = await aRunningReply();
+      expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Stop' }));
+
+      expect(log().getByText('Stopped.')).toBeVisible();
+      expect(log().getByText('Two Items')).toBeVisible();
+      expect(log().queryByText('Answering…')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+      expect(asked.filter((request) => request.path === `/v1/assistant/replies/${replyId}/stop` && request.method === 'POST')).toHaveLength(1);
+    });
+
+    it('is not told of a message typed after it until the Worker has answered it, so the two never meet', async () => {
+      const { user, stopAnswered } = await aRunningReply();
+      await user.click(screen.getByRole('button', { name: 'Stop' }));
+      await user.type(box(), 'Something else{Enter}');
+      // Drawn at once, and not sent while the Worker still writes the old answer.
+      expect(log().getByText('Something else')).toBeVisible();
+      const messages = () => sent().filter((request) => request.path.endsWith('/messages'));
+      expect(messages()).toHaveLength(1);
+
+      stopAnswered();
+
+      await vi.waitFor(() => expect(messages()).toHaveLength(2));
+      expect(messages()[1]!.body.text).toBe('Something else');
+    });
+
+    it('where the Worker had ended it already, shows the end it reached', async () => {
+      const { user, stream } = await aRunningReply();
+      await user.click(screen.getByRole('button', { name: 'Stop' }));
+      await stream.sends({ type: 'settled', status: 'done', reason: null, settledAt: A_TIME });
+      expect(log().queryByText('Stopped.')).toBeNull();
+      expect(log().getByText('Two Items')).toBeVisible();
+    });
+
+    it('on a message still waiting for the first Stop, ends it without ever sending it', async () => {
+      const { user, stopAnswered } = await aRunningReply();
+      await user.click(screen.getByRole('button', { name: 'Stop' }));
+      await user.type(box(), 'Something else{Enter}');
+      await user.click(screen.getByRole('button', { name: 'Stop' }));
+      expect(log().getAllByText('Stopped.')).toHaveLength(2);
+
+      stopAnswered();
+      await act(async () => {});
+
+      // Never sent, so it was no answer that was stopped: it leaves the chat and its words are back in the box.
+      expect(log().getAllByText('Stopped.')).toHaveLength(1);
+      expect(box()).toHaveValue('Something else');
+
+      expect(sent().filter((request) => request.path.endsWith('/messages'))).toHaveLength(1);
+    });
+
+    it('says so where Stop never got there, and shows what the Worker holds', async () => {
+      const stream = aStream();
+      let reads = 0;
+      answers = ({ method, path }) => {
+        if (path.endsWith('/stop')) throw new TypeError('Failed to fetch');
+        if (method === 'POST') return stream.response;
+        if (path.endsWith('/stream')) return aStream().response;
+        reads += 1;
+        return json(reads === 1 ? nothingYet : holding(reply({ status: 'running', settledAt: null, parts: says('Two Items') })));
+      };
+      const user = openTheChat();
+      await screen.findByText(/What can I do for you/);
+      await user.type(box(), 'What is overdue?{Enter}');
+
+      await user.click(await screen.findByRole('button', { name: 'Stop' }));
+
+      expect(await screen.findByText(/Stop did not reach Cockpit/)).toBeVisible();
+    });
+  });
+
+  describe('Continue goes on from an interrupted reply', () => {
+    const cutOff = reply({ id: 'r1', status: 'interrupted', parts: says('Half an answer') });
+
+    it('is the button under Interrupted, with Try again gone, and sends where you are for a reply of its own', async () => {
+      const stream = aStream();
+      answers = ({ method }) => (method === 'POST' ? stream.response : json(holding(cutOff)));
+      const user = openTheChat();
+      expect(await log().findByText(/Interrupted/)).toBeVisible();
+      expect(log().queryByRole('button', { name: 'Try again' })).toBeNull();
+
+      await user.click(log().getByRole('button', { name: 'Continue' }));
+
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0]!.path).toBe('/v1/assistant/replies/r1/continue');
+      expect(sent()[0]!.body).toMatchObject({ where: { workspace: 'Home', dashboard: 'Day to day', today: '2026-12-17' } });
+      // A reply of its own, with no message of yours above it, under the old one, whose words stay.
+      expect(log().getByText('Half an answer')).toBeVisible();
+      expect(log().getAllByRole('article')).toHaveLength(2);
+      await stream.sends({ type: 'reply', reply: reply({ id: 'r1.continued', position: 2, asked: '', status: 'running', settledAt: null }), remembersFrom: null });
+      await stream.sends({ type: 'words', part: '1-0', text: ' and the rest.' });
+      expect(log().getByText('and the rest.')).toBeVisible();
+      expect(log().getAllByText('What is overdue?')).toHaveLength(1);
+    });
+
+    it('is only under the last reply, and is gone while another is being written', async () => {
+      answers = () => json(holding(cutOff, reply({ id: 'r2', position: 2, asked: 'Then this', parts: says('Done.') })));
+      openTheChat();
+      await log().findByText('Then this');
+      expect(log().getByText(/Interrupted/)).toBeVisible();
+      expect(log().queryByRole('button', { name: 'Continue' })).toBeNull();
+    });
+
+    it('has Try again under the reply that went on from it where Claude could not be reached, which goes on from the same words', async () => {
+      const stream = aStream();
+      answers = ({ method }) => (method === 'POST' ? stream.response : json(holding(cutOff, reply({ id: 'r1.continued', position: 2, asked: '', status: 'failed', reason: 'unreachable' }))));
+      const user = openTheChat();
+      expect(await log().findByText(/Claude can't be reached/)).toBeVisible();
+
+      await user.click(log().getByRole('button', { name: 'Try again' }));
+
+      expect(sent().map((request) => request.path)).toEqual(['/v1/assistant/replies/r1.continued/continue']);
+      await stream.sends({ type: 'reply', reply: reply({ id: 'r1.continued2', position: 3, asked: '', status: 'running', settledAt: null }), remembersFrom: null });
+      expect(log().getAllByRole('article')).toHaveLength(3);
+    });
+
+    it('has no Try again under a failed continuation that another reply has followed', async () => {
+      answers = () => json(holding(cutOff, reply({ id: 'r1.continued', position: 2, asked: '', status: 'failed', reason: 'unreachable' }), reply({ id: 'r3', position: 3, asked: 'Then this' })));
+      openTheChat();
+
+      await log().findByText('Then this');
+      expect(log().queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
+
+    it('pressed and then Stop, ends the reply without waiting on a request that is not made yet', async () => {
+      const stream = aStream();
+      answers = ({ method, path }) => (path.endsWith('/stop') ? json({ result: 'stopped' }) : method === 'POST' ? stream.response : json(holding(cutOff)));
+      const user = openTheChat();
+      await user.click(await log().findByRole('button', { name: 'Continue' }));
+      await user.click(screen.getByRole('button', { name: 'Stop' }));
+
+      await stream.sends({ type: 'reply', reply: reply({ id: 'r1.continued', position: 2, asked: '', status: 'running', settledAt: null }), remembersFrom: null });
+      expect(log().getByText('Stopped.')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+      const order = sent().map((request) => request.path);
+      expect(order.indexOf('/v1/assistant/replies/r1/continue')).toBeLessThan(order.indexOf('/v1/assistant/replies/r1.continued/stop'));
+    });
+
+    it('where the day’s money is spent, says so, begins no reply, and leaves Continue where it is', async () => {
+      answers = ({ method }) => (method === 'POST' ? json({ error: 'the assistant is done for today', spent: true }, 429) : json(holding(cutOff)));
+      const user = openTheChat();
+      await user.click(await log().findByRole('button', { name: 'Continue' }));
+
+      expect(await screen.findByText(/The assistant is done for today. It answers again from/)).toBeVisible();
+      expect(log().getAllByRole('article')).toHaveLength(1);
+      expect(log().getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+    });
+
+    it('where another tab went on first, shows that reply being written', async () => {
+      let read = 0;
+      answers = ({ method, path }) => {
+        if (method === 'POST') return json({ error: 'only the last reply, while it is interrupted or a failed continuation, can be gone on from', cannot: true }, 409);
+        if (path.endsWith('/stream')) return aStream().response;
+        read += 1;
+        return json(read === 1 ? holding(cutOff) : holding(cutOff, reply({ id: 'r1.continued', position: 2, asked: '', status: 'running', settledAt: null })));
+      };
+      const user = openTheChat();
+      await user.click(await log().findByRole('button', { name: 'Continue' }));
+
+      expect(await vi.waitFor(() => log().getAllByRole('article'))).toHaveLength(2);
+      expect(log().queryByRole('button', { name: 'Continue' })).toBeNull();
+    });
+  });
+
+  describe('a tab that comes back into focus shows what happened meanwhile', () => {
+    const comesBack = () => act(async () => void window.dispatchEvent(new Event('focus')));
+
+    it('follows a reply another tab began, and shows its words', async () => {
+      const stream = aStream();
+      let there = holding(reply({ id: 'r1', parts: says('Old answer') }));
+      answers = ({ path }) => (path.endsWith('/stream') ? stream.response : json(there));
+      openTheChat();
+      await log().findByText('Old answer');
+
+      there = holding(
+        reply({ id: 'r1', parts: says('Old answer') }),
+        reply({ id: 'r2', position: 2, asked: 'Asked elsewhere', status: 'running', settledAt: null, parts: says('So far') }),
+      );
+      await comesBack();
+
+      expect(await log().findByText('Asked elsewhere')).toBeVisible();
+      expect(log().getByText('So far')).toBeVisible();
+      await vi.waitFor(() => expect(asked.some((request) => request.path === '/v1/assistant/replies/r2/stream')).toBe(true));
+      await stream.sends({ type: 'reply', reply: reply({ id: 'r2', position: 2, asked: 'Asked elsewhere', status: 'running', settledAt: null, parts: says('So far') }), remembersFrom: null });
+      await stream.sends({ type: 'words', part: 'w1', text: ' and more' });
+      expect(log().getByText('So far and more')).toBeVisible();
+    });
+
+    it('leaves alone a reply that this tab streamed, which the Worker numbers differently when it is read back', async () => {
+      const stream = aStream();
+      let there: AssistantConversation = nothingYet;
+      answers = ({ method }) => (method === 'POST' ? stream.response : json(there));
+      const user = openTheChat();
+      await screen.findByText(/What can I do for you/);
+      await user.type(box(), 'What is overdue?{Enter}');
+      const { replyId } = sent()[0]!.body;
+      await stream.sends({ type: 'reply', reply: reply({ id: replyId, status: 'running', settledAt: null }), remembersFrom: null });
+      await stream.sends({ type: 'words', part: '1-0', text: 'Two Items' });
+      await stream.sends({ type: 'settled', status: 'done', reason: null, settledAt: A_TIME });
+      const words = log().getByText('Two Items');
+      there = holding(reply({ id: replyId, asked: 'What is overdue?', parts: [{ kind: 'words', id: '0-0', text: 'Two Items' }] }));
+      const reads = asked.filter((request) => request.path.includes('/conversation')).length;
+
+      await comesBack();
+
+      await vi.waitFor(() => expect(asked.filter((request) => request.path.includes('/conversation')).length).toBeGreaterThan(reads));
+      expect(log().getByText('Two Items')).toBe(words);
+    });
+
+    it('does not bring back a conversation that this tab is deleting', async () => {
+      let letDelete = () => {};
+      answers = ({ method }) =>
+        method === 'DELETE' ? new Promise<Response>((resolve) => (letDelete = () => resolve(json({ result: 'deleted' })))) : json(holding(reply({ id: 'r1', parts: says('Old answer') })));
+      const user = openTheChat();
+      await log().findByText('Old answer');
+      await user.click(screen.getByRole('button', { name: 'New conversation' }));
+      expect(log().queryByText('Old answer')).toBeNull();
+
+      await comesBack();
+
+      expect(log().queryByText('Old answer')).toBeNull();
+      letDelete();
+    });
+
+    it('does not drop a message that was sent and answered while its read was on the way', async () => {
+      const stream = aStream();
+      let letRead = () => {};
+      let slow = false;
+      answers = ({ method }) => {
+        if (method === 'POST') return stream.response;
+        return slow ? new Promise<Response>((resolve) => (letRead = () => resolve(json(nothingYet)))) : json(nothingYet);
+      };
+      const user = openTheChat();
+      await screen.findByText(/What can I do for you/);
+      slow = true;
+      window.dispatchEvent(new Event('focus'));
+      await user.type(box(), 'What is overdue?{Enter}');
+      const { replyId } = sent()[0]!.body;
+      await stream.sends({ type: 'reply', reply: reply({ id: replyId, status: 'running', settledAt: null }), remembersFrom: null });
+      await stream.sends({ type: 'words', part: '1-0', text: 'Two Items' });
+      await stream.sends({ type: 'settled', status: 'done', reason: null, settledAt: A_TIME });
+
+      letRead();
+      await act(async () => {});
+
+      expect(log().getByText('Two Items')).toBeVisible();
+    });
+
+    it('empties where another tab deleted the conversation', async () => {
+      let there: AssistantConversation = holding(reply({ id: 'r1', parts: says('Old answer') }));
+      answers = () => json(there);
+      openTheChat();
+      await log().findByText('Old answer');
+
+      there = nothingYet;
+      await comesBack();
+
+      expect(await screen.findByText(/What can I do for you/)).toBeVisible();
+      expect(log().queryByText('Old answer')).toBeNull();
+    });
+
+    it('shows how a reply ended meanwhile, and leaves what is on screen alone where nothing changed', async () => {
+      let there: AssistantConversation = holding(reply({ id: 'r1', status: 'interrupted', parts: says('Half') }));
+      answers = () => json(there);
+      openTheChat();
+      await log().findByText(/Interrupted/);
+
+      await comesBack();
+      expect(log().getByText(/Interrupted/)).toBeVisible();
+
+      there = holding(reply({ id: 'r1', status: 'interrupted', parts: says('Half') }), reply({ id: 'r1.continued', position: 2, asked: '', parts: says('The rest') }));
+      await comesBack();
+      expect(await log().findByText('The rest')).toBeVisible();
+    });
+
+    it('does nothing while this tab is following a reply, or offline', async () => {
+      const stream = aStream();
+      answers = ({ path }) => (path.endsWith('/stream') ? stream.response : json(holding(reply({ status: 'running', settledAt: null }))));
+      openTheChat();
+      await log().findByText('Answering…');
+      const reads = asked.filter((request) => request.path.includes('/conversation')).length;
+
+      await comesBack();
+
+      expect(asked.filter((request) => request.path.includes('/conversation'))).toHaveLength(reads);
     });
   });
 

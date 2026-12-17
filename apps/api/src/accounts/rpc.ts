@@ -27,7 +27,7 @@ import type { AssistantFailure, AssistantReplyStatus, AssistantWhere } from '@co
 import type { SaidMessage } from '../domain/assistant.js';
 import type { DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import type { ChangeCursor, FindAnswer, FoundItem, ItemSearch } from '../domain/item-search.js';
-import type { ConversationRead, ReplyBegun } from './assistant.js';
+import type { ContinueBegun, ConversationRead, ReplyBegun } from './assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -383,6 +383,8 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   assistantConversation(accountName: string, before: number | null, held: string | null): Awaitable<Answer<ConversationRead>>;
   /** A message to the assistant saved with its reply, or the reply it already has (issue 2406). */
   assistantReplyBegun(accountName: string, message: { replyId: string; text: string; where: AssistantWhere }): Awaitable<Answer<ReplyBegun>>;
+  /** *Continue*: the reply that goes on from the interrupted one, or why there is none. */
+  assistantReplyContinued(accountName: string, from: string, where: AssistantWhere): Awaitable<Answer<ContinueBegun>>;
   /** What was said in a running reply, saved; `gone` where its conversation was deleted meanwhile. */
   assistantSaid(accountName: string, replyId: string, messages: readonly Pick<SaidMessage, 'role' | 'content'>[]): Awaitable<Answer<'added' | 'gone'>>;
   /** A running reply ended. */

@@ -14,7 +14,8 @@ export const standInAssistant: AssistantAi = {
     if (newest?.role === 'person') {
       return { content: [{ type: 'tool_use', id: `lookup-${newest.replyPosition}`, name: 'find_items', input: {} }], asSent: [], ended: 'lookups' };
     }
-    const asked = said.findLast((message) => message.role === 'person')?.content.find((part) => part.type === 'text')?.text ?? '';
+    const question = said.findLast((message) => message.role === 'person');
+    const asked = question?.content.some((part) => part.type === 'continue') ? 'to go on' : (question?.content.find((part) => part.type === 'text')?.text ?? '');
     const found = newest?.content.find((part) => part.type === 'tool_result')?.text.split('\n')[0] ?? '';
     const text = `You asked: **${asked}** (Written by the stand-in, which found: ${found})`;
     for (const word of text.split(/(?<= )/)) {

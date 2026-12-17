@@ -37,7 +37,7 @@ import type { AssistantFailure, AssistantReplyStatus, AssistantWhere } from '@co
 import type { SaidMessage } from '../domain/assistant.js';
 import type { DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import type { ChangeCursor, FindAnswer, FoundItem, ItemSearch } from '../domain/item-search.js';
-import type { ConversationRead, ReplyBegun } from './assistant.js';
+import type { ContinueBegun, ConversationRead, ReplyBegun } from './assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -393,6 +393,7 @@ export interface Account {
   assistant: {
     conversation(before: number | null, held: string | null): Promise<ConversationRead>;
     replyBegun(message: { replyId: string; text: string; where: AssistantWhere }): Promise<ReplyBegun>;
+    replyContinued(from: string, where: AssistantWhere): Promise<ContinueBegun>;
     said(replyId: string, messages: readonly Pick<SaidMessage, 'role' | 'content'>[]): Promise<'added' | 'gone'>;
     replySettled(replyId: string, status: AssistantReplyStatus, reason: AssistantFailure | null): Promise<{ settledAt: string }>;
     conversationDeleted(conversation: string): Promise<'deleted' | 'nothing'>;
@@ -616,6 +617,7 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     assistant: {
       conversation: async (before, held) => unwrap(await store.assistantConversation(accountName, before, held)),
       replyBegun: async (message) => unwrap(await store.assistantReplyBegun(accountName, message)),
+      replyContinued: async (from, where) => unwrap(await store.assistantReplyContinued(accountName, from, where)),
       said: async (replyId, messages) => unwrap(await store.assistantSaid(accountName, replyId, messages)),
       replySettled: async (replyId, status, reason) => unwrap(await store.assistantReplySettled(accountName, replyId, status, reason)),
       conversationDeleted: async (conversation) => unwrap(await store.assistantConversationDeleted(accountName, conversation)),

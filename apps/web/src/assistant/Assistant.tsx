@@ -1,14 +1,14 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ASSISTANT_MESSAGE_LIMIT,
+  isContinuation,
   type AssistantFailure,
   type AssistantPart,
   type AssistantWhere,
 } from '@cockpit/shared/assistant';
-import { timeOfDayLabel } from '../dateFormat';
 import { useIsOffline } from '../offline';
 import { COARSE_POINTER } from '../selection';
-import { Chat, type ShownReply } from './chat';
+import { Chat, answersAgainFrom, type ShownReply } from './chat';
 import { Column, Trouble } from './Column';
 import type { AssistantProps } from './AssistantHere';
 import { Words } from './Words';
@@ -49,6 +49,18 @@ export function Assistant({
   useEffect(() => {
     if (!offline) void chat.read();
     return () => chat.close();
+  }, [chat, offline]);
+  useEffect(() => {
+    // A tab left in the background has not heard what other tabs did since.
+    const back = () => {
+      if (document.visibilityState === 'visible' && !offline) void chat.catchUp();
+    };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
+    };
   }, [chat, offline]);
   useEffect(() => {
     if (justOpened && !window.matchMedia?.(COARSE_POINTER).matches) box.current?.focus();
@@ -120,7 +132,14 @@ export function Assistant({
               onAgain={
                 offline || running
                   ? undefined
-                  : () => (reply.trouble ? void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked)) : void send(reply.asked))
+                  : !reply.trouble && (reply.status === 'interrupted' || (reply.status === 'failed' && isContinuation(reply.id)))
+                    ? // Goes on from the saved words, and only from the last reply.
+                      reply.id === shown.replies.at(-1)?.id
+                      ? () => void chat.continue(reply, { ...where, ...now() })
+                      : undefined
+                    : reply.trouble
+                      ? () => void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked))
+                      : () => void send(reply.asked)
               }
             />
           </Fragment>
@@ -167,15 +186,29 @@ export function Assistant({
             }}
             className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent py-1 text-sm text-ink outline-none placeholder:text-ink-faint max-md:text-base"
           />
-          <button
-            type="submit"
-            aria-label="Send"
-            title="Send (Enter)"
-            disabled={cannotSend || text.trim() === ''}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-40"
-          >
-            ↑
-          </button>
+          {running ? (
+            <button
+              type="button"
+              aria-label="Stop"
+              title="Stop"
+              onClick={() => chat.stop()}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent-hover"
+            >
+              <svg aria-hidden="true" viewBox="0 0 10 10" className="size-2.5 fill-current">
+                <rect width="10" height="10" rx="1.5" />
+              </svg>
+            </button>
+          ) : (
+            <button
+              type="submit"
+              aria-label="Send"
+              title="Send (Enter)"
+              disabled={cannotSend || text.trim() === ''}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-40"
+            >
+              ↑
+            </button>
+          )}
         </form>
         <p className="text-center text-xs text-ink-faint">It can be wrong.</p>
       </div>
@@ -196,10 +229,12 @@ function suggestionsFor(where: Place): { label: string; asks: string }[] {
 
 function Reply({ reply, onAgain }: { reply: ShownReply; onAgain: (() => void) | undefined }) {
   const last = reply.parts.at(-1);
-  const { says, again } = troubleWith(reply);
+  const { says, again, label } = troubleWith(reply);
   return (
     <article className="space-y-2">
-      <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-accent-tint px-3 py-2 wrap-anywhere">{reply.asked}</p>
+      {reply.asked !== '' && (
+        <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-accent-tint px-3 py-2 wrap-anywhere">{reply.asked}</p>
+      )}
       {reply.parts.map((part) => (
         <Part key={part.id} part={part} running={reply.status === 'running'} />
       ))}
@@ -211,7 +246,11 @@ function Reply({ reply, onAgain }: { reply: ShownReply; onAgain: (() => void) | 
           <span className="sr-only">Answering…</span>
         </p>
       )}
-      {says && <Trouble onAgain={again ? onAgain : undefined}>{says}</Trouble>}
+      {says && (
+        <Trouble onAgain={again ? onAgain : undefined} label={label}>
+          {says}
+        </Trouble>
+      )}
     </article>
   );
 }
@@ -228,10 +267,11 @@ function Part({ part, running }: { part: AssistantPart; running: boolean }) {
 }
 
 /** Why a reply ended without its answer, in plain words, and whether asking again can help. */
-function troubleWith(reply: ShownReply): { says: string | null; again: boolean } {
+function troubleWith(reply: ShownReply): { says: string | null; again: boolean; label?: string } {
   if (reply.trouble === 'unsent') return { says: "The assistant can't be reached. Your message was not sent.", again: true };
   if (reply.trouble === 'lost') return { says: 'The connection was lost while this was being written.', again: true };
-  if (reply.status === 'interrupted') return { says: 'Interrupted.', again: true };
+  if (reply.status === 'interrupted') return { says: 'Interrupted.', again: true, label: 'Continue' };
+  if (reply.status === 'stopped') return { says: 'Stopped.', again: false };
   if (reply.status !== 'failed') return { says: null, again: false };
   return WHY[reply.reason ?? 'error'](reply);
 }
@@ -239,15 +279,8 @@ function troubleWith(reply: ShownReply): { says: string | null; again: boolean }
 const WHY: Record<AssistantFailure, (reply: ShownReply) => { says: string; again: boolean }> = {
   unreachable: () => ({ says: "Claude can't be reached.", again: true }),
   'no-key': () => ({ says: "Claude can't be reached: this Cockpit has no key for it.", again: true }),
-  spent: (reply) => ({ says: `The assistant is done for today. It answers again from ${nextDayOf(reply)}.`, again: false }),
+  spent: (reply) => ({ says: `The assistant is done for today. It answers again from ${answersAgainFrom(reply.settledAt ?? reply.startedAt)}.`, again: false }),
   'too-long': () => ({ says: 'The answer got too long and stops here.', again: false }),
   declined: () => ({ says: 'Claude declined to answer this.', again: false }),
   error: () => ({ says: 'Something went wrong in Cockpit.', again: true }),
 };
-
-/** When the day's money starts anew after a reply, which is midnight UTC, on this device's clock. */
-function nextDayOf(reply: ShownReply): string {
-  const day = new Date(reply.settledAt ?? reply.startedAt);
-  day.setUTCHours(24, 0, 0, 0);
-  return timeOfDayLabel(day);
-}
