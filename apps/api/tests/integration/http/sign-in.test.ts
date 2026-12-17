@@ -15,7 +15,6 @@ import {
   taskTypeIn,
 } from '../seed.js';
 import {
-  issuerAnswersTogether,
   issuerIsForgotten,
   issuerIsReachable,
   issuerWillIdentify,
@@ -68,6 +67,48 @@ async function signInAsGoogleAccount(
   const { asked, attempt } = await startSignIn();
   issuerWillIdentify({ ...claims, nonce: claims.nonce ?? asked.searchParams.get('nonce')! });
   return comeBack({ code: 'a-code', state: asked.searchParams.get('state')! }, attempt);
+}
+
+/**
+ * Holds one sign-in at a chosen point and lets something else finish there: the
+ * first time the register has answered who holds this Google account, or this
+ * address, `meanwhile` runs to its end before that answer is handed on.
+ *
+ * Two requests let go together leave the order to luck.
+ */
+async function whileSigningIn(
+  asked: 'google_subject' | 'email',
+  meanwhile: () => Promise<unknown>,
+  signIn: () => Promise<Response>,
+): Promise<Response> {
+  const register = env.DB;
+  let waiting = true;
+  const held = (statement: D1PreparedStatement) => ({
+    bind: (...values: unknown[]) => held(statement.bind(...values)),
+    raw: async () => {
+      const answer = await statement.raw();
+      if (waiting) {
+        waiting = false;
+        await meanwhile();
+      }
+      return answer;
+    },
+  });
+  env.DB = {
+    prepare: (sql: string) => {
+      const statement = register.prepare(sql);
+      return sql.includes(`where "users"."${asked}" = ?`) ? held(statement) : statement;
+    },
+    batch: (statements: D1PreparedStatement[]) => register.batch(statements),
+  } as unknown as typeof env.DB;
+  try {
+    const back = await signIn();
+    // Still waiting means the question was reworded and nothing was held.
+    expect(waiting).toBe(false);
+    return back;
+  } finally {
+    env.DB = register;
+  }
 }
 
 /** The session cookie an answer sets, or nothing where it set none. */
@@ -170,37 +211,6 @@ describe('Sign-in', () => {
     });
 
     /**
-     * Two tabs, or a double press: both find nobody and both write. The
-     * register's uniqueness lets one through, and the other must read again
-     * rather than fail - which is only decided by a real register, so it is
-     * asked here and not at L1.
-     *
-     * The issuer answers both at once, because otherwise they are not at once:
-     * one finished before the other looked, and this passed against code that
-     * never read again at all.
-     */
-    it('makes one user when two first sign-ins of one address arrive at once', async () => {
-      await issuerIsReachable();
-      const [one, two] = await Promise.all([startSignIn(), startSignIn()]);
-      issuerWillIdentify({ ...NEWCOMER, nonce: one.asked.searchParams.get('nonce')! }, 'code-one');
-      issuerWillIdentify({ ...NEWCOMER, nonce: two.asked.searchParams.get('nonce')! }, 'code-two');
-      const together = issuerAnswersTogether(2);
-
-      const both = Promise.all([
-        comeBack({ code: 'code-one', state: one.asked.searchParams.get('state')! }, one.attempt),
-        comeBack({ code: 'code-two', state: two.asked.searchParams.get('state')! }, two.attempt),
-      ]);
-      while (!together.allArrived()) await new Promise((resolve) => setTimeout(resolve, 5));
-      together.answer();
-      const [first, second] = await both;
-
-      expect([first.headers.get('location'), second.headers.get('location')]).toEqual(['/', '/']);
-      expect(await whoTheyAre(sessionIn(first)!)).toMatchObject({ id: NEWCOMER_ID });
-      expect(await whoTheyAre(sessionIn(second)!)).toMatchObject({ id: NEWCOMER_ID });
-      expect(await registerHolds()).toEqual({ accounts: 3, people: 3 });
-    });
-
-    /**
      * An address Google has not checked is one anybody can claim, so believing
      * it would make whoever typed it an account in somebody else's name - or,
      * for an address an admin added, open that person's account.
@@ -262,6 +272,68 @@ describe('Sign-in', () => {
       });
 
       expect(back.headers.get('location')).toBe('/signin?refused=unknown-account');
+      expect(sessionIn(back)).toBeUndefined();
+    });
+  });
+
+  /**
+   * Two tabs, or a double press. Each place the other sign-in can finish is a
+   * row, because different code meets it there.
+   */
+  describe('signing in twice at once signs you in both times, as one person', () => {
+    const ADDED = { email: 'ada@example.com', subject: 'google|ada' };
+    const STRANGER = { who: 'a stranger', claims: NEWCOMER, id: NEWCOMER_ID, people: 3 };
+    const ADDED_BY_AN_ADMIN = { who: 'somebody an admin added', claims: ADDED, id: OTHER_USER_ID, people: 2 };
+    const BEFORE_ADDRESS = { asked: 'google_subject', when: 'before this one looks for the address' } as const;
+    const AFTER_ADDRESS = { asked: 'email', when: 'after this one looks for the address' } as const;
+
+    it.each([
+      { ...STRANGER, ...BEFORE_ADDRESS },
+      { ...STRANGER, ...AFTER_ADDRESS },
+      { ...ADDED_BY_AN_ADMIN, ...BEFORE_ADDRESS },
+      { ...ADDED_BY_AN_ADMIN, ...AFTER_ADDRESS },
+    ])('$who, whose other sign-in finishes $when', async ({ claims, id, people, asked }) => {
+      let other: Response | undefined;
+      const back = await whileSigningIn(
+        asked,
+        async () => {
+          other = await signInAsGoogleAccount(claims);
+        },
+        () => signInAsGoogleAccount(claims),
+      );
+
+      expect([other!.headers.get('location'), back.headers.get('location')]).toEqual(['/', '/']);
+      expect(await whoTheyAre(sessionIn(other!)!)).toMatchObject({ id });
+      expect(await whoTheyAre(sessionIn(back)!)).toMatchObject({ id });
+      expect(await registerHolds()).toEqual({ accounts: people, people });
+    });
+
+    /** Looking again must not let in whoever lost. */
+    it('refuses a different Google account when the other one claims the address first', async () => {
+      const back = await whileSigningIn(
+        'email',
+        () => signInAsGoogleAccount(ADDED),
+        () => signInAsGoogleAccount({ ...ADDED, subject: 'google|somebody-else' }),
+      );
+
+      expect(back.headers.get('location')).toBe('/signin?refused=unknown-account');
+      expect(sessionIn(back)).toBeUndefined();
+      expect(
+        await env.DB.prepare('SELECT google_subject FROM users WHERE id = ?').bind(OTHER_USER_ID).first(),
+      ).toEqual({ google_subject: ADDED.subject });
+    });
+
+    it('refuses somebody whose access is taken away between the two', async () => {
+      const back = await whileSigningIn(
+        'google_subject',
+        async () => {
+          await signInAsGoogleAccount(ADDED);
+          await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?').bind(AT, OTHER_USER_ID).run();
+        },
+        () => signInAsGoogleAccount(ADDED),
+      );
+
+      expect(back.headers.get('location')).toBe('/signin?refused=access-removed');
       expect(sessionIn(back)).toBeUndefined();
     });
   });
