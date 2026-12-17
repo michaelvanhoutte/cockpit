@@ -49,10 +49,12 @@ describe('the tests a change adds or edits are judged from git’s own diff', ()
     repository((root, git, base) => {
       writeFileSync(join(root, 'a.test.ts'), TEST.replace('expect(1).toBe(1);', 'expect(2).toBe(2);'));
       const warnings = [];
-      const text = judgeChange({ root, mergeBase: base, warn: (m) => warnings.push(m), records: [slow('Triage > first', 2), slow('Triage > adds 1', 9), slow('Triage > adds 2', 9)] });
+      const said = [];
+      const text = judgeChange({ root, mergeBase: base, warn: (m) => warnings.push(m), say: (m) => said.push(m), records: [slow('Triage > first', 2), slow('Triage > adds 1', 9), slow('Triage > adds 2', 9)] });
       assert.match(text, /a\.test\.ts › Triage > first took 2\.0 s/);
       assert.doesNotMatch(text, /adds \d/);
       assert.deepEqual(warnings, []);
+      assert.match(said[0], /^1 timed test is .* 1 over it\.$/);
     });
   });
 

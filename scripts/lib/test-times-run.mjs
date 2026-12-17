@@ -30,9 +30,9 @@ export function keepTimes(file, records, warn) {
 /**
  * The failure text for the tests of this change that were over their limit, or null where none was or the judging could not be done.
  *
- * @param {{ root: string, records: object[], mergeBase: string | null, warn: (message: string) => void }} input
+ * @param {{ root: string, records: object[], mergeBase: string | null, warn: (message: string) => void, say?: (message: string) => void }} input `say` gets how many tests were held, so a check that held none shows it
  */
-export function judgeChange({ root, records, mergeBase, warn }) {
+export function judgeChange({ root, records, mergeBase, warn, say = () => {} }) {
   try {
     if (!mergeBase) throw new Error('there is no merge-base to diff against');
     const limits = limitsOf(JSON.parse(readFileSync(join(root, LIMIT_FILE), 'utf8')));
@@ -51,8 +51,9 @@ export function judgeChange({ root, records, mergeBase, warn }) {
         maxBuffer: 256 * 1024 * 1024,
       }),
     );
-    const { over, skipped } = judgeTests({ records, limits, source: read, diff: (file) => patches.get(file) ?? '' });
+    const { over, judged, skipped } = judgeTests({ records, limits, source: read, diff: (file) => patches.get(file) ?? '' });
     if (skipped.length > 0) warn(`Could not judge the tests of ${skipped.join(', ')}: the file could not be read.`);
+    say(`${judged} timed ${judged === 1 ? 'test is' : 'tests are'} added or edited by this change and held to the limit on a single test; ${over.length} over it.`);
     return over.length === 0 ? null : overText(over);
   } catch (error) {
     warn(`The tests this change adds or edits were not judged for their time (${error.message}); this run's result is unchanged.`);

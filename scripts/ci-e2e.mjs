@@ -215,7 +215,7 @@ const warnTimes = (message) => {
 // On `main` the times are kept for the merge check to compare; on a pull request the tests the change adds or edits are held to their limit.
 if (event === 'push') keepTimes(join(root, 'e2e-times', 'times.json'), timesOfRun(), warnTimes);
 else if (event === 'pull_request') {
-  const tooSlow = judgeChange({ root, records: timesOfRun(), mergeBase, warn: warnTimes });
+  const tooSlow = judgeChange({ root, records: timesOfRun(), mergeBase, warn: warnTimes, say: (message) => console.log(paint('2', message)) });
   if (tooSlow) {
     console.error(paint('31', `\n${tooSlow}`));
     if (process.env.GITHUB_ACTIONS) console.log(`::error::${commandText(tooSlow)}`);
