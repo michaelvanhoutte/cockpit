@@ -29,7 +29,7 @@ The cause of every intermittent CI failure so far has been a test acting on some
 ## Time limits
 
 - **A browser test a change adds or edits takes at most 15 seconds on CI**, judged on its last result, with set-aside and skipped tests left out; the round fails naming it. Cut one that passes it back to the normal way the feature is used; never give it a longer timeout (`test.slow()`, a raised `timeout`). Every test has Playwright's 30 seconds, so one near it fails on a slow runner with nothing broken. A test the change did not touch is never judged, since the same test swings 2 to 4 times between runs. The pull request's whole round has its own limit ([SKILL.md](../SKILL.md), "Budget").
-- **Each shard's tests have a time budget**, `e2eShardBudget` in the same file. After its tests each shard runs `pnpm test:e2e:budget`, which fails when the duration Playwright reported (never the job's wall clock) is past it, naming the number, the shard and the duration. It sits at least 30% above the slowest shard's typical, the swing runner load gives a run, so it catches a doubling rather than drift. Raise it in the pull request that needs it, with its `reason` saying what the tier measured.
+- **Each shard's tests have a time budget**, `e2eShardBudget` in `tools/test-explorer/concepts.json`. After its tests each shard runs `pnpm test:e2e:budget`, which fails when the duration Playwright reported (never the job's wall clock) is past it, naming the number, the shard and the duration. It sits at least 30% above the slowest shard's typical, the swing runner load gives a run, so it catches a doubling rather than drift. Raise it in the pull request that needs it, with its `reason` saying what the tier measured.
 
 ## The stack
 
