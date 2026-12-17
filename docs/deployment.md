@@ -227,6 +227,7 @@ Promoting an earlier commit undoes no migration: old code then runs on the newer
 | only expand steps | the old code works | none needed |
 | a contract step | code from before the release that stopped using the removed part fails on every read of it | promote a commit from that release or a later one. Only staying on the older code needs a restore |
 | a one-time rewrite of rows (a backfill) | rows the old code writes meanwhile are never rewritten, since the change is recorded as done | a new change with the same statements, which must be safe to repeat |
+| a new Durable Object class (a tag added to `migrations` in `apps/api/wrangler.jsonc`; the newest is `v2`, `ReplyRunner`) | Cloudflare refuses the deploy (10074), and the older Worker version (10210). The newer release keeps running and no account is touched | promote the commit that added the class, or a later one. For older code than that, revert the rest on `main` and keep the class, its bindings and its tag |
 
 So rolling back past a backfill is a decision, not only a promotion.
 
