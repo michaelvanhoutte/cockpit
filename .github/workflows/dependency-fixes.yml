@@ -1,0 +1,96 @@
+name: Dependency fixes
+
+# Every night one pull request carries every security fix that can be applied to
+# the app, and one issue lists each package left out and why ("Open one pull
+# request a night with every fix that can be applied, and list the rest", issue
+# 2420; the design is in the parent issue, "Security fixes for dependencies wait
+# for a manual merge..."). The engineer merges it. The rules are in
+# scripts/lib/dependency-fixes.mjs, the order of a night in
+# scripts/lib/dependency-night.mjs, and docs/deployment.md, "Security fixes for
+# dependencies", has the setup by hand.
+#
+# **The job runs no package code.** There is no `./.github/actions/setup` and no
+# install here: pnpm only resolves versions into the lockfile
+# (`--lockfile-only --ignore-scripts`), so a hacked release is read as text and
+# never executed beside the key that opens the pull request.
+#
+# Two tokens, on purpose. The workflow's own token reads the alerts and writes
+# the issue. The pull request is opened with a GitHub App's token, since GitHub
+# starts no CI for what the workflow's own token pushes. The App's key sits in
+# the environment `dependency-fixes`, which only `main` may use, so a run from
+# another branch cannot read it.
+#
+# Off the hour, because GitHub delays scheduled runs at the top of an hour; by
+# hand from the Actions tab for a night that was missed. `dry_run` reads the live
+# alerts and the registry, resolves in a copy and prints the plan, writing nothing.
+on:
+  schedule:
+    - cron: '43 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Read and plan only; open no pull request and write no issue
+        type: boolean
+        default: false
+
+# A second run waits for the first, never cancels it halfway through a write.
+concurrency:
+  group: dependency-fixes
+  cancel-in-progress: false
+
+# Every scope `none`; the job grants itself what it uses.
+permissions: {}
+
+jobs:
+  fixes:
+    name: Dependency fixes
+    # The environment would refuse another branch its key anyway; this says so before it asks.
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dependency-fixes
+    permissions:
+      contents: read
+      issues: write
+      vulnerability-alerts: read
+    env:
+      DEPENDENCY_FIXES_ERROR_FILE: ${{ runner.temp }}/dependency-fixes-error.txt
+    steps:
+      # Without the persisted token: the branch is pushed with the App's below.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+      - name: Say what to set up where the App's id or key is missing
+        id: setup
+        run: node scripts/dependency-fixes.mjs --check-setup
+        env:
+          APP_ID: ${{ vars.DEPENDENCY_FIXES_APP_ID }}
+          APP_KEY: ${{ secrets.DEPENDENCY_FIXES_APP_KEY }}
+      - name: Get the GitHub App's token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.DEPENDENCY_FIXES_APP_ID }}
+          private-key: ${{ secrets.DEPENDENCY_FIXES_APP_KEY }}
+          # Only what the job uses, whatever else the App was given.
+          permission-contents: write
+          permission-pull-requests: write
+      # The branch is pushed as the App too, with the token in a header git never prints, not in the remote's address.
+      - name: Apply the fixes
+        run: node scripts/dependency-fixes.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+      # A job that stopped looks the same as one with nothing to fix, so the issue says so, naming the step and never the error: it is public, and only the run log is masked.
+      # It needs no App token: the issue is written with the workflow's own.
+      - name: Say in the issue that the night failed
+        if: ${{ failure() && !inputs.dry_run }}
+        run: node scripts/dependency-fixes.mjs --failed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SETUP_OUTCOME: ${{ steps.setup.outcome }}
+          TOKEN_OUTCOME: ${{ steps.app.outcome }}
