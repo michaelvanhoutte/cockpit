@@ -32,7 +32,7 @@ import { spawnSync } from 'node:child_process';
 
 import { baseFromCheckoutLog, gainedPaths, inMergedTree, recheck, WEB_BUILD } from './lib/merge-recheck.mjs';
 import { command } from './lib/processes.mjs';
-import { LIMITS_FILE, refusedRaise } from './lib/document-limits.mjs';
+import { LIMITS_FILE, overLimits, refusedRaise } from './lib/document-limits.mjs';
 import { checkTestTime, LIMIT_FILE, testTimeFromMonitor, whatGrew } from './lib/test-time-limit.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -191,6 +191,27 @@ const raised = refusedRaise({
 if (raised) {
   console.error(raised);
   process.exit(3);
+}
+
+/** The documents this pull request changes that are over their limit once merged with today's main, since another edit may have used the room. */
+function tooLongOnceMerged() {
+  const merged = spawnSync('git', ['merge-tree', '--write-tree', tip, head], { cwd: root, encoding: 'utf8' });
+  // A conflict is refused below, where the merge itself is made.
+  if (merged.status !== 0) return [];
+  const tree = merged.stdout.trim();
+  const limits = textAt(tree, LIMITS_FILE);
+  if (limits === null) return [];
+  const documents = git('diff', '--name-only', '-z', '--no-renames', `${tip}...${head}`)
+    .split('\0')
+    .filter((file) => file.endsWith('.md') && !file.startsWith('poc/'))
+    .map((file) => ({ file, source: textAt(tree, file) }))
+    .filter(({ source }) => source !== null);
+  return overLimits(documents, JSON.parse(limits));
+}
+const tooLong = tooLongOnceMerged();
+if (tooLong.length > 0) {
+  console.error(`Refused: too long once merged with today's main. Merge main in and cut:\n  ${tooLong.join('\n  ')}`);
+  process.exit(1);
 }
 
 const result = await recheck({
