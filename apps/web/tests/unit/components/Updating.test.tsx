@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { workspaceListSchema } from '@cockpit/shared';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Updating } from '../../../src/components/Updating';
 import { offerCapture } from '../../../src/keptCapture';
 import {
@@ -805,15 +805,20 @@ describe('a new version is announced, and loaded on a click', () => {
     function ACapture({ note, files = false, shownAs = 'page' }: { note: string; files?: boolean; shownAs?: 'page' | 'window' }) {
       const held = useRef({ note, files, shownAs });
       held.current = { note, files, shownAs };
+      // Says it is open only once its draft is on offer: React draws a little before it runs the effect that offers it.
+      const [onOffer, setOnOffer] = useState(false);
       useEffect(
-        () =>
-          offerCapture({
+        () => {
+          const withdraw = offerCapture({
             draft: () => ({ note: held.current.note, priority: 'high', due: null, where: 'ws-work', panels: [], shownAs: held.current.shownAs }),
             hasFiles: () => held.current.files,
-          }),
+          });
+          setOnOffer(true);
+          return withdraw;
+        },
         [],
       );
-      return <p>Capture is open</p>;
+      return <p>{onOffer ? 'Capture is open' : 'Capture is opening'}</p>;
     }
     const keptIn = (memory: Storage) => JSON.parse(memory.getItem(KEPT) ?? 'null') as Record<string, unknown> | null;
 
