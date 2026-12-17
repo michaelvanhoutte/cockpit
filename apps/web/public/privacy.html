@@ -65,18 +65,20 @@
       <p class="updated">Last updated 17 December 2026</p>
 
       <p>
-        Cockpit is a personal inbox and dashboard run by Conselit. This page says what
-        Cockpit does with your data, and in particular with the mail and messages of an account you
-        connect.
-        Questions go to <a href="mailto:vanhoutte.michael@gmail.com">vanhoutte.michael@gmail.com</a>.
+        Cockpit is a personal inbox and dashboard run by Conselit. This page says what Cockpit does
+        with your data, and in particular with the mail and messages of an account you connect.
+        Questions go to <a
+        href="mailto:vanhoutte.michael@gmail.com">vanhoutte.michael@gmail.com</a>.
       </p>
 
       <h2>Signing in</h2>
       <p>
         You sign in with Google. Cockpit keeps your name, email address and Google account
         identifier to recognise you, and a record of each sign-in: when it happened, the country
-        Cloudflare reports and the site that sent you. It does not keep your IP address. Sign-in
-        records are deleted after twelve months.
+        Cloudflare reports and the site that sent you. That record does not hold your IP
+        address, and is deleted after twelve months; the time of your last sign-in is kept as long
+        as your account. An administrator of Cockpit can see your name, email address and when you
+        signed in.
       </p>
       <p>
         You can also look around as a guest, without signing in. All guests share one account, so
@@ -104,10 +106,13 @@
 
       <h2>What you put in Cockpit</h2>
       <p>
-        Cockpit stores the items, workspaces, dashboards and files you create, with a history of
-        the changes made to them, and keeps a copy in your browser so the app opens quickly;
-        signing out clears that copy. An item you dismiss and a file you remove disappear from the
-        screen but stay stored. "Deleting your data" below says how to have everything deleted.
+        Cockpit stores the items, workspaces, dashboards and files you create, with a history of the
+        changes made to them, which holds earlier texts and the prompts you sent to Claude. It also
+        keeps your time zone with an item, and numbers computed from an item's text to find similar
+        ones. A copy stays in your browser so the app opens quickly. Signing out clears that copy;
+        if your sign-in runs out instead, notes and recordings not sent yet wait in that browser
+        until you sign in again. An item you dismiss and a file you remove disappear from the screen
+        but stay stored. "Deleting your data" below says how to have everything deleted.
       </p>
 
       <h2>Gmail, when you connect it</h2>
@@ -136,13 +141,15 @@
           address where there is none), the text of the message you starred or labelled, its date, a
           link back to it, and the email addresses of the other people in From, To and Cc. For a
           conversation it follows, it also keeps who wrote last, when, and the first words of that
-          message. It uses the labels on a conversation to put the item on the panel with that
-          name. It does not keep the full text of the other messages, and it never downloads
-          attachments.
+          message. If the message you starred or labelled quotes earlier emails, that quoted text is
+          kept with it; the full text of the other messages is not. It uses the labels on a
+          conversation to put the item on the panel with that name, and keeps the addresses you send
+          from, to tell your messages from others'. It never downloads attachments.
         </li>
         <li>
-          <strong>It changes</strong> only the star or labels it follows: it takes them off when
-          you finish or dismiss the item, and may put them back when you reopen it.
+          <strong>It changes</strong> only the star or labels it follows: finishing or dismissing
+          an item takes the label off, or the star off every email in the conversation. Reopening
+          the item puts a label back, but never a star.
         </li>
         <li>
           <strong>It writes drafts</strong> when you ask for a new email or a reply, and can
@@ -156,10 +163,11 @@
       </ul>
       <p>
         Disconnecting Gmail in Settings › Connections forgets that sign-in, and Cockpit stops
-        reading and changing your mail. It also revokes the sign-in at Google, unless another
-        workspace is still connected to the same mailbox. The items already brought in stay
-        in Cockpit. You can remove Cockpit's access at any time from your Google account's security
-        settings, which is the sure way to end it after deleting a workspace.
+        reading and changing your mail. It also asks Google, once, to withdraw the permission,
+        unless another workspace, yours or somebody else's, is still connected to the same mailbox.
+        The items already brought in stay in Cockpit. You can remove Cockpit's access at any time
+        from your Google account's security settings, which is the sure way to end it after deleting
+        a workspace.
       </p>
 
       <h2>Outlook, when you connect it</h2>
@@ -168,7 +176,8 @@
         mail you <strong>flag</strong>, or mail with the <strong>category</strong> Cockpit or the
         name of one of your panels. Microsoft's permission also covers your whole mailbox, and
         Cockpit limits itself to the same: it keeps the same things, changes only the flag or
-        category, makes drafts you send yourself, and never downloads attachments. These things
+        category (finishing an item marks the flag complete on every flagged message in the
+        conversation), makes drafts you send yourself, and never downloads attachments. These things
         differ:
       </p>
       <ul>
@@ -193,7 +202,13 @@
         that message's text, its sender, a link to it and the note you add. When you paste a link to
         a Teams message in Cockpit, it reads that one message, if you or your organisation allowed
         that. Microsoft's permission for it covers all your chats and, where allowed, channels;
-        Cockpit reads no other message. It never writes in Teams.
+        Cockpit reads no other message. It never writes in Teams. It stores the sign-in encrypted,
+        with your address or name, and forgets it when you disconnect; the permission itself is
+        removed at Microsoft.
+      </p>
+      <p>
+        For Gmail and Outlook, Cockpit keeps a log of its checks for 30 days: when each one ran,
+        what it brought in and what went wrong.
       </p>
 
       <h2>What Cockpit sends to Claude</h2>
@@ -204,12 +219,13 @@
       </p>
       <ul>
         <li>
-          <strong>When something arrives</strong>, typed by you or brought in from your mail or
-          Teams, its text goes to Claude to suggest a title, a description, a date, a priority and
-          where to file it. With it go up to three pictures you attached while capturing it, recent
-          texts of items you corrected, the names of your panels, dashboards and workspaces, and the
-          titles and first words of other items. After you file an item, those still waiting in
-          your Inbox can be sent again for a better suggestion.
+          <strong>When something arrives</strong>, typed by you, brought in from your mail or Teams,
+          or sent by an app you connected, its text goes to Claude to suggest a title, a
+          description, a date, a priority and where to file it. With it go up to three pictures you
+          attached while capturing it, recent texts of items you corrected, the names of your
+          panels, dashboards and workspaces, and the titles and first words of other items. After
+          you file an item, those still waiting in your Inbox can be sent again for a better
+          suggestion.
         </li>
         <li>
           <strong>For an email</strong>, the addresses of the other people on it go too, because
@@ -221,18 +237,21 @@
         </li>
         <li>
           <strong>When you ask for it</strong>, the item you are working on is sent to rewrite,
-          split, merge or restate it. For a reply written by Claude, that includes up to the
-          last ten messages of the conversation, which Cockpit reads for this and does not keep.
+          split or merge it. Opening the window <em>Send to Claude</em> also sends the item, to
+          restate it, and what you type there can be sent to give it a short name. For a reply
+          written by Claude, that includes up to the last ten messages of the conversation, which
+          Cockpit reads for this and does not keep.
         </li>
       </ul>
 
       <h2>Who else handles your data</h2>
       <ul>
         <li>
-          <strong>Cloudflare</strong> hosts Cockpit, stores its data and counts visits (see
-          Counting visits above). Its AI models compare the text of your items to find similar
-          ones, and turn what you dictate into text. Cockpit does not store a recording once its
-          text is made; until then it waits in your browser.
+          <strong>Cloudflare</strong> hosts Cockpit, stores its data and counts visits (see Counting
+          visits above). Cockpit's technical logs there can hold the address of a page you link, the
+          id of a mail conversation and error messages. Its AI models compare the text of your items
+          to find similar ones, and turn what you dictate into text. Cockpit does not store a
+          recording once its text is made; until then it waits in your browser.
         </li>
         <li>
           <strong>Google</strong>, for signing in and, if you connect it, Gmail.
@@ -245,17 +264,19 @@
           a note, to give its title. They receive nothing else.
         </li>
         <li>
-          <strong>Apps you allow.</strong> An app you connect to Cockpit, such as Claude or
-          Cockpit's Android widget, can read what the page where you allow it lists, until you
-          disconnect it. What you send from an item to your own Claude app goes there under your
-          agreement with Anthropic. Claude, and an app you allow to read your items, can get a link
-          to a file on an item; anyone holding that link can open the file for one hour.
+          <strong>Apps you allow.</strong> An app you connect to Cockpit, such as Claude, can read,
+          add, change and dismiss what the page where you allow it lists, until you disconnect it.
+          Cockpit's Android widget can only read your panels. What you send from an item to your own
+          Claude app goes there under your agreement with Anthropic. Claude, and an app you allow to
+          read your items, can get a link to a file on an item; anyone holding that link can open
+          the file for one hour.
         </li>
       </ul>
       <p>
         Cockpit does not sell your data, share it for advertising, or use it to train AI models. For
-        each call to an AI model it records what the call was for, the account, the item, the model
-        and the cost, never the text, and deletes that after twelve months.
+        each call to an AI model it records what the call was for, when, whose account and item it
+        was, the model, the cost and how it ended, never the text, and deletes that after twelve
+        months.
       </p>
 
       <h2>Google user data</h2>
