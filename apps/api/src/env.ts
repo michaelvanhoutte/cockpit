@@ -22,6 +22,8 @@ import type { EnrichmentJob } from './jobs/enrichment.js';
 export interface Env {
   DB: D1Database;
   ACCOUNT: DurableObjectNamespace<AccountStoreRpc>;
+  /** Where the assistant's replies will run, one object per account. Nothing uses it yet (`assistant/reply-runner.ts`). */
+  REPLY_RUNNER: DurableObjectNamespace;
   /**
    * Work deferred out of a request, so nothing a person waits for waits on a
    * model call (architecture, "Background jobs"). One queue per environment,

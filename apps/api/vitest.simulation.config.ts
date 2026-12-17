@@ -8,13 +8,15 @@ import { existing, onBothRoutes } from './vitest.shared.js';
 /**
  * The API's tests on Cloudflare's own simulation, with its D1, Durable Object,
  * R2, KV and queue behind them (`pnpm --filter @cockpit/api test:simulation`).
- * Every one runs here after a merge; `--mode before-merge` narrows the run to
+ * Every one but the one left out below runs here after a merge; `--mode before-merge` narrows the run to
  * the ones `tests/on-cloudflare.ts` names. Everyday runs are on Node
  * (`vitest.config.ts`).
  */
 export default defineConfig(({ mode }) => ({
   test: {
     ...onBothRoutes,
+    /** Starts the simulation itself, which cannot be done from inside it. */
+    exclude: [...onBothRoutes.exclude, ...existing(['tests/integration/accounts/reply-runner-added.test.ts'])],
     ...(mode === 'before-merge' ? { include: existing(Object.values(ON_CLOUDFLARE).flat()) } : {}),
     /**
      * Takes the Workers AI binding off `env`, which `wrangler.jsonc` declares and

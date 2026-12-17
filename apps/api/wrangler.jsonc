@@ -110,6 +110,10 @@
   // why provisioning one needs no deploy and nothing here can drift out of step
   // with live infrastructure.
   //
+  // `REPLY_RUNNER` is where the assistant's replies will run, one per account and
+  // keeping nothing of its own; nothing reaches it yet
+  // (src/assistant/reply-runner.ts).
+  //
   // `durable_objects` is NOT inheritable, so it is repeated per environment
   // below, for the same reason `d1_databases` is. `migrations` IS inheritable
   // and is therefore declared once, at the top level.
@@ -118,6 +122,10 @@
       {
         "name": "ACCOUNT",
         "class_name": "AccountStore"
+      },
+      {
+        "name": "REPLY_RUNNER",
+        "class_name": "ReplyRunner"
       }
     ]
   },
@@ -126,10 +134,16 @@
   // D1's batch-only model. `new_sqlite_classes` is the only correct choice for
   // a class that has never been deployed; a class already live as key-value
   // storage cannot be converted.
+  //
+  // Never edit an entry a deploy has applied: add the next tag after it.
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["AccountStore"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["ReplyRunner"]
     }
   ],
 
@@ -299,6 +313,10 @@
           {
             "name": "ACCOUNT",
             "class_name": "AccountStore"
+          },
+          {
+            "name": "REPLY_RUNNER",
+            "class_name": "ReplyRunner"
           }
         ]
       },
@@ -396,6 +414,10 @@
           {
             "name": "ACCOUNT",
             "class_name": "AccountStore"
+          },
+          {
+            "name": "REPLY_RUNNER",
+            "class_name": "ReplyRunner"
           }
         ]
       },

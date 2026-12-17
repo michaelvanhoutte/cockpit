@@ -10,9 +10,9 @@ import { existing, onBothRoutes } from './vitest.shared.js';
 /**
  * How the API's tests run while work is going on and before a merge: L1
  * (tests/unit) and L2 (tests/integration) on plain Node, with a stand-in for what
- * Cloudflare provides (tests/node). The same files run unchanged on Cloudflare's
- * own simulation after a merge, and the ones that lean on Cloudflare before it
- * too (`vitest.simulation.config.ts`).
+ * Cloudflare provides (tests/node). The same files, except one that starts that
+ * simulation itself, run unchanged on Cloudflare's own simulation after a merge,
+ * and the ones that lean on Cloudflare before it too (`vitest.simulation.config.ts`).
  */
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url).href);
