@@ -1,90 +1,71 @@
 ---
 name: session-review
-description: Cockpit's process for closing a long session - reading its own conversation back for every correction the user gave the agent, keeping only the ones that are process rules, and asking which of them to write down as edits to this repository's own CLAUDE.md, a skill, or a doc. It asks first and drafts only what the person picks. No product code. `/build` runs it at the end of every run, so it only needs remembering outside `/build`: use it as the explicit last step before any other long session ends, once real work has happened; skip it on a short session or one with no correction in it.
+description: Cockpit's process for closing a long session - reading its conversation back for every correction the user gave, keeping only the process rules, and asking which to write into CLAUDE.md, a skill or a doc. Drafts only what the person picks, and no product code. `/build` runs it at the end of every run; elsewhere, use it as the last step of a long session that held a correction.
 ---
 
 # Closing a session
 
-A correction that never leaves the session teaches nobody but this one. "Record what made the last change take an afternoon" (pull request 73) and "Write down what the five-issue run cost" (pull request 112) each turned a session's corrections into rules only because someone re-read the transcript by hand afterward. This skill is that re-read, run at the point the session would otherwise be dropped, and it asks before it writes, since a rule the person never takes costs a worktree, a review and a pull request for nothing.
+A correction that stays in the session teaches nobody else. Find the ones worth a rule, ask, and write only what the person picks. It works the same inside `/build` and by hand.
 
-It behaves the same wherever it runs, inside `/build` or by hand.
+## 1. Find the corrections
 
-## Process
+Read back everything still in context. **A correction is the user rejecting, reversing or redoing something the agent already did or proposed.** A fresh instruction, an answer to a question or added scope is not one.
 
-### 1. Find the corrections
+Where this session already merged a rules pull request, read its diff and skip what it holds.
 
-Read the conversation back — everything still in context. A session that was compacted has already lost whatever compaction dropped; that is a real gap, not one this step can close.
+## 2. Look for the rule that should have caught it
 
-**A correction is the user rejecting, reversing, or redoing something the agent already did or proposed.** It is not a fresh instruction, an answer to a clarifying question, or scope added going forward — those move the work on rather than pointing at where it went wrong. The signal is what the message responds to: an action or claim already on the table, not an open question.
+Search CLAUDE.md, the skills and the docs.
 
-**Where this session already merged a rules pull request, skip every correction its diff holds**, so a hand run after `/build` adds nothing twice. The session knows its number; read the diff rather than trusting memory.
+| What you find | What to do |
+|---|---|
+| No rule | Work out the one that would have caught it |
+| A rule that is unclear, or not loaded at the moment it was needed | Suggest rewording or moving it |
+| A clear rule that was loaded and skipped | Drop it, since saying it again changes nothing |
 
-No correction found → stop. No branch, no pull request, nothing written anywhere, and no line about it to the person.
+## 3. Keep only process rules, at most three
 
-### 2. Trace each correction to a rule
+**A process rule is how the agent works on any task**: when to ask, what to check, how to report. Keep one only if different work could repeat the mistake. Drop, and write nowhere:
 
-For each one: is there a rule already written in this repository's CLAUDE.md, a skill, or a doc that should have caught it? If so, it was simply skipped — note that for yourself and move on; restating a rule nobody followed would not have fixed it. Where none exists, work out the one that would have, in the voice of the file it is headed for.
+- a correction tied to one feature, library, screen or part of the product, which belongs in that work's ticket or doc;
+- how this person likes to work, rather than how this repository does.
 
-### 3. Keep only process rules, at most three
+Keep the three that would save the most work or come up most often, strongest first. The rest are dropped, not queued.
 
-This is the one filter, and zero survivors is the normal outcome.
+**Nothing left is the normal outcome**: stop, write nothing, and do not mention it.
 
-**Only a process rule survives**: how the agent works on any task, such as when to ask, what to check, how to report. The test is whether the same mistake could recur on different work, and would have mattered before this session started, not whether it mattered in it. Drop, and write nowhere:
+## 4. Ask which to write
 
-- a correction tied to one feature, library, surface or part of the product, since that is a decision for that work's own ticket or doc, and adding it would grow this repository's rules without end;
-- a correction that is only how the person likes to work rather than how this repository does;
-- a correction no different piece of work could repeat.
+Open with one sentence: the person is choosing which rules to add, and the ones they pick are written, checked and merged without asking again. Then, for each:
 
-**Keep at most three, strongest first**: the ones that would have saved the most work, or recur most often. The rest are dropped, not queued.
+- **Your correction**, quoted.
+- **What the agent will do differently**, in one plain sentence with no issue number or term from this session's work.
+- **How often it would come up**, saying when.
 
-Nothing survives → stop, the same as step 1's empty case: no question, no line to the person, nothing stored.
+The list and the question are the last lines of the session's last message; inside `/build`, of its report.
 
-### 4. List the survivors and ask which to write
+**No pick or no answer: write nothing and keep nothing for later.**
 
-Nothing is drafted yet. Show each survivor as:
+## 5. Draft the picked rules
 
-- **Your correction**, quoted in the person's own words.
-- **What the agent will do differently**, one plain sentence, with no issue number, section number or internal term of the session's own work.
-- **How often it would come up**, saying when, so a rule that applies to one situation reads as one.
+- **Put each where it is read at the moment it matters**: CLAUDE.md for what every session needs before acting, a skill for what one kind of task needs, a doc for the reason behind a decision.
+- **Change or remove a rule before adding one.** Where nothing covers the ground, add it and cut at least as many words from the same file.
+- **Leave the incident out of the rule.** It goes in the pull request.
 
-Then ask which to write. Inside `/build` the list and the question are the last lines of the report, which stays last; by hand, the list and question end the session's last message the same way.
+## 6. Merge them in a pull request of their own
 
-**No pick, or no answer → nothing is written and nothing is stored**: no worktree, branch, edit or pull request, and the suggestions are not kept for later. A session closed or compacted before the answer loses them, which is accepted.
-
-### 5. Place and draft each picked rule
-
-Draft only the rules the person picked. Put each in the file actually read at the moment it matters: this repository's CLAUDE.md for anything a session needs before acting, a skill for anything that triggers on a task — the split CLAUDE.md draws for itself in "Say it in one place" — or a doc for the reasoning behind a decision, the way `scoping` sends Cockpit's own decisions to `functional-definition.md` and `architecture.md`. Leave the incident out of the rule and put it in the pull request's body, since a rule is read by every session and its history by almost none.
-
-**First look for a rule to change or remove.** Where a picked rule sharpens or replaces one already on the page, edit that one. Add a new rule only where nothing covers its ground, and then cut at least as many words elsewhere in the same file.
-
-### 6. Write, check, open and merge the pull request
-
-No product code — the diff is CLAUDE.md, skills, and docs only, and it gets no issue of its own: the corrections it packages already happened, this only writes them down. It never rides on the session's own branch, which may carry product code, be waiting for a person to merge, or be merged already: that pull request gains no commit, and a squash would fuse rule edits into a product commit.
-
-**Write the edits in a worktree of their own, branched from freshly fetched `main`**, so the session's working tree is never touched; stashing to make room would take the stash shared with every other session.
+Never use the session's own branch: it may hold product code, or be merged already. Work in a new worktree, so the session's files are not touched. `<branch>` is the session's branch with its slashes as dashes.
 
 ```bash
 git fetch origin main
 git worktree add .claude/worktrees/session-review-<branch> -b session-review/<branch> origin/main
 ```
 
-`<branch>` is the session's own branch name with its slashes as dashes, so two sessions finishing the same day never collide.
+Follow the [pull-request](../pull-request/SKILL.md) skill from there, with these differences:
 
-In that worktree: write step 5's edits, commit, run the writing rules, the command `node scripts/local-changes.mjs` prints, and fix what it reports before going on, run `/code-review` at the level the [pull-request](../pull-request/SKILL.md) skill gives a `documentation only` diff (`low`, no `/security-review`), then push and open it **ready, not draft**, since the person approved the content in chat. The body has one line per edit saying what changes for the agent, and nothing about the corrections declined.
+- **Open it ready, not as a draft**, since the person approved the content. It needs no issue.
+- **In place of "How to see it work", the body has one line per edit**: what the agent will do differently, and the correction behind it. Leave out the suggestions the person did not pick.
+- **Wait with `node scripts/ci-wait.mjs <number> --no-record`**, and write no session record, since that times an issue.
+- **Merge it even where the session's own pull request is on hold**, but only while `git diff --name-only origin/main...HEAD` lists only `CLAUDE.md`, Markdown files in `.claude/` and `docs/`, and `scripts/document-limits.json`. Otherwise leave it open and say why.
 
-```bash
-gh api repos/{owner}/{repo}/pulls -f title="..." -f head=<branch> -f base=main -F body=@<file>
-```
-
-**Wait for its checks with `node scripts/ci-wait.mjs <number> --no-record`**: the record times an issue, and a rules branch has none. A failing check is fixed and rechecked as for a product pull request, never merged red.
-
-**Merge it whatever merge answer the session's own pull request got, but only when both hold just before the merge**:
-
-- `node scripts/merge-recheck.mjs <number>` exits 0.
-- `node scripts/local-changes.mjs` answers `documentation only`, so "no product code" is checked rather than promised.
-
-If either fails, do not merge, and tell the person why. Merge with `gh api -X PUT repos/{owner}/{repo}/pulls/<number>/merge -f merge_method=squash`, then confirm it landed with `gh api repos/{owner}/{repo}/pulls/<number> --jq .merged`. Then remove the worktree with `git worktree remove`.
-
-## Output
-
-Either nothing — the session had no process rule worth carrying, with no line about it — or a list of up to three suggestions and the question of which to write, and, after a pick, the number of the pull request that merged, no product code, every edit traceable to a picked correction.
+Confirm it merged (`gh api repos/{owner}/{repo}/pulls/<number> --jq .merged`), remove the worktree, and give the person the pull request's number.
