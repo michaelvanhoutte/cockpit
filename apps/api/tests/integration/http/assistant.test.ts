@@ -221,6 +221,18 @@ describe('Assistant', () => {
       expect(told).toContain('Cut short here');
     });
 
+    it('shortens the descriptions of found Items too long to give whole, and still names every one and the next page', async () => {
+      for (let n = 1; n <= 26; n += 1) await anItem(ACCOUNT_NAME, n, `Task ${n}`, 'x'.repeat(10_000));
+      claudeAnswers({ looksUp: { name: 'find_items', input: {} } }, { says: ['Read.'] });
+
+      await answerTo('What is there?');
+
+      const [told] = toldToClaude();
+      expect(told!.match(/^Task \d+$/gm)).toHaveLength(25);
+      expect(told).toContain('Cut short. read_items with its id');
+      expect(told).toMatch(/More follow\. .*cursor/);
+    });
+
     it('searches as a connected app does, and records each call as the assistant’s with its tokens', async () => {
       await items(2);
       claudeAnswers({ looksUp: { name: 'find_items', input: { text: 'task 2' } }, tokens: { in: 1_000, out: 100 } }, { says: ['One.'] });

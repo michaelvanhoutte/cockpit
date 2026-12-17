@@ -151,7 +151,7 @@ export class Chat {
   async startAgain(): Promise<void> {
     // A message that never got there did not begin a conversation.
     const conversation = this.#conversation ?? this.#shown.replies.find((reply) => reply.trouble !== 'unsent')?.id ?? null;
-    const { signal } = this.#begin();
+    this.#begin();
     this.#conversation = null;
     this.#shown = NOTHING;
     this.#show({});
@@ -162,9 +162,13 @@ export class Chat {
     });
     this.#deleting = deleting;
     const result = await deleting;
-    if (result === 'deleted' || signal.aborted || this.#shown.replies.length > 0) return;
-    await this.read();
+    // Another press since has an outcome of its own, and a closed column has nothing to say.
+    if (result === 'deleted' || this.#deleting !== deleting || this.#requests.signal.aborted) return;
+    // A message sent meanwhile reads the conversation again by itself, once it is found to stand elsewhere in it.
+    const sending = this.#shown.replies.length > 0;
+    if (!sending) await this.read();
     if (result === 'failed') this.#show({ notice: 'The conversation could not be deleted. Try New conversation again.' });
+    else if (sending) return;
     else if (this.#shown.replies.length > 0) this.#show({ notice: 'This conversation was begun in another tab. Press New conversation again to delete it.' });
   }
 

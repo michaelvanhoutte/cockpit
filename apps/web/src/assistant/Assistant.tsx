@@ -74,9 +74,9 @@ export function Assistant({
 
   const running = shown.replies.some((reply) => reply.status === 'running');
   const cannotSend = offline || running || shown.standing !== 'read';
-  /** Puts words that were not taken back in the box, unless something else was typed there since. */
+  /** Puts words that were not taken back in the box, above anything typed there since. */
   const backInTheBox = (words: string) => (sent: 'taken' | 'busy') => {
-    if (sent === 'busy') setText((was) => was || words);
+    if (sent === 'busy') setText((was) => (was ? `${words}\n${was}` : words));
   };
   const send = (words: string) => {
     if (cannotSend || words.trim() === '') return false;

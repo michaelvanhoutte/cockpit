@@ -1,3 +1,4 @@
+import { cutTo } from '@cockpit/shared';
 import type {
   AssistantFailure,
   AssistantPart,
@@ -85,7 +86,7 @@ export function fitted(found: { text: string; failed: boolean }, left: number): 
   if (left <= 0) return { text: 'This reply has looked up as much as it may. Answer from what you have, and say what you did not read.', failed: true };
   const most = Math.min(left, LOOKUP_CHARACTERS);
   if (found.text.length <= most) return found;
-  return { ...found, text: `${found.text.slice(0, most)}\n(Cut short here, as it was too long. Ask for less at once: fewer ids, or a narrower search.)` };
+  return { ...found, text: `${cutTo(found.text, most)}\n(Cut short here, as it was too long. Ask for less at once: fewer ids, or a narrower search.)` };
 }
 
 /**
@@ -151,7 +152,7 @@ export function within(memory: Memory, said: readonly SaidMessage[]): SaidMessag
 
 function cutShort(part: Extract<SaidPart, { type: 'tool_result' }>): SaidPart {
   if (part.text.length <= OLD_LOOKUP_CHARACTERS) return part;
-  return { ...part, text: `${part.text.slice(0, OLD_LOOKUP_CHARACTERS)}\n(Cut short. Look it up again for the rest.)` };
+  return { ...part, text: `${cutTo(part.text, OLD_LOOKUP_CHARACTERS)}\n(Cut short. Look it up again for the rest.)` };
 }
 
 const sizeOf = (said: readonly SaidMessage[]): number =>

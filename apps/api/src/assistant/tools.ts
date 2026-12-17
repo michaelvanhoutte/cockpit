@@ -1,7 +1,9 @@
+import { cutTo } from '@cockpit/shared';
 import type { Account } from '../accounts/index.js';
 import type { AssistantTool } from '../ai/prompts/assistant.v1.js';
 import { FIND_ITEMS, describeFound, findItemsTool } from '../mcp/find-items.js';
 import { searchItems } from '../mcp/search-items.js';
+import { LOOKUP_CHARACTERS } from '../domain/assistant.js';
 import { READ_ITEMS, describeDashboard, readItemsTool, readReadItems } from './read-items.js';
 
 /**
@@ -16,6 +18,14 @@ export async function assistantTools(account: Account): Promise<AssistantTool[]>
   return [readItemsTool, findItemsTool(await account.workspaces())];
 }
 
+/** What a description is cut to on a page of found Items too long to give whole, so every Item of it and its cursor still fit. */
+const DESCRIPTION_ON_A_LONG_PAGE = 3_000;
+
+const shortened = (description: string | null): string | null =>
+  description === null || description.length <= DESCRIPTION_ON_A_LONG_PAGE
+    ? description
+    : `${cutTo(description, DESCRIPTION_ON_A_LONG_PAGE)} (Cut short. ${READ_ITEMS} with its id gives all of it; the id is in its link.)`;
+
 export interface LookedUp {
   text: string;
   failed: boolean;
@@ -26,7 +36,12 @@ export async function lookUp(account: Account, appOrigin: string, name: string, 
   const refused = (text: string): LookedUp => ({ text, failed: true });
   if (name === FIND_ITEMS) {
     const search = await searchItems(account, args, now);
-    return 'refusal' in search ? refused(search.refusal) : { text: describeFound(search.found, search.workspaces, appOrigin, {}), failed: false };
+    if ('refusal' in search) return refused(search.refusal);
+    const { found, workspaces } = search;
+    const whole = describeFound(found, workspaces, appOrigin, {});
+    if (whole.length <= LOOKUP_CHARACTERS) return { text: whole, failed: false };
+    const items = found.items.map((item) => ({ ...item, description: shortened(item.description) }));
+    return { text: describeFound({ ...found, items }, workspaces, appOrigin, {}), failed: false };
   }
   if (name !== READ_ITEMS) return refused(`There is no tool called ${name}.`);
   const ask = readReadItems(args);

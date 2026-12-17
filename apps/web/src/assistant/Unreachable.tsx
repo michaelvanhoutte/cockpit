@@ -15,6 +15,8 @@ let arrived: ComponentType<AssistantProps> | null = null;
 export default function Unreachable(props: AssistantProps) {
   const offline = useIsOffline();
   const [Arrived, setArrived] = useState<ComponentType<AssistantProps> | null>(() => arrived);
+  /** Whether the chat may take the keyboard: not where it arrives by itself, as you may be typing elsewhere by then. */
+  const [byItself, setByItself] = useState(false);
   const fetched = useCallback(
     () =>
       import('./AssistantHere').then((loaded) => {
@@ -25,15 +27,19 @@ export default function Unreachable(props: AssistantProps) {
   );
   useEffect(() => {
     // As it opens, and as the connection comes back.
-    if (!offline) void fetched().catch(() => {});
+    if (offline || arrived) return;
+    setByItself(true);
+    void fetched().catch(() => {});
   }, [offline, fetched]);
-  if (Arrived) return <Arrived {...props} />;
-  const again = () =>
+  if (Arrived) return <Arrived {...props} justOpened={props.justOpened && !byItself} />;
+  const again = () => {
+    setByItself(false);
     void fetched().catch(async () => {
       // The server answers with this same build, so the file is there and it is the browser that remembers failing to
       // fetch it, as Chromium does until a reload. The column is open again after one.
       if ((await takeTheNewVersion()) === 'nothing-new') realVersions.reload();
     });
+  };
   return (
     <Column onClose={props.onClose}>
       <div className="p-4">

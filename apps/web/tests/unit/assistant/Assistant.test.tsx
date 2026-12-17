@@ -241,10 +241,11 @@ describe('Assistant', () => {
       await log().findByText(/Your message was not sent/);
 
       there = true;
+      await user.type(box(), 'And next?');
       await user.click(log().getByRole('button', { name: 'Try again' }));
 
       expect(await screen.findByText(/Your message is still in the box/)).toBeVisible();
-      expect(box()).toHaveValue('And this week?');
+      expect(box()).toHaveValue('And this week?\nAnd next?');
     });
 
     it('one this version does not know the reason of still reads, with the rest of the conversation', async () => {
@@ -348,6 +349,20 @@ describe('Assistant', () => {
       expect(await screen.findByText(/could not be deleted/)).toBeVisible();
       expect(log().getByText('Two Items.')).toBeVisible();
     });
+
+    it('also where it was pressed twice', async () => {
+      let fail = () => {};
+      answers = ({ method }) =>
+        method === 'DELETE' ? new Promise<Response>((resolve) => (fail = () => resolve(json({}, 500)))) : json(holding(reply({ parts: says('Two Items.') })));
+      const user = openTheChat();
+      await log().findByText('Two Items.');
+
+      await user.dblClick(screen.getByRole('button', { name: 'New conversation' }));
+      await act(async () => fail());
+
+      expect(await screen.findByText(/could not be deleted/)).toBeVisible();
+      expect(log().getByText('Two Items.')).toBeVisible();
+    });
   });
 
   describe('scrolling up reads what came before, and a line marks where Claude’s memory starts', () => {
@@ -424,6 +439,12 @@ describe('Assistant', () => {
       expect(bank!.nextSibling).toHaveTextContent('(https://evil.example/login)');
       expect(plain).toHaveTextContent('https://plain.example');
       expect(plain!.nextSibling).toBeNull();
+    });
+
+    it('a link goes where Claude’s own words say, not where a text it quotes does', async () => {
+      await drawn('See [the plan][1]\n\n[1]: https://good.example\n\n> [1]: https://evil.example');
+
+      expect(log().getByRole('link')).toHaveAttribute('href', 'https://good.example');
     });
 
     it('an address that runs code is no link', async () => {

@@ -124,6 +124,7 @@ describe('Assistant', () => {
       const cut = fitted(found(LOOKUP_CHARACTERS + 1), 300_000);
       expect(cut.text).toMatch(/^x{100000}\n\(Cut short here/);
       expect(fitted(found(50), 20).text).toMatch(/^x{20}\n\(Cut short here/);
+      expect(fitted({ text: '🙂🙂', failed: false }, 3).text).toMatch(/^🙂\n/u);
       expect(fitted(found(50), 0)).toMatchObject({ failed: true, text: expect.stringContaining('Answer from what you have') });
     });
   });

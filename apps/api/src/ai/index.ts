@@ -303,7 +303,7 @@ export const STREAM_RETRIES: RetryPolicy = {
   retries: CLAUDE_RETRIES.retries,
   outcomeOf: (error) => CLAUDE_RETRIES.outcomeOf(error instanceof BrokenOffMidway ? error.cause : error),
   retryAfter(error, attempt) {
-    if (error instanceof BrokenOffMidway && error.wordsCame) return null;
+    if (error instanceof BrokenOffMidway && error.final) return null;
     const cause = error instanceof BrokenOffMidway ? error.cause : error;
     const refused = cause instanceof Anthropic.APIError && cause.status !== undefined;
     const inTheStream = cause instanceof Anthropic.AnthropicError && !(cause instanceof Anthropic.APIUserAbortError) && !refused;
@@ -311,6 +311,20 @@ export const STREAM_RETRIES: RetryPolicy = {
   },
   usedBy: (error) => (error instanceof BrokenOffMidway ? error.used : null),
 };
+
+/** A wait that a stopped reply ends at once, so New conversation never sits out the minute Claude may ask for. */
+function waitOrStop(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done);
+    if (signal.aborted) done();
+  });
+}
 
 /** What a failed answer asked to be waited for, in seconds or as a date, where it is a reasonable amount. */
 function askedFor(headers: Headers | undefined): number | null {
@@ -543,7 +557,7 @@ export class ClaudeAiService implements AiService, AssistantAi {
     };
     let message: Anthropic.Message;
     try {
-      message = await callThrough(about, () => this.#stream(prompt, ask), STREAM_RETRIES, inRealTime(record));
+      message = await callThrough(about, () => this.#stream(prompt, ask), STREAM_RETRIES, { ...inRealTime(record), wait: (ms) => waitOrStop(ms, ask.signal) });
     } catch (error) {
       const cause = error instanceof BrokenOffMidway ? error.cause : error;
       const status = cause instanceof Anthropic.APIError ? cause.status : undefined;
@@ -598,7 +612,7 @@ export class ClaudeAiService implements AiService, AssistantAi {
       if (event.delta.type === 'text_delta') {
         ask.heard(event.index, event.delta.text);
         heard += event.delta.text;
-        wordsCame = true;
+        wordsCame ||= event.delta.text.trim() !== '';
       }
       if (event.delta.type === 'input_json_delta') heard += event.delta.partial_json;
     });
@@ -606,14 +620,14 @@ export class ClaudeAiService implements AiService, AssistantAi {
       const message = await stream.finalMessage();
       return { value: message, tokens: tokensOf(message.usage, message.usage.output_tokens) };
     } catch (error) {
-      if (ask.signal.aborted) {
-        // Ended by Cockpit, which Anthropic charges for all the same: otherwise New conversation, pressed over and over, would spend past the day's dollar.
+      const cause = wentQuiet ? new Anthropic.APIConnectionTimeoutError() : error;
+      if (ask.signal.aborted || (wentQuiet && begun !== null)) {
+        // Ended by Cockpit, which Anthropic charges for all the same, its unseen thinking too: otherwise New conversation, pressed over and over, would spend past the day's dollar.
         const { system, tools, messages } = prompt;
         const sent = { input_tokens: tokensIn(JSON.stringify([system, tools, messages])) } as Anthropic.Usage;
         const out = tokensOutWhenStopped(heard, Date.now() - started, ASSISTANT_LIMITS.maxTokens);
-        throw new BrokenOffMidway(error, tokensOf(begun ?? sent, out), wordsCame);
+        throw new BrokenOffMidway(cause, tokensOf(begun ?? sent, out), true);
       }
-      const cause = wentQuiet ? new Anthropic.APIConnectionTimeoutError() : error;
       if (begun === null) throw cause;
       throw new BrokenOffMidway(cause, tokensOf(begun, tokensIn(heard)), wordsCame);
     } finally {

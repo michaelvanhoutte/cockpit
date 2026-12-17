@@ -15,7 +15,8 @@ import { safeHref } from '../description/safeHref';
  */
 export const Words = memo(function Words({ text }: { text: string }) {
   const tree = useMemo(() => fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }), [text]);
-  const addresses = new Map(definitionsIn(tree).map((node) => [node.identifier, node.url]));
+  // Turned round, so the first of two under one name is the one kept, as Markdown has it: a quoted Item cannot change where Claude's own link goes.
+  const addresses = new Map(definitionsIn(tree).toReversed().map((node) => [node.identifier, node.url]));
   return <div className="space-y-2 wrap-anywhere">{drawn(tree.children, addresses)}</div>;
 });
 

@@ -39,7 +39,12 @@ vi.mock('../../../src/components/InboxPanel', () => ({
   useInboxCount: () => null,
   InboxHeading: ({ id }: { id?: string }) => <h2 id={id}>Inbox</h2>,
 }));
-vi.mock('../../../src/assistant/AssistantHere', () => ({ default: () => <aside aria-label="Assistant">The chat</aside> }));
+vi.mock('../../../src/assistant/AssistantHere', () => ({ default: ({ justOpened }: { justOpened: boolean }) => (
+    <aside aria-label="Assistant" data-takes-the-keyboard={justOpened}>
+      The chat
+    </aside>
+  ),
+}));
 
 const shell = () =>
   render(
@@ -128,11 +133,12 @@ describe('Assistant', () => {
       expect(screen.getByRole('status')).toHaveTextContent('You are offline. The assistant needs a connection.');
 
       act(() => stand({ found: false }));
-      expect(await screen.findByText('The chat')).toBeVisible();
+      // You may be typing elsewhere by now.
+      expect(await screen.findByText('The chat')).toHaveAttribute('data-takes-the-keyboard', 'false');
 
       unmount();
       opened();
-      expect(screen.getByText('The chat')).toBeVisible();
+      expect(screen.getByText('The chat')).toHaveAttribute('data-takes-the-keyboard', 'true');
     });
   });
 });

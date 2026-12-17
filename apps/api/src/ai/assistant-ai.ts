@@ -55,8 +55,8 @@ export class BrokenOffMidway extends Error {
   constructor(
     cause: unknown,
     readonly used: Tokens,
-    /** Whether any words are on the screen by now, after which the call is never made again. */
-    readonly wordsCame: boolean,
+    /** Whether the call is not to be made again: some of its words are on the screen, or it was given its time. */
+    readonly final: boolean,
   ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
   }
