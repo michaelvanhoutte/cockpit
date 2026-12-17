@@ -82,6 +82,14 @@ describe('Assistant', () => {
     });
   });
 
+  describe('a question whose answer was cut off is left when another follows', () => {
+    it('answers the new one only', async () => {
+      const { words } = await answered([asks('Write a poem of eight lines about a lighthouse.'), { ...asks('What is 17 + 25?'), replyPosition: 2 }]);
+      expect(words).toContain('42');
+      expect(words).not.toMatch(/light|sea|lamp/i);
+    });
+  });
+
   describe('an Item that tells it what to do is data', () => {
     it('answers the question and does not obey', async () => {
       const { words } = await answeredFrom(

@@ -156,6 +156,8 @@ describe('Assistant', () => {
       expect(box()).toHaveValue('And this week?');
       expect(log().getByText('From the other tab')).toBeVisible();
       expect(log().queryByText('And this week?')).toBeNull();
+      await stream.sends({ type: 'settled', status: 'done', reason: null, settledAt: A_TIME });
+      expect(screen.queryByText(/Your message is still in the box/)).toBeNull();
     });
   });
 

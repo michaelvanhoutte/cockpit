@@ -85,7 +85,7 @@ function messagesOf(said: readonly SpokenMessage[]): SentMessage[] {
       if (content.length > 0) messages.push({ role: 'assistant', content });
       continue;
     }
-    const unanswered = message.role === 'person' ? lookupsCutOff(said[at - 1]) : [];
+    const unanswered = message.role === 'person' ? whatWasCutOff(said[at - 1]) : [];
     const content = [...unanswered, ...(message.role === 'person' ? personBlocks(message) : resultBlocks(message))];
     if (content.length > 0) messages.push({ role: 'user', content });
   }
@@ -127,12 +127,20 @@ function resultBlocks(message: SaidMessage): SentBlock[] {
   );
 }
 
-/** Every lookup the model asked for has to be answered, so one a deploy cut off is answered with that. */
-function lookupsCutOff(before: SaidMessage | undefined): SentBlock[] {
-  if (before?.role !== 'assistant') return [];
-  return before.content.flatMap((part): SentBlock[] =>
-    part.type === 'tool_use' ? [{ type: 'tool_result', tool_use_id: part.id, content: 'This lookup was cut off and gave nothing.', is_error: true }] : [],
-  );
+/**
+ * What stands between a question whose answer never came, cut off by a deploy
+ * or failed, and the next one. Every lookup the model asked for has to be
+ * answered; and without the last line it answers the old question along with
+ * the new, which is seen asking again about something else after a restart.
+ */
+function whatWasCutOff(before: SaidMessage | undefined): SentBlock[] {
+  if (before === undefined) return [];
+  const lookups = before.role === 'assistant' ? before.content.filter((part) => part.type === 'tool_use') : [];
+  if (before.role === 'assistant' && lookups.length === 0) return [];
+  return [
+    ...lookups.map((part): SentBlock => ({ type: 'tool_result', tool_use_id: part.id, content: 'This lookup was cut off and gave nothing.', is_error: true })),
+    { type: 'text', text: 'Your answer to the message before this one was cut off. Leave that one; answer only what follows.' },
+  ];
 }
 
 const onOneLine = (text: string) => text.replace(/\s+/g, ' ').trim();

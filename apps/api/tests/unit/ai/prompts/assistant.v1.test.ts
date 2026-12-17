@@ -71,11 +71,22 @@ describe('Assistant', () => {
     });
   });
 
-  describe('a lookup a deploy cut off does not stop the next message', () => {
-    it('is answered as cut off before your new words', () => {
+  describe('an answer a deploy cut off does not stop or join the next one', () => {
+    it('a lookup is answered as cut off before your new words', () => {
       const { messages } = written([asks(1, 'One'), looksUp(1, 't1'), asks(2, 'Two')]);
       expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
       expect(messages[2]!.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 't1', is_error: true });
+    });
+
+    it.each([
+      { situation: 'before its first words', cut: [], leaves: true },
+      { situation: 'during a lookup', cut: [looksUp(1, 't1')], leaves: true },
+      { situation: 'not at all', cut: [answers(1, 'First.')], leaves: false },
+    ])('cut off $situation: the old question is left: $leaves', ({ cut, leaves }) => {
+      const { messages } = written([asks(1, 'One'), ...cut, asks(2, 'Two')]);
+
+      const last = messages.at(-1)!.content as { text?: string }[];
+      expect(last.some((block) => /Leave that one/.test(block.text ?? ''))).toBe(leaves);
     });
   });
 

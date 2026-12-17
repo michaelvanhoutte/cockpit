@@ -171,6 +171,8 @@ export class Chat {
           this.#show({ remembersFrom: event.remembersFrom });
         }
         this.#change(replyId, (was) => replyAfter(was, event));
+        // What was said about this answer being written no longer holds.
+        if (event.type === 'settled') this.#show({ notice: null });
         settled = this.#shown.replies.find((reply) => reply.id === replyId)?.status !== 'running';
       }
     } catch {
