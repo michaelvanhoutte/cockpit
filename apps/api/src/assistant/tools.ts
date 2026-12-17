@@ -1,21 +1,24 @@
 import { cutTo } from '@cockpit/shared';
+import type { AssistantAct, AssistantWhere } from '@cockpit/shared/assistant';
 import type { Account } from '../accounts/index.js';
-import type { AssistantTool } from '../ai/prompts/assistant.v1.js';
+import type { AssistantTool } from '../ai/prompts/assistant.v2.js';
 import { FIND_ITEMS, describeFound, findItemsTool } from '../mcp/find-items.js';
 import { searchItems } from '../mcp/search-items.js';
-import { LOOKUP_CHARACTERS } from '../domain/assistant.js';
+import { LOOKUP_CHARACTERS, type Shown } from '../domain/assistant.js';
 import { READ_ITEMS, describeDashboard, readItemsTool, readReadItems } from './read-items.js';
+import { isShowOrGo, showAndGoTools, takeOrShow } from './show-and-go.js';
 
 /**
  * What the assistant may look up while it answers (issue 2406): the search
  * connected apps have, and the lookup of a Dashboard's Items or of some by id
- * (`read-items.ts`). Both only read.
+ * (`read-items.ts`). Both only read. Beside them, what it may show and where it
+ * may take you (`show-and-go.ts`, issue 2408), which change no Item either.
  *
  * **A file's link never goes to Claude here**, only its name: the link opens the
  * file to anyone holding it.
  */
 export async function assistantTools(account: Account): Promise<AssistantTool[]> {
-  return [readItemsTool, findItemsTool(await account.workspaces())];
+  return [readItemsTool, findItemsTool(await account.workspaces()), ...showAndGoTools];
 }
 
 /** What a description is cut to on a page of found Items too long to give whole, so every Item of it and its cursor still fit. */
@@ -29,11 +32,16 @@ const shortened = (description: string | null): string | null =>
 export interface LookedUp {
   text: string;
   failed: boolean;
+  /** Cards or a chart for the chat to keep. */
+  shows?: Shown;
+  /** What the tab that asked is to do. */
+  act?: AssistantAct;
 }
 
 /** One lookup made. A call that cannot be read, or finds no such place, is answered in words the model can act on. */
-export async function lookUp(account: Account, appOrigin: string, name: string, args: unknown, now: Date): Promise<LookedUp> {
+export async function lookUp(account: Account, appOrigin: string, name: string, args: unknown, now: Date, where: AssistantWhere | null = null): Promise<LookedUp> {
   const refused = (text: string): LookedUp => ({ text, failed: true });
+  if (isShowOrGo(name)) return takeOrShow(account, where, name, args);
   if (name === FIND_ITEMS) {
     const search = await searchItems(account, args, now);
     if ('refusal' in search) return refused(search.refusal);

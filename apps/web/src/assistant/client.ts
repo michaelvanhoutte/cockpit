@@ -1,4 +1,5 @@
 import {
+  assistantActSchema,
   assistantConversationSchema,
   assistantPartSchema,
   assistantReplySchema,
@@ -105,6 +106,7 @@ function knownEvent(event: AssistantEvent): AssistantEvent | null {
   if (event.type === 'reply') return { ...event, reply: assistantReplySchema.parse(withKnownParts(event.reply)) };
   if (event.type === 'part') return assistantPartSchema.safeParse(event.part).success ? event : null;
   if (event.type === 'settled') return { ...event, ...assistantSettledSchema.parse(event) };
+  if (event.type === 'act') return assistantActSchema.safeParse(event.act).success ? event : null;
   return event;
 }
 

@@ -97,8 +97,62 @@ const lookupPartSchema = z.object({
   tool: z.string(),
   state: z.enum(['running', 'done', 'failed']),
 });
-export const assistantPartSchema = z.discriminatedUnion('kind', [wordsPartSchema, lookupPartSchema]);
+/** The most Items one set of cards holds. */
+export const ASSISTANT_CARDS_LIMIT = 40;
+/** The most bars one chart holds. */
+export const ASSISTANT_BARS_LIMIT = 30;
+
+/**
+ * Items shown as cards ("Assistant: its answers are only text you then have to
+ * look up yourself: show Items as cards and counts as a chart, and take you
+ * there", issue 2408). **Ids only**: the tab draws each card from the Item as
+ * it is now, so a rename or a dismissal shows, and no Item's name is stored.
+ */
+const itemsPartSchema = z.object({
+  kind: z.literal('items'),
+  id: z.string(),
+  title: z.string().max(120).nullable(),
+  ids: z.array(z.string().max(64)).max(ASSISTANT_CARDS_LIMIT),
+});
+/** Counts or amounts as a bar chart. */
+const chartPartSchema = z.object({
+  kind: z.literal('chart'),
+  id: z.string(),
+  title: z.string().max(120),
+  unit: z.string().max(24).nullable(),
+  data: z.array(z.object({ label: z.string().max(120), value: z.number().finite() })).max(ASSISTANT_BARS_LIMIT),
+});
+export const assistantPartSchema = z.discriminatedUnion('kind', [wordsPartSchema, lookupPartSchema, itemsPartSchema, chartPartSchema]);
 export type AssistantPart = z.infer<typeof assistantPartSchema>;
+/** A part that is a lookup or a step taken for you, drawn as one line. */
+export type AssistantLookupPart = Extract<AssistantPart, { kind: 'lookup' }>;
+
+/**
+ * What the tab that sent a message does on the assistant's word: take you
+ * somewhere, open an Item, filter the Dashboard or pick rows. **The Worker has
+ * checked each exists in this account**; the tab still finds the screen's own
+ * rows for itself. A filter's words are the Dashboard filter's own.
+ */
+export const assistantActSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('go_to'), workspaceId: z.string(), page: z.enum(['workspace', 'inbox', 'items', 'dashboard']), dashboardId: z.string().nullable() }),
+  /** `itemId` null closes the open Item. `workspaceId` null for an Item no Workspace has been chosen for, which opens where you are. */
+  z.object({ kind: z.literal('open_item'), itemId: z.string().nullable(), workspaceId: z.string().nullable() }),
+  z.object({ kind: z.literal('show_on_dashboard'), itemId: z.string(), workspaceId: z.string() }),
+  z.object({
+    kind: z.literal('filter_dashboard'),
+    dashboardId: z.string(),
+    workspaceId: z.string(),
+    filter: z.object({
+      text: z.string(),
+      statuses: z.array(z.string()),
+      priorities: z.array(z.string()),
+      due: z.object({ window: z.string(), orOverdue: z.boolean() }).nullable(),
+      waiting: z.boolean(),
+    }),
+  }),
+  z.object({ kind: z.literal('pick_items'), dashboardId: z.string(), workspaceId: z.string(), itemIds: z.array(z.string()) }),
+]);
+export type AssistantAct = z.infer<typeof assistantActSchema>;
 
 /**
  * How a reply stands, and why it failed. One this version does not know, which
@@ -142,7 +196,13 @@ export type AssistantEvent =
   | { type: 'words'; part: string; text: string }
   /** A part begun, or the same part changed. */
   | { type: 'part'; part: AssistantPart }
-  | { type: 'settled'; status: AssistantReplyStatus; reason: AssistantFailure | null; settledAt: string };
+  | { type: 'settled'; status: AssistantReplyStatus; reason: AssistantFailure | null; settledAt: string }
+  /**
+   * Something for the tab to do. **Only the tab that sent the message, or
+   * pressed Continue, is given it**, once and live: a tab that follows, rejoins
+   * or reloads is never. `id` is the tool call's, so a tab does each once.
+   */
+  | { type: 'act'; id: string; act: AssistantAct };
 
 /** The reply with one event taken in, so the Worker and the tab build the same one. */
 export function replyAfter(reply: AssistantReply, event: AssistantEvent): AssistantReply {

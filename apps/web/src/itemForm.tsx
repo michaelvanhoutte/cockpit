@@ -110,6 +110,13 @@ export function useSettleQuietOpening(): () => void {
   return useContext(SettleQuietOpening);
 }
 
+/**
+ * How many pixels the assistant's column takes beside the page, 0 while it is
+ * closed or on a phone. While it takes any, an Item opens docked beside the
+ * chat whatever the account chose, and the form leaves it that room.
+ */
+export const AssistantTakes = createContext(0);
+
 /** How the form says it is really docked open, for as long as it is. */
 export function useReportDocked(): (docked: boolean) => void {
   return useContext(ReportDocked);

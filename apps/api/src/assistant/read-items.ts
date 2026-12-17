@@ -1,5 +1,5 @@
 import { UNTITLED, type Day } from '@cockpit/shared';
-import type { AssistantTool } from '../ai/prompts/assistant.v1.js';
+import type { AssistantTool } from '../ai/prompts/assistant.v2.js';
 import { DASHBOARD_ITEMS_PAGE, ITEMS_BY_ID_LIMIT, type DashboardItem, type DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import { readCursor, type ChangeCursor } from '../domain/item-search.js';
 import { isADay } from '../mcp/find-items.js';

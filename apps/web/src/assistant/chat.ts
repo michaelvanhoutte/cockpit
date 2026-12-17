@@ -1,5 +1,14 @@
 import { uuidv7 } from '@cockpit/shared';
-import { continuationOf, isContinuation, replyAfter, type AssistantConversation, type AssistantEvent, type AssistantReply, type AssistantWhere } from '@cockpit/shared/assistant';
+import {
+  continuationOf,
+  isContinuation,
+  replyAfter,
+  type AssistantAct,
+  type AssistantConversation,
+  type AssistantEvent,
+  type AssistantReply,
+  type AssistantWhere,
+} from '@cockpit/shared/assistant';
 import { NotSignedIn } from '../api/client';
 import { timeOfDayLabel } from '../dateFormat';
 import { BUSY, continueReply, deleteConversation, followReply, readConversation, sendMessage, stopReply } from './client';
@@ -21,6 +30,16 @@ export interface Shown {
   remembersFrom: number | null;
   /** Said over the box until the next message. */
   notice: string | null;
+}
+
+/**
+ * What the screen does for the assistant: `perform` an act the Worker asked of
+ * this tab and say whether it took you somewhere, and `afterMoving`, called
+ * once the reply that did has ended.
+ */
+export interface Acting {
+  perform: (act: AssistantAct) => boolean | Promise<boolean>;
+  afterMoving: () => void;
 }
 
 const NOTHING: Shown = { standing: 'read', replies: [], earlier: false, remembersFrom: null, notice: null };
@@ -53,9 +72,17 @@ export class Chat {
   #acted = 0;
   #deletingNow = false;
   readonly #signedOut: () => void;
+  readonly #acting: Acting;
+  /** The acts this tab has done, by the tool call that asked, so none is done twice. */
+  readonly #done = new Set<string>();
+  /** What the acts do is done one after another, in the order they came. */
+  #acts: Promise<unknown> = Promise.resolve();
+  /** An act took you somewhere, and the reply is not over. */
+  #moved = false;
 
-  constructor(signedOut: () => void = () => {}) {
+  constructor(signedOut: () => void = () => {}, acting: Acting = { perform: () => false, afterMoving: () => {} }) {
     this.#signedOut = signedOut;
+    this.#acting = acting;
   }
 
   shown = () => this.#shown;
@@ -185,7 +212,7 @@ export class Chat {
       const going = continueReply(from.id, where, signal);
       this.#posted.set(reply.id, going.then(() => this.#posted.delete(reply.id), () => this.#posted.delete(reply.id)));
       const went = await going;
-      if (typeof went === 'object') return void this.#take(reply.id, went.events, signal);
+      if (typeof went === 'object') return void this.#take(reply.id, went.events, signal, true);
       withdraw();
       if (went === 'spent') this.#show({ notice: `The assistant is done for today. It answers again from ${answersAgainFrom(reply.startedAt)}.` });
       else {
@@ -246,7 +273,7 @@ export class Chat {
       this.#posted.set(reply.id, posting.then(() => this.#posted.delete(reply.id), () => this.#posted.delete(reply.id)));
       const events = await posting;
       if (events !== BUSY) {
-        void this.#take(reply.id, events, signal);
+        void this.#take(reply.id, events, signal, true);
         return 'taken';
       }
       this.#show({ replies: this.#shown.replies.filter((one) => one.id !== reply.id) });
@@ -289,7 +316,8 @@ export class Chat {
     else if (this.#shown.replies.length > 0) this.#show({ notice: 'This conversation was begun in another tab. Press New conversation again to delete it.' });
   }
 
-  async #take(replyId: string, events: AsyncIterable<AssistantEvent>, signal: AbortSignal): Promise<void> {
+  /** `acts`: this is the stream of the message or Continue this tab sent, the only one whose acts it does. A stream it follows or rejoins is another tab's or the same reply read again. */
+  async #take(replyId: string, events: AsyncIterable<AssistantEvent>, signal: AbortSignal, acts = false): Promise<void> {
     let settled = false;
     try {
       for await (const event of events) {
@@ -305,12 +333,33 @@ export class Chat {
         this.#change(replyId, (was) => (stoppedHere ? { ...replyAfter(was, event), status: 'stopped' } : replyAfter(was, event)));
         // What was said about this answer being written no longer holds.
         if (event.type === 'settled') this.#show({ notice: null });
+        if (event.type === 'act' && acts) this.#act(event.id, event.act);
+        if (event.type === 'settled') void this.#acts.then(() => this.#endMoving());
         settled = this.#shown.replies.find((reply) => reply.id === replyId)?.status !== 'running';
       }
     } catch {
       // The connection went; the reply itself goes on, so it is followed again.
     }
     if (!settled && !signal.aborted) await this.#rejoin(replyId, signal);
+  }
+
+  /** Does what the Worker asked of this tab, once. Only the tab that sent the message is asked, so another tab or a reload never gets here. */
+  #act(id: string, act: AssistantAct): void {
+    if (this.#done.has(id)) return;
+    this.#done.add(id);
+    this.#acts = this.#acts.then(async () => {
+      try {
+        if (await this.#acting.perform(act)) this.#moved = true;
+      } catch {
+        // A screen that could not do it stays as it was; the line in the chat still says what was asked.
+      }
+    });
+  }
+
+  #endMoving(): void {
+    if (!this.#moved) return;
+    this.#moved = false;
+    this.#acting.afterMoving();
   }
 
   async #rejoin(replyId: string, signal: AbortSignal): Promise<void> {
@@ -353,6 +402,6 @@ export class Chat {
 /** What a person sees of a reply, so the words a tab streamed and the same words read back, which are numbered differently, are the same. */
 function seenOf(reply: AssistantReply): string {
   const { id, position, asked, status, reason, settledAt } = reply;
-  const parts = reply.parts.map((part) => (part.kind === 'words' ? ['words', part.text] : ['lookup', part.id, part.tool, part.state]));
+  const parts = reply.parts.map((part) => (part.kind === 'words' ? ['words', part.text] : part.kind === 'lookup' ? ['lookup', part.id, part.tool, part.state] : [part.kind, part]));
   return JSON.stringify([id, position, asked, status, reason, settledAt, parts]);
 }

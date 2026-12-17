@@ -163,6 +163,12 @@ export function useDashboardFilter(
   return [filter, set];
 }
 
+/** One Dashboard's filter set, whichever Dashboard is on screen: what the assistant does at your word. */
+export function setDashboardFilter(store: Storage | undefined, dashboardId: string, filter: DashboardFilter): void {
+  writeDashboardFilter(store, dashboardId, filter);
+  tellReaders();
+}
+
 /** One Dashboard's filter cleared, whichever Dashboard is on screen - what Go to panel does to reach a Panel the filter hides. */
 export function clearDashboardFilter(store: Storage | undefined, dashboardId: string): void {
   writeDashboardFilter(store, dashboardId, NO_DASHBOARD_FILTER);

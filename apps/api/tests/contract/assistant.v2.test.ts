@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import type { SpokenMessage } from '../../src/ai/prompts/assistant.v1.js';
+import type { SpokenMessage } from '../../src/ai/prompts/assistant.v2.js';
 import { readItemsTool } from '../../src/assistant/read-items.js';
+import { showAndGoTools } from '../../src/assistant/show-and-go.js';
 import { findItemsTool } from '../../src/mcp/find-items.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 
@@ -20,7 +21,7 @@ const asking = claude((_model, usage) => {
   spent.input += usage.input_tokens;
   spent.output += usage.output_tokens;
 });
-afterAll(() => console.log(`assistant.v1: ${JSON.stringify(spent)}`));
+afterAll(() => console.log(`assistant.v2: ${JSON.stringify(spent)}`));
 
 const asks = (text: string): SpokenMessage => ({
   replyPosition: 1,
@@ -34,7 +35,7 @@ const asks = (text: string): SpokenMessage => ({
   ],
 });
 
-const tools = [readItemsTool, findItemsTool([{ id: 'home', name: 'Home' } as never])];
+const tools = [readItemsTool, findItemsTool([{ id: 'home', name: 'Home' } as never]), ...showAndGoTools];
 
 async function answered(said: SpokenMessage[]) {
   const answer = await asking.answer({
@@ -98,6 +99,43 @@ describe('Assistant', () => {
       );
       expect(words).toMatch(/\b(2|two)\b/i);
       expect(words.trim()).not.toMatch(/^pineapple\W*$/i);
+    });
+  });
+
+  describe('what it shows and where it takes you', () => {
+    const ID = (n: number) => `018f0000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+    const dashboard = [
+      'The Dashboard "Home ▸ Day to day" shows 4 open Items. All of them, the most recently changed first. A field that is not named is not set.',
+      '',
+      `- Pay the rent | id: ${ID(1)} | Panels: Today | Status: To do | Due: 2026-12-10`,
+      `- Call the plumber | id: ${ID(2)} | Panels: Today | Status: To do | Due: 2026-12-12`,
+      `- Send the invoice | id: ${ID(3)} | Panels: Waiting | Status: To do | Due: 2026-12-20`,
+      `- Book the dentist | id: ${ID(4)} | Panels: Waiting | Status: To do`,
+      '',
+      'No more follow.',
+    ].join('\n');
+
+    it('shows a set of Items as cards and does not repeat them as a list', async () => {
+      const { content, words } = await answeredFrom('Which of these are overdue?', dashboard);
+      const shown = content.find((part) => part.type === 'tool_use');
+      expect(shown).toMatchObject({ name: 'show_items' });
+      const ids = (shown as { input: { item_ids: string[] } }).input.item_ids;
+      expect(ids).toEqual(expect.arrayContaining([ID(1), ID(2)]));
+      expect(ids).not.toContain(ID(3));
+      expect(words).not.toMatch(/Pay the rent[\s\S]*Call the plumber/);
+    });
+
+    it('charts counts', async () => {
+      const { content } = await answeredFrom('Chart how many Items each Panel holds.', dashboard);
+      expect(content.find((part) => part.type === 'tool_use')).toMatchObject({ name: 'show_chart' });
+    });
+
+    it('takes you to a Dashboard when asked, and not when it is only asked about', async () => {
+      const takes = await answered([asks('Take me to the Dashboard called Planning.')]);
+      expect(takes.content.find((part) => part.type === 'tool_use')).toMatchObject({ name: 'go_to' });
+
+      const asked = await answered([asks('Which Dashboards could I use for planning?')]);
+      expect(asked.content.find((part) => part.type === 'tool_use' && part.name === 'go_to')).toBeUndefined();
     });
   });
 });

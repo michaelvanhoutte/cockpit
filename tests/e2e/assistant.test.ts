@@ -1,4 +1,5 @@
-import { expect, openFirstWorkspace, test, uniqueTitle } from './support/app';
+import { giveToTheInbox } from './support/arrange';
+import { expect, inbox, itemRow, openFirstWorkspace, press, test, uniqueTitle } from './support/app';
 
 /**
  * A browser test for the streamed connection: a reply's words go from the
@@ -32,6 +33,46 @@ test.describe('Assistant', () => {
 
       await page.reload();
       await expect(assistant.getByRole('article').last()).toHaveText(said!);
+    });
+  });
+
+  test.describe('an Item opens beside the chat, not over it', () => {
+    test('docked, with the chat and the form both typed in, and as the account chose once the chat is closed', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'on a phone the chat closes when an Item opens, which is a screen test (apps/web/tests/unit/assistant/AssistantHere.test.tsx)');
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openFirstWorkspace(page, isMobile);
+      const title = uniqueTitle('Beside the chat');
+      await giveToTheInbox(page, [title]);
+      await page.reload();
+      await expect(inbox(page)).toBeVisible();
+      const assistant = page.getByRole('complementary', { name: 'Assistant' });
+      if (!(await assistant.isVisible())) await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+
+      await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
+      const form = page.getByRole('dialog');
+      await expect(form).toBeVisible();
+
+      const [chat, item] = [(await assistant.boundingBox())!, (await form.boundingBox())!];
+      // Beside each other and not over: the chat ends where the form begins, and the form is against the edge.
+      expect(Math.round(chat.x + chat.width)).toBeLessThanOrEqual(Math.round(item.x));
+      expect(Math.round(item.x + item.width)).toBe(1440);
+      await expect(form.getByRole('button', { name: /^(Dock|Center)$/ })).toHaveCount(0);
+
+      // Both can be typed in, which a form that took the keyboard from the chat would not allow.
+      const message = assistant.getByRole('textbox', { name: 'Message to the assistant' });
+      await message.fill('Half a question');
+      await form.getByRole('textbox', { name: 'Title' }).fill(`${title} edited`);
+      await message.press('End');
+      await page.keyboard.type(' and the rest');
+      await expect(message).toHaveValue('Half a question and the rest');
+      await expect(form.getByRole('textbox', { name: 'Title' })).toHaveValue(`${title} edited`);
+
+      // With the chat closed the Item is the form it is today: it offers to be docked or centered again.
+      await assistant.getByRole('button', { name: 'Close the assistant' }).click();
+      await expect(assistant).toBeHidden();
+      await expect(form.getByRole('button', { name: /^(Dock|Center)$/ })).toBeVisible();
+      await press(form.getByRole('button', { name: 'Cancel' }), isMobile).catch(() => {});
     });
   });
 });

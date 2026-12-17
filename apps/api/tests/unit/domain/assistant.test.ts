@@ -11,6 +11,7 @@ import {
   spentOn,
   tokensIn,
   tokensOutWhenStopped,
+  whereOf,
   within,
   type SaidMessage,
   type SavedReply,
@@ -134,12 +135,56 @@ describe('Assistant', () => {
         { replyPosition: 2, role: 'person', content: [{ type: 'text', text: 'Another reply' }] },
       ]);
       expect(shown).toMatchObject({ id: 'r1', asked: 'What is late?', status: 'interrupted' });
-      expect(shown.parts.map((part) => (part.kind === 'words' ? part.text : `${part.tool} ${part.state}`))).toEqual([
+      expect(shown.parts.map((part) => (part.kind === 'words' ? part.text : part.kind === 'lookup' ? `${part.tool} ${part.state}` : part.kind))).toEqual([
         'Let me look.',
         'find_items done',
         'find_items failed',
       ]);
       expect(JSON.stringify(shown)).not.toContain('Secret title');
+    });
+  });
+
+  describe('cards and a chart are kept with the answer of the tool that showed them, and keep no Item’s words', () => {
+    const saved: SavedReply = { id: 'r1', position: 1, status: 'done', reason: null, startedAt: '2026-12-17T09:00:00.000Z', settledAt: '2026-12-17T09:01:00.000Z' };
+    const asked: SaidMessage = { replyPosition: 1, role: 'person', content: [{ type: 'text', text: 'What is late?' }] };
+
+    it('in the place of the tool’s line, and a refused one stays a line that failed', () => {
+      const shown = shownReply(saved, [
+        asked,
+        {
+          replyPosition: 1,
+          role: 'assistant',
+          content: [
+            { type: 'tool_use', id: 't1', name: 'show_items', input: { item_ids: ['a'] } },
+            { type: 'tool_use', id: 't2', name: 'show_chart', input: {} },
+            { type: 'tool_use', id: 't3', name: 'show_chart', input: {} },
+          ],
+        },
+        {
+          replyPosition: 1,
+          role: 'tools',
+          content: [
+            { type: 'tool_result', toolUseId: 't1', text: 'Shown.', failed: false, shows: { kind: 'items', title: 'Late', ids: ['a'] } },
+            { type: 'tool_result', toolUseId: 't2', text: 'Shown.', failed: false, shows: { kind: 'chart', title: 'Open', unit: null, data: [{ label: 'Inbox', value: 0 }] } },
+            { type: 'tool_result', toolUseId: 't3', text: 'Each bar needs a label.', failed: true },
+          ],
+        },
+      ]);
+
+      expect(shown.parts).toEqual([
+        { kind: 'items', id: 't1', title: 'Late', ids: ['a'] },
+        { kind: 'chart', id: 't2', title: 'Open', unit: null, data: [{ label: 'Inbox', value: 0 }] },
+        { kind: 'lookup', id: 't3', tool: 'show_chart', state: 'failed' },
+      ]);
+    });
+
+  });
+
+  describe('where a reply began is what its tools mean by the open Dashboard', () => {
+    it('as the message of that reply said, the latest of them', () => {
+      const at = (dashboard: string): SaidMessage => ({ replyPosition: 2, role: 'person', content: [{ type: 'where', where: { dashboard } as never }] });
+      expect(whereOf([at('Old'), at('New'), { replyPosition: 3, role: 'person', content: [{ type: 'where', where: { dashboard: 'Later' } as never }] }], 2)).toMatchObject({ dashboard: 'New' });
+      expect(whereOf([], 2)).toBeNull();
     });
   });
 
