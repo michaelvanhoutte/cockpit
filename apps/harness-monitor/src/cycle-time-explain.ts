@@ -27,6 +27,11 @@ export const WHAT = {
     read: 'The second line is the average a pull request. <b>Priced</b> counts the pull requests whose sessions the Monitor could match to them; the rest are left out, not counted as free.',
     look: 'Set it beside the time figures: slow pull requests are usually the expensive ones too, because a session waiting on checks and fixing what they find keeps spending.',
   },
+  testTime: {
+    shows: 'How long a pull request waits for its tests, over the last ten CI rounds that ran tests, against the limit set in <code>apps/harness-monitor/src/test-time-limit.json</code>. It does not follow the filters.',
+    read: '<b>Typical</b> is the middle value of the ten rounds. <b>Slowest but one</b> is the second slowest, so one slow runner does not count as growth. A round replaced by a newer push, or one that ran no tests, is left out; red rounds count.',
+    look: 'A figure over its limit means the tests have grown past what a change should wait for. Only the engineer raises the limit.',
+  },
   where: {
     shows:
       'All the time between starting a change and merging it, every pull request in the period added together, cut into phases: <b>Writing</b> (the agent producing the change), <b>Local checks</b> (reviews, tests and a browser check on the developer&rsquo;s machine before pushing), <b>CI rounds</b> (GitHub checking each push), <b>Waiting to merge</b> (all green, not merged yet) and <b>Away</b> (gaps of over three hours, such as nights).',

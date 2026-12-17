@@ -1,0 +1,9 @@
+{
+  "$comment": "How long a pull request's tests may take: the middle value of the last `rounds` rounds against `typicalMinutes`, and the slowest but one against `maximumMinutes`. Rounds count from `countFrom`; a test of one kind may take at most the seconds written here. Only the engineer raises it: a pull request that does is refused unless its body quotes their decision (scripts/lib/test-time-limit.mjs).",
+  "typicalMinutes": 10,
+  "maximumMinutes": 10,
+  "rounds": 10,
+  "countFrom": "2026-12-17T08:28:37Z",
+  "backendOrScreenTestSeconds": 1,
+  "browserTestSeconds": 15
+}

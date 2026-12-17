@@ -1,5 +1,6 @@
 import { addDays, belgianDay, formatDateTime, formatDay, startOfDay } from './belgium';
 import type { CycleTimeView } from './cycle-time-store';
+import type { TestTime } from './test-time';
 import { esc, inline, questionOf, sentenceForm } from './look';
 import { dollars, number, REPOSITORY } from './page';
 import { GREY, RED, STEP, VIOLET } from './palette';
@@ -68,6 +69,30 @@ const LOCAL_JSON = JSON.stringify({ slot: OUTLINE_SLOTS.findIndex((s) => s.key =
 /** A Local checks bar drawn as its pieces, each one as wide as its minutes, with a hairline between; the pieces add up to the bar. */
 const piecesBar = (position: string, pieces: number[], title: string) =>
   `<div class="b parts" style="${position}" title="${esc(title)}">${pieces.map((n, i) => (n > 0 ? `<i style="flex:${n} 1 0;background:${COLOUR_OF_PIECE[LOCAL_PIECES[i]!.key]}" title="${esc(LOCAL_PIECES[i]!.label)} ${hm(n)}"></i>` : '')).join('')}</div>`;
+
+/** The two figures against the limit, drawn apart from the filters since they always read the last ten rounds; over the limit is a mark and words as well as a colour. */
+function testTimeSection(t: TestTime): string {
+  const { typicalMinutes, maximumMinutes, rounds } = t.limit;
+  const minutes = (ms: number) => (ms / 60_000).toFixed(1);
+  const figure = (label: string, ms: number | null, over: boolean, limit: number, what: string) =>
+    tile(
+      label,
+      ms === null ? '—' : `${over ? '▲ ' : ''}${minutes(ms)}<small class="unit"> of ${limit} min</small>`,
+      ms === null ? [`${t.counted} of ${rounds} rounds so far`, 'the limit is not checked yet'] : [what, over ? `Over the ${limit} min limit` : `Within the ${limit} min limit`],
+      over ? 'up' : '',
+    );
+  return section(
+    'test-time',
+    'Test time against the limit',
+    `the last ${rounds} CI rounds that ran tests`,
+    `<div class="tiles">
+${figure('Typical test round', t.middleMs, t.middleOver, typicalMinutes, 'middle value of the rounds')}
+${figure('Slowest but one', t.slowestButOneMs, t.slowestButOneOver, maximumMinutes, 'second slowest of the rounds')}
+</div>`,
+    'panel',
+    explain('t-test-time', 'Test time against the limit', WHAT.testTime),
+  );
+}
 
 const ROW_WORDS: Record<Group, string> = { day: 'each day', pr: 'each pull request', issue: 'each issue', size: 'each size', check: 'each check' };
 
@@ -391,7 +416,7 @@ merged ${inline('period', 'Merged', PERIOD_CHOICES, q.period)}`,
   );
   // The page opens with the question its top tab names and the words a newcomer will not know, under the band, on every tab.
   const pageLead = lead(questionOf('cycle-time'), LEAD_MORE);
-  return reportPage({ current: 'cycle-time', controls, body: `${pageLead}\n${partial}${content}\n${EXPLAIN_SCRIPT}`, style: EXTRA + EXPLAIN_STYLE + (q.group === 'pr' ? TIMELINE_PAGE_STYLE : '') }, now);
+  return reportPage({ current: 'cycle-time', controls, body: `${pageLead}\n${partial}${q.group === 'day' ? `${testTimeSection(view.testTime)}\n` : ''}${content}\n${EXPLAIN_SCRIPT}`, style: EXTRA + EXPLAIN_STYLE + (q.group === 'pr' ? TIMELINE_PAGE_STYLE : '') }, now);
 }
 
 const EXTRA = `

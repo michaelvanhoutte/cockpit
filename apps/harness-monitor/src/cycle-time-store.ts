@@ -1,5 +1,6 @@
 import { addDays, belgianDay, startOfDay } from './belgium';
 import { PERIODS, type Period } from './costs';
+import { LIMIT, ROUNDS_READ, TEST_CHECKS, testTimeOf, type TestRound, type TestTime } from './test-time';
 import { harnessMsOf, timelineMisfit, type CyclePull, type CycleTimeline, type LocalParts, type TimelineOf } from './cycle-time';
 
 /** The windows each answer carries, in days, the shortest first: every one no longer than the period, and all of it for all time. 14 is the one `harness-cost-review` reads. */
@@ -348,6 +349,8 @@ export interface CycleTimeAnswer {
   windows: CycleTimeWindow[];
   /** Every stored pull request in the period, newest merge first. */
   pulls: CycleTimePull[];
+  /** The test time against its limit, whatever the period asked for. */
+  testTime: TestTime;
 }
 
 interface Stored {
@@ -602,6 +605,31 @@ export interface CycleTimeView {
   pulls: CycleTimePull[];
   costs: Map<number, PullCost>;
   oldest: number | null;
+  testTime: TestTime;
+}
+
+/** The test time against its limit: the newest stored rounds pushed from the day counting starts, and the running time of each one's test checks. */
+export async function loadTestTime(db: D1Database): Promise<TestTime> {
+  const from = Date.parse(LIMIT.countFrom);
+  const [rounds, checks] = await db.batch([
+    db.prepare(
+      `SELECT r.pull_number AS pull, r.round_index AS round, r.pushed_at AS pushedAt, r.ended_at AS endedAt, r.ms AS ms
+       FROM cycle_time_rounds r JOIN cycle_time_pulls p ON p.pull_number = r.pull_number
+       WHERE p.landing = 0 AND r.pushed_at >= ?1 ORDER BY r.ended_at DESC LIMIT ${ROUNDS_READ}`,
+    ).bind(from),
+    db.prepare(
+      `SELECT c.pull_number AS pull, c.round_index AS round, c.running_ms AS runningMs FROM cycle_time_checks c
+       WHERE c.name IN (${TEST_CHECKS.map((_, i) => `?${i + 2}`).join(', ')})
+         AND c.running_ms IS NOT NULL
+         AND (c.pull_number, c.round_index) IN (SELECT pull_number, round_index FROM cycle_time_rounds WHERE pushed_at >= ?1 ORDER BY ended_at DESC LIMIT ${ROUNDS_READ})`,
+    ).bind(from, ...TEST_CHECKS),
+  ]);
+  const ran = new Map<string, number>();
+  for (const c of checks!.results as unknown as { pull: number; round: number; runningMs: number }[]) {
+    ran.set(`${c.pull}:${c.round}`, (ran.get(`${c.pull}:${c.round}`) ?? 0) + c.runningMs);
+  }
+  const stored = (rounds!.results as unknown as (Omit<TestRound, 'testMs'> & { round: number })[]).map(({ round, ...r }) => ({ ...r, testMs: ran.get(`${r.pull}:${round}`) ?? null }));
+  return testTimeOf(stored);
 }
 
 /**
@@ -610,6 +638,7 @@ export interface CycleTimeView {
  * out, since the page draws none.
  */
 export async function cycleTimeView(db: D1Database, from: number): Promise<CycleTimeView> {
+  const testTime = await loadTestTime(db);
   const [pulls, rounds, checks, costs, oldest] = await db.batch([
     db.prepare('SELECT * FROM cycle_time_pulls WHERE merged_at >= ?1 ORDER BY merged_at DESC, pull_number DESC').bind(from),
     db.prepare(
@@ -640,6 +669,7 @@ export async function cycleTimeView(db: D1Database, from: number): Promise<Cycle
       ]),
     ),
     oldest: (oldest!.results[0] as { oldest: number | null } | undefined)?.oldest ?? null,
+    testTime,
   };
 }
 
@@ -675,5 +705,5 @@ export async function cycleTimeAnswer(db: D1Database, period: Period, now: numbe
   ]);
   const stored = assemble(pulls!.results as unknown as PullRow[], rounds!.results as unknown as RoundRow[], checks!.results as unknown as CheckRow[], failures!.results as unknown as FailureRow[]);
 
-  return { period, firstDay: widest.firstDay, windows: spans.map((span) => windowAnswer(stored, span)), pulls: stored.map(pullAnswer) };
+  return { period, firstDay: widest.firstDay, windows: spans.map((span) => windowAnswer(stored, span)), pulls: stored.map(pullAnswer), testTime: await loadTestTime(db) };
 }
