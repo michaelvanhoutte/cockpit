@@ -55,7 +55,7 @@ export const assistantRoutes = new Hono<GatedEnv>()
     if (went.stream) return events(went.stream);
     if (went.refused === 'busy') return c.json({ error: 'another reply is being written', busy: true }, 409);
     if (went.refused === 'spent') return c.json({ error: 'the assistant is done for today', spent: true }, 429);
-    return c.json({ error: 'only the last reply, while it is interrupted, can be gone on from', cannot: true }, 409);
+    return c.json({ error: 'only the last reply, while it is interrupted or a failed continuation, can be gone on from', cannot: true }, 409);
   })
   .get('/replies/:id/stream', async (c) => {
     const followed = await runnerOf(c.env, c.get('visitor').accountName).follow(c.req.param('id'));

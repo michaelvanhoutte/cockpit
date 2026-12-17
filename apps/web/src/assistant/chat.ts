@@ -161,12 +161,12 @@ export class Chat {
   }
 
   /**
-   * Goes on from the interrupted last reply in a new reply, drawn at once under
+   * Goes on from the last reply, interrupted or a failed continuation, in a new reply, drawn at once under
    * it. The new reply's id is worked out from the old one, so another tab that
    * pressed it too is followed, not answered twice.
    */
   async continue(from: ShownReply, where: AssistantWhere): Promise<void> {
-    if (this.running() || (from.status !== 'interrupted' && !(from.status === 'failed' && isContinuation(from.id))) || this.#shown.replies.at(-1)?.id !== from.id) return;
+    if (this.running() || from.trouble || (from.status !== 'interrupted' && !(from.status === 'failed' && isContinuation(from.id))) || this.#shown.replies.at(-1)?.id !== from.id) return;
     const reply: ShownReply = {
       id: continuationOf(from.id),
       position: from.position + 1,
@@ -196,7 +196,7 @@ export class Chat {
       if (signal.aborted) return;
       this.#ifSignedOut(error);
       withdraw();
-      this.#show({ notice: "The assistant can't be reached. Continue is still here." });
+      this.#show({ notice: "The assistant can't be reached. You can try again." });
     }
   }
 

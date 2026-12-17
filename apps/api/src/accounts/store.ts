@@ -1267,7 +1267,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => beginReply(db, accountName, message, new Date().toISOString()));
   }
 
-  /** *Continue*: the reply that goes on from the interrupted `from`, saved running; or the reply an earlier press began; or why none is (`assistant.ts`). */
+  /** *Continue*: the reply that goes on from an interrupted or failed-continuation `from`, saved running; or the reply an earlier press began; or why none is (`assistant.ts`). */
   assistantReplyContinued(accountName: string, from: string, where: AssistantWhere): Answer<ContinueBegun> {
     return this.#answer(accountName, (db) => {
       const at = new Date().toISOString();

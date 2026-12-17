@@ -17,7 +17,7 @@ export interface ReplyRunnerRpc extends Rpc.DurableObjectBranded {
   /**
    * *Continue*: a new reply that goes on from the interrupted reply `from`. Its
    * stream; or that another reply is running (`busy`), that `from` is not the
-   * interrupted last reply (`cannot`), or that the day's money is spent (`spent`).
+   * last reply, while it is interrupted or a failed continuation (`cannot`), or that the day's money is spent (`spent`).
    * Pressed again, in this tab or another, it answers the reply the first began.
    */
   continueReply(accountName: string, from: string, where: AssistantWhere): Promise<{ refused: 'busy' | 'cannot' | 'spent'; stream?: undefined } | { refused?: undefined; stream: ReadableStream<Uint8Array> }>;

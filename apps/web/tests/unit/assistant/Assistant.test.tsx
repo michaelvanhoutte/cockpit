@@ -539,7 +539,7 @@ describe('Assistant', () => {
     it('where another tab went on first, shows that reply being written', async () => {
       let read = 0;
       answers = ({ method, path }) => {
-        if (method === 'POST') return json({ error: 'only the last reply, while it is interrupted, can be gone on from', cannot: true }, 409);
+        if (method === 'POST') return json({ error: 'only the last reply, while it is interrupted or a failed continuation, can be gone on from', cannot: true }, 409);
         if (path.endsWith('/stream')) return aStream().response;
         read += 1;
         return json(read === 1 ? holding(cutOff) : holding(cutOff, reply({ id: 'r1.continued', position: 2, asked: '', status: 'running', settledAt: null })));
