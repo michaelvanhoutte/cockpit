@@ -41,7 +41,7 @@ Find what earlier runs filed, and compare each with your groups:
 gh api --paginate 'search/issues?q=repo:{owner}/{repo}+"periodic-review"+in:body&per_page=100' --jq '.items[] | {number, title, state, closed_at}'
 ```
 
-**Where a problem came back, find out why before proposing anything**: the fix was never followed, it covers too little, or it cannot work. The proposal then replaces the earlier fix, and never adds a second rule beside it.
+**Where a problem came back, find out why before proposing anything**: the fix was never followed, it covers too little, or it cannot work. The proposal then replaces the earlier fix, and never adds a second rule beside it. A fix that landed less than two weeks ago is too new to judge: leave the problem out, and say so in the closing line.
 
 ## 4. Look for what can go
 
@@ -51,7 +51,7 @@ Sort the rules in `CLAUDE.md`, `.claude/skills/` and `.claude/commands/` by why 
 |---|---|
 | The engineer's choice | only when they change their mind. Never propose it; where two contradict each other, ask which holds |
 | A fact about the project | when it is no longer true |
-| A workaround for the agent | when a check now does it, a newer model manages without it, or nothing in the window shows it helped |
+| A workaround for the agent | when a check now does it, or a newer model manages without it |
 
 Rules that protect deployed data, uncommitted work or security stay. Where the kind is unclear, ask, and write the answer into the rule as its reason.
 
@@ -63,11 +63,11 @@ Give each group an impact, and rank by it:
 
 | Impact | When |
 |---|---|
-| **High** | it reached production or stopped a deployment, and happened at least five times; or an earlier fix did not hold |
+| **High** | it reached production or stopped a deployment, and happened at least five times; or it would be Medium, and an earlier fix did not hold |
 | **Medium** | it reached production or stopped a deployment, or happened at least five times |
 | **Low** | anything else |
 
-**Show the top three, and fewer where fewer reach Medium.** Prefer a fix a test or check can enforce, then an edit to an existing rule, and a new rule last. A fix for what reviews report goes to "What a review leaves out" in the [pull-request](../pull-request/SKILL.md) skill.
+**Show the top three, and fewer where fewer reach Medium.** Within one level, what cost the person most comes first, then what happened most. Prefer a fix a test or check can enforce, then an edit to an existing rule, and a new rule last. A fix for what reviews report goes to "What a review leaves out" in the [pull-request](../pull-request/SKILL.md) skill.
 
 ## 6. Show them
 
@@ -79,7 +79,7 @@ At most 250 words in all, in what the person would notice in the product or in t
 >
 > **Clean-up:** <n> rules can go, such as <one>. <n> open pull requests with old rules: <n> to merge, <n> to close.
 >
-> **Left out:** <n> smaller groups and <n> faults in single features. <Any still broken.>
+> **Left out:** <n> other groups, <the largest, and why> and <n> faults in single features. <Any still broken.>
 >
 > Which should I do: 1, 2, 3, the clean-up?
 
@@ -87,7 +87,7 @@ Give more only when asked. Keep the instances in the scratchpad for that.
 
 ## 7. Do what they picked
 
-Change nothing before they answer. Then:
+Change nothing before they answer. For the clean-up, name each pull request you would close in one line, and close none before they agree. Then:
 
 - **Guidance**: one draft pull request for every text change and removal, each on its own line in the body, so a single one can be refused.
 - **Code, a test or a check**: an `unsliced` ticket through [scoping](../scoping/SKILL.md), [engineering-plan](../engineering-plan/SKILL.md) and [github-issue](../github-issue/SKILL.md), with the instances in **Problem**.
