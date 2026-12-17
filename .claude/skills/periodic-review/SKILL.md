@@ -1,77 +1,93 @@
 ---
 name: periodic-review
-description: Cockpit's process for periodically reading what had to be corrected after a build, the review comments left on merged pull requests and the review findings declined there over the last four weeks, working out where each mistake got through or what the review got wrong, and proposing the fix that stops the next build or review repeating it - a short list of plain-language proposals ranked by impact for the person to pick from, then one `unsliced` ticket per approved proposal. Use every few weeks, or when asked to review recent pull requests or issues for process gaps. Hands each approved lesson through `scoping`, `engineering-plan` and `github-issue`; never edits code, workflows, or guidance itself.
+description: Cockpit's process for learning from the last four weeks and keeping the guidance small - reads what had to be corrected after a build and which review findings were declined, checks whether the fixes from earlier runs held, looks for rules that can go, and gives the person at most three proposals with their impact, in under 250 words. Use every few weeks, or when asked to review recent pull requests for process gaps or to clean up CLAUDE.md and the skills. Changes nothing before the person picks.
 ---
 
-# Learning from what got through
+# Learning from the last four weeks
 
-A mistake that shipped and was fixed is evidence of where the harness let it through, and a review finding declined on purpose is evidence the reviewer got something wrong. This turns that evidence into a proposal the person decides on, not a report — a report gets read once and a ticket gets built. Harness cost and speed belong to [harness-cost-review](../harness-cost-review/SKILL.md), and corrections inside a live session to [session-review](../session-review/SKILL.md).
+The answer is a short list the person decides on in a minute, not a report. Speed and cost of the harness belong to [harness-cost-review](../harness-cost-review/SKILL.md), corrections inside a live session to [session-review](../session-review/SKILL.md).
 
-Every read and filing uses REST (`gh api repos/{owner}/{repo}/...`) or the GitHub MCP tools: a cloud session blocks GraphQL.
+Use REST (`gh api`) or the GitHub MCP tools: a cloud session blocks GraphQL.
 
-## Process
+## 1. Read the window
 
-### 1. Find the window
-
-The window is the four weeks before this run's own clock, whenever the last run was. A lesson not chosen last time is offered again while its instances are still in the window, since not chosen means not now.
-
-### 2. Read what shipped
-
-Merged pull requests and closed issues since the window start, bodies included — two instances of a mistake rarely share wording:
+The window is the four weeks before today, whenever the last run was.
 
 ```bash
-gh api "search/issues?q=repo:{owner}/{repo}+is:pr+is:merged+merged:>=<start>&per_page=100" --jq '.items[] | {number, title, body}'
-gh api "search/issues?q=repo:{owner}/{repo}+is:issue+is:closed+closed:>=<start>&per_page=100" --jq '.items[] | {number, title, body}'
+gh api --paginate "search/issues?q=repo:{owner}/{repo}+is:pr+is:merged+merged:>=<start>&per_page=100" --jq '.items[] | {number, title, body}'
+gh api --paginate "repos/{owner}/{repo}/pulls/comments?since=<start>T00:00:00Z&per_page=100" --jq '.[] | {pull_request_url, body}'
+gh api --paginate "repos/{owner}/{repo}/issues/comments?since=<start>T00:00:00Z&per_page=100" --jq '.[] | {html_url, body}'
 ```
 
-Three kinds of instance count:
+Save the bodies to the scratchpad and read every title, every opening paragraph and every `## Review` section. Open an issue only where one of those points to it. Split the reading over subagents when it does not fit, each returning counts and one line per instance.
 
-- **Correction**: a merged issue or pull request that fixes, reworks or reverses behaviour an earlier built issue shipped, where that issue can be named. A planned follow-up (the next child of a split ticket, the cleanup after a migration) or new scope added on top is not one.
-- **Review comment**: a comment or review left on a pull request merged in the window, by a person or a bot. A finding lands in three places, so read all three for each pull request:
+Count three kinds:
+
+- **Correction**: a pull request that fixes, reworks or reverses what an earlier one shipped. A planned follow-up is not one.
+- **Declined finding**: a review finding turned down, with its reason.
+- **Review comment**: one left by a person or a bot. Status notes do not count.
+
+## 2. Group by cause
+
+Group instances by why the mistake got through, not by what it looked like. Keep a group only if it is **broad**: it was seen in at least two unrelated features, and its fix would change how the next feature is built, whatever that feature is.
+
+A fault in one feature is not a lesson, however bad. Where it is still broken and no open issue covers it, name it in the closing line.
+
+## 3. Look back
+
+Find what earlier runs filed, and compare each with your groups:
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/<n>/comments    # inline
-gh api repos/{owner}/{repo}/issues/<n>/comments   # top-level, including bots
-gh api repos/{owner}/{repo}/pulls/<n>/reviews     # review bodies
+gh api --paginate 'search/issues?q=repo:{owner}/{repo}+is:issue+"periodic-review"+in:body&per_page=100' --jq '.items[] | {number, title, state, closed_at}'
 ```
 
-- **Declined finding**: a review finding declined on a pull request merged in the window, with its reason, read from the same three surfaces and from the body's review summary (already fetched above). A review comment whose reply declines it counts here, not as a review comment.
+**Where a problem came back, find out why before proposing anything**: the fix was never followed, it covers too little, or it cannot work. The proposal then replaces the earlier fix, and never adds a second rule beside it.
 
-Count a comment or decline restated on another surface once; add `--paginate` for long lists.
+## 4. Look for what can go
 
-### 3. Place each instance
+Sort the rules in `CLAUDE.md`, `.claude/skills/` and `.claude/commands/` by why they exist:
 
-Open the original issue and pull request and decide where the mistake got through, which decides the fix. A declined finding is placed by what the review got wrong instead (it flagged something intended, misread the change's intent, or raised a nit not worth a round), and its fix is a rule for the reviewer: an edit to "What a review leaves out" in the [pull-request](../pull-request/SKILL.md) skill, saying what not to flag and why.
-
-| Where it got through | Proposed fix |
+| Kind | When it can go |
 |---|---|
-| The case was never in the issue's test list | Missing test coverage for that area, or a gap in how test lists are drafted |
-| The case was listed or a rule existed, and it was skipped anyway | A test or mechanical check, never another rule |
-| No rule covered it | A rule where the agent reads it at that moment |
-| The design was right as specified and reversed once seen | A scoping lesson, kept separate from build lessons |
+| The engineer's choice | only when they change their mind. Never propose it; where two contradict each other, ask which holds |
+| A fact about the project | when it is no longer true |
+| A workaround for the agent | when a check now does it, a newer model manages without it, or nothing in the window shows it helped |
 
-### 4. Group and qualify
+Rules that protect deployed data, uncommitted work or security stay. Where the kind is unclear, ask, and write the answer into the rule as its reason.
 
-Group instances that teach the same lesson, by the mistake and not the wording. A lesson qualifies on one correction, or on at least two review comments, or two declined findings, of the same kind. Where a class of mistakes has two or more instances, the fix is one invariant test, not a patch per instance; a reviewer lesson's fix stays the rule step 3 names.
+Take at most ten removals or merges. Add the open pull requests that only change guidance, each with a yes or a no.
 
-Drop a lesson whose fix already landed, or that an open issue covers (match on body, not title).
+## 5. Choose three
 
-### 5. Keep the guidance lean
+Give each group an impact, and rank by it:
 
-- Prefer a test or check over prose wherever one can decide the case.
-- A prose proposal edits an existing rule in place or names the rule it replaces, and its ticket states the net change in lines.
-- A proposal whose check makes a rule redundant also removes that rule.
+| Impact | When |
+|---|---|
+| **High** | it reached production or stopped a deployment, and happened at least five times; or an earlier fix did not hold |
+| **Medium** | it reached production or stopped a deployment, or happened at least five times |
+| **Low** | anything else |
 
-### 6. Propose and file
+**Show the top three, and fewer where fewer reach Medium.** Prefer a fix a test or check can enforce, then an edit to an existing rule, and a new rule last. A fix for what reviews report goes to "What a review leaves out" in the [pull-request](../pull-request/SKILL.md) skill.
 
-**Show at most seven proposals, ranked by impact — how often the mistake happened times what it cost — each written for a person who has not read this skill.** Lessons that land as one change are one proposal: every reviewer lesson becomes one list for "What a review leaves out", every scoping lesson one set of questions scoping asks. Each proposal is a numbered heading saying what keeps happening, then:
+## 6. Show them
 
-- **What happens:** one or two instances told as what someone saw — a title cut to a few words on a phone, `main` red, a job that never linked anything — each with its pull request number.
-- **How often, and what it cost:** the count in the window and its visible consequence.
-- **Change:** what will be different afterwards, said as behaviour ("`/build` refuses to push…"), with its trade-off where it has one.
+At most 250 words in all, in what the person would notice in the product or in their day, with no internal term and no list of pull request numbers:
 
-Step 3's placement and step 5's line counts choose the fix and go in the ticket; the person reads only the outcome, in the product's words. Fold the one-off lessons into one closing line, and leave out what step 4 dropped. End with which to file first and why, and ask for the numbers to file ("1, 3, 6; drop the rest"). File nothing before they answer.
+> **1. <What keeps going wrong, in one sentence>** (High)
+> <How often, what it cost, and one example.> <"Came back after <the earlier fix>", where it did.>
+> **Change:** <what will be different, and what it costs.>
+>
+> **Clean-up:** <n> rules can go, such as <one>. <n> open pull requests with old rules: <n> to merge, <n> to close.
+>
+> **Left out:** <n> smaller groups and <n> faults in single features. <Any still broken.>
+>
+> Which should I do: 1, 2, 3, the clean-up?
 
-Hand each approved one through [scoping](../scoping/SKILL.md), [engineering-plan](../engineering-plan/SKILL.md) and [github-issue](../github-issue/SKILL.md), as an `unsliced` ticket, its instances in **Problem**.
+Give more only when asked. Keep the instances in the scratchpad for that.
 
-The skill itself edits nothing.
+## 7. Do what they picked
+
+Change nothing before they answer. Then:
+
+- **Guidance**: one draft pull request for every text change and removal, each on its own line in the body, so a single one can be refused.
+- **Code, a test or a check**: an `unsliced` ticket through [scoping](../scoping/SKILL.md), [engineering-plan](../engineering-plan/SKILL.md) and [github-issue](../github-issue/SKILL.md), with the instances in **Problem** and the line `Found by periodic-review`, which the next look back searches for.

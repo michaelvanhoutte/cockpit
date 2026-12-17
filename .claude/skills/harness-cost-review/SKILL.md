@@ -65,7 +65,7 @@ gh api repos/{owner}/{repo}/labels -f name=harness-cost-review -f color=5319e7  
 gh api --paginate 'repos/{owner}/{repo}/issues?labels=harness-cost-review&state=all&per_page=100' --jq '.[] | select(.pull_request | not) | {number, title, body, state}'
 ```
 
-Match on the body, not the title, as [periodic-review](../periodic-review/SKILL.md) does. A closed issue often means a person read the evidence and kept the harness as it was, so skip a cause tracked in either state unless its numbers have moved past what that issue recorded by as much as its bar asks; when they have, name what the earlier issue decided and what changed since.
+Match on the body, not the title. A closed issue often means a person read the evidence and kept the harness as it was, so skip a cause tracked in either state unless its numbers have moved past what that issue recorded by as much as its bar asks; when they have, name what the earlier issue decided and what changed since.
 
 ### 4. File one issue per cause
 
