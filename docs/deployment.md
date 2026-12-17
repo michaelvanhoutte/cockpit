@@ -404,6 +404,24 @@ Set them on the repository, with `gh secret set <NAME>` and `gh variable set <NA
 | `HARNESS_MONITOR_URL` | every job that sends to the Monitor; `publish.yml`, for the redirects | nothing is sent, no redirect is written, and the jobs stay green |
 | `HARNESS_MONITOR_DATABASE_ID` | `deploy-harness-monitor.yml` | the Monitor is not deployed, and the run stays green |
 
+### Security fixes for dependencies
+
+`dependency-fixes.yml` opens one pull request a night (03:43 UTC, or by hand from the Actions tab) with every security fix it can apply to the app's lockfile, and keeps one issue, labelled `dependency-fixes`, listing each package it left out and why. You merge the pull request. `poc/` is left out.
+
+- **A fix goes in** at the lowest version that clears the package's alerts, with the same first number (for 0.x, the same second number too), released at least 3 days ago unless one of its alerts is critical. Packages that must share a version (`vitest` and its coverage packages) move together, and so does the direct dependency whose newer version is the only way a parent lets the fix in.
+- **A fix stays out** when only a new major version has it, its parent does not allow it, or Cockpit patches the package at one exact version (`wrangler`). A fix that is only too new waits, and is not listed.
+- **The job runs no package code.** It resolves versions into the lockfile (`pnpm install --lockfile-only --ignore-scripts`) and installs nothing. CI is where package code first runs, so a night's pull request is red whenever an upgrade breaks something.
+- **To see a night without writing anything**, run `node scripts/dependency-fixes.mjs --dry-run`, or the workflow with `dry_run`. It reads the live alerts and the registry, resolves in a copy and prints the plan.
+
+**Set up once, by hand,** before the first real run:
+
+1. Create a GitHub App (Settings, Developer settings, GitHub Apps) with repository permissions *Contents* and *Pull requests*: read and write, and no webhook. Install it on this repository only. The workflow's own token cannot open the pull request, since GitHub starts no CI on what that token pushes.
+2. Create the environment `dependency-fixes` (Settings, Environments) and limit its deployment branches to `main`, so a run from another branch cannot read the key.
+3. In that environment, set the variable `DEPENDENCY_FIXES_APP_ID` to the App's id and the secret `DEPENDENCY_FIXES_APP_KEY` to a private key generated for it.
+4. Run the workflow once with `dry_run`, then once without. Check that CI starts on the pull request without a click, that the job's log shows no install, and that the issue reads right.
+
+Until the id and key are set, a run says what is missing and stops.
+
 ### A Google OAuth client
 
 One per environment, so a secret leaked from one signs nobody in to the other. It is free and needs no review by Google. In the Google Cloud console:
