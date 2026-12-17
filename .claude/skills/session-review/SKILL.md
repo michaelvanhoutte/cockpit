@@ -64,8 +64,8 @@ git worktree add .claude/worktrees/session-review-<branch> -b session-review/<br
 Follow the [pull-request](../pull-request/SKILL.md) skill from there, with these differences:
 
 - **Open it ready, not as a draft**, since the person approved the content. It needs no issue.
-- **The body has one line per edit**: what the agent will do differently, and the correction behind it. Leave out the suggestions the person did not pick.
+- **In place of "How to see it work", the body has one line per edit**: what the agent will do differently, and the correction behind it. Leave out the suggestions the person did not pick.
 - **Wait with `node scripts/ci-wait.mjs <number> --no-record`**, and write no session record, since that times an issue.
-- **Merge it even where the session's own pull request is on hold**, but only while `git diff --name-only origin/main...HEAD` lists nothing outside `CLAUDE.md`, `.claude/`, `docs/` and `scripts/document-limits.json`. Otherwise leave it open and say why.
+- **Merge it even where the session's own pull request is on hold**, but only while `git diff --name-only origin/main...HEAD` lists only `CLAUDE.md`, Markdown files in `.claude/` and `docs/`, and `scripts/document-limits.json`. Otherwise leave it open and say why.
 
 Confirm it merged (`gh api repos/{owner}/{repo}/pulls/<number> --jq .merged`), remove the worktree, and give the person the pull request's number.
