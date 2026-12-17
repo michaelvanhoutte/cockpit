@@ -25,8 +25,8 @@ import { openAlarmNumbers } from './alarm.js';
 const DAY_MS = 86_400_000;
 
 /**
- * The bars: the one place their numbers live, so the page and the
- * harness-cost-review skill read the same ones. A bar is read on the
+ * The bars: the one place their numbers live, so the page and the nightly
+ * alarm read the same ones. A bar is read on the
  * `windowDays` window only, and only once that window holds `minPulls` merged
  * pull requests; the figures in the other windows are shown, never judged.
  */

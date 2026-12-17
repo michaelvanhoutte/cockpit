@@ -3,7 +3,7 @@ import { PERIODS, type Period } from './costs';
 import { LIMIT, ROUNDS_READ, TEST_CHECKS, testTimeOf, type TestRound, type TestTime } from './test-time';
 import { harnessMsOf, timelineMisfit, type CyclePull, type CycleTimeline, type LocalParts, type TimelineOf } from './cycle-time';
 
-/** The windows each answer carries, in days, the shortest first: every one no longer than the period, and all of it for all time. 14 is the one `harness-cost-review` reads. */
+/** The windows each answer carries, in days, the shortest first: every one no longer than the period, and all of it for all time. */
 const WINDOW_DAYS = [7, 14, 30, 90] as const;
 
 /** A round that took longer than this is one somebody was kept waiting on, as the tool's model counts it. */
