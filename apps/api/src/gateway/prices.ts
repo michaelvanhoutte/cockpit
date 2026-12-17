@@ -50,7 +50,8 @@ const exact = (dollarsPerMillion: number) => Math.round(dollarsPerMillion * 1_00
  * What one attempt cost in US dollars, or `null` where that is not known: a
  * provider or a payer not billed by the token (Workers AI, a routine on the
  * person's own plan), a model with no price, or an attempt that reported no
- * tokens, as a failed one does. Never 0 for "not known".
+ * tokens, as a failed one does unless it broke off midway through a stream, whose
+ * tokens are an estimate. Never 0 for "not known".
  *
  * A cache count the provider left out is a cache it did not use.
  */

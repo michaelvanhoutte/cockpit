@@ -166,6 +166,7 @@ import {
 } from '../connectors/sign-in.js';
 import { revokeAfterDisconnect } from '../connectors/revoke.js';
 import { guestConnectionGate } from '../auth/guest-connections.js';
+import { assistantRoutes } from './assistant.js';
 import { countForGuest, countryOf, referrerHostOf } from '../auth/sign-in-history.js';
 import { GUEST_ACCOUNT_NAME } from '../accounts/new-user.js';
 import {
@@ -284,6 +285,9 @@ app.use(`${ADMIN_PREFIX}*`, adminGate());
 
 /** And the guest's refusal of every connection change, behind the same gate (`auth/guest-connections.ts`). */
 app.use('*', guestConnectionGate());
+
+/** The assistant's chat, behind the same gate, with its own refusal of the guest. */
+app.route('/v1/assistant', assistantRoutes);
 
 /**
  * What this application used to answer, saying so.

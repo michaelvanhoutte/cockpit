@@ -744,8 +744,8 @@ export type Deleted =
  * product that empties an account, and one only a backup taken beforehand can
  * undo.
  *
- * **The order is the answer to stopping halfway**: sign-ins, then the account's
- * data, then the register.
+ * **The order is the answer to stopping halfway**: sign-ins, then the reply the
+ * assistant may be writing, then the account's data, then the register.
  *
  * | Stopped | What is left |
  * |---|---|
@@ -776,6 +776,8 @@ export async function deleteUser(env: Env, userId: string, askedBy: string): Pro
   if (!who.deletable) return { deleted: false, refused: who.refused, because: who.because };
 
   await endSignInsOf(env, userId);
+  // Before the data: a reply still being written would save its next message and so begin the store again.
+  await env.REPLY_RUNNER?.get(env.REPLY_RUNNER.idFromName(who.accountId)).stop();
   await env.ACCOUNT.get(env.ACCOUNT.idFromName(who.accountId)).destroy();
   await removeFromRegister(env, { userId, accountId: who.accountId });
   return { deleted: true };

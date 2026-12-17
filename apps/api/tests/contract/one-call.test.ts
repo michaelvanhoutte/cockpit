@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import type { MergeBrief, ReplyBrief } from '../../src/ai/index.js';
 import type { NoteToFile } from '../../src/ai/index.js';
+import { readItemsTool } from '../../src/assistant/read-items.js';
 import type { PlaceTreeWorkspace } from '../../src/domain/spoken-path.js';
 import { A_CONTRACT_RUN, claude, hasAKey } from './support/claude.js';
 
@@ -145,5 +146,25 @@ describe('Triage', () => {
       A_CONTRACT_RUN,
     );
     expect(answer, JSON.stringify(answer)).toHaveProperty('cards');
+  });
+});
+
+describe('Assistant', () => {
+  hasAKey();
+
+  it('assistant.v1 answers with words or a lookup, and says what it cost', async () => {
+    const heard: string[] = [];
+    const costs: number[] = [];
+    const answer = await asking.answer({
+      accountName: A_CONTRACT_RUN.accountName,
+      said: [{ replyPosition: 1, role: 'person', content: [{ type: 'text', text: 'Say hello in one word.' }] }],
+      tools: [readItemsTool],
+      last: false,
+      heard: (_block, text) => heard.push(text),
+      cost: async (dollars) => void costs.push(dollars),
+      signal: new AbortController().signal,
+    });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ended: 'done', content: [{ type: 'text', text: heard.join('') }] });
+    expect(costs).toEqual([expect.any(Number)]);
   });
 });

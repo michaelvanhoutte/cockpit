@@ -8,6 +8,7 @@ import type {
 } from '@cloudflare/workers-types';
 import type { Connector } from '@cockpit/connector-sdk';
 import type { AccountStoreRpc } from './accounts/rpc.js';
+import type { ReplyRunnerRpc } from './assistant/rpc.js';
 import type { EnrichmentJob } from './jobs/enrichment.js';
 
 /**
@@ -22,8 +23,8 @@ import type { EnrichmentJob } from './jobs/enrichment.js';
 export interface Env {
   DB: D1Database;
   ACCOUNT: DurableObjectNamespace<AccountStoreRpc>;
-  /** Where the assistant's replies will run, one object per account. Nothing uses it yet (`assistant/reply-runner.ts`). */
-  REPLY_RUNNER: DurableObjectNamespace;
+  /** Where the assistant's replies run, one object per account (`assistant/reply-runner.ts`). Without it there is no assistant, and the rest of Cockpit works. */
+  REPLY_RUNNER?: DurableObjectNamespace<ReplyRunnerRpc>;
   /**
    * Work deferred out of a request, so nothing a person waits for waits on a
    * model call (architecture, "Background jobs"). One queue per environment,
@@ -131,6 +132,13 @@ export interface Env {
    * by nothing else; compared to the literal 'true' as `EMBEDDINGS_STAND_IN` is.
    */
   DRAFT_STAND_IN?: string;
+  /**
+   * Answers in the assistant's chat with the question and one real lookup, rather than asking a model
+   * (`src/ai/assistant-stand-in.ts`, "Assistant: Claude's own app can't see where you are in Cockpit…", issue 2406). Set by the
+   * browser tests' stack (scripts/e2e-stack.mjs) and by nothing else: `pnpm dev` asks Claude where it has a key. Compared to the
+   * literal 'true' as `EMBEDDINGS_STAND_IN` is.
+   */
+  ASSISTANT_STAND_IN?: string;
   /**
    * Writes the same description for any rewrite asked of Claude, rather than asking a model (`src/ai/rewrite-stand-in.ts`, "Item
    * form: a description can't be rewritten once words were added at its end…", issue 2160). Set by the two local stacks and by

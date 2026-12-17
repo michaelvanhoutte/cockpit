@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } fr
 import { SELF, applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
 import worker, { AccountStore } from '../../../src/worker.js';
 import { readyMadeAccountsUsed } from '../../node/ready-made-account.js';
+import { runner } from '../claude-chat.js';
 import { ACCOUNT_NAME, WORKSPACE_ID, asUser, inStoreAsItIs, seedRegister, startFromEmpty, storeNamed } from '../seed.js';
 
 /**
@@ -456,6 +457,24 @@ describe('Accounts', () => {
       expect(readyMadeAccountsUsed() - usedBefore).toBe(onTheSimulation ? 0 : 1);
       expect(opened.rows.account_changes!.length).toBeGreaterThan(100);
       expect(readyMade).toEqual(opened);
+    });
+  });
+
+  describe('what an account answers a piece at a time arrives a piece at a time', () => {
+    eachOnAFreshAccount();
+
+    it('the assistant’s own object hands over the bytes it writes after it has answered', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const sent = await runner().send(ACCOUNT_NAME, {
+        replyId: '018f0000-0000-7000-8000-000000000999',
+        text: 'Anyone there?',
+        where: { workspace: null, dashboard: null, openItemId: null, pickedItemIds: [], today: '2026-12-17', timeZone: 'UTC' },
+      });
+      if (sent.busy) throw new Error('nothing else was sent');
+      const events = (await new Response(sent.stream).text()).split('\n\n').filter(Boolean);
+      // No key here, so the reply begins and then says so.
+      expect(events.map((event) => (JSON.parse(event.slice('data: '.length)) as { type: string; reason?: string }).reason ?? 'begins')).toEqual(['begins', 'no-key']);
+      expect(await runner().follow('018f0000-0000-7000-8000-000000000999')).toBeNull();
     });
   });
 

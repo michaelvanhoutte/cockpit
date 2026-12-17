@@ -31,6 +31,9 @@ class AccountId implements DurableObjectId {
   }
 }
 
+/** The class an object is made from: the account's store, or its reply runner. */
+type ObjectKind = App['AccountStore'];
+
 type Instance = Record<string, unknown> & { alarm?: (info: unknown) => Promise<void> | void };
 
 /** How often a failing alarm is tried again, waiting twice as long each time from two seconds. */
@@ -44,7 +47,7 @@ class AccountObject {
   readonly #make: () => Instance;
   #instance: Instance | null = null;
 
-  constructor(id: AccountId, app: App, env: object, beforeFirst: (sql: string, storage: AccountStorage) => void) {
+  constructor(id: AccountId, kind: ObjectKind, env: object, beforeFirst: (sql: string, storage: AccountStorage) => void) {
     this.id = id;
     this.storage = new AccountStorage({ beforeFirst, whenDue: () => keepRunning(this.#goOff()) });
     const state = {
@@ -57,7 +60,7 @@ class AccountObject {
       abort: unsupported('DurableObjectState.abort'),
     };
     this.state = state as unknown as DurableObjectState;
-    this.#make = () => new app.AccountStore(this.state as never, env as never) as Instance;
+    this.#make = () => new kind(this.state as never, env as never) as Instance;
   }
 
   get instance(): Instance {
@@ -121,15 +124,17 @@ class AccountObject {
   }
 }
 
-/** Every account a test file has touched, and the binding they are reached through. */
+/** Every object of one kind a test file has touched, and the binding they are reached through. */
 export class Accounts {
   readonly #objects = new Map<string, AccountObject>();
   readonly #stubs = new WeakMap<object, AccountId>();
   readonly #env: object;
+  readonly #of: 'AccountStore' | 'ReplyRunner';
   #readyMade: ReadyMadeAccounts | null = null;
 
-  constructor(env: object) {
+  constructor(env: object, of: 'AccountStore' | 'ReplyRunner' = 'AccountStore') {
     this.#env = env;
+    this.#of = of;
   }
 
   async object(id: AccountId): Promise<AccountObject> {
@@ -137,11 +142,15 @@ export class Accounts {
     this.#readyMade ??= new ReadyMadeAccounts(app, (name) => openFromNothing(app, this.#env, name));
     const known = this.#objects.get(String(id));
     if (known) return known;
-    const object = new AccountObject(id, app, this.#env, (sql, storage) => {
-      if (id.name !== undefined) this.#readyMade?.fill(id.name, sql, storage);
+    const object = new AccountObject(id, app[this.#of], this.#env, (sql, storage) => {
+      if (id.name !== undefined && this.#of === 'AccountStore') this.#readyMade?.fill(id.name, sql, storage);
     });
     this.#objects.set(String(id), object);
     return object;
+  }
+
+  holds(stub: object): boolean {
+    return this.#stubs.has(stub);
   }
 
   behind(stub: object): Promise<AccountObject> {
@@ -220,7 +229,7 @@ function methodOf(instance: Instance, name: string): (...values: unknown[]) => u
  * Null where it would not open.
  */
 export function openFromNothing(app: App, env: object, name: string): AccountStorage | null {
-  const object = new AccountObject(AccountId.of(name), app, env, () => {});
+  const object = new AccountObject(AccountId.of(name), app.AccountStore, env, () => {});
   const { workspaces } = object.instance;
   if (typeof workspaces !== 'function') throw new Error('the account store has no `workspaces` to open an account by');
   const opened = workspaces.call(object.instance, name) as { status: string };

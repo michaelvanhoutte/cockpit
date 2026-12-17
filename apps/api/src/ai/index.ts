@@ -1,7 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { Env } from '../env.js';
-import { callThrough, inRealTime, type CallAbout, type Outcome, type Recorder, type RetryPolicy, type Trigger } from '../gateway/attempts.js';
+import { callThrough, inRealTime, type CallAbout, type Outcome, type Recorder, type RetryPolicy, type Tokens, type Trigger } from '../gateway/attempts.js';
 import { hasClaudeKey } from '../gateway/environment.js';
+import { costOf } from '../gateway/prices.js';
 import { recorderFor } from '../gateway/send.js';
 import { buildCleanUpANote, NO_WORDS_MARKER } from './prompts/clean-up-a-note.v25.js';
 import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompts/suggest-a-filing.v3.js';
@@ -23,6 +24,10 @@ import { buildLabelAnAsk, LABEL_LIMITS, type AskToLabel } from './prompts/label-
 import { readAskLabel, type AskLabelled } from './ask-label.js';
 import { readPlace, readProposal, type PlaceRead, type ProposalRead } from './note-texts.js';
 import { readFilingSuggestions, type FilingsRead } from './filing-suggestions.js';
+import { AssistantBrokeOff, BrokenOffMidway, type AssistantAi, type AssistantAnswer, type AssistantAsk } from './assistant-ai.js';
+import { standInAssistant } from './assistant-stand-in.js';
+import { ASSISTANT_LIMITS, buildAssistant } from './prompts/assistant.v1.js';
+import { tokensIn, type SaidPart } from '../domain/assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { CaptureDay } from '../domain/capture-day.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -54,6 +59,7 @@ const SUGGEST_A_FILING = 'suggest-a-filing.v3';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const RESTATE_AN_ITEM = 'restate-an-item.v2';
 const LABEL_AN_ASK = 'label-an-ask.v1';
+const ASSISTANT = 'assistant.v1';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
 const MERGE_ITEMS = 'merge-items.v1';
@@ -255,6 +261,13 @@ export function aiFor(env: Env): AiService | null {
   return new ClaudeAiService(env.ANTHROPIC_API_KEY, env.ANTHROPIC_WORKSPACE_ID, undefined, recorderFor(env));
 }
 
+/** What answers in the assistant's chat, or null where this environment has no key for Claude, as `aiFor` is. */
+export function assistantAiFor(env: Env): AssistantAi | null {
+  if (env.ASSISTANT_STAND_IN === 'true') return standInAssistant;
+  if (!env.ANTHROPIC_API_KEY || !hasClaudeKey(env)) return null;
+  return new ClaudeAiService(env.ANTHROPIC_API_KEY, env.ANTHROPIC_WORKSPACE_ID, undefined, recorderFor(env));
+}
+
 /**
  * How Claude's failures are retried, now that the gateway does it rather than
  * the SDK, so each attempt is a record of its own: once, on what the SDK
@@ -282,6 +295,14 @@ export const CLAUDE_RETRIES: RetryPolicy = {
   },
 };
 
+/** A streamed call's: the same, but never again once the first words have arrived, which are on the screen by then. */
+const STREAM_RETRIES: RetryPolicy = {
+  retries: CLAUDE_RETRIES.retries,
+  outcomeOf: (error) => CLAUDE_RETRIES.outcomeOf(error instanceof BrokenOffMidway ? error.cause : error),
+  retryAfter: (error, attempt) => (error instanceof BrokenOffMidway ? null : CLAUDE_RETRIES.retryAfter(error, attempt)),
+  usedBy: (error) => (error instanceof BrokenOffMidway ? error.used : null),
+};
+
 /** What a failed answer asked to be waited for, in seconds or as a date, where it is a reasonable amount. */
 function askedFor(headers: Headers | undefined): number | null {
   const after = headers?.get('retry-after') ?? '';
@@ -299,7 +320,7 @@ function backoff(attempt: number): number {
 }
 
 /** The Claude-backed implementation. Constructed by `aiFor` and nowhere else. */
-export class ClaudeAiService implements AiService {
+export class ClaudeAiService implements AiService, AssistantAi {
   readonly #client: Anthropic;
   readonly #onUsage: ((model: string, usage: Anthropic.Usage) => void) | undefined;
   readonly #record: Recorder;
@@ -488,6 +509,96 @@ export class ClaudeAiService implements AiService {
     return 'refused' in answer ? { discarded: answer.refused } : readAskLabel(answer.text, ask.labels);
   }
 
+  /**
+   * One call of the assistant's, its words handed on as they arrive (issue
+   * 2406). Recorded once, with what it cost told to `cost`, whether it ended or
+   * broke off; a broken-off one is counted by an estimate.
+   */
+  async answer(ask: AssistantAsk): Promise<AssistantAnswer> {
+    const prompt = buildAssistant(ask.said, ask.tools, ask.last);
+    const about: CallAbout = {
+      operation: 'assistant',
+      promptVersion: ASSISTANT,
+      triggeredBy: 'assistant-chat',
+      accountName: ask.accountName,
+      itemId: null,
+      provider: 'anthropic',
+      model: prompt.model,
+      paidBy: this.#paidBy,
+    };
+    // The cost first, since the record may wait on production for up to two seconds and is allowed to fail.
+    const record: Recorder = async (row) => {
+      const dollars = costOf(row);
+      if (dollars !== null) await ask.cost(dollars);
+      await this.#record(row);
+    };
+    let message: Anthropic.Message;
+    try {
+      message = await callThrough(about, () => this.#stream(prompt, ask), STREAM_RETRIES, inRealTime(record));
+    } catch (error) {
+      const cause = error instanceof BrokenOffMidway ? error.cause : error;
+      const status = cause instanceof Anthropic.APIError ? cause.status : undefined;
+      // A request Claude will not take is Cockpit's own mistake; anything else is Claude, or the way to it.
+      const ours = status !== undefined && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
+      throw new AssistantBrokeOff(ours ? 'error' : 'unreachable', { cause });
+    }
+    this.#onUsage?.(prompt.model, message.usage);
+    const content = message.content.flatMap((block): SaidPart[] => {
+      if (block.type === 'text') return [{ type: 'text', text: block.text }];
+      return block.type === 'tool_use' ? [{ type: 'tool_use', id: block.id, name: block.name, input: block.input }] : [];
+    });
+    const ended = { tool_use: 'lookups', max_tokens: 'too-long', refusal: 'declined' } as const;
+    return { content, asSent: message.content, ended: ended[message.stop_reason as keyof typeof ended] ?? 'done' };
+  }
+
+  /** One attempt at the streamed call, ended when it says nothing for too long. */
+  async #stream(prompt: ReturnType<typeof buildAssistant>, ask: AssistantAsk): Promise<{ value: Anthropic.Message; tokens: Tokens }> {
+    let begun: Anthropic.Usage | null = null;
+    let heard = '';
+    const stream = this.#client.messages.stream(
+      {
+        model: prompt.model,
+        max_tokens: ASSISTANT_LIMITS.maxTokens,
+        // The tools and the instructions are one cached prefix, shared by every reply of the account.
+        tools: prompt.tools as Anthropic.Tool[],
+        tool_choice: { type: prompt.toolChoice },
+        system: [{ type: 'text', text: prompt.system, cache_control: { type: 'ephemeral' } }],
+        messages: prompt.messages as Anthropic.MessageParam[],
+        // Cast for the reason `#askOnce` gives.
+        output_config: { effort: prompt.effort } as Anthropic.OutputConfig,
+      },
+      { signal: ask.signal },
+    );
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    let wentQuiet = false;
+    const listen = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => {
+        wentQuiet = true;
+        stream.abort();
+      }, ASSISTANT_LIMITS.quietMs);
+    };
+    listen();
+    stream.on('streamEvent', (event) => {
+      listen();
+      if (event.type === 'message_start') begun = event.message.usage;
+      if (event.type !== 'content_block_delta') return;
+      if (event.delta.type === 'text_delta') ask.heard(event.index, event.delta.text);
+      if (event.delta.type === 'text_delta') heard += event.delta.text;
+      if (event.delta.type === 'input_json_delta') heard += event.delta.partial_json;
+    });
+    try {
+      const message = await stream.finalMessage();
+      return { value: message, tokens: tokensOf(message.usage, message.usage.output_tokens) };
+    } catch (error) {
+      const cause = wentQuiet ? new Anthropic.APIConnectionTimeoutError() : error;
+      if (begun === null) throw cause;
+      throw new BrokenOffMidway(cause, tokensOf(begun, tokensIn(heard)));
+    } finally {
+      clearTimeout(quiet);
+    }
+  }
+
   /** One call through the gateway, constrained to the prompt's own schema: its text, or that the model declined. */
   async #ask(
     // `effort` is null where a prompt leaves it to the model's default, or for a model that refuses the field.
@@ -600,4 +711,14 @@ export class ClaudeAiService implements AiService {
       } as Anthropic.OutputConfig,
     });
   }
+}
+
+/** What a streamed call used, as the gateway records it. */
+function tokensOf(usage: Anthropic.Usage, tokensOut: number): Tokens {
+  return {
+    tokensIn: usage.input_tokens,
+    cacheRead: usage.cache_read_input_tokens ?? null,
+    cacheWrite: usage.cache_creation_input_tokens ?? null,
+    tokensOut,
+  };
 }

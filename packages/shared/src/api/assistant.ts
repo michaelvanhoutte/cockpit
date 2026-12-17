@@ -59,8 +59,8 @@ export const ASSISTANT_FAILURES = [
   'no-key',
   /** The day's money is spent. */
   'spent',
-  /** It looked things up as often as one reply may, without an answer. */
-  'too-many-steps',
+  /** It reached the most it may write in one answer. */
+  'too-long',
   /** Claude declined to answer. */
   'declined',
   /** Something in Cockpit went wrong. */
