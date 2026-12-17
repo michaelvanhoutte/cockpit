@@ -4,8 +4,10 @@ import { EndingChoices } from '../../../src/components/HowDidItEnd';
 
 const held = vi.hoisted(() => ({ shown: false, settle: vi.fn() }));
 
-// Whether the account has settled the hint is tour/useHint.test.tsx's; the question's part is the line and settling as it shows.
-vi.mock('../../../src/tour/useHint', () => ({ useHint: () => ({ shown: held.shown, settle: held.settle }) }));
+// Whether the account has settled the hint is tour/useHint.test.tsx's; the question's part is which hint it asks for, the line and settling as it shows.
+vi.mock('../../../src/tour/useHint', () => ({
+  useHint: (name: string, workspaceId: string) => ({ shown: held.shown && name === 'endings' && workspaceId === 'ws', settle: held.settle }),
+}));
 
 /**
  * F1: the first *How did it end?* says what the endings are, in one line above them ("Getting started: a

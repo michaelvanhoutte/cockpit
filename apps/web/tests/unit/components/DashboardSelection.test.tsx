@@ -10,7 +10,7 @@ import { useDashboardFilter } from '../../../src/dashboardFilter';
 import { useCommand } from '../../../src/api/queries';
 import { carryAcrossSwitch, landItem, liftItem } from '../../../src/itemInTheAir';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
-import { dashboardScope, endSelection, pickedNow } from '../../../src/selection';
+import { dashboardScope, endSelection, pickedNow, shownOn } from '../../../src/selection';
 import { NO_DASHBOARD_FILTER } from '@cockpit/shared';
 
 /**
@@ -253,6 +253,8 @@ describe('Selection', () => {
 
       expect(screen.getByText('2 selected')).toBeVisible();
       expect(isPicked(rowOf('To read', BART))).toBe(true);
+      // What Select all items picks is read from the Panels' own lists (`DashboardBar.test.tsx` proves it with stand-ins).
+      expect([...shownOn(dashboardScope(DASHBOARD.id), true)].sort()).toEqual([BART.id, RENEW.id, CHASE.id].sort());
     });
 
     it('draws no bar of its own on a Panel', async () => {
@@ -296,6 +298,22 @@ describe('Selection', () => {
       expect(screen.getAllByText('2 selected')).toHaveLength(1);
       expect(isPicked(screen.getByText(FILED_AWAY.title).closest('li')!)).toBe(false);
       expect(isPicked(rowOf('Project Falcon', BART))).toBe(true);
+    });
+
+    it('ends the Dashboard’s selection when one is started in the Inbox', async () => {
+      const user = await showDashboard({ ...TWO_PANELS, inbox: [FILED_AWAY] });
+      await tick(user, 'Project Falcon', BART);
+      await tick(user, 'To read', RENEW);
+      expect(screen.getByText('2 selected')).toBeVisible();
+
+      await user.keyboard('{Control>}');
+      await user.click(screen.getByText(FILED_AWAY.title));
+      await user.keyboard('{/Control}');
+
+      expect(isPicked(screen.getByText(FILED_AWAY.title).closest('li')!)).toBe(true);
+      expect(isPicked(rowOf('Project Falcon', BART))).toBe(false);
+      expect(isPicked(rowOf('To read', RENEW))).toBe(false);
+      expect(screen.queryByText('2 selected')).toBeNull();
     });
   });
 

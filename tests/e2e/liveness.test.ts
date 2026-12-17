@@ -15,6 +15,7 @@ import { expect, itemRow, openInbox, test, uniqueTitle } from './support/app';
 test.describe('Offline', () => {
   test.describe('a change made elsewhere reaches a tab nobody has touched, even after the connection was refused', () => {
     test('shows the new item without anyone returning to the tab', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'nothing here is drawn or touched differently on a phone, so the desk’s run is enough');
       const attempts: string[] = [];
       page.on('request', (r) => {
         if (r.url().includes('/v1/events')) attempts.push(r.url());

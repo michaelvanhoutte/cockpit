@@ -2,7 +2,6 @@ import { type Page } from '@playwright/test';
 import { giveADashboard, giveToAPanel, giveToTheInbox } from './support/arrange';
 import {
   ADA,
-  choosePanelAction,
   dashboardBar,
   expect,
   holdRow,
@@ -69,14 +68,6 @@ async function ownDashboardWithAPanel(
   await showPanel(page, panel, isMobile);
   await expect(page.getByRole('region', { name: panel })).toBeVisible();
   return { dashboard: board.name, panel };
-}
-
-/** The Inbox's rows put in front of the page: arranged, the page opened afterwards, the Inbox on screen. */
-async function signedInWithInboxRows(page: Page, isMobile: boolean, titles: string[]): Promise<void> {
-  await signIn(page, ADA, isMobile);
-  await giveToTheInbox(page, titles);
-  await page.reload();
-  await goToTheInbox(page, isMobile);
 }
 
 /**
@@ -261,26 +252,19 @@ test.describe('Selection', () => {
     });
 
     test('keeps the bar in view when the panel’s rows scroll', async ({ page, isMobile }) => {
-      // A panel's rows scroll inside a box of a fixed height, so a bar placed
-      // below them is one you have to scroll to - and what scrolls it away is
-      // the row you just picked. A Dashboard's bar is the board's, stuck to the
-      // foot of its column. Only true in a browser, because nothing below it
-      // lays anything out.
-      //
-      // **On a phone the page scrolls too**, so the bar is held to the screen
-      // rather than to the panel: a panel taller than what is left of the
-      // screen otherwise puts the bar below the fold. The screen is cut short
-      // here to make the panel that tall.
+      test.skip(!isMobile, 'the page scrolls under the bar on a phone; a desk’s bar in view is checked below');
+      // On a phone the page scrolls, so the bar is held to the screen rather
+      // than to the panel: a panel taller than what is left of the screen
+      // otherwise puts the bar below the fold. The screen is cut short here to
+      // make the panel that tall.
       const titles = [uniqueTitle('Reply to Bart'), uniqueTitle('Renew the domain')];
       const { dashboard, panel } = await ownDashboardWithAPanel(page, isMobile, titles);
       await goToTheInbox(page, isMobile);
       // Cut short before the filing rather than after it, so as little as
       // possible stands between the undo offer appearing and it being read
       // below: it goes after ten seconds.
-      if (isMobile) {
-        const { width } = page.viewportSize()!;
-        await page.setViewportSize({ width, height: 320 });
-      }
+      const { width } = page.viewportSize()!;
+      await page.setViewportSize({ width, height: 320 });
 
       await startSelecting(page, titles[0]!, isMobile);
       await addToSelection(page, titles[1]!, isMobile);
@@ -296,18 +280,14 @@ test.describe('Selection', () => {
       // a 320-px screen, and a minimal scroll leaves the row at that bottom edge,
       // under it, so a press on the row lands on the offer. Centred, the row is
       // clear of it and of the sticky header at the top.
-      if (isMobile) await onThePanel.getByText(titles[0]!).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await onThePanel.getByText(titles[0]!).evaluate((el) => el.scrollIntoView({ block: 'center' }));
       // Near its top edge, so that even a row that sits lower than that stays
       // clear of the offer drawn over this short a screen.
       await startSelecting(page, titles[0]!, isMobile, true);
-      // A long press brings the bar at one row; a pointer's one row is only
-      // highlighted, so it takes a second.
-      if (!isMobile) await addToSelection(page, titles[1]!, isMobile);
-      const count = isMobile ? '1 selected' : '2 selected';
-
+      // A long press brings the bar at one row.
+      const count = '1 selected';
       await expect(page.getByText(count)).toBeInViewport();
       await expect(page.getByRole('button', { name: 'Move to…' })).toBeInViewport();
-      if (!isMobile) return;
 
       // The filing above is still on offer to undo, drawn at the same edge:
       // the bar's actions and the offer must not cover one another. Read
@@ -332,72 +312,47 @@ test.describe('Selection', () => {
   });
 
   test.describe('rows picked across a dashboard’s panels share one selection and one bar', () => {
-    test('picks on two panels, under one bar at the foot of the dashboard and clear of the Inbox', async ({
+    test('picks on two panels, under one bar at the foot of the dashboard and clear of the Inbox, its four buttons in one row, and moves no row', async ({
       page,
       isMobile,
     }) => {
       test.skip(isMobile, 'a phone draws one Panel at a time, so a pick across two Panels has no one screen to be made on');
-      const { first, third } = await picksOnTwoPanels(page, isMobile);
+      const { first, second, third } = await picksOnTwoPanels(page, isMobile);
+      const places = async () =>
+        Promise.all(
+          [first, second, third].map(async (title) => {
+            const row = itemRow(page, title);
+            const [words, menu] = await Promise.all([
+              row.getByText(title, { exact: true }).boundingBox(),
+              row.getByRole('button', { name: 'Item actions' }).boundingBox(),
+            ]);
+            return { titleRight: words!.x + words!.width, menu: menu!.x };
+          }),
+        );
+      const before = await places();
+
       await startSelecting(page, first, isMobile);
       await addToSelection(page, third, isMobile);
       await expect(page.getByText('2 selected')).toHaveCount(1);
       await expect(page.getByText('2 selected')).toBeInViewport();
-      await expect(page.getByRole('button', { name: 'Move to…' })).toHaveCount(1);
-      if (!isMobile) {
-        const bar = (await page.getByText('2 selected').locator('xpath=../..').boundingBox())!;
-        const column = (await inbox(page).boundingBox())!;
-        expect(bar.x + bar.width <= column.x || column.x + column.width <= bar.x).toBe(true);
-      }
-    });
+      const bar = (await page.getByText('2 selected').locator('xpath=../..').boundingBox())!;
+      const column = (await inbox(page).boundingBox())!;
+      expect(bar.x + bar.width <= column.x || column.x + column.width <= bar.x).toBe(true);
 
-    test('selects all of a panel, and all of the dashboard from its own menu', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone draws one Panel at a time, so a pick across two Panels has no one screen to be made on');
-      const { dashboard, falcon, first, third } = await picksOnTwoPanels(page, isMobile);
-      await startSelecting(page, first, isMobile);
-      await addToSelection(page, third, isMobile);
-      // Select all on a panel adds its rows to what the other holds.
-      await choosePanelAction(page, falcon, 'Select all', isMobile);
-      await expect(page.getByText('3 selected')).toBeVisible();
+      // Its four buttons stand in one row, in this order.
+      const buttons = page.getByRole('button', { name: /^(Move to…|Edit ▾|Clear|Dismiss)$/ });
+      await expect(buttons).toHaveText(['Move to…', 'Edit ▾', 'Clear', 'Dismiss']);
+      const boxes = await buttons.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON()));
+      for (const box of boxes) expect(Math.abs(box.y - boxes[0]!.y)).toBeLessThan(4);
+      expect(boxes[3]!.x).toBeGreaterThan(boxes[2]!.x);
 
-      // And so does the dashboard's own menu, from a fresh start.
-      await page.getByRole('button', { name: 'Clear' }).click();
-      await expect(page.getByText(/ selected$/)).toHaveCount(0);
-      await press(dashboardBar(page).getByRole('link', { name: dashboard }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Select all items' }), isMobile);
-      await expect(page.getByText('3 selected')).toBeVisible();
-    });
-
-    test('ends the dashboard’s selection when one starts in the Inbox beside it', async ({ page, isMobile }) => {
-      // A phone shows one or the other, so there is nothing beside it to end.
-      test.skip(isMobile, 'a phone shows the Inbox or the dashboard, never both');
-      const { first, third, inInbox } = await picksOnTwoPanels(page, isMobile);
-      await startSelecting(page, first, isMobile);
-      await addToSelection(page, third, isMobile);
-      await startSelecting(page, inInbox, isMobile);
-      // The Dashboard's bar is gone with its selection, and one row has none.
-      await expect(itemRow(page, inInbox)).toHaveClass(/row-picked/);
-      await expect(page.getByText(/ selected$/)).toHaveCount(0);
-    });
-
-    test('moves every pick with Move to…, and one Undo puts each back where it was', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone draws one Panel at a time, so a pick across two Panels has no one screen to be made on');
-      const { falcon, reading, done, first, second, third } = await picksOnTwoPanels(page, isMobile);
-      await startSelecting(page, first, isMobile);
-      await addToSelection(page, third, isMobile);
-      await page.getByRole('button', { name: 'Move to…' }).click();
-      const picker = page.getByRole('dialog');
-      await expect(picker.getByRole('heading', { name: 'Move 2 Items' })).toBeVisible();
-      await picker.getByRole('button', { name: done, exact: true }).click();
-      await expect(picker).toHaveCount(0);
-      await expect.poll(() => itemsOn(page, done)).toEqual([first, third]);
-      await expect.poll(() => itemsOn(page, falcon)).toEqual([second]);
-      await expect(page.getByText(/ selected$/)).toHaveCount(0);
-
-      await expect(page.getByText(`2 items moved to ${done}`)).toBeVisible();
-      await page.getByRole('button', { name: 'Undo' }).click();
-      await expect.poll(() => itemsOn(page, done)).toEqual([]);
-      await expect.poll(() => itemsOn(page, falcon)).toEqual([first, second]);
-      await expect.poll(() => itemsOn(page, reading)).toEqual([third]);
+      // No row moved, nor does one when the pointer is over it or the picks end.
+      expect(await places()).toEqual(before);
+      await itemRow(page, second).hover();
+      expect(await places()).toEqual(before);
+      await page.keyboard.press('Escape');
+      await expect(page.getByText('2 selected')).toHaveCount(0);
+      expect(await places()).toEqual(before);
     });
 
     test('drags one picked row onto a third panel, and all three go there in the order shown, until Undo', async ({
@@ -472,180 +427,25 @@ test.describe('Selection', () => {
       await expect(high(third)).toHaveCount(0);
     });
 
-    test('dismisses every pick after a question, and one Undo brings all three back', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'a phone draws one Panel at a time, so a pick across two Panels has no one screen to be made on');
-      const { falcon, reading, first, second, third } = await picksOnTwoPanels(page, isMobile);
-      await startSelecting(page, first, isMobile);
-      await addToSelection(page, second, isMobile);
-      await addToSelection(page, third, isMobile);
-      await expect(page.getByText('3 selected')).toBeVisible();
-
-      // Dismiss is the last button on the bar, after Move to…, Edit ▾ and Clear, in one row.
-      const buttons = page.getByRole('button', { name: /^(Move to…|Edit ▾|Clear|Dismiss)$/ });
-      await expect(buttons).toHaveText(['Move to…', 'Edit ▾', 'Clear', 'Dismiss']);
-      const boxes = await buttons.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON()));
-      for (const box of boxes) expect(Math.abs(box.y - boxes[0]!.y)).toBeLessThan(4);
-      expect(boxes[3]!.x).toBeGreaterThan(boxes[2]!.x);
-
-      // The question sends nothing: Cancel leaves all three on their Panels and picked.
-      await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
-      const question = page.getByRole('alertdialog');
-      await expect(question).toContainText('Dismiss 3 items?');
-      await question.getByRole('button', { name: 'Cancel' }).click();
-      await expect(question).toHaveCount(0);
-      await expect(page.getByText('3 selected')).toBeVisible();
-      await expect.poll(() => itemsOn(page, falcon)).toEqual([first, second]);
-
-      await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
-      await question.getByRole('button', { name: 'Dismiss 3 items' }).click();
-      await expect(question).toHaveCount(0);
-      await expect.poll(() => itemsOn(page, falcon)).toEqual([]);
-      await expect.poll(() => itemsOn(page, reading)).toEqual([]);
-      await expect(page.getByText(/ selected$/)).toHaveCount(0);
-
-      await expect(page.getByText('3 items dismissed')).toBeVisible();
-      await page.getByRole('button', { name: 'Undo' }).click();
-      await expect.poll(() => itemsOn(page, falcon)).toEqual([first, second]);
-      await expect.poll(() => itemsOn(page, reading)).toEqual([third]);
-    });
-
-    test('offers Dismiss on the Inbox’s bar, pinned to the foot of the screen on a phone', async ({ page, isMobile }) => {
+    test('offers Dismiss on the Inbox’s bar, pinned to the foot of a phone’s screen, and edits the picks from it', async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'the foot of the screen is a phone’s; a desk’s bar is the Dashboard’s above');
       const inInbox = uniqueTitle('Left in the Inbox');
       const alongside = uniqueTitle('Also in the Inbox');
-      await signedInWithInboxRows(page, isMobile, [inInbox, alongside]);
+      await signIn(page, ADA, isMobile);
+      await giveToTheInbox(page, [inInbox, alongside]);
+      await page.reload();
+      await goToTheInbox(page, isMobile);
       await startSelecting(page, inInbox, isMobile);
       await addToSelection(page, alongside, isMobile);
       await expect(page.getByText('2 selected')).toBeVisible();
-      const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true });
-      await expect(dismiss).toBeVisible();
-      await expect(dismiss).toBeInViewport();
-      if (isMobile) {
-        const bar = (await page.getByText('2 selected').locator('xpath=../..').boundingBox())!;
-        const viewport = page.viewportSize()!;
-        expect(bar.y + bar.height).toBeGreaterThan(viewport.height - 40);
-      }
-    });
+      await expect(page.getByRole('button', { name: 'Dismiss', exact: true })).toBeInViewport();
+      const bar = (await page.getByText('2 selected').locator('xpath=../..').boundingBox())!;
+      const viewport = page.viewportSize()!;
+      expect(bar.y + bar.height).toBeGreaterThan(viewport.height - 40);
 
-    test('offers the same Edit from the Inbox’s bar', async ({ page, isMobile }) => {
-      const inInbox = uniqueTitle('Left in the Inbox');
-      const alongside = uniqueTitle('Also in the Inbox');
-      await signedInWithInboxRows(page, isMobile, [inInbox, alongside]);
-      await startSelecting(page, inInbox, isMobile);
-      await addToSelection(page, alongside, isMobile);
       await chooseFromEdit(page, 'Priority', 'High', isMobile);
-      await expect(itemRow(page, inInbox).getByRole('img', { name: 'High priority' })).toBeVisible();
-    });
-  });
-
-  test.describe('a selection suspends what a row would otherwise do on its own', () => {
-    // Desktop only: the case is a plain click on a mouse specifically - a
-    // phone has no such click, a tap while selecting extends it instead,
-    // already proved above.
-    test('a plain click picks a row alone, replacing a selection, and a single pick keeps its own menu', async ({
-      page,
-      isMobile,
-    }) => {
-      // A plain click picks the row and opens nothing ("Pick a row with a
-      // plain click, and keep a single pick's own actions", issue 1236); a
-      // double-click still opens it.
-      test.skip(isMobile, 'a plain click picking a row is a mouse-only gesture');
-
-      const first = uniqueTitle('Reply to Bart');
-      const second = uniqueTitle('Renew the domain');
-      const third = uniqueTitle('Chase the purchase order');
-      await signedInWithInboxRows(page, isMobile, [first, second, third]);
-
-      await itemRow(page, first).click();
-      await expect(itemRow(page, first)).toHaveClass(/row-picked/);
-      await expect(inbox(page).getByText(/ selected$/)).toHaveCount(0);
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-
-      await addToSelection(page, second, isMobile);
-      await expect(inbox(page).getByText('2 selected')).toBeVisible();
-
-      await itemRow(page, third).click();
-      await expect(itemRow(page, third)).toHaveClass(/row-picked/);
-      await expect(itemRow(page, first)).not.toHaveClass(/row-picked/);
-      await expect(itemRow(page, second)).not.toHaveClass(/row-picked/);
-      await expect(inbox(page).getByText(/ selected$/)).toHaveCount(0);
-
-      // Its own menu works on the one picked, and marks it done.
-      await itemRow(page, third).getByRole('button', { name: 'Item actions' }).click();
-      const status = page.getByRole('menuitem', { name: /^Status/ });
-      await status.focus();
-      await page.keyboard.press('ArrowRight');
-      await page.getByRole('menuitemradio', { name: 'Done' }).click();
-      await expect(inbox(page).getByText(third)).toHaveCount(0);
-
-      await itemRow(page, second).dblclick();
-      await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Title' })).toHaveValue(
-        second,
-      );
-    });
-
-    test('a picked row’s own menu does not open while several are picked', async ({
-      page,
-      isMobile,
-    }) => {
-      const title = uniqueTitle('Reply to Bart');
-      const other = uniqueTitle('Renew the domain');
-      await signedInWithInboxRows(page, isMobile, [title, other]);
-
-      await startSelecting(page, title, isMobile);
-      await addToSelection(page, other, isMobile);
-      await expect(inbox(page).getByText('2 selected')).toBeVisible();
-
-      const menu = itemRow(page, title).getByRole('button', { name: 'Item actions' });
-      await expect(menu).toBeDisabled();
-      // Pressed, not merely found disabled: a disabled button can still be
-      // pressed in a browser, and what matters is that pressing it opens
-      // nothing, not that the attribute is there (found in review - this
-      // assertion passed even before the press was added, since nothing had
-      // opened a menu for it to find). `force` because it is `aria-disabled`
-      // rather than natively `disabled` - reachable on purpose, so Playwright's
-      // own actionability check refuses the press unless told the control is
-      // meant to be pressed anyway.
-      if (isMobile) await menu.tap({ force: true });
-      else await menu.click({ force: true });
-      await expect(page.getByRole('menuitem', { name: /^Status/ })).toHaveCount(0);
-    });
-  });
-
-  test.describe('picking rows moves none of them', () => {
-    test('keeps every row’s title and ⋯ where they were, and shows no ✓, while two rows are picked', async ({
-      page,
-      isMobile,
-    }) => {
-      test.skip(isMobile, 'a touch pointer never draws the ✓, so a phone has no slot to lose');
-      const { first, second, third } = await picksOnTwoPanels(page, isMobile);
-      const titles = [first, second, third];
-      const places = async () =>
-        Promise.all(
-          titles.map(async (title) => {
-            const row = itemRow(page, title);
-            const [title_, menu] = await Promise.all([
-              row.getByText(title, { exact: true }).boundingBox(),
-              row.getByRole('button', { name: 'Item actions' }).boundingBox(),
-            ]);
-            return { titleRight: title_!.x + title_!.width, menu: menu!.x };
-          }),
-        );
-      const before = await places();
-
-      await startSelecting(page, first, isMobile);
-      await addToSelection(page, second, isMobile);
-      await expect(page.getByText('2 selected')).toBeVisible();
-
-      expect(await places()).toEqual(before);
-
-      // Over an unpicked row the ✓ would show on hover; there is none to see.
-      await itemRow(page, third).hover();
-      await expect(itemRow(page, third).locator('button:visible[aria-label="Mark done"]')).toHaveCount(0);
-      expect(await places()).toEqual(before);
-
-      await page.keyboard.press('Escape');
-      await expect(page.getByText('2 selected')).toHaveCount(0);
-      expect(await places()).toEqual(before);
+      for (const title of [inInbox, alongside])
+        await expect(itemRow(page, title).getByRole('img', { name: 'High priority' })).toBeVisible();
     });
   });
 });

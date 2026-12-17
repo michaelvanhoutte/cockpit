@@ -141,7 +141,7 @@ async function historyOf(sourceAccountId: string, workspaceId = WORKSPACE_ID): P
 
 async function rowOf(sourceAccountId: string) {
   const res = await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/connections`);
-  const rows = ((await res.json()) as { sourceAccounts: { id: string; lastTestedAt: string | null; failingBecause: string | null; keepsHistory?: boolean }[] })
+  const rows = ((await res.json()) as { sourceAccounts: { id: string; lastTestedAt: string | null; failingBecause: string | null; keepsHistory?: boolean; pulled?: boolean }[] })
     .sourceAccounts;
   return rows.find((row) => row.id === sourceAccountId)!;
 }
@@ -183,6 +183,8 @@ describe('Connector management', () => {
       expect(Date.parse(row.lastTestedAt!)).toBeGreaterThanOrEqual(before);
       // Which is what offers History… on its row.
       expect(row.keepsHistory).toBe(true);
+      // And this is what offers Check now.
+      expect(row.pulled).toBe(true);
     });
 
     it('a check that failed writes a Failed line with its message, and the row says it is failing', async () => {

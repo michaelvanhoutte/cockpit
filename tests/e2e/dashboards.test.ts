@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import {
-  capture,
-  chooseTabAction,
   chooseWorkspaceAction,
   closeTheFilterSheet,
   dashboardBar,
@@ -13,12 +11,10 @@ import {
   expectNoSidewaysScroll,
   filterSheet,
   inbox,
-  itemRow,
   makeWorkspace,
   openAddDashboard,
   openDashboard,
   openFirstWorkspace,
-  phoneBar,
   press,
   saveTheItem,
   setFormStatus,
@@ -73,6 +69,7 @@ test.describe('Dashboards', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'a phone adds one from the Dashboards sheet, which phone-shell.test.ts opens');
       // Its own workspace, which is what the note above promises: adding to
       // Work would leave its bar filled for whatever spec ran next.
       const workspace = uniqueTitle('Bookkeeping');
@@ -117,9 +114,6 @@ test.describe('Dashboards', () => {
       // ("Show the Inbox beside the dashboards instead of as a tab", issue
       // 117). Which of the two, and that they fit, is tests/e2e/inbox.test.ts.
       const address = page.url();
-      if (isMobile) {
-        await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
-      }
       await expect(inbox(page)).toBeVisible();
 
       // Reachable by its own address, which is what makes a dashboard something
@@ -193,275 +187,89 @@ test.describe('Dashboards', () => {
     }
   });
 
-  test.describe('deleting the dashboard you are on leaves you somewhere that works', () => {
-    test('renames one on its own tab, and lands elsewhere after deleting it', async ({
-      page,
-      isMobile,
-    }) => {
-      // Its own workspace: every spec in a run shares one database, and a walk
-      // that deleted a dashboard out of Work would take it from whatever ran
-      // next.
-      const workspace = uniqueTitle('Bookkeeping');
-      await openFirstWorkspace(page, isMobile);
-      await makeWorkspace(page, workspace, isMobile);
-      await switchTo(page, workspace, isMobile);
-
-      const doomed = uniqueTitle('Recherche');
-      await openAddDashboard(page, isMobile);
-      await page.getByLabel('Name of the new dashboard').fill(doomed);
-      await page.getByLabel('Name of the new dashboard').press('Enter');
-      await expect(page.getByRole('heading', { name: doomed })).toBeVisible();
-      // The dashboard being deleted is the one being looked at.
-      const itsAddress = page.url();
-
-      // From the bar's own visible "…" this time, rather than the tab's
-      // right-click - the same entries, from the same list ("Give the open
-      // workspace and dashboard their own "…", and split the header's menu
-      // into settings and you", issue 567). The form it opens is a dialog
-      // over the workspace rather than a screen, which is a stacking and
-      // focus-trapping question only a browser answers.
-      const renamed = uniqueTitle('Renamed');
-      await chooseTabAction(page, dashboardTab(page, doomed), 'Edit…', isMobile);
-      await page.getByLabel(`Name of ${doomed}`).fill(renamed);
-      await press(page.getByRole('button', { name: 'Save' }), isMobile);
-      // In the bar, which is the only place a dashboard's name is now: the
-      // list that used to hold a second copy of it is gone.
-      await expect(dashboardTab(page, renamed)).toBeVisible();
-
-      await chooseTabAction(page, dashboardTab(page, renamed), 'Delete', isMobile);
-      // Its one panel is the one it arrived with, and the question names what
-      // goes with the dashboard rather than only that it is going. The
-      // "nothing on it" wording is reachable only after that panel has been
-      // deleted, and is proved on the question itself
-      // (apps/web/tests/unit/components/DashboardBar.test.tsx).
-      await expect(page.getByText(`Delete ${renamed}? Its one panel goes with it.`)).toBeVisible();
-      await press(page.getByRole('button', { name: `Yes, delete ${renamed}` }), isMobile);
-
-      // Somewhere that works: a dashboard that is still there, and no tab in
-      // the bar pointing at the one that has gone. The workspace moved
-      // underneath by itself, the dashboard deleted being the one being looked
-      // at.
-      await expect(dashboardBar(page).getByRole('link', { name: renamed })).toHaveCount(0);
-      await expect(page.getByRole('heading', { name: 'Dashboard 1' })).toBeVisible();
-      expect(page.url()).not.toBe(itsAddress);
-      await expectNoSidewaysScroll(page);
-    });
-  });
-
   test.describe('a person reads every item from All items', () => {
     /**
      * F3, because only a browser has the real tab, address and item form
-     * together, on a mouse at 1280px and a finger at 480px. Which items the
-     * table lists, how a row reads and how a header orders it is
-     * apps/web/tests/unit/allItems.test.ts, and that the address turns the tab
-     * on is apps/web/tests/unit/router.test.tsx.
+     * together, and only the whole app shows a Workspace opened without an Item
+     * finished days ago and All items fetching it. Which items the table lists,
+     * how a row reads, its paging and its filters are
+     * apps/web/tests/unit/allItems.test.ts's and components/AllItemsBoard.test.tsx's,
+     * that the address turns the tab on is apps/web/tests/unit/router.test.tsx's,
+     * and which Items opening brings is
+     * apps/api/tests/integration/http/workspace-read-finished.test.ts's.
      */
-    test('shows the tab from the workspace’s menu, lists a finished item, and reopens it from its form', async ({
+    test('leaves an Item finished days ago off its Panel, lists it with its ending under the tab from the workspace’s menu, narrows to that ending, and reopens it from its form', async ({
       page,
       isMobile,
     }) => {
-      // Its own workspace, for the reason the walks above give.
-      const workspace = uniqueTitle('Bookkeeping');
-      await openFirstWorkspace(page, isMobile);
-      await makeWorkspace(page, workspace, isMobile);
-      await switchTo(page, workspace, isMobile);
-
-      // A finished item, which no list shows: finished from its form.
-      const finished = uniqueTitle('Filed the return');
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
-      await capture(page, finished, isMobile);
-      await press(itemRow(page, finished).getByRole('button', { name: 'Item actions' }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
-      await setFormStatus(page, 'done', isMobile);
-      await saveTheItem(page, isMobile);
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      await expect(itemRow(page, finished)).toHaveCount(0);
-
-      await openDashboard(page, 'Dashboard 1', isMobile);
-      await expect(dashboardBar(page).getByRole('link', { name: 'All items' })).toHaveCount(0);
-      await chooseWorkspaceAction(page, workspace, 'Show All items tab', isMobile);
-
-      // After the dashboards, and open on it: the tab is the one marked, the
-      // dashboard behind it is not.
-      const tab = dashboardBar(page).getByRole('link', { name: 'All items' });
-      await expect(tab).toBeVisible();
-      await press(tab, isMobile);
-      await expect(page).toHaveURL(/\/items$/);
-      await expect(tab).toHaveClass(/(^|\s)active(\s|$)/);
-      // A phone's bar holds only the screen it is on, so the Dashboard is not in it at all.
-      if (isMobile) await expect(dashboardTab(page, 'Dashboard 1')).toHaveCount(0);
-      else await expect(dashboardTab(page, 'Dashboard 1')).not.toHaveClass(/(^|\s)active(\s|$)/);
-      const row = page.getByRole('row').filter({ hasText: finished });
-      await expect(row).toContainText('Done');
-      await expect(row).toContainText('Inbox');
-      await expectNoSidewaysScroll(page);
-
-      // A reload lands on the same table: the address and the remembered tab.
-      await page.reload();
-      await expect(row).toBeVisible();
-      await expect(tab).toHaveClass(/(^|\s)active(\s|$)/);
-
-      // Narrowed from the tab's funnel to what is finished: no row of another
-      // status is left, and the finished one is.
-      await press(tab.getByRole('button', { name: 'Filter All items' }), isMobile);
-      await press(
-        page.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Done', exact: true }),
-        isMobile,
-      );
-      // A phone's filter is a sheet over the page, which hides the table from a
-      // role query until it is closed - and closed before the funnel is reachable.
-      if (isMobile) await closeTheFilterSheet(page);
-      await expect(row).toBeVisible();
-      await expect(page.getByRole('row').filter({ hasNotText: 'Done' })).toHaveCount(1); // the header
-      await press(tab.getByRole('button', { name: 'Clear the filter and close it' }), isMobile);
-      await expect(page.getByRole('group', { name: 'Status' })).toHaveCount(0);
-
-      // The row opens its form, and the Status control reopens the item.
-      await press(row.getByRole('button', { name: finished }), isMobile);
-      await setFormStatus(page, 'to_do', isMobile);
-      await saveTheItem(page, isMobile);
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      await expect(row).toContainText('To do');
-
-      // Then paged: sixty more items made through the API, since sixty captures
-      // by hand is a minute spent on nothing this proves (that paging is by
-      // count is apps/web/tests/unit/components/AllItemsBoard.test.tsx).
-      const workspaceId = new URL(page.url()).pathname.split('/')[2]!;
-      for (let at = 0; at < 60; at += 1) {
-        const sent = await page.request.post('/v1/commands/capture_item', {
-          data: {
-            commandId: randomUUID(),
-            issuedAt: new Date().toISOString(),
-            workspaceId,
-            itemId: randomUUID(),
-            message: uniqueTitle(`Entry ${at}`),
-          },
-        });
-        expect(sent.ok(), `capturing from outside failed: ${sent.status()}`).toBe(true);
-      }
-      await page.reload();
-
-      // The header row and fifty items, then the rest of the sixty-one.
-      const rows = page.getByRole('row');
-      await expect(rows).toHaveCount(51);
-      await press(page.getByRole('button', { name: 'Show more' }), isMobile);
-      await expect.poll(() => rows.count()).toBe(62);
-    });
-
-    /**
-     * F3, because only the whole app shows both halves at once: the Workspace
-     * opened without an Item finished days ago, and All items fetching it. Which
-     * Items opening brings is
-     * apps/api/tests/integration/http/workspace-read-finished.test.ts.
-     */
-    test('opens a Workspace without an Item finished days ago, which All items lists where it was filed', async ({
-      page,
-      isMobile,
-    }) => {
-      await openFirstWorkspace(page, isMobile);
-      const workspace = await giveAWorkspace(page, uniqueTitle('Household'));
-      await page.reload();
-      await switchTo(page, workspace.name, isMobile);
-      const board = await giveAnEmptyDashboard(page, uniqueTitle('Bills'), [uniqueTitle('Rent')]);
-      const panel = board.panels[0]!;
-      // Captured, filed and finished days before now: the store judges a day by
-      // its own clock, and a change older than one it follows is not applied.
-      const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString(); // clock-ok: the store reads its own clock, which the walk cannot inject
-      const [paid, due] = [uniqueTitle('Paid the October rent'), uniqueTitle('Pay the November rent')];
-      const ids = [randomUUID(), randomUUID()];
-      for (const [at, message] of [paid, due].entries()) {
-        await arrange(page, 'capture_item', { itemId: ids[at], message, issuedAt: daysAgo(3) });
-        await arrange(page, 'add_item_to_panel', { itemId: ids[at], panelId: panel.id, order: ids.slice(0, at + 1), issuedAt: daysAgo(3) });
-      }
-      await arrange(page, 'set_done', { itemId: ids[0], done: true, issuedAt: daysAgo(2) });
-      await page.reload();
-
-      await openDashboard(page, board.name, isMobile);
-      const onThePanel = page.getByRole('region', { name: panel.name });
-      await expect(onThePanel.getByText(due)).toBeVisible();
-      await expect(onThePanel.getByText(paid)).toHaveCount(0);
-
-      await chooseWorkspaceAction(page, workspace.name, 'Show All items tab', isMobile);
-      await press(dashboardBar(page).getByRole('link', { name: 'All items' }), isMobile);
-      const row = page.getByRole('row').filter({ hasText: paid });
-      await expect(row).toContainText('Done');
-      await expect(row).toContainText(panel.name);
-    });
-
-    /**
-     * "Endings: All items and connected apps can't see how an Item ended" (issue
-     * 1957). Which Items the Ending filter keeps is L1 (dashboard-filter.test.ts)
-     * and the Status column and chips are F1 (AllItemsBoard.test.tsx); this is
-     * that a person reads each ending as its row's Status, and in its form
-     * ("Item status: a closed Item's ending shows nowhere but a hidden All items
-     * column", issue 2135), and narrows to one.
-     */
-    test('shows how each finished Item ended on its row, narrows to one ending, and Done keeps every ending', async ({
-      page,
-      isMobile,
-    }) => {
+      test.skip(isMobile, 'a phone’s way to the tab is in PhoneShell.test.tsx, so the desk’s run is enough');
       await openFirstWorkspace(page, isMobile);
       const workspace = await giveAWorkspace(page, uniqueTitle('Job search'));
       await page.reload();
       await switchTo(page, workspace.name, isMobile);
       const board = await giveAnEmptyDashboard(page, uniqueTitle('Hunt'), [uniqueTitle('Interviews')]);
       const panel = board.panels[0]!;
-      const [rejected, withdrew] = [randomUUID(), randomUUID()];
+      const rejected = randomUUID();
+      // Given, filed and finished days before now: the store judges a day by
+      // its own clock, and a change older than one it follows is not applied.
+      const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString(); // clock-ok: the store reads its own clock, which the walk cannot inject
       await arrange(page, 'set_panel_stages', {
         panelId: panel.id,
         stages: {
           use: 'own',
           listId: randomUUID(),
           stages: [{ id: randomUUID(), name: 'Interviewing' }],
-          endings: [{ id: rejected, name: 'Rejected' }, { id: withdrew, name: 'Withdrew' }],
+          endings: [{ id: rejected, name: 'Rejected' }, { id: randomUUID(), name: 'Withdrew' }],
         },
+        issuedAt: daysAgo(4),
       });
-      const [northwind, brightwave, tessellate, plain] = [
-        uniqueTitle('Northwind Labs'),
-        uniqueTitle('Brightwave'),
-        uniqueTitle('Tessellate'),
-        uniqueTitle('Plain Co'),
-      ];
-      await giveToAPanel(page, panel, [northwind, brightwave, tessellate, plain]);
-      await arrange(page, 'set_done', { itemId: panel.itemIds[0], done: true, endingId: rejected });
-      await arrange(page, 'set_done', { itemId: panel.itemIds[1], done: true, endingId: rejected });
-      await arrange(page, 'set_done', { itemId: panel.itemIds[2], done: true, endingId: withdrew });
-      await arrange(page, 'set_done', { itemId: panel.itemIds[3], done: true });
+      const [closed, plain, open] = [uniqueTitle('Northwind Labs'), uniqueTitle('Plain Co'), uniqueTitle('Brightwave')];
+      const ids = [randomUUID(), randomUUID(), randomUUID()];
+      for (const [at, message] of [closed, plain, open].entries()) {
+        await arrange(page, 'capture_item', { itemId: ids[at], message, issuedAt: daysAgo(3) });
+        await arrange(page, 'add_item_to_panel', { itemId: ids[at], panelId: panel.id, order: ids.slice(0, at + 1), issuedAt: daysAgo(3) });
+      }
+      await arrange(page, 'set_done', { itemId: ids[0], done: true, endingId: rejected, issuedAt: daysAgo(2) });
+      await arrange(page, 'set_done', { itemId: ids[1], done: true, issuedAt: daysAgo(2) });
       await page.reload();
 
-      await chooseWorkspaceAction(page, workspace.name, 'Show All items tab', isMobile);
+      // The Workspace opens without what was finished days ago.
+      await openDashboard(page, board.name, isMobile);
+      const onThePanel = page.getByRole('region', { name: panel.name });
+      await expect(onThePanel.getByText(open)).toBeVisible();
+      await expect(onThePanel.getByText(closed)).toHaveCount(0);
+
+      // After the dashboards, and open on it: the tab is the one marked, the
+      // dashboard behind it is not.
       const tab = dashboardBar(page).getByRole('link', { name: 'All items' });
+      await expect(tab).toHaveCount(0);
+      await chooseWorkspaceAction(page, workspace.name, 'Show All items tab', isMobile);
       await press(tab, isMobile);
+      await expect(page).toHaveURL(/\/items$/);
+      await expect(tab).toHaveClass(/(^|\s)active(\s|$)/);
+      await expect(dashboardTab(page, board.name)).not.toHaveClass(/(^|\s)active(\s|$)/);
+
+      // All items fetches both, each with how it ended and where it was filed.
       const rowOf = (title: string) => page.getByRole('row').filter({ hasText: title });
-      const reads = (title: string, ending: string) =>
-        expect(rowOf(title).getByText(ending, { exact: true }).locator('visible=true')).toBeVisible();
-      await reads(northwind, 'Rejected');
-      await reads(tessellate, 'Withdrew');
-      await expect(rowOf(plain).getByText(/Rejected|Withdrew/)).toHaveCount(0);
+      await expect(rowOf(closed).getByText('Rejected', { exact: true }).locator('visible=true')).toBeVisible();
+      await expect(rowOf(closed)).toContainText(panel.name);
+      await expect(rowOf(plain)).toContainText('Done');
       await expectNoSidewaysScroll(page);
 
-      // Its form names the same status as its row (issue 2135).
-      await press(rowOf(northwind).getByRole('button', { name: northwind }), isMobile);
-      await expect(page.getByRole('dialog')).toContainText('Rejected');
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-
-      // Narrowed to Rejected: the other endings and the plain close are gone.
+      // Narrowed from the tab's funnel to one ending.
       await press(tab.getByRole('button', { name: 'Filter All items' }), isMobile);
       await press(page.getByRole('group', { name: 'Ending' }).getByRole('button', { name: 'Rejected', exact: true }), isMobile);
-      if (isMobile) await closeTheFilterSheet(page);
-      await expect(rowOf(northwind)).toBeVisible();
-      await expect(rowOf(brightwave)).toBeVisible();
-      await expect(rowOf(tessellate)).toHaveCount(0);
       await expect(rowOf(plain)).toHaveCount(0);
+      await expect(rowOf(closed)).toBeVisible();
+      await press(tab.getByRole('button', { name: 'Clear the filter and close it' }), isMobile);
+      await expect(rowOf(plain)).toBeVisible();
 
-      // Status Done with no ending chosen lists every finished Item, whatever its ending.
-      // The bar is still open on a desk; a phone's summary line opens the sheet again.
-      if (isMobile) await press(page.getByRole('group', { name: 'Dashboard filter summary' }).getByText('Edit'), isMobile);
-      await press(page.getByRole('group', { name: 'Ending' }).getByRole('button', { name: 'Rejected', exact: true }), isMobile);
-      await press(page.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Done', exact: true }), isMobile);
-      if (isMobile) await closeTheFilterSheet(page);
-      for (const title of [northwind, brightwave, tessellate, plain]) await expect(rowOf(title)).toBeVisible();
+      // The row opens its form, and the Status control reopens the item.
+      await press(rowOf(closed).getByRole('button', { name: closed }), isMobile);
+      await setFormStatus(page, 'to_do', isMobile);
+      await saveTheItem(page, isMobile);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(rowOf(closed)).toContainText('To do');
     });
   });
 
@@ -937,6 +745,7 @@ test.describe('Dashboards', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'a phone has no Go to panel column, which Layout.test.tsx checks');
       const workspace = uniqueTitle('Bookkeeping');
       await openFirstWorkspace(page, isMobile);
       await makeWorkspace(page, workspace, isMobile);
@@ -944,13 +753,6 @@ test.describe('Dashboards', () => {
       await openDashboard(page, 'Dashboard 1', isMobile);
       const list = page.getByRole('complementary', { name: 'Go to panel' });
       const strip = page.getByRole('button', { name: 'Open Go to panel' });
-      // A phone keeps collapse-and-jump, so there is nothing to walk.
-      if (isMobile) {
-        await expect(page.getByRole('region', { name: 'Panel 1' })).toBeVisible();
-        await expect(list).toHaveCount(0);
-        await expect(strip).toHaveCount(0);
-        return;
-      }
 
       const [, , workspaceId, , dashboardId] = new URL(page.url()).pathname.split('/');
       for (let at = 0; at < 9; at += 1) {

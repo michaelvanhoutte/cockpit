@@ -61,9 +61,19 @@ async function connectTeams(): Promise<string> {
   );
   await botFrameworkIsReachable();
   const connections = await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/connections`);
-  const [connected] = ((await connections.json()) as { sourceAccounts: { id: string }[] }).sourceAccounts;
-  return connected!.id;
+  const [connected] = ((await connections.json()) as { sourceAccounts: ConnectedRow[] }).sourceAccounts;
+  row = connected!;
+  return row.id;
 }
+
+interface ConnectedRow {
+  id: string;
+  keepsHistory?: boolean;
+  pulled?: boolean;
+}
+
+/** The connection as the list last said it, once `connectTeams` has run. */
+let row: ConnectedRow;
 
 async function saveFromTeams(press: Parameters<typeof saveToCockpitCall>[0] = {}): Promise<Response> {
   return SELF.fetch('http://cockpit.test/ingress/teams/messages', {
@@ -103,6 +113,9 @@ describe('Connector management', () => {
   describe('a delivery attributed to a connection writes one line naming the Item it became, with its capture', () => {
     it('writes one line naming the new Item for a new save', async () => {
       const connection = await connectTeams();
+      // Which is what offers History… on its card, and no Check now.
+      expect(row.keepsHistory).toBe(true);
+      expect(row).not.toHaveProperty('pulled');
 
       expect((await saveFromTeams()).status).toBe(200);
 

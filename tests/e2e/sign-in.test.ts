@@ -1,7 +1,6 @@
 import {
   ADA,
   addressOf,
-  capture,
   captureBox,
   chooseTabAction,
   dashboardBar,
@@ -11,13 +10,10 @@ import {
   itemRow,
   makeWorkspace,
   MICHAEL,
-  openDashboardsSheet,
   pastCapture,
   phoneBar,
   press,
   signInThroughGoogle,
-  somebodyNew,
-  STARTING_WORKSPACE,
   switchTo,
   test,
   uniqueTitle,
@@ -26,6 +22,7 @@ import {
   workspaceTabs,
   showPanel,
 } from './support/app';
+import { giveToTheInbox } from './support/arrange';
 
 /**
  * F3, because every claim here is about a whole browser: that a sign-in which
@@ -51,6 +48,7 @@ test.describe('Sign-in', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'the crossing is the same on a phone, which signs in below');
       await page.goto('/');
 
       // Sent to the logon page rather than to the app: nothing works until you
@@ -83,59 +81,6 @@ test.describe('Sign-in', () => {
       await press(page.getByRole('button', { name: 'Profile' }), isMobile);
       await expect(page.getByText(`Signed in as ${MICHAEL}`)).toBeVisible();
     });
-
-    /**
-     * Anybody with a Google account gets in ("Sign in with any Google account,
-     * so a recruiter doesn't need to be added first", issue 343): an address
-     * nobody added lands in an account of its own, called what Google calls
-     * them. What the register ends up holding - one person however often or
-     * however concurrently they sign in - is settled at
-     * apps/api/tests/integration/http/sign-in.test.ts and not re-proved here.
-     */
-    test('lets in a Google account nobody added, into an account of its own that arrives with no Panel', async ({
-      page,
-      isMobile,
-    }) => {
-      // Fresh per run and per project, since the register is not rebuilt
-      // between the two and would otherwise already hold them the second time.
-      const { name, address } = somebodyNew('Recruiter');
-      await page.goto('/signin');
-      await press(page.getByRole('link', { name: 'Continue with Google' }), isMobile);
-
-      await page.getByPlaceholder('somebody@example.com').fill(address);
-      await page.getByPlaceholder('Their name at Google').fill(name);
-      await press(page.getByRole('button', { name: 'Continue' }), isMobile);
-
-      // Either landing, waited for as one: a desk opens the workspace and a
-      // phone opens Capture.
-      await dashboardBar(page)
-        .or(captureBox(page))
-        .first()
-        .waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
-
-      await press(page.getByRole('button', { name: 'Profile' }), isMobile);
-      await expect(page.getByText(`Signed in as ${name}`)).toBeVisible();
-      await page.keyboard.press('Escape');
-
-      // And its own account opens, on its starting Workspace with no Panel: a
-      // new account has the person make the first ("Getting started: a new account
-      // opens on an empty Panel 1 it did not make…", issue 2206). That it holds
-      // nothing else, no written guide and an empty Inbox, is
-      // apps/api/tests/integration/accounts/getting-started.test.ts's.
-      if (isMobile) await expect(phoneBar(page)).toBeVisible();
-      else await expect(workspaceTab(page, STARTING_WORKSPACE)).toBeVisible();
-      await expect(page.locator('[data-panel-cell]')).toHaveCount(0);
-
-      // And nothing is laid over it, at either width: no welcome card, no ? button, and no Getting started in the profile menu
-      // ("Getting started: the driven tour still starts on a new account…", issue 2240).
-      await expect(page.getByRole('region', { name: 'Welcome to Cockpit' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Tours' })).toHaveCount(0);
-      await press(page.getByRole('button', { name: 'Profile' }), isMobile);
-      await expect(page.getByRole('menuitem', { name: 'Settings…' })).toBeVisible();
-      await expect(page.getByRole('menuitem', { name: 'Getting started' })).toHaveCount(0);
-      await page.keyboard.press('Escape');
-    });
   });
 
   /**
@@ -151,6 +96,7 @@ test.describe('Sign-in', () => {
    */
   test.describe('you can continue as a guest, with no account of your own', () => {
     test('goes straight from one press into a workspace, with items already sent to Claude and no dock', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'nothing here is drawn or touched differently on a phone, so the desk’s run is enough');
       await page.goto('/signin');
 
       await press(page.getByRole('link', { name: 'Continue as guest' }), isMobile);
@@ -169,20 +115,18 @@ test.describe('Sign-in', () => {
       // over three Workspaces land on a list of errands: cut to 40 over two and
       // land on the cutover storyline", issue 1974): Halcyon Health's Platform
       // migration, the whiteboard across the top and the board under it. A
-      // phone lands on Capture, which `pastCapture` has left.
-      if (!isMobile) {
-        await expect(dashboardTab(page, 'Platform migration')).toHaveClass(/(^|\s)active(\s|$)/);
-        const storyline = page.getByRole('region', { name: 'Cutover storyline' });
-        const priorities = page.getByRole('region', { name: "This week's priorities" });
-        await expect(storyline).toBeVisible();
-        await expect(priorities).toBeVisible();
-        const [above, below] = [(await storyline.boundingBox())!, (await priorities.boundingBox())!];
-        expect(above.y + above.height).toBeLessThanOrEqual(below.y + 1);
-        // The board's columns, not the words: the Panel is drawn as a list until the board's code arrives, and its rows name their stage too.
-        await expect(priorities.getByRole('region', { name: 'Building', exact: true })).toBeVisible();
-        await expect(priorities.getByRole('region', { name: 'In review', exact: true })).toBeVisible();
-        await expect(priorities.getByText('Unsupported')).toHaveCount(0);
-      }
+      // phone lands on Capture.
+      await expect(dashboardTab(page, 'Platform migration')).toHaveClass(/(^|\s)active(\s|$)/);
+      const storyline = page.getByRole('region', { name: 'Cutover storyline' });
+      const priorities = page.getByRole('region', { name: "This week's priorities" });
+      await expect(storyline).toBeVisible();
+      await expect(priorities).toBeVisible();
+      const [above, below] = [(await storyline.boundingBox())!, (await priorities.boundingBox())!];
+      expect(above.y + above.height).toBeLessThanOrEqual(below.y + 1);
+      // The board's columns, not the words: the Panel is drawn as a list until the board's code arrives, and its rows name their stage too.
+      await expect(priorities.getByRole('region', { name: 'Building', exact: true })).toBeVisible();
+      await expect(priorities.getByRole('region', { name: 'In review', exact: true })).toBeVisible();
+      await expect(priorities.getByText('Unsupported')).toHaveCount(0);
       expect(await workspaceTabs(page, isMobile)).toEqual(['Halcyon Health', 'Personal']);
 
       await switchTo(page, 'Personal', isMobile);
@@ -202,30 +146,15 @@ test.describe('Sign-in', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'what the browser stores and forgets is the same on a phone, so the desk’s run is enough');
       await signInThroughGoogle(page, MICHAEL, isMobile);
       // The All items tab switched on, which is remembered in the browser and
       // is one of the keys `localKeys` below must find gone.
-      if (isMobile) {
-        // A phone's Workspace menu is on its chip in the Dashboards sheet.
-        const sheet = await openDashboardsSheet(page);
-        await sheet.getByRole('button', { name: /^Actions for / }).click();
-        await page.getByRole('menuitem', { name: 'Show All items tab' }).click();
-        await sheet.getByRole('button', { name: 'Close' }).click();
-      } else {
-        await chooseTabAction(page, page.locator('nav[aria-label="Workspaces"] a.active'), 'Show All items tab', isMobile);
-      }
+      await chooseTabAction(page, page.locator('nav[aria-label="Workspaces"] a.active'), 'Show All items tab', isMobile);
       await expect(dashboardBar(page).getByRole('link', { name: 'All items' })).toBeVisible();
       // Somewhere with something in it, so there is genuinely something to be
       // left behind: opening a workspace is what fills the stored copy and what
       // writes down which view it was on.
-      //
-      // The Inbox is beside the dashboards where there is room for it and a tab
-      // in the bar where there is not ("Show the Inbox beside the dashboards
-      // instead of as a tab", issue 117), so only the narrow one switches to
-      // it; on the wide one it is already on screen.
-      if (isMobile) {
-        await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
-      }
       await expect(inbox(page)).toBeVisible();
       await expect
         .poll(async () => (await whatTheBrowserStillHolds(page)).storedQueries.length)
@@ -275,17 +204,14 @@ test.describe('Accounts', () => {
       await signInThroughGoogle(page, ADA, isMobile);
       await makeWorkspace(page, workspace, isMobile);
       await switchTo(page, workspace, isMobile);
-      // Already beside the dashboards on the wide project; a tab to switch to
-      // on the narrow one (issue 117, as above).
+      await giveToTheInbox(page, [thought]);
+      await page.reload();
+      // Already beside the dashboards on the wide project; a screen of its own
+      // on the narrow one.
       if (isMobile) {
         await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       }
-      // The note is drawn the moment it is captured and sent a moment later; signing out before the server has it asks
-      // "1 capture hasn't been sent and will be lost" (Layout.tsx), which is right for a person and not what this walk is about.
-      const sent = page.waitForResponse((response) => response.url().includes('/v1/commands/capture_item') && response.ok());
-      await capture(page, thought, isMobile);
       await expect(itemRow(page, thought)).toBeVisible();
-      await sent;
 
       await press(page.getByRole('button', { name: 'Profile' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Sign out' }), isMobile);

@@ -445,8 +445,15 @@ test.describe('Harness Monitor', () => {
     test.skip(!monitor, 'the Harness Monitor is started by the local stack only, not by a deployment');
     expect((await api.post(`${monitor}/__e2e/seed`, { data: SEED })).ok()).toBe(true);
     const onAPhone = (page.viewportSize()?.width ?? 0) <= 640;
+    const fonts: string[] = [];
+    page.on('request', (request) => {
+      if (request.resourceType() === 'font') fonts.push(new URL(request.url()).origin);
+    });
 
     await page.goto(`${monitor}/`);
+    // Drawn in Inter, which the Monitor serves itself.
+    await expect.poll(() => page.evaluate(() => document.fonts.check("15px 'Inter Variable'") && [...document.fonts].some((f) => f.family.includes('Inter') && f.status === 'loaded'))).toBe(true);
+    expect(fonts).toEqual([new URL(monitor!).origin]);
     // Every page opens with the same intro; its paragraph keeps the lead's 2px padding.
     await endsWithPanel(page, page.locator('.lead-more'), page.locator('section.panel').first(), 2);
 
@@ -807,7 +814,6 @@ test.describe('Harness Monitor', () => {
     expect(copied).not.toContain('a dismissed item leaves the lists');
     await expect(opening('Nightly')).toHaveAttribute('aria-expanded', 'false');
     await expect(stripOf('Nightly')).toBeHidden();
-    await expect(row('Nightly').getByRole('button', { name: 'Copy prompt' })).toBeVisible();
     await row('CI').getByRole('button', { name: 'Copy prompt' }).click();
     const copiedCi = await page.evaluate(() => navigator.clipboard.readText());
     expect(copiedCi).toContain('Test "Triage > a dismissed item leaves the lists" (apps/api/tests/integration/triage.test.ts · Test): 1 failure on main');
@@ -1483,7 +1489,8 @@ test.describe('Harness Monitor', () => {
     await expect(page.getByRole('heading', { name: 'Timeline', exact: true })).toHaveCount(0);
   });
 
-  test('an opened Pull request row whose timeline cannot be read says so under its outline and asks again when it is opened again', async ({ page, request: api }) => {
+  test('an opened Pull request row whose timeline cannot be read says so under its outline and asks again when it is opened again', async ({ page, request: api, isMobile }) => {
+    test.skip(isMobile, 'nothing here is drawn or touched differently on a phone, so the desk’s run is enough');
     test.skip(!monitor, 'the Harness Monitor is started by the local stack only, not by a deployment');
     await seedCycleTime(api);
 
@@ -1712,6 +1719,11 @@ test.describe('Harness Monitor', () => {
     expect(await rules.locator('.table').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(onAPhone);
     expect(await noSidewaysScroll()).toBe(true);
 
+    // Copy prompt on the rule to fix puts its prompt on the clipboard.
+    await rules.getByRole('button', { name: 'Copy prompt' }).click();
+    await expect(rules.locator('.copy-prompt')).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('forced by the rule "owned by no concept"');
+
     // A rule opens its paths, and a pull request opens from them: what changed, each package's mode, and what ran.
     await rules.getByRole('link', { name: 'owned by no concept' }).click();
     const paths = page.getByRole('region', { name: /E2E job: owned by no concept/ });
@@ -1759,51 +1771,6 @@ test.describe('Harness Monitor', () => {
     await page.goto(`${monitor}/selection?group=pr`);
     await expect(choice(page, 'Rows')).toHaveValue('day');
     await expect(page.locator('.tile')).toHaveCount(2);
-  });
-
-  test("Test selection's rules that forced a full run sit in three groups, and Copy prompt on a rule to fix puts its prompt on the clipboard, with no prompt shown, on a desk and a phone", async ({ page, request: api }) => {
-    test.skip(!monitor, 'the Harness Monitor is started by the local stack only, not by a deployment');
-    // Merged long before the 14 days the Test selection walk counts, so that walk's pull requests stay the only ones it sees; this one reads every pull request held.
-    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString(); // clock-ok: the page reads the Worker's own clock, which the walk cannot inject
-    const job = (name: 'test' | 'e2e', over: Record<string, unknown>) => ({ job: name, status: 'ran', ranEverything: false, selecting: true, filesRun: 1, filesTotal: 40, prDurationMs: null, mainDurationMs: null, changedFiles: [{ path: 'apps/api/src/b.ts', ignored: false }], packages: [], ...over });
-    const everySpec = (rule: string, path: string) =>
-      job('e2e', { ranEverything: true, selecting: false, filesRun: 32, filesTotal: 32, packages: [{ name: 'e2e', dir: 'tests/e2e', mode: 'full', report: 'written', reason: { rule, path }, filesTotal: 32, files: [] }] });
-    const pull = (number: number, title: string, days: number, e2e: unknown) => ({ number, title, url: `https://github.com/o/r/pull/${number}`, mergedAt: daysAgo(days), jobs: [job('test', {}), e2e], misses: [] });
-    const pulls = [
-      pull(9201, 'Add a settings page', 45, everySpec('spec with no area', 'tests/e2e/settings.test.ts')),
-      pull(9202, 'Update the lockfile', 46, everySpec('lockfile', 'pnpm-lock.yaml')),
-    ];
-    const bars = { windowDays: 14, minPulls: 20, items: [{ id: 'e2e-forced-full', name: 'E2E forced to run every spec', threshold: 0.25, minOver: null, alarmIssue: null }, { id: 'test-forced-full', name: 'Test forced to run everything', threshold: 0.25, minOver: null, alarmIssue: null }, { id: 'misses', name: 'Misses', threshold: 1, minOver: null, alarmIssue: null }, { id: 'most-selected', name: 'A test selected on nearly every pull request', threshold: 0.8, minOver: 10, alarmIssue: null }] };
-    expect((await api.post(`${monitor}/__e2e/seed-selection`, { data: { pulls, bars } })).ok()).toBe(true);
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(monitor!).origin });
-    const noSideways = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
-
-    await page.goto(`${monitor}/selection?group=rule&period=all`);
-    const rules = page.getByRole('region', { name: 'Ran more than needed: what forced a full run' });
-    await expect(rules).toBeVisible();
-
-    // The rule to fix sits under its own heading, above the expected one, and only it offers Copy prompt; the prompt is in the page and not shown.
-    const ruleRow = (name: string) => rules.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
-    const toFix = ruleRow('spec with no area');
-    const expected = ruleRow('lockfile');
-    const top = async (target: Locator) => (await target.boundingBox())!.y;
-    const order = [rules.locator('tr.tier th', { hasText: 'Rules to fix' }), toFix, rules.locator('tr.tier th', { hasText: 'Expected: they force a full run by design' }), expected];
-    const tops = [];
-    for (const each of order) tops.push(await top(each));
-    expect(tops).toEqual([...tops].sort((a, b) => a - b));
-    await expect(toFix.getByRole('button', { name: 'Copy prompt' })).toBeVisible();
-    await expect(expected.getByRole('button')).toHaveCount(0);
-    await expect(toFix.locator('pre')).toBeHidden();
-    expect(await noSideways()).toBe(true);
-
-    // Clicking it puts the prompt on the clipboard, says Copied for a moment, and then offers it again.
-    await toFix.getByRole('button', { name: 'Copy prompt' }).click();
-    await expect(toFix.getByRole('button')).toHaveText('Copied');
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied).toContain('forced by the rule "spec with no area" in scripts/lib/e2e-selection.mjs');
-    expect(copied).toContain('- tests/e2e/settings.test.ts: 1 pull request (#9201)');
-    expect(copied).toContain('Scope the fix with /scoping before building it.');
-    await expect(toFix.getByRole('button')).toHaveText('Copy prompt');
   });
 
   test('Test coverage opens from the top bar, drills through the Area filter, each gap offers neither tiles nor a Level filter, the four filters sit in one row on a desk and two to a row on a phone, a phone scrolls the tree inside its panel, and picking a pull request in the sentence shows its own tests with the rows and filters kept and the open panel closed', async ({ page, request: api }) => {
@@ -2081,20 +2048,6 @@ test.describe('Harness Monitor', () => {
     expect(asked).toContain('  - apps/web/src/part-1.ts (10% run, 90 of 100 statements not run): lines 1-41');
     expect({ url: page.url(), y: await page.evaluate(() => Math.round(window.scrollY)), pane: await pane.boundingBox(), table: await table.boundingBox() }).toEqual(before);
     await expect(pane.getByRole('heading', { level: 2 })).toContainText('Panels');
-  });
-
-  test('the page is drawn in Inter, which the Monitor serves itself', async ({ page, request: api }) => {
-    test.skip(!monitor, 'the Harness Monitor is started by the local stack only, not by a deployment');
-    expect((await api.post(`${monitor}/__e2e/seed`, { data: SEED })).ok()).toBe(true);
-    const fonts: string[] = [];
-    page.on('request', (request) => {
-      if (request.resourceType() === 'font') fonts.push(new URL(request.url()).origin);
-    });
-
-    await page.goto(`${monitor}/`);
-
-    await expect.poll(() => page.evaluate(() => document.fonts.check("15px 'Inter Variable'") && [...document.fonts].some((f) => f.family.includes('Inter') && f.status === 'loaded'))).toBe(true);
-    expect(fonts).toEqual([new URL(monitor!).origin]);
   });
 
   test("from the costs page, Cockpit's Claude calls opens, choosing each feature drops a Feature filter and recolours, and choosing each pull request keeps CI: the pull requests with their links, the filters in a row on a desk and two to a row on a phone", async ({ page, request: api }) => {

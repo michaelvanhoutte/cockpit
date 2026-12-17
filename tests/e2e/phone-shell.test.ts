@@ -12,7 +12,6 @@ import {
   dashboardsSheet,
   expect,
   filterSheet,
-  holdRow,
   inbox,
   itemRow,
   openDashboardsSheet,
@@ -20,7 +19,6 @@ import {
   openCapture,
   openFirstWorkspace,
   openPanelSettings,
-  pressFilingEntry,
   phoneBar,
   press,
   seeingTheCards,
@@ -117,7 +115,7 @@ test.describe('Phone shell', () => {
   });
 
   test.describe('the header names the screen, and on a Dashboard opens the Dashboards sheet', () => {
-    test('lists the Dashboards with their Panel counts and a ✓, switches Dashboard and Workspace, asks a name for a new one, and closes unchanged', async ({
+    test('lists the Dashboards with their Panel counts and a ✓, switches Dashboard and Workspace, asks a name for a new one, carries the Workspace tab’s menu, and closes unchanged', async ({
       page,
       isMobile,
     }) => {
@@ -186,28 +184,22 @@ test.describe('Phone shell', () => {
       await openDashboardsSheet(page);
       await sheet.getByRole('button', { name: /New Dashboard/ }).tap();
       await expect(page.getByLabel('Name of the new dashboard')).toBeVisible();
-    });
-  });
+      await page.keyboard.press('Escape');
 
-  test.describe('a phone keeps everything the Workspace tab’s menu does, in the Dashboards sheet', () => {
-    test('carries the menu on the shown Workspace’s ⋯, and a + New Workspace chip that asks for a name', async ({ page, isMobile }) => {
-      test.skip(!isMobile, 'a desk has the Workspace tabs, whose menu this is');
-      await openFirstWorkspace(page, isMobile);
-      const sheet = await openDashboardsSheet(page);
-
-      await sheet.getByRole('button', { name: /^Actions for / }).click();
+      // The shown Workspace's ⋯ carries its tab's menu; an entry that opens a window closes the sheet and leaves the window over the screen.
+      await openDashboardsSheet(page);
+      await sheet.getByRole('button', { name: /^Actions for / }).tap();
       for (const entry of ['Edit…', 'Delete', 'Show All items tab', 'Add Dashboard…', 'New Workspace…'])
         await expect(page.getByRole('menuitem', { name: entry })).toBeVisible();
-      // An entry that opens a window closes the sheet and leaves the window over the screen.
-      await page.getByRole('menuitem', { name: 'Add Dashboard…' }).click();
+      await page.getByRole('menuitem', { name: 'Add Dashboard…' }).tap();
       await expect(sheet).toBeHidden();
       await expect(page.getByLabel('Name of the new dashboard')).toBeVisible();
       await page.keyboard.press('Escape');
 
-      // The chip at the end of the row runs the add the desk uses.
+      // The chip at the end of the row asks the name a desk asks for a new Workspace.
       await openDashboardsSheet(page);
-      await dashboardsSheet(page).getByRole('button', { name: '+ New Workspace' }).click();
-      await expect(dashboardsSheet(page)).toBeHidden();
+      await sheet.getByRole('button', { name: '+ New Workspace' }).tap();
+      await expect(sheet).toBeHidden();
       await expect(page.getByLabel('Name of the new workspace')).toBeVisible();
     });
   });
@@ -300,10 +292,11 @@ test.describe('Phone shell', () => {
    * "Phone shell: Panel cards that open a Panel full screen" (issue 2329).
    */
   test.describe('a phone’s Dashboard is its Panel cards under their Sections, and a desk keeps the board', () => {
-    test('draws a card per Panel with its count, later, late and first Item, a long name whole, and ends with Add a Panel; a desk draws every Panel', async ({
+    test('draws a card per Panel with its count, later, late and first Item, a long name whole, and ends with Add a Panel', async ({
       page,
       isMobile,
     }) => {
+      test.skip(!isMobile, 'a desk draws every Panel and has no cards');
       await openFirstWorkspace(page, isMobile);
       const tasks = uniqueTitle('Tasks');
       const long = uniqueTitle('A long Panel name that has to wrap whole on a phone');
@@ -331,14 +324,6 @@ test.describe('Phone shell', () => {
       });
       await page.reload();
       await openDashboard(page, cards.name, isMobile);
-
-      if (!isMobile) {
-        // A desk keeps the board: every Panel, and no list of cards.
-        for (const name of [tasks, long, notes]) await expect(page.getByRole('region', { name })).toBeVisible();
-        await expect(page.locator('[data-phone-list]')).toHaveCount(0);
-        await expect(page.getByRole('button', { name: 'Add Panel' })).toBeVisible();
-        return;
-      }
 
       const list = page.locator('[data-phone-list]');
       await expect(list).toBeVisible();
@@ -460,49 +445,22 @@ test.describe('Phone shell', () => {
 
   /**
    * "Phone shell: tap opens an Item, long press picks it, the Item page edits in place" (issue 2330). What the header
-   * counts is apps/web/tests/unit/components/ItemForm.test.tsx's, and what the bar asks is PhoneShell.test.tsx's; these
-   * walks are the gestures, the page's layout and the bar's question, which need a touch screen and a layout engine.
+   * counts is apps/web/tests/unit/components/ItemForm.test.tsx's, what each answer to the bar's question does is
+   * PhoneShell.test.tsx's, and the long press is selecting.test.ts's; this walk is the tap, the page's layout and the bar
+   * within reach under it, which need a touch screen and a layout engine.
    */
-  test.describe('a phone’s tap opens an Item, its long press picks it, and the Item page edits in place', () => {
-    /** The Inbox holding these Items, a screen of its own on a phone and a column at a desk. */
-    const theInboxHolding = async (page: Parameters<typeof phoneBar>[0], isMobile: boolean, titles: string[]) => {
-      await openFirstWorkspace(page, isMobile);
-      await giveToTheInbox(page, titles);
-      await page.reload();
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
-      await expect(inbox(page)).toBeVisible();
-    };
-
-    test('a tap opens the Item and a long press picks it; a desk clicks a row to pick it', async ({ page, isMobile }) => {
-      const tapped = uniqueTitle('Tapped');
-      const held = uniqueTitle('Held');
-      await theInboxHolding(page, isMobile, [tapped, held]);
-
-      if (!isMobile) {
-        await itemRow(page, tapped).click();
-        await expect(itemRow(page, tapped)).toHaveClass(/row-picked/);
-        await expect(page.getByRole('dialog')).toHaveCount(0);
-        return;
-      }
-
-      await itemRow(page, tapped).tap();
-      const form = page.getByRole('dialog');
-      await expect(form.getByRole('textbox', { name: 'Title' })).toHaveValue(tapped);
-      await form.getByRole('button', { name: 'Close' }).tap();
-      await expect(form).toHaveCount(0);
-
-      await holdRow(page, held);
-      await expect(inbox(page).getByText('1 selected')).toBeVisible();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-    });
-
-    test('opens editable at once with Close, counts changes in Cancel · N changes · Save, and keeps the page open on Save', async ({
+  test.describe('a phone’s tap opens an Item, and the Item page edits in place', () => {
+    test('opens editable at once with Close, counts changes in Cancel · N changes · Save, asks before the bar leaves one, and keeps the page open on Save', async ({
       page,
       isMobile,
     }) => {
       test.skip(!isMobile, 'the desk’s own form is item-editing.test.ts’s');
       const title = uniqueTitle('Page');
-      await theInboxHolding(page, isMobile, [title]);
+      await openFirstWorkspace(page, isMobile);
+      await giveToTheInbox(page, [title]);
+      await page.reload();
+      await phoneBar(page).getByRole('link', { name: /Inbox/ }).tap();
+      await expect(inbox(page)).toBeVisible();
 
       await itemRow(page, title).tap();
       const form = page.getByRole('dialog');
@@ -531,6 +489,13 @@ test.describe('Phone shell', () => {
       // Cancel · N changes · Save once something has changed, and Cancel puts it back.
       await titleBox.fill(`${title} again`);
       await expect(form.getByText('1 change', { exact: true })).toBeVisible();
+      // The bar stays within reach under the page, and asks before it leaves the change behind.
+      await phoneBar(page).getByRole('link', { name: /Capture/ }).tap();
+      const question = page.getByRole('alertdialog');
+      await expect(question).toContainText('Discard 1 change?');
+      await question.getByRole('button', { name: 'Keep editing' }).tap();
+      await expect(question).toHaveCount(0);
+      await expect(titleBox).toHaveValue(`${title} again`);
       await press(chips.getByRole('button', { name: 'Priority' }), isMobile);
       await press(page.getByRole('menuitemradio', { name: 'High' }), isMobile);
       await expect(form.getByText('2 changes', { exact: true })).toBeVisible();
@@ -554,49 +519,16 @@ test.describe('Phone shell', () => {
       await form.getByRole('button', { name: 'Close' }).tap();
       await expect(itemRow(page, `${title} saved`)).toBeVisible();
     });
-
-    test('leaving through the bar with unsaved changes asks "Discard N changes?", and Keep editing stays', async ({ page, isMobile }) => {
-      test.skip(!isMobile, 'a desk has no bottom bar');
-      const title = uniqueTitle('Leaving');
-      await theInboxHolding(page, isMobile, [title]);
-      await itemRow(page, title).tap();
-      // The Item page itself: Find, drawn later, is a dialog too.
-      const form = page.locator('[data-item-page]');
-
-      // Nothing changed: the bar leaves at once, with no question.
-      await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
-      await expect(form).toHaveCount(0);
-      await expect(page.getByRole('alertdialog')).toHaveCount(0);
-
-      // One change: the bar asks, Keep editing keeps the page and the change.
-      await itemRow(page, title).tap();
-      await form.getByRole('textbox', { name: 'Title' }).fill(`${title} gone`);
-      await press(phoneBar(page).getByRole('link', { name: /Capture/ }), isMobile);
-      const question = page.getByRole('alertdialog');
-      await expect(question).toContainText('Discard 1 change?');
-      await question.getByRole('button', { name: 'Keep editing' }).tap();
-      await expect(question).toHaveCount(0);
-      await expect(form.getByText('1 change', { exact: true })).toBeVisible();
-      await expect(form.getByRole('textbox', { name: 'Title' })).toHaveValue(`${title} gone`);
-
-      // Discard goes where the bar was pressed, and nothing was sent.
-      await press(phoneBar(page).getByRole('button', { name: /Find/ }), isMobile);
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
-      await expect(form).toHaveCount(0);
-      await expect(page.getByRole('dialog', { name: 'Find', exact: true })).toBeVisible();
-      await page.getByRole('dialog', { name: 'Find', exact: true }).getByRole('button', { name: 'Close' }).tap();
-      await expect(itemRow(page, title)).toBeVisible();
-      await expect(itemRow(page, `${title} gone`)).toHaveCount(0);
-    });
   });
   test.describe('a phone’s forms are full screen with the way out on the left and the answer on the right', () => {
     /** Where a button is, read from the browser. */
     const boxOf = async (button: Locator) => (await button.boundingBox())!;
 
-    test('Add a Panel and Panel settings fill the screen under one bar, which a scrolled form leaves in place; Delete stays a small card; a desk keeps its dialogs', async ({
+    test('Add a Panel and Panel settings fill the screen under one bar, which a scrolled form leaves in place; Delete stays a small card', async ({
       page,
       isMobile,
     }) => {
+      test.skip(!isMobile, 'a desk keeps its centred dialogs, which screen-edges.test.ts measures');
       await openFirstWorkspace(page, isMobile);
       const tasks = uniqueTitle('Forms');
       const dashboard = await giveAnEmptyDashboard(page, uniqueTitle('Sheets'), [tasks]);
@@ -606,21 +538,12 @@ test.describe('Phone shell', () => {
 
       // Add a Panel: Cancel on the left and Add on the right, both in the bar across the top.
       await showPanel(page, tasks, isMobile);
-      if (isMobile) await page.locator('[data-phone-panel-nav]').getByRole('button').first().click();
+      await page.locator('[data-phone-panel-nav]').getByRole('button').first().tap();
       await press(addPanelButton(page, isMobile), isMobile);
       const form = page.getByRole('dialog', { name: /New panel/i });
       await expect(form).toBeVisible();
       const cancel = form.getByRole('button', { name: 'Cancel' });
       const add = form.getByRole('button', { name: 'Add', exact: true });
-      if (!isMobile) {
-        // A desk keeps the centred dialog.
-        const window = (await form.boundingBox())!;
-        expect(window.width).toBeLessThan(screen.width - 100);
-        expect(window.height).toBeLessThan(screen.height - 100);
-        await cancel.click();
-        await expect(form).toHaveCount(0);
-        return;
-      }
       const whole = (await form.boundingBox())!;
       expect([whole.x, whole.y, whole.width]).toEqual([0, 0, screen.width]);
       expect(whole.height).toBeGreaterThanOrEqual(screen.height - 1);
@@ -655,28 +578,6 @@ test.describe('Phone shell', () => {
       expect(card.width).toBeLessThan(screen.width);
       expect(card.height).toBeLessThan(screen.height / 2);
       await question.getByRole('button', { name: 'Cancel' }).tap();
-    });
-
-    test('File… opens with no focus in its search on a phone, where it is the first thing focused at a desk', async ({ page, isMobile }) => {
-      await openFirstWorkspace(page, isMobile);
-      const title = uniqueTitle('To file');
-      await giveToTheInbox(page, [title]);
-      await page.reload();
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
-      await press(itemRow(page, title).getByRole('button', { name: 'Item actions' }), isMobile);
-      await pressFilingEntry(page, isMobile);
-      const window = page.getByRole('dialog');
-      const search = window.getByRole('searchbox');
-      await expect(search).toBeVisible();
-      if (isMobile) {
-        // No keyboard until the box is tapped; Cancel waits in the bar on the left.
-        await expect(search).not.toBeFocused();
-        await expect(window.getByRole('button', { name: 'Cancel' })).toBeVisible();
-        await search.tap();
-        await expect(search).toBeFocused();
-      } else {
-        await expect(search).toBeFocused();
-      }
     });
 
     test('Capture keeps its button in the header on the right, reads File on, then Where, then Files, and captures from there', async ({

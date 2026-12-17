@@ -14,6 +14,7 @@ test.describe('Offline', () => {
       page,
       isMobile,
     }) => {
+      test.skip(isMobile, 'the one difference on a phone, no saved time in the mark, is offlineMark.test.tsx’s');
       await openFirstWorkspace(page, isMobile);
       await expect
         .poll(async () => (await whatTheBrowserStillHolds(page)).storedQueries.some((key) => key.includes('snapshot')))

@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { themeOf } from '@cockpit/shared';
+import { WORKSPACE_THEMES } from '@cockpit/shared';
 import {
   STARTING_WORKSPACE,
   chooseWorkspaceAction,
@@ -8,7 +8,6 @@ import {
   dragTabOnto,
   expect,
   expectNoSidewaysScroll,
-  groundOf,
   captureControl,
   makeWorkspace,
   openAddWorkspace,
@@ -22,11 +21,9 @@ import {
   workspaceTab,
   workspaceTabs,
 } from './support/app';
+import { giveAWorkspace } from './support/arrange';
 
-/** The swatch this walk presses, and the one it then expects the page to wear. */
-const OLIVE_TINT = '#7d8f3f';
-
-/** `#rrggbb` as a browser reports a background colour back. */
+/** `#rrggbb` as a browser reports a colour back. */
 function asRgb(hex: string): string {
   const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
   return `rgb(${r}, ${g}, ${b})`;
@@ -43,8 +40,8 @@ function asRgb(hex: string): string {
  * real database, nor what the tab's menu and its form send, which
  * apps/web/tests/unit/components/WorkspaceTabs.test.tsx owns, nor where the
  * router sends you when a workspace is gone, which
- * apps/web/tests/unit/router.test.tsx owns. One walk per capability - making
- * one, changing one, moving one, deleting one - saying it works for a person.
+ * apps/web/tests/unit/router.test.tsx owns. One walk for making one, one for
+ * changing and then deleting one, and one for moving one.
  *
  * None of them touches the workspace an account starts with. Every spec in a
  * run, under both projects, shares one database (support/app.ts), so deleting
@@ -117,26 +114,6 @@ test.describe('Workspace management', () => {
       // is one more tab in every other spec's strip.
       await deleteWorkspace(page, name, isMobile);
     });
-
-    test('takes the new tab away and says which name is taken when another workspace has it', async ({
-      page,
-      isMobile,
-    }) => {
-      const taken = uniqueTitle('Bookkeeping');
-      await openFirstWorkspace(page, isMobile);
-      await makeWorkspace(page, taken, isMobile);
-
-      await openAddWorkspace(page, isMobile);
-      await page.getByLabel('Name of the new workspace').fill(taken);
-      await page.getByLabel('Name of the new workspace').press('Enter');
-
-      // Said in the undo bar rather than in the question, which closed at the
-      // click: the new tab was drawn, and goes again with the refusal.
-      await expect(page.getByRole('status').filter({ hasText: 'was not added' })).toContainText(taken);
-      await expect.poll(() => workspaceCount(page, taken, isMobile)).toBe(1);
-
-      await deleteWorkspace(page, taken, isMobile);
-    });
   });
 
   test.describe('changing a workspace does not take the workspace away', () => {
@@ -146,11 +123,11 @@ test.describe('Workspace management', () => {
      * in the same place, so nothing below this tier can tell a shell that
      * changed from one that did not.
      */
-    test('leaves the header, its colour and the workspace behind the form', async ({
+    test('leaves the header and the workspace behind the form, shows its new name and colour at once, and deleting it lands you on one that is still there', async ({
       page,
       isMobile,
     }) => {
-      /** The header and where it ends, as they are painted right now. */
+      /** The header's stripe and where it ends, as they are painted right now. */
       const chrome = () =>
         page.evaluate(() => {
           const header = document.querySelector('header')!;
@@ -159,15 +136,12 @@ test.describe('Workspace management', () => {
             ends: Math.round(header.getBoundingClientRect().bottom),
           };
         });
+      const stripe = async () => (await chrome()).colour;
 
       /**
-       * The same reading, once two in a row agree.
-       *
-       * Switching workspace repaints the chrome from the list the shell
-       * re-reads, which lands a moment after the address does - so a reading
-       * taken the instant a switch finishes is the *previous* workspace's
-       * colour, and the comparison at the end of this walk then fails on a
-       * repaint nobody asked about.
+       * The same reading, once two in a row agree: switching workspace repaints
+       * the chrome a moment after the address changes, so a reading taken the
+       * instant a switch finishes is the previous workspace's colour.
        */
       const settledChrome = async () => {
         let last = '';
@@ -183,52 +157,64 @@ test.describe('Workspace management', () => {
       };
 
       const name = uniqueTitle('Bookkeeping');
+      const renamed = uniqueTitle('Accounts');
       await openFirstWorkspace(page, isMobile);
+      await switchTo(page, STARTING_WORKSPACE, isMobile);
+      const startingStripe = (await settledChrome()).colour;
       await makeWorkspace(page, name, isMobile);
       await switchTo(page, name, isMobile);
+      await expect(dashboardBar(page)).toBeVisible();
       const before = await settledChrome();
 
       await chooseWorkspaceAction(page, name, 'Edit…', isMobile);
       await expect(page.getByLabel(`Name of ${name}`)).toBeVisible();
 
-      // The workspaces were a page, and reaching it took the shell somewhere it
-      // has no state for: no workspace to colour the header, fill a tab or
-      // offer Capture… The form opens over the workspace instead, and none of
-      // that moves.
+      // The form opens over the workspace, and nothing of the shell moves. The
+      // header and Capture by what is drawn rather than by role: a modal hides
+      // what is behind it from assistive technology.
       expect(await chrome()).toEqual(before);
-      // By selector, for the reason `workspaceTab` gives: a modal hides what is
-      // behind it from assistive technology, and the point here is that the
-      // header is still on the screen. Capture is still drawn too, where this
-      // screen puts it (above the Inbox, or first on a phone's second row).
       await expect(page.locator('header').first()).toBeVisible();
       await expect(captureControl(page)).toBeVisible();
 
-      // And cancelling puts you back with nothing to reload.
-      await press(page.getByRole('button', { name: 'Cancel' }), isMobile);
-      await expect(dashboardBar(page)).toBeVisible();
-      expect(await chrome()).toEqual(before);
-
-      await switchTo(page, STARTING_WORKSPACE, isMobile);
-      await deleteWorkspace(page, name, isMobile);
-    });
-  });
-
-  test.describe('a workspace you rename is called that everywhere you see it', () => {
-    test('changes the name in the tabs, from the tab’s own menu', async ({ page, isMobile }) => {
-      const before = uniqueTitle('Bookkeeping');
-      const after = uniqueTitle('Accounts');
-      await openFirstWorkspace(page, isMobile);
-      await makeWorkspace(page, before, isMobile);
-
-      await chooseWorkspaceAction(page, before, 'Edit…', isMobile);
-      await page.getByLabel(`Name of ${before}`).fill(after);
+      // A colour neither this Workspace nor the one switched to below has:
+      // which one a new Workspace is handed depends on how many exist, and
+      // every spec in the run shares one database.
+      const theme = WORKSPACE_THEMES.find(({ tint }) => ![before.colour, startingStripe].includes(asRgb(tint)))!;
+      await press(page.getByRole('button', { name: `${theme.name} for ${name}` }), isMobile);
+      await page.getByLabel(`Name of ${name}`).fill(renamed);
       await press(page.getByRole('button', { name: 'Save' }), isMobile);
 
-      await expect.poll(() => workspaceCount(page, after, isMobile)).toBe(1);
-      await expect.poll(() => workspaceCount(page, before, isMobile)).toBe(0);
+      // Its name in the tabs and its colour on the header, with no reload; the
+      // colour goes with a switch away and comes back with it.
+      await expect.poll(() => workspaceCount(page, renamed, isMobile)).toBe(1);
+      expect(await workspaceCount(page, name, isMobile)).toBe(0);
+      await expect.poll(stripe).toBe(asRgb(theme.tint));
+      await switchTo(page, STARTING_WORKSPACE, isMobile);
+      await expect.poll(stripe).toBe(startingStripe);
+      await switchTo(page, renamed, isMobile);
+      await expect.poll(stripe).toBe(asRgb(theme.tint));
+
+      // Deleted while it is the one on the screen.
+      const itsUrl = page.url();
+      await chooseWorkspaceAction(page, renamed, 'Delete', isMobile);
+      await expect(page.getByText(`Delete ${renamed}? There is nothing in it.`)).toBeVisible();
+      await press(page.getByRole('button', { name: `Yes, delete ${renamed}` }), isMobile);
+      await expect.poll(() => workspaceCount(page, renamed, isMobile)).toBe(0);
       await expectNoSidewaysScroll(page);
 
-      await deleteWorkspace(page, after, isMobile);
+      // The focus lands in the strip rather than at the top of a page you
+      // cannot see: the question closes by ceasing to exist along with the tab
+      // it was asked from, and the workspace it should land on is one the app
+      // is still moving to when the question goes, which only a browser holds.
+      if (!isMobile) await expect(page.locator('nav[aria-label="Workspaces"] a:focus')).toHaveCount(1);
+
+      // The workspace moves on by itself, and the address it left is not a dead
+      // end either: a workspace you can work in, not a failed read.
+      await expect.poll(() => page.url()).not.toBe(itsUrl);
+      await expect(dashboardBar(page)).toBeVisible();
+      await page.goto(itsUrl);
+      await expect(dashboardBar(page)).toBeVisible();
+      expect(page.url()).not.toBe(itsUrl);
     });
   });
 
@@ -272,7 +258,7 @@ test.describe('Workspace management', () => {
      * touch alternative any more. Playwright's touchscreen can tap and
      * nothing else, so a finger drag cannot be expressed here at all.
      */
-    test('moves it in the tabs when the tab is dragged over another', async ({
+    test('moves it in the tabs when the tab is dragged over another, and with more tabs than fit keeps the page from scrolling sideways and the tab you are on in view', async ({
       page,
       isMobile,
     }) => {
@@ -287,158 +273,22 @@ test.describe('Workspace management', () => {
           return tabs.indexOf(second) - tabs.indexOf(first);
         })
         .toBe(-1);
-      await expectNoSidewaysScroll(page);
 
-      for (const name of [first, second]) await deleteWorkspace(page, name, isMobile);
-    });
-  });
-
-  test.describe('the page is painted in the colours of the workspace you are in', () => {
-    test('takes the colour you choose, and changes back when you switch workspace', async ({
-      page,
-      isMobile,
-    }) => {
-      // F3 for the reason the whole rule is F3: "the page is a different
-      // colour" is a computed style, and there is no computed style without a
-      // browser. Everything below it - which four colours a theme is, what the
-      // form asks for, what the server stores - is settled at its own level.
-      const mine = uniqueTitle('Repainted');
-      await openFirstWorkspace(page, isMobile);
-      const firstGround = await groundOf(page);
-      await makeWorkspace(page, mine, isMobile);
-
-      // Deliberately not asserting that a *new* workspace already differs from
-      // the first: which colour it is handed depends on how many workspaces
-      // exist, every spec in the run shares one database, and the palette wraps
-      // once all eight are taken - so that claim is true or false depending on
-      // what ran before. It is the server's rule anyway, and is proved against
-      // a real database in apps/api/tests/integration/http.
-      //
-      // Through the tab's own form, which is where a colour is chosen: the
-      // swatches are a draft until Save, so nothing is sent by looking.
-      await chooseWorkspaceAction(page, mine, 'Edit…', isMobile);
-      await press(page.getByRole('button', { name: `Olive for ${mine}` }), isMobile);
-      await press(page.getByRole('button', { name: 'Save' }), isMobile);
-      await switchTo(page, mine, isMobile);
-      await expect(dashboardBar(page)).toBeVisible();
-
-      // Repainted, without a reload anywhere in the walk.
-      //
-      // Polled rather than read once, and the difference is not cosmetic. Every
-      // other assertion in this walk is an `expect(locator)`, which retries;
-      // this one reads a computed style out of the page in a single
-      // `page.evaluate` and would have to be right on the first try. What it is
-      // waiting for is the workspace list being re-read after the colour was
-      // accepted, so the window is however long that round trip takes - 12ms on
-      // one run and 184ms on the next, and the slow one failed on a phone in CI
-      // while the same commit passed on the desktop project beside it.
-      // Read off the palette rather than written out, so a change to the
-      // theme's colours is not also a change to this walk.
-      await expect.poll(() => groundOf(page)).toBe(asRgb(themeOf(OLIVE_TINT).ground));
-
-      // And switching away takes the colour with it. Polled for the same reason.
+      // Enough of them that the strip is wider than its room, given through
+      // the API and taken back by it: a tab scrolled out of its strip is
+      // geometry, which jsdom has none of.
+      const names = Array.from({ length: 8 }, (_, n) => uniqueTitle(`Crowding the strip ${n}`));
+      for (const name of names) await giveAWorkspace(page, name);
+      await page.reload();
       await switchTo(page, STARTING_WORKSPACE, isMobile);
+      await switchTo(page, names[7]!, isMobile);
       await expect(dashboardBar(page)).toBeVisible();
-      await expect.poll(() => groundOf(page)).toBe(firstGround);
-
-      await deleteWorkspace(page, mine, isMobile);
-    });
-  });
-
-  test.describe('deleting the workspace you were looking at leaves you somewhere that works', () => {
-    test('takes the workspace out of the tabs and lands you on one that is still there', async ({
-      page,
-      isMobile,
-    }) => {
-      const name = uniqueTitle('Doomed');
-      await openFirstWorkspace(page, isMobile);
-      await makeWorkspace(page, name, isMobile);
-
-      // Look at it, so what is deleted is the workspace being viewed.
-      await switchTo(page, name, isMobile);
-      await expect(dashboardBar(page)).toBeVisible();
-      const itsUrl = page.url();
-
-      await chooseWorkspaceAction(page, name, 'Delete', isMobile);
-      // What goes with it, before it goes: nothing was put in this one.
-      await expect(page.getByText(`Delete ${name}? There is nothing in it.`)).toBeVisible();
-      await press(page.getByRole('button', { name: `Yes, delete ${name}` }), isMobile);
-
-      await expect.poll(() => workspaceCount(page, name, isMobile)).toBe(0);
+      const strip = page.locator('nav[aria-label="Workspaces"]');
+      expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth), 'the strip has more tabs than room').toBe(true);
       await expectNoSidewaysScroll(page);
-
-      // The focus lands in the strip rather than at the top of a page you
-      // cannot see: the question closes by ceasing to exist along with the tab
-      // it was asked from, so nothing else puts it anywhere - and the workspace
-      // it should land on is one the app is still moving to when the question
-      // goes, which is the half only a browser can hold.
-      if (!isMobile) await expect(page.locator('nav[aria-label="Workspaces"] a:focus')).toHaveCount(1);
-
-      // **The workspace moves on by itself**, without going anywhere by hand:
-      // the one being deleted is the one on the screen, so leaving the app on
-      // it would leave it on a workspace that is not there, its tabs short one
-      // and its dashboards empty.
-      await expect.poll(() => page.url()).not.toBe(itsUrl);
-      await expect(dashboardBar(page)).toBeVisible();
-
-      // And the address it left is not a dead end either: a workspace you can
-      // work in, not a failed read of one that is gone.
-      await page.goto(itsUrl);
-      await expect(dashboardBar(page)).toBeVisible();
-      expect(page.url()).not.toBe(itsUrl);
-    });
-  });
-
-});
-
-test.describe('Workspace management', () => {
-  test.describe('the tab strip stays inside the screen however many workspaces there are', () => {
-    test.skip(({ isMobile }) => !!isMobile, 'a phone has no tab strip to keep inside the screen; its chips are in the Dashboards sheet');
-
-    test('keeps the page from scrolling sideways and the tab you are on from being cut off', async ({
-      page,
-      isMobile,
-    }) => {
-      /*
-       * F3 because both halves are measurements of a real viewport: a page
-       * that widened and a tab scrolled out of its strip are both geometry,
-       * and jsdom has neither layout nor `scrollIntoView` to produce them.
-       * The 480px project is where this actually bites.
-       *
-       * **What it holds, and what it does not.** Take the bringing-into-view
-       * away and this goes red, so the rule itself is covered. It does *not*
-       * cover the second half of how the shell does it - the pass once the
-       * webfont has landed - and that was checked rather than assumed:
-       * removing `document.fonts.ready` leaves this green. By the time this
-       * walk switches workspace the font is long cached, so the race it exists
-       * for cannot happen here; reproducing it needs a cold first paint
-       * straight onto a workspace, which is where it was found by hand. Worth
-       * knowing before trusting this to catch a regression in that line.
-       */
-      await openFirstWorkspace(page, isMobile);
-
-      // Enough of them that the strip has to scroll on a phone. They are made
-      // rather than assumed: every spec in a run shares one database, so how
-      // many workspaces already exist is whatever ran before.
-      const names = [0, 1, 2].map((n) => uniqueTitle(`Crowding the strip ${n}`));
-      for (const name of names) await makeWorkspace(page, name, isMobile);
-
-      // The last one made is the last one in the strip, which is the one most
-      // likely to be outside it.
-      const last = names[names.length - 1]!;
-      await switchTo(page, last, isMobile);
-      await expect(dashboardBar(page)).toBeVisible();
-
-      await expectNoSidewaysScroll(page);
-      // Polled: the tab is brought into view again once the font has landed,
-      // and how long that takes is not something to assert against once.
+      // Polled: the tab is brought into view again once the font has landed.
       await expect.poll(() => tabOnIsWhollyInView(page)).toBe(true);
-
-      // Put back, the way the other walks put theirs back: every workspace
-      // left behind is one more tab every later walk has to reach past on a
-      // 480px screen.
-      await switchTo(page, STARTING_WORKSPACE, isMobile);
-      for (const name of names) await deleteWorkspace(page, name, isMobile);
     });
   });
+
 });

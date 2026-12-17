@@ -4,7 +4,7 @@ import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import { GMAIL_RECONNECT_REASON } from '../../../src/accounts/changes.js';
 import { seal, sealingKey } from '../../../src/connectors/credential-crypto.js';
-import { ACCOUNT_NAME, WORKSPACE_ID, asUser, inTheStore, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
+import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inTheStore, seedRegister, signInAs, startFromEmpty, storeNamed } from '../seed.js';
 import {
   gmailCalls,
   gmailHolds,
@@ -13,7 +13,7 @@ import {
   issuerWillIdentify,
   refreshes,
 } from '../issuer.js';
-import { labelsAnswer, plainThread } from '../../../../../packages/connectors/gmail/tests/gmail-payloads.js';
+import { historyRecord, labelsAnswer, plainThread } from '../../../../../packages/connectors/gmail/tests/gmail-payloads.js';
 
 /**
  * Integration level: Gmail registered in this environment and run by the
@@ -238,6 +238,53 @@ describe('Connector management', () => {
         await inTheStore((sql) => sql.exec("SELECT source, source_connector FROM items WHERE source_id = 'thread-1'").toArray()),
       ).toEqual([{ source: 'internal', source_connector: 'gmail' }]);
       expect(await gmailRow()).toMatchObject({ failingBecause: null });
+    });
+  });
+
+  describe('a Gmail connection following labels that name a Panel files a labelled conversation on it', () => {
+    it('files a conversation given the label Bills after the first check on the Panel Bills', async () => {
+      const panelId = crypto.randomUUID();
+      const added = await asUser('http://cockpit.test/v1/commands/add_panel', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          commandId: crypto.randomUUID(),
+          issuedAt: '2026-03-01T09:00:00.000Z',
+          workspaceId: WORKSPACE_ID,
+          dashboardId: DASHBOARD_ID,
+          panelId,
+          name: 'Bills',
+        }),
+      });
+      expect(added.status).toBe(200);
+      const labels = labelsAnswer({ userLabels: [{ id: 'Label_bills', name: 'Bills' }] });
+      gmailHolds({ labels, historyId: '777', threads: [], history: [], historyLapsed: false });
+      await signInThroughGoogle();
+      await deliver(await aCheckIsQueued());
+      expect(await gmailItems()).toEqual([]);
+
+      // Labelled with the Panel's name alone, as a person does it in Gmail.
+      const invoice = plainThread('thread-1', 'Invoice March', 'March.', { labelled: false });
+      const carried = [...invoice.messages[0]!.labelIds, 'Label_bills'];
+      invoice.messages[0]!.labelIds = carried;
+      gmailHolds({
+        historyId: '800',
+        threads: [{ id: 'thread-1', labelled: false, answer: invoice }],
+        history: [historyRecord('790', { labelled: 'thread-1', threadId: 'thread-1', with: ['Label_bills'], labelIds: carried })],
+      });
+      const { id } = (await gmailRow())!;
+      const asked = await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/connections/${id}/check-now`, { method: 'POST' });
+      expect(asked.ok).toBe(true);
+      await deliver(await aCheckIsQueued());
+
+      const res = await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/snapshot`);
+      const { items, filings } = (await res.json()) as {
+        items: { id: string; title: string }[];
+        filings: { panelId: string; itemId: string }[];
+      };
+      const item = items.find((one) => one.title === 'Invoice March');
+      expect(item).toBeDefined();
+      expect(filings.filter((one) => one.itemId === item!.id).map((one) => one.panelId)).toEqual([panelId]);
     });
   });
 
