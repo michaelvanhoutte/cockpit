@@ -519,7 +519,7 @@ Each can be missing on its own, and `/health` says which ones an environment has
 **Where a call may be made**
 
 - **Reading a note happens in a queue job after capture, and the result is stored.** Opening and capturing never wait on a model.
-- **A person waits only for something they asked for**: a drafted reply, a split, the words for *Send to Claude…*, dictation. Such a call is cut off early and not retried, since a retry would outlast the wait.
+- **A person waits only for something they asked for**: a drafted reply, a split, the words for *Send to Claude…*, dictation. Such a call is cut off early and not retried, since a retry would outlast the wait. The assistant's is retried once, only before its first words.
 - **Every paid provider call goes through the gateway** (`gateway/`), which retries it and records one row per attempt. CI fails any other file that imports a provider, uses the AI binding or holds a provider's address, so a new provider is recorded from its first call.
 - **The key is the application's, not a person's**, so it has no settings screen ([deployment.md](deployment.md), "Secrets and access").
 
@@ -571,7 +571,7 @@ A correction changes how later notes are read. It does not re-read what is alrea
 - **The count is asked before each call, and no answer means no.** A call the provider refused outright is given back. One that timed out is not: it may have been billed, and a guest can cause timeouts.
 - **Off for the guest**, to keep the calls for capture: *Draft with Claude*, and new suggestions for the rest of the Inbox after a filing.
 - **Dictation is limited per account and minute**, outside the 300, so a loop from the public guest account cannot run up the Workers AI bill.
-- **A signed-in account has no daily limit.** The records show what it spends, but nothing stops it.
+- **A signed-in account is stopped only in the assistant**, after about $1 in a UTC day, checked before each call. For the rest, the records show what it spends, but nothing stops it.
 
 ### 6.5 Multi-channel capture and the task-creator merge
 
