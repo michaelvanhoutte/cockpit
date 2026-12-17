@@ -55,6 +55,28 @@ describe('Assistant', () => {
 
       expect(ended.parts.map((part) => part.kind === 'lookup' && part.state)).toEqual(['done', 'failed']);
     });
+
+    it('while a change being made may have been made, on its own line or on a card (issue 2409)', () => {
+      const change = { what: 'change' as const, itemId: 'i1', workspaceId: 'w1', title: 'Pay rent', fields: [], why: null };
+      const reply: AssistantReply = {
+        id: FIRST,
+        position: 1,
+        asked: 'Q',
+        parts: [
+          { kind: 'change', id: 'c1', ...change, state: 'done' },
+          { kind: 'change', id: 'c2', ...change, state: 'making' },
+          { kind: 'card', id: FIRST, answer: 'yes', changes: [{ id: 'c3', ...change, state: 'making' }] },
+        ],
+        status: 'running',
+        reason: null,
+        startedAt: '2026-12-17T10:00:00.000Z',
+        settledAt: null,
+      };
+
+      const ended = replyAfter(reply, { type: 'settled', status: 'stopped', reason: null, settledAt: '2026-12-17T10:00:01.000Z' });
+
+      expect(ended.parts.map((part) => (part.kind === 'change' ? part.state : part.kind === 'card' ? part.changes[0]!.state : null))).toEqual(['done', 'unknown', 'unknown']);
+    });
   });
 
   describe('cards and a chart are parts a reply is drawn from, with their own limits', () => {
