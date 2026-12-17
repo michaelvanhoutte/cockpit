@@ -31,7 +31,7 @@ import { pathToFileURL } from 'node:url';
 
 import { readAlerts } from './lib/dependency-alerts.mjs';
 import { publishBranch } from './lib/dependency-git.mjs';
-import { logText, onActions, renderOutcome, secretsOf } from './lib/dependency-log.mjs';
+import { logText, onActions, renderOutcome, secretsOf, withoutSecrets } from './lib/dependency-log.mjs';
 import { BRANCH_PREFIX, ISSUE_LABEL, ISSUE_TITLE, NightError, failedStep, isOwn, isOwnPull, setupProblem } from './lib/dependency-issue.mjs';
 import { reportFailure, runNight } from './lib/dependency-night.mjs';
 import { resolveIn } from './lib/dependency-resolve.mjs';
@@ -108,7 +108,7 @@ function copyWorkspace(from, to) {
 
 function pnpm(dir) {
   const flags = ['install', '--lockfile-only', '--ignore-scripts', '--no-frozen-lockfile', '--reporter=silent'];
-  const options = { cwd: dir, encoding: 'utf8', env: { ...process.env, CI: 'true' }, maxBuffer: 64 * 1024 * 1024 };
+  const options = { cwd: dir, encoding: 'utf8', env: { ...withoutSecrets(process.env), CI: 'true' }, maxBuffer: 64 * 1024 * 1024 };
   // On Windows pnpm is a .cmd file, which only a shell starts; the arguments are fixed text, so one command line is safe.
   const result = process.platform === 'win32' ? spawnSync(`pnpm ${flags.join(' ')}`, { ...options, shell: true }) : spawnSync('pnpm', flags, options);
   if (result.status !== 0) throw new Error(`pnpm could not resolve the set: ${(result.stderr || result.stdout || `exit ${result.status}`).trim().split('\n').slice(0, 6).join(' | ')}`);

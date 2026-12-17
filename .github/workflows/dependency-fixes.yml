@@ -54,7 +54,6 @@ jobs:
       issues: write
       vulnerability-alerts: read
     env:
-      GITHUB_TOKEN: ${{ github.token }}
       DEPENDENCY_FIXES_ERROR_FILE: ${{ runner.temp }}/dependency-fixes-error.txt
     steps:
       # Without the persisted token: the branch is pushed with the App's below.
@@ -84,6 +83,7 @@ jobs:
       - name: Apply the fixes
         run: node scripts/dependency-fixes.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           APP_TOKEN: ${{ steps.app.outputs.token }}
       # A job that stopped looks the same as one with nothing to fix, so the issue says so, naming the step and never the error: it is public, and only the run log is masked.
       # It needs no App token: the issue is written with the workflow's own.
@@ -91,5 +91,6 @@ jobs:
         if: ${{ failure() && !inputs.dry_run }}
         run: node scripts/dependency-fixes.mjs --failed
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           SETUP_OUTCOME: ${{ steps.setup.outcome }}
           TOKEN_OUTCOME: ${{ steps.app.outcome }}

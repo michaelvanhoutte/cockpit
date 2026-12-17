@@ -9,11 +9,11 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { pushEnvironment, redact, secretsOf } from './dependency-log.mjs';
+import { pushEnvironment, redact, secretsOf, withoutSecrets } from './dependency-log.mjs';
 
-/** Runs git in `dir`; where `token` is given it goes in a header, and no error text carries it. */
+/** Runs git in `dir` with none of the job's tokens in its environment; where `token` is given it goes in a header, and no error text carries it. */
 export function git(dir, args, { token, env } = {}) {
-  const base = env ?? process.env;
+  const base = withoutSecrets(env ?? process.env);
   const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: token ? pushEnvironment(base, token) : base });
   if (result.status !== 0) throw new Error(redact(`git ${args[0]} failed: ${(result.stderr || '').trim()}`, secretsOf(token)));
   return result.stdout;

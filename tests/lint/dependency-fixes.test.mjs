@@ -53,10 +53,16 @@ describe('Harness Monitor', () => {
       assert.deepEqual(Object.keys(app.with).filter((key) => key.startsWith('permission-')).sort(), ['permission-contents', 'permission-pull-requests']);
     });
 
+    it('gives the workflow token to the two steps that write the issue and read the alerts, not to the whole job', () => {
+      assert.ok(!Object.keys(job.env ?? {}).includes('GITHUB_TOKEN'));
+      const holders = job.steps.filter((step) => step.env?.GITHUB_TOKEN).map((step) => step.name);
+      assert.equal(holders.length, 2);
+    });
+
     it('says which step failed without the App’s token, and without reading what the failure step does not need', () => {
       const failed = job.steps.find((step) => /--failed/.test(step.run ?? ''));
       assert.ok(!JSON.stringify(failed.env).includes('steps.app.outputs'));
-      assert.deepEqual(Object.keys(failed.env).sort(), ['SETUP_OUTCOME', 'TOKEN_OUTCOME']);
+      assert.deepEqual(Object.keys(failed.env).sort(), ['GITHUB_TOKEN', 'SETUP_OUTCOME', 'TOKEN_OUTCOME']);
     });
 
     it('checks the setup before it asks for the token, so a missing key is said and not a stack trace', () => {

@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { logText, onActions, pushEnvironment, redact, renderOutcome, secretsOf } from './dependency-log.mjs';
+import { logText, onActions, pushEnvironment, redact, renderOutcome, secretsOf, withoutSecrets } from './dependency-log.mjs';
 import { runNight } from './dependency-night.mjs';
 
 const OUTCOME = {
@@ -91,4 +91,10 @@ describe('Harness Monitor', () => {
       assert.ok(!Object.entries(env).some(([key, value]) => key !== 'GIT_CONFIG_VALUE_0' && String(value).includes('ghs_abcd1234')));
     });
   });
-});
+
+  describe('the dependency fixes keep their tokens from every child process', () => {
+    it('removes every token and key, in any letter case, and leaves the rest as it was', () => {
+      const env = { PATH: '/bin', Path: 'C:\\bin', HOME: '/h', NPM_CONFIG_STORE_DIR: '/s', CI: 'true', APP_ID: '1', APP_TOKEN: 'a', APP_KEY: 'b', GITHUB_TOKEN: 'c', GH_TOKEN: 'd', github_token: 'e', ACTIONS_RUNTIME_TOKEN: 'f', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'g', ACTIONS_ID_TOKEN_REQUEST_URL: 'u', ACTIONS_CACHE_URL: 'https://cache' };
+      assert.deepEqual(withoutSecrets(env), { PATH: '/bin', Path: 'C:\\bin', HOME: '/h', NPM_CONFIG_STORE_DIR: '/s', CI: 'true', APP_ID: '1', ACTIONS_CACHE_URL: 'https://cache' });
+    });
+  });});

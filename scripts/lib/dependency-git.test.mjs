@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { publishBranch } from './dependency-git.mjs';
+import { git, publishBranch } from './dependency-git.mjs';
 
 describe('Harness Monitor', () => {
   describe('the dependency fixes push a commit of the named files only, from a runner with no git identity', () => {
@@ -56,6 +56,18 @@ describe('Harness Monitor', () => {
       run(join(root, 'work'), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-am', 'main moved');
       publish('three\n');
       assert.equal(run(join(root, 'remote.git'), 'show', 'dependency-fixes/2026-12-17:pnpm-lock.yaml'), 'three');
+    });
+
+    it('hands none of the job’s tokens to any git command, and the push header to the push only', () => {
+      const dir = join(root, 'work');
+      const seen = { ...env, GITHUB_TOKEN: 'ghs_issue1234', APP_TOKEN: 'ghs_app12345', GH_TOKEN: 'ghs_other123' };
+      const dump = (options) => git(dir, ['-c', 'alias.dump=!env', 'dump'], options);
+      const plain = dump({ env: seen });
+      assert.doesNotMatch(plain, /ghs_/);
+      assert.match(plain, /PATH=|Path=/i);
+      const pushing = dump({ env: seen, token: 'ghs_app12345' });
+      assert.doesNotMatch(pushing, /GITHUB_TOKEN|APP_TOKEN|GH_TOKEN|ghs_issue|ghs_other/);
+      assert.match(pushing, /GIT_CONFIG_VALUE_0=AUTHORIZATION/);
     });
   });
 });

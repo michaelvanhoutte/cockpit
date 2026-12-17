@@ -62,3 +62,13 @@ export function pushEnvironment(base, token) {
     [`GIT_CONFIG_VALUE_${count}`]: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
   };
 }
+
+/**
+ * The environment a child process (pnpm, git) gets: everything the job has except what can act as it. A removal
+ * list, not an allow list, so PATH, HOME and pnpm's own settings keep working on any system; names match in any
+ * letter case, since Windows has no case. Only the push is given a header, by pushEnvironment.
+ */
+export function withoutSecrets(env) {
+  const secret = (name) => /^(APP_TOKEN|APP_KEY|GITHUB_TOKEN|GH_TOKEN)$/.test(name) || /^ACTIONS_.*TOKEN/.test(name);
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !secret(name.toUpperCase())));
+}
