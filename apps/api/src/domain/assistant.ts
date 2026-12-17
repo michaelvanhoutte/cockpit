@@ -141,6 +141,15 @@ export function rememberedFor(position: number, before: Memory | null, said: rea
   return { fromReply: position, lookupsFromReply: position };
 }
 
+/**
+ * `memory` with the reply at `position` still in it. *Continue* has no words
+ * of its own, so a start after the reply it goes on from would leave Claude
+ * only the line to go on, with nothing to go on from.
+ */
+export function keepingWhatContinues(memory: Memory, position: number): Memory {
+  return { ...memory, fromReply: Math.min(memory.fromReply, position) };
+}
+
 /** The messages Claude is sent for a memory: from its start on, the older lookups cut short. */
 export function within(memory: Memory, said: readonly SaidMessage[]): SaidMessage[] {
   return said

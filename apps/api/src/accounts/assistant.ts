@@ -3,6 +3,7 @@ import { ASSISTANT_REPLIES_PAGE, continuationOf, type AssistantFailure, type Ass
 import {
   MESSAGES_PER_REPLY,
   memoryIn,
+  keepingWhatContinues,
   rememberedFor,
   shownReply,
   within,
@@ -198,7 +199,8 @@ function begin(
     const before = latest ? memoryIn(questionOf(tx, accountName, latest.position)) : null;
     const asked: SaidMessage = { replyPosition: position, role: 'person', content };
     const said = [...(latest ? saidBetween(tx, accountName, before?.fromReply ?? 0, latest.position) : []), asked];
-    const memory = rememberedFor(position, before, said);
+    const remembered = rememberedFor(position, before, said);
+    const memory = content.some((part) => part.type === 'continue') && latest ? keepingWhatContinues(remembered, latest.position) : remembered;
     asked.content.push({ type: 'memory', memory });
 
     const reply: SavedReply = { id: replyId, position, status: 'running', reason: null, startedAt: at, settledAt: null };

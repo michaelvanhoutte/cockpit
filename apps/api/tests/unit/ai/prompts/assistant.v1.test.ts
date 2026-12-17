@@ -99,6 +99,25 @@ describe('Assistant', () => {
     });
   });
 
+  describe('Continue goes on from the reply before it and does not leave its question', () => {
+    const goesOn: SpokenMessage = { replyPosition: 2, role: 'person', content: [{ type: 'where', where: where() }, { type: 'continue' }] };
+    const toolsAnswer: SpokenMessage = { replyPosition: 1, role: 'tools', content: [{ type: 'tool_result', toolUseId: 't1', text: 'Found.', failed: false }] };
+
+    it.each([
+      { after: 'the question alone', said: [asks(1, 'One'), goesOn], answered: [] as string[] },
+      { after: 'words', said: [asks(1, 'One'), answers(1, 'First.'), goesOn], answered: [] },
+      { after: 'a lookup that was never answered', said: [asks(1, 'One'), looksUp(1, 't1'), goesOn], answered: ['t1'] },
+      { after: 'a lookup that was answered', said: [asks(1, 'One'), looksUp(1, 't1'), toolsAnswer, goesOn], answered: [] },
+    ])('after $after, it says to go on, answers each open lookup, and sends no line to leave the question', ({ said, answered }) => {
+      const { messages } = written(said);
+      const last = messages.at(-1)!.content as { type: string; text?: string; tool_use_id?: string }[];
+
+      expect(last.filter((block) => block.type === 'tool_result').map((block) => block.tool_use_id)).toEqual(answered);
+      expect(last.some((block) => /Go on from where it stopped/.test(block.text ?? ''))).toBe(true);
+      expect(last.some((block) => /Leave that one/.test(block.text ?? ''))).toBe(false);
+    });
+  });
+
   describe('the last call a reply may make has to answer', () => {
     it('is offered no lookup, and every call before it is', () => {
       expect([written([asks(1, 'One')]).toolChoice, written([asks(1, 'One')], true).toolChoice]).toEqual(['auto', 'none']);

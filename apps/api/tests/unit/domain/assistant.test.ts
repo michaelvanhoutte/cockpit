@@ -4,6 +4,7 @@ import {
   MEMORY_AFTER_A_CUT,
   MEMORY_TOKENS,
   fitted,
+  keepingWhatContinues,
   memoryIn,
   rememberedFor,
   shownReply,
@@ -69,6 +70,14 @@ describe('Assistant', () => {
     it('always reads the new message, however long the one before it was', () => {
       const said = conversation(1, 60_000);
       expect(within(rememberedFor(2, null, said), said)).toEqual(said.slice(-1));
+    });
+
+    it('for Continue keeps the reply it goes on from, however long that one is', () => {
+      const said = conversation(1, 60_000);
+      const memory = rememberedFor(2, null, said);
+      expect(memory.fromReply).toBe(2);
+      expect(within(keepingWhatContinues(memory, 1), said)).toEqual(said);
+      expect(keepingWhatContinues({ fromReply: 1, lookupsFromReply: 2 }, 3).fromReply).toBe(1);
     });
 
     it('cuts what it looked up earlier short before it forgets an answer', () => {

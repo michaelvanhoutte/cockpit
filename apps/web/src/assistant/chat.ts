@@ -25,7 +25,6 @@ export interface Shown {
 
 const NOTHING: Shown = { standing: 'read', replies: [], earlier: false, remembersFrom: null, notice: null };
 
-/** How often, and how long apart, a broken-off stream is asked for again before the tab says so. */
 /** When the day's money starts anew after `at`, which is midnight UTC, on this device's clock. */
 export function answersAgainFrom(at: string): string {
   const day = new Date(at);
@@ -33,6 +32,7 @@ export function answersAgainFrom(at: string): string {
   return timeOfDayLabel(day);
 }
 
+/** How often, and how long apart, a broken-off stream is asked for again before the tab says so. */
 const REJOINS = 5;
 const REJOIN_AFTER_MS = 1000;
 
@@ -46,9 +46,12 @@ export class Chat {
   #readingEarlier = false;
   /** Stop pressed and not yet answered: a message is sent after it, so the Worker never meets the new one while it still writes the old. */
   #stopping: Promise<unknown> = Promise.resolve();
-  /** Each message's request, until the Worker has taken it, which a Stop for it waits for. */
+  /** Each message's or Continue's request, until the Worker has taken it, which a Stop for it waits for. */
   readonly #posted = new Map<string, Promise<unknown>>();
   #catchingUp = false;
+  /** Counts what this tab sent or deleted, so a read that began before it is known to be out of date. */
+  #acted = 0;
+  #deletingNow = false;
   readonly #signedOut: () => void;
 
   constructor(signedOut: () => void = () => {}) {
@@ -87,12 +90,14 @@ export class Chat {
    * has ended since, and a conversation another tab deleted.
    */
   async catchUp(): Promise<void> {
-    if (this.running() || this.#shown.standing !== 'read' || this.#catchingUp) return;
+    if (this.running() || this.#shown.standing !== 'read' || this.#catchingUp || this.#deletingNow) return;
     this.#catchingUp = true;
     const { signal } = this.#requests;
+    const acted = this.#acted;
     try {
       const read = await readConversation();
-      if (signal.aborted || this.running() || this.#holdsAsItIs(read)) return;
+      // What this tab sent or deleted since the read began is newer than the read.
+      if (signal.aborted || this.running() || this.#acted !== acted || this.#deletingNow || this.#holdsAsItIs(read)) return;
       this.#hold(read, this.#begin().signal);
     } catch (error) {
       // Offline, or the Worker is away: what is on screen stays, and the next focus asks again.
@@ -107,9 +112,8 @@ export class Chat {
     const here = this.#shown.replies.filter((reply) => reply.trouble !== 'unsent');
     if (this.#conversation !== null && read.conversation !== this.#conversation) return false;
     if (here.length < read.replies.length || (read.replies.length === 0 && here.length > 0)) return false;
-    const same = (one: AssistantReply, other: AssistantReply) => JSON.stringify(one) === JSON.stringify(other);
-    const tail = here.slice(here.length - read.replies.length).map(({ trouble: _own, ...reply }) => reply);
-    return read.replies.every((reply, at) => same(reply, tail[at]!)) && this.#shown.replies.every((reply) => reply.trouble !== 'lost');
+    const tail = here.slice(here.length - read.replies.length);
+    return read.replies.every((reply, at) => seenOf(reply) === seenOf(tail[at]!)) && this.#shown.replies.every((reply) => reply.trouble !== 'lost');
   }
 
   /** Shows what was read, and follows the reply being written if there is one. A message that never got there is not in what was read, and stays until it is sent. */
@@ -146,6 +150,7 @@ export class Chat {
     const running = this.#shown.replies.findLast((reply) => reply.status === 'running');
     if (!running) return;
     this.#change(running.id, (was) => replyAfter(was, { type: 'settled', status: 'stopped', reason: null, settledAt: new Date().toISOString() }));
+    this.#acted += 1;
     const stopping = (this.#posted.get(running.id) ?? Promise.resolve()).then(() => stopReply(running.id)).catch((error: unknown) => {
       this.#ifSignedOut(error);
       // It may still be writing, so what the Worker has is shown, and the person is told.
@@ -171,11 +176,14 @@ export class Chat {
       startedAt: new Date().toISOString(),
       settledAt: null,
     };
+    this.#acted += 1;
     this.#show({ replies: [...this.#shown.replies, reply], notice: null });
     const { signal } = this.#requests;
     const withdraw = () => this.#show({ replies: this.#shown.replies.filter((one) => one.id !== reply.id) });
     try {
-      const went = await continueReply(from.id, where, signal);
+      const going = continueReply(from.id, where, signal);
+      this.#posted.set(reply.id, going.then(() => this.#posted.delete(reply.id), () => this.#posted.delete(reply.id)));
+      const went = await going;
       if (typeof went === 'object') return void this.#take(reply.id, went.events, signal);
       withdraw();
       if (went === 'spent') this.#show({ notice: `The assistant is done for today. It answers again from ${answersAgainFrom(reply.startedAt)}.` });
@@ -204,6 +212,7 @@ export class Chat {
       startedAt: new Date().toISOString(),
       settledAt: null,
     };
+    this.#acted += 1;
     this.#show({ replies: [...this.#shown.replies, reply], notice: null });
     return this.#sendAgain(reply, where);
   }
@@ -215,6 +224,7 @@ export class Chat {
       return 'taken';
     }
     const { trouble: _over, ...sound } = reply;
+    this.#acted += 1;
     this.#change(reply.id, () => ({ ...sound, status: 'running' }));
     return this.#sendAgain(sound, where);
   }
@@ -226,8 +236,10 @@ export class Chat {
     await this.#stopping;
     try {
       signal.throwIfAborted();
+      // Stop was pressed on it while it waited: the Worker is never told of it, and it stays drawn stopped.
+      if (this.#shown.replies.find((one) => one.id === reply.id)?.status === 'stopped') return 'taken';
       const posting = sendMessage({ replyId: reply.id, text: reply.asked, where }, signal);
-      this.#posted.set(reply.id, posting.catch(() => {}));
+      this.#posted.set(reply.id, posting.then(() => this.#posted.delete(reply.id), () => this.#posted.delete(reply.id)));
       const events = await posting;
       if (events !== BUSY) {
         void this.#take(reply.id, events, signal);
@@ -249,6 +261,7 @@ export class Chat {
   async startAgain(): Promise<void> {
     // A message that never got there did not begin a conversation.
     const conversation = this.#conversation ?? this.#shown.replies.find((reply) => reply.trouble !== 'unsent')?.id ?? null;
+    this.#acted += 1;
     this.#begin();
     this.#conversation = null;
     this.#shown = NOTHING;
@@ -259,7 +272,9 @@ export class Chat {
       return 'failed' as const;
     });
     this.#deleting = deleting;
+    this.#deletingNow = true;
     const result = await deleting;
+    if (this.#deleting === deleting) this.#deletingNow = false;
     // Another press since has an outcome of its own, and a closed column has nothing to say.
     if (result === 'deleted' || this.#deleting !== deleting || this.#requests.signal.aborted) return;
     // A message sent meanwhile reads the conversation again by itself, once it is found to stand elsewhere in it.
@@ -327,4 +342,11 @@ export class Chat {
   #ifSignedOut(error: unknown) {
     if (error instanceof NotSignedIn) this.#signedOut();
   }
+}
+
+/** What a person sees of a reply, so the words a tab streamed and the same words read back, which are numbered differently, are the same. */
+function seenOf(reply: AssistantReply): string {
+  const { id, position, asked, status, reason, settledAt } = reply;
+  const parts = reply.parts.map((part) => (part.kind === 'words' ? ['words', part.text] : ['lookup', part.id, part.tool, part.state]));
+  return JSON.stringify([id, position, asked, status, reason, settledAt, parts]);
 }

@@ -383,7 +383,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   assistantConversation(accountName: string, before: number | null, held: string | null): Awaitable<Answer<ConversationRead>>;
   /** A message to the assistant saved with its reply, or the reply it already has (issue 2406). */
   assistantReplyBegun(accountName: string, message: { replyId: string; text: string; where: AssistantWhere }): Awaitable<Answer<ReplyBegun>>;
-  /** *Continue*: the reply that goes on from the interrupted one, or why there is none (issue 2407). */
+  /** *Continue*: the reply that goes on from the interrupted one, or why there is none. */
   assistantReplyContinued(accountName: string, from: string, where: AssistantWhere): Awaitable<Answer<ContinueBegun>>;
   /** What was said in a running reply, saved; `gone` where its conversation was deleted meanwhile. */
   assistantSaid(accountName: string, replyId: string, messages: readonly Pick<SaidMessage, 'role' | 'content'>[]): Awaitable<Answer<'added' | 'gone'>>;

@@ -136,7 +136,12 @@ export function Assistant({
                       reply.id === shown.replies.at(-1)?.id
                       ? () => void chat.continue(reply, { ...where, ...now() })
                       : undefined
-                    : () => (reply.trouble ? void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked)) : void send(reply.asked))
+                    : reply.trouble
+                      ? () => void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked))
+                      : // A reply that went on from another has no words of its own to ask again.
+                        reply.asked === ''
+                        ? undefined
+                        : () => void send(reply.asked)
               }
             />
           </Fragment>
