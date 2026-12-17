@@ -1,26 +1,38 @@
 # Offline / local-first behavior
 
-**Opening draws from the server**, never from the copy this device saved. Nothing shows for 300 ms, then a quiet "Loading…" line. If the server has not answered in 3 s, the request fails outright or the device says it is offline, Cockpit is offline: it draws what was saved, and an answer that comes later replaces it. Capture and the Car view open at once and send when the server answers.
+## Opening
 
-- **Reads offline:** what was saved, where this version can still read it — the Workspaces, Dashboards and Items you have opened, and an Item's history once opened. Files are never saved.
-- **All items needs a connection** until its finished Items have been fetched in this browser tab; they are not saved, so opened offline before then it says so and draws no table.
-- **An Item finished before the last day needs a connection to open**: the Workspace saved here holds open Items and those finished in the last day, so a link to an older finished one, opened offline, says so.
-- **Nothing to show** says "Cockpit can't be reached" with *Try again*, and either that nothing is saved here to show, or that what is saved was saved in a shape this version can't read and will be again once you've been online with this version.
-- **While offline, every change except a capture or an Addition is refused** with "You're working offline"; those wait in the outbox. Offline found while changes are queued behind the one being sent sends every one of them back the same way.
-- **The header shows an outlined ● Offline · saved 14:32 pill** left of the account menu while offline, found or chosen, the time being when the Workspace read on screen was saved (dropped on a phone). Pressing it opens the account menu.
-- **A small pulsing cloud with an up-arrow, the saving sign,** sits in the same place on desk and phone once a change this tab made has waited 500 ms for the server, and goes when the last is answered or refused; hovering or long-pressing says *Saving 2 changes…*. Each tab counts its own. Leaving the tab while it shows brings up the browser's *Leave site?* warning, since a change not yet sent is kept only in the tab and is lost with it.
-- **Offline also starts mid-visit** when a read gets no answer, or the live stream drops, and the server cannot be reached; it ends when the server answers again.
-- **Work offline**, above Sign out in the account menu on desk and phone, reads **Go online** while offline. Working offline reads nothing from the server, closes the live stream, keeps captures waiting in the outbox, and is remembered on this device (every tab of it follows) until Go online, which also re-reads everything on screen and sends the outbox. A refused change offers Go online. Reloading while working offline opens at once from what was saved, without the 3 s wait.
-- New incoming messages only arrive when online.
+**Opening draws from the server, never from the copy this device saved**, because an old saved shape once reached the screen. Only when no answer comes within a few seconds does Cockpit count as offline and draw what was saved. A later answer replaces it.
 
-**Capturing never waits on the connection.** Pressing Capture keeps the note, its files and the time it was captured on this device, empties the box at once and draws the note in the Inbox; Cockpit sends it in the background, oldest first, as soon as a connection gets through — on opening, on reconnecting, on coming back to the tab, on the next capture, after anything else reaches the server, and every half-minute to a minute in between. The Item says when it was captured, not when it arrived.
+Capture and the Car view are the exception: they open at once, and send when the server answers.
 
-- **One line under Capture's form** shows what has not landed, and survives a reload: *1 waiting to send*, or *1 not sent* with the server's reason and **Put back**, which returns the note and its files to the box (a refused note has already left the Inbox); each is drawn only while there is one. **Undo** on a capture still waiting deletes it, so nothing is sent ("Undo a capture back into the box, in place of the Just captured list", issue 1104). A capture is *Not sent* only when the server refuses it — its Workspace deleted meanwhile, or a Type named by a capture an older build queued; no connection, a timeout, a server error or an expired sign-in keep it waiting.
-- **An Addition waits the same way**, as one more entry in that line and that count, sent behind the capture it adds to while that has not landed; it is *Not sent* when the Item it adds to is gone or dismissed (see the *Captured* line's **Add to this** in `docs/product/inbox.md`).
-- **The Capture tab carries a count** while anything has not landed, a refused one included.
-- **A waiting capture belongs to whoever captured it.** It is sent and shown only while they are signed in, an expired sign-in loses nothing, and only signing out deletes it — after asking, when anything is waiting ("2 captures haven't been sent and will be lost"). A recording Write could not transcribe is theirs on the same terms, offered with Retry only to them, and counted in the same question ("1 recording hasn't been transcribed and will be lost").
-- **Where the browser cannot keep it** — a private window, storage refused — capture sends at once, and with no connection says so and leaves the note in the box.
-- **A write the browser never finishes** is not left silent: after a few seconds Capture says at which step it is stuck, leaves it in the box, and the next press tries again under the same entry when it is the identical note, so it is never kept twice.
-- **A copy of Cockpit in the background never holds up the one in front**: a hidden tab or window lets go of what it has open on the device, and one about to be frozen also stops sending and lets go of its turn to send; both take them up again on coming back, so a frozen copy cannot stall Capture's writes.
+## What works without a connection
 
-A Panel's **+** (*Add an item to <Panel>*) opens Capture, so an Item added from it waits offline with its Panel like any capture. Every other change still needs the connection; queuing those, and reconciling the local copy once a source exists to reconcile against, are not built.
+- **Reading what was saved:** the Workspaces you have opened, with their Dashboards and Items, where this version can still read them.
+- **Attached files are never saved for reading.** Only the files of a capture still waiting to be sent are on the device.
+- **All items, and an Item finished more than a day ago, need a connection.** The Workspace saved here holds open Items and those finished in the last day, which is long enough for Undo. Offline, Cockpit says so.
+- **Capturing, and adding a note to an Item (an Addition).** These wait on the device.
+- **Every other change is refused, with the reason.** Triaging offline is rare, and a queue of changes would have to be reconciled with the sources and with your other devices. Why in full: `docs/architecture.md`, "The local-first decision, recorded".
+- **Offline can also start in the middle of a visit.** Changes still queued behind one that got no answer are then sent back with the same reason.
+
+**Work offline**, in the profile menu, does the same by choice. It is remembered on this device, for every tab, until *Go online*; being offline because the server did not answer is not.
+
+## A change on its way
+
+**A change not yet answered is kept only in its tab**, and is lost if the tab closes. So a saving sign shows once one has waited a moment, and leaving the tab asks first.
+
+## A capture that waits
+
+**Capturing never waits on the connection.** The note, its files and the time are kept on this device, the box empties at once, and Cockpit sends it in the background when a connection gets through.
+
+- **The Item says when it was captured, not when it arrived.**
+- **Waiting captures go oldest first.** An Addition is sent after the capture it adds to.
+- **Only the server refusing it makes a capture *Not sent*,** for example because its Workspace was deleted meanwhile. No connection, a server error or an expired sign-in keeps it waiting.
+- **A refused one gives its reason and can be put back in the box.** *Undo* on one still waiting deletes it, so nothing is sent.
+- **A waiting capture belongs to whoever captured it.** It is shown and sent only while they are signed in. Only signing out deletes it, and that asks first. The same holds for a recording that could not be transcribed.
+- **Where the browser cannot keep it**, such as in a private window, capture sends at once. With no connection it says so and leaves the note in the box.
+- **A copy of Cockpit in the background never holds up the one in front.** A hidden tab lets go of what it has open on the device, because a frozen one could otherwise block another tab's captures.
+
+## Not built
+
+Queuing any change other than a capture or an Addition.
