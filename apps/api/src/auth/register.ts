@@ -64,9 +64,8 @@ export interface Visitor {
  * person at once can both find nothing recorded and both write; the register
  * lets one through, and the other reads again and finds it - so exactly one
  * person is made and both sign-ins land in their account. Bounded, because a
- * write can only lose to one that has already committed: a stranger can lose
- * once to whoever adds their address and once more to whoever claims it, and
- * the read after that finds it claimed.
+ * write can only lose to one that has already committed, so losing every time
+ * takes several people racing for one address or one name.
  */
 export async function signInWithGoogle(
   env: Env,
