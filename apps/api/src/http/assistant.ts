@@ -53,7 +53,8 @@ function runnerOf(env: Env, accountName: string) {
   return runners.get(runners.idFromName(accountName));
 }
 
-function events(stream: ReadableStream<Uint8Array>): Response {
+/** `stream` is untyped because Cloudflare's types and the browser's, which the web app compiles this against, each declare a `ReadableStream`. */
+function events(stream: unknown): Response {
   // `no-transform` keeps anything between here and the tab from holding the words back to compress them.
-  return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform' } });
+  return new Response(stream as ReadableStream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform' } });
 }

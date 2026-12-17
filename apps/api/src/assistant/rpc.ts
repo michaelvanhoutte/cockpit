@@ -1,3 +1,4 @@
+import type { Rpc } from '@cloudflare/workers-types';
 import type { AssistantConversation, AssistantMessage } from '@cockpit/shared/assistant';
 
 /**

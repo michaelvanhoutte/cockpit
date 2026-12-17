@@ -28,6 +28,9 @@ const KeyboardShortcutsWindow = lazy(() => import('../components/KeyboardShortcu
 // The saving sign shows only once a change has waited half a second, so it is
 // fetched after the first paint; the queue and its leave-site guard stay in the bundle.
 const SavingMark = lazy(() => import('../components/SavingMark'));
+// The assistant's chat, fetched when it is first opened and never kept on the device.
+const Assistant = lazy(() => import('../assistant/AssistantHere').catch(() => import('../assistant/Unreachable')));
+import { readAssistantOpen, togglesTheAssistant, writeAssistantOpen } from '../assistant/open';
 import { StageQuestionHost } from '../components/StageQuestionHost';
 import { DashboardBar } from '../components/DashboardBar';
 import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
@@ -524,6 +527,12 @@ function TheShell() {
     return () => window.removeEventListener('keydown', onKey);
   }, [roomForTheInbox]);
   const offline = useIsOffline();
+  /** Whether the assistant's column is open ("Assistant: Claude's own app can't see where you are in Cockpit: ask from a chat beside the Dashboard and get an answer about your Items", issue 2406), and whether a reload found it so. */
+  const [assisting, setAssisting] = useState(() => ({ open: readAssistantOpen(browserStore()), justOpened: false }));
+  const assist = useCallback((open: boolean) => {
+    setAssisting({ open, justOpened: open });
+    writeAssistantOpen(browserStore(), open);
+  }, []);
   const openSettings = useCallback((on: SettingsKey, outcome?: ConnectOutcomeFor) => {
     setSettingsOn(on);
     setConnectOutcome(outcome);
@@ -548,6 +557,20 @@ function TheShell() {
    */
   const { data: me, error: sessionFailure } = useQuery(meQuery);
   const signedOut = sessionFailure instanceof NotSignedIn;
+  // The server refuses a guest too.
+  const hasAssistant = me !== undefined && me.user.id !== GUEST_USER_ID;
+  useEffect(() => {
+    if (!hasAssistant) return;
+    const onKey = (event: KeyboardEvent) => {
+      const { key, ctrlKey, altKey, metaKey, shiftKey, repeat, defaultPrevented } = event;
+      const press = { key, ctrlKey, altKey, metaKey, shiftKey, repeat, defaultPrevented, typing: isTypedInto(event.target) };
+      if (!togglesTheAssistant(press, somethingIsOpenOverThePage())) return;
+      event.preventDefault();
+      assist(!assisting.open);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hasAssistant, assisting.open, assist]);
 
   /**
    * Coming back from Microsoft or Google after connecting reopens Settings on
@@ -954,6 +977,18 @@ function TheShell() {
               savedAt={workspace.data ? workspace.dataUpdatedAt : undefined}
               onPress={() => setProfileMenuOpen(true)}
             />
+            {hasAssistant && (
+              <button
+                type="button"
+                title="Assistant (A)"
+                aria-label="Assistant"
+                aria-pressed={assisting.open}
+                onClick={() => assist(!assisting.open)}
+                className="mb-2 ml-2 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-base text-accent-deep hover:bg-accent-tint focus-visible:outline-2 focus-visible:outline-accent aria-pressed:bg-accent-tint"
+              >
+                ✦
+              </button>
+            )}
             {/* Who you are, and the way out - a circle carrying your initial
                 rather than the three dots every other menu opens with, so the
                 two controls read as different jobs rather than as one menu cut
@@ -1213,6 +1248,17 @@ function TheShell() {
               collapsed={panelListCollapsed}
               onCollapse={collapsePanelList}
               rowWidth={availableRowWidth}
+            />
+          </Suspense>
+        )}
+        {assisting.open && hasAssistant && (
+          <Suspense fallback={null}>
+            <Assistant
+              key={me.user.id}
+              userId={me.user.id}
+              userName={me.user.name}
+              justOpened={assisting.justOpened}
+              onClose={() => assist(false)}
             />
           </Suspense>
         )}

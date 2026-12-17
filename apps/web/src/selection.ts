@@ -420,9 +420,9 @@ export function useEndingTheSelection() {
   }, []);
 }
 
-/** Where a click is not on empty space: a row, a link, button or field, a menu or window, the status line, the selection bar, what is drawn on the whiteboard (cards, boxes, links and free lines with their labels) and the whiteboard's still picture on the Dashboard. */
+/** Where a click is not on empty space: a row, a link, button or field, a menu or window, the status line, the selection bar, what is drawn on the whiteboard (cards, boxes, links and free lines with their labels), the whiteboard's still picture on the Dashboard and the assistant, which is asked about what is picked. */
 const NOT_EMPTY_SPACE =
-  'li[data-item-row], a, button, input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="status"], [data-selection-bar], .react-flow__node, .react-flow__edge, .react-flow__edgelabel-renderer, [data-free-line], [data-line-label], [data-whiteboard-picture]';
+  'li[data-item-row], a, button, input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="status"], [data-selection-bar], .react-flow__node, .react-flow__edge, .react-flow__edgelabel-renderer, [data-free-line], [data-line-label], [data-whiteboard-picture], [data-assistant]';
 
 /** A menu or window that closes on a press outside it. The docked form is a dialog that stays open beside the lists, so it is not one. */
 const OPEN_LAYER = '[role="menu"], [role="dialog"]:not([data-docked-form]), [role="alertdialog"]';

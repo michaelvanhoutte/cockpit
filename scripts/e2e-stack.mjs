@@ -301,6 +301,11 @@ const api = start(
      */
     '--var',
     'ANTHROPIC_API_KEY:',
+    // The assistant's answers, for the same reason as the stand-in below: words
+    // streamed from a lookup of its own, with no key and no network
+    // (apps/api/src/ai/assistant-stand-in.ts).
+    '--var',
+    'ASSISTANT_STAND_IN:true',
     /**
      * **Set on purpose, where the key above is emptied on purpose**, and for
      * the same reason read the other way round. Workers AI has no local

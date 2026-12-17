@@ -206,7 +206,7 @@ describe('Shortcuts', () => {
       }
       for (const key of Object.keys(STEPS)) if (key.length === 1) found.add(key);
 
-      expect([...found].sort()).toEqual(['?', 'c', 'd', 'f', 'g', 'i', 'j', 'k', 'm', 'o', 'x', 'z']);
+      expect([...found].sort()).toEqual(['?', 'a', 'c', 'd', 'f', 'g', 'i', 'j', 'k', 'm', 'o', 'x', 'z']);
 
       const listed = new Set(
         SHORTCUT_GROUPS.flatMap((group) => group.rows.flatMap((row) => [...row.keys, ...(row.or ?? [])])).map((cap) =>
