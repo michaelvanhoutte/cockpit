@@ -46,7 +46,22 @@ describe('Harness Monitor', () => {
       assert.equal(readFileSync(join(dir, 'pnpm-workspace.yaml'), 'utf8'), SETTINGS);
       assert.equal(result.lockfile, 'resolved 2\n');
       assert.deepEqual(result.files.map((file) => file.path), ['package.json']);
-      assert.match(readFileSync(join(dir, 'package.json'), 'utf8'), /"hono": "4.2.0"/);
+      assert.match(result.files[0].text, /"hono": "4.2.0"/);
+    });
+
+    it('leaves the checkout as it found it where it works, so the next set is resolved from the original lockfile and settings', () => {
+      const run = () => writeFileSync(join(dir, 'pnpm-lock.yaml'), 'resolved\n');
+      const options = { minimumReleaseAgeMinutes: 4320, run };
+      const first = resolveIn(dir, PLAN, options);
+      assert.equal(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8'), 'before\n');
+      assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), PACKAGE);
+      assert.equal(readFileSync(join(dir, 'pnpm-workspace.yaml'), 'utf8'), SETTINGS);
+      // A second set sees the original lockfile, not the first set's, and keeps the 3-day wait in both of its resolves.
+      const seen = [];
+      resolveIn(dir, { forced: [], edits: [], exempt: [] }, { minimumReleaseAgeMinutes: 4320, run: () => { seen.push([readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8'), readFileSync(join(dir, 'pnpm-workspace.yaml'), 'utf8')]); } });
+      assert.deepEqual(seen.map(([lock]) => lock), ['before\n', 'before\n']);
+      assert.ok(seen.every(([, settings]) => /minimumReleaseAge: 4320/.test(settings)));
+      assert.equal(first.lockfile, 'resolved\n');
     });
 
     for (const failing of [1, 2]) {

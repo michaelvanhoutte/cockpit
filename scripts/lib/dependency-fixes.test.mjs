@@ -72,9 +72,9 @@ function held(installed, forced) {
  * Decides over a world and returns the plan and the verdict on the lockfile as it stands after the plan's versions are in
  * (`after: 'unchanged'` where the resolve held none of them, or a lockfile of its own).
  */
-async function plan({ alerts, installed, edges, direct, registry, patched = [], after }) {
+async function plan({ alerts, installed, edges, direct, registry, patched = [], after, held: hold }) {
   const before = parseLockfile(lockfileOf({ installed, edges, direct }));
-  const decided = await decideFixes({ alerts, lockfile: before, registry: registryOf(registry), patched, now: NOW });
+  const decided = await decideFixes({ alerts, lockfile: before, registry: registryOf(registry), patched, now: NOW, held: hold });
   const next = after === 'unchanged' ? { installed, edges, direct } : (after ?? { installed: held(installed, decided.forced), edges, direct });
   const resolved = parseLockfile(lockfileOf({ edges, direct, ...next }));
   return { decided, before, resolved, stuck: stuckAfter({ alerts, before, after: resolved, decided }), forced: decided.forced.map((entry) => `${entry.name}@${entry.line} ${entry.version}`) };
@@ -381,6 +381,68 @@ describe('Harness Monitor', () => {
         registry: { undici: { '7.1.0': {}, '7.5.0': {} } },
       });
       assert.deepEqual(result.forced, ['undici@7 7.5.0']);
+    });
+  });
+});
+
+describe('Harness Monitor', () => {
+  describe('the packages that move together are one unit, so a search never splits them', () => {
+    const summary = (decided) => decided.units.map((unit) => ({ owners: unit.owners.map((owner) => `${owner.package}@${owner.line} ${owner.version}`), members: unit.members.map((member) => `${member.name}@${member.line} ${member.version}`) }));
+
+    it('a package and its companion are one unit, and the one with the alert owns it', async () => {
+      const result = await plan({
+        alerts: [alert('vitest', '< 4.1.11', '4.1.11')],
+        installed: [['vitest', '4.1.10'], ['@vitest/coverage-v8', '4.1.10', { vitest: '4.1.10' }]],
+        registry: {
+          vitest: { '4.1.11': {} },
+          '@vitest/coverage-v8': { '4.1.10': { peers: { vitest: '4.1.10' } }, '4.1.11': { peers: { vitest: '4.1.11' } } },
+        },
+      });
+      assert.deepEqual(summary(result.decided), [{ owners: ['vitest@4 4.1.11'], members: ['@vitest/coverage-v8@4 4.1.11', 'vitest@4 4.1.11'] }]);
+    });
+
+    it('two packages with nothing in common are two units', async () => {
+      const result = await plan({
+        alerts: [alert('hono', '< 4.2.0', '4.2.0'), alert('zod', '< 4.6.6', '4.6.6')],
+        installed: [['hono', '4.1.0'], ['zod', '4.6.0']],
+        registry: { hono: { '4.2.0': {} }, zod: { '4.6.6': {} } },
+      });
+      assert.deepEqual(summary(result.decided).map((unit) => unit.owners), [['hono@4 4.2.0'], ['zod@4 4.6.6']]);
+    });
+
+    it('two packages that need the same raised parent are one unit with the parent in it', async () => {
+      const result = await plan({
+        alerts: [alert('left', '< 1.1.0', '1.1.0'), alert('right', '< 1.1.0', '1.1.0')],
+        installed: [['parent', '1.0.0'], ['left', '1.0.0'], ['right', '1.0.0']],
+        edges: [['parent', '1.0.0', 'left', '1.0.0'], ['parent', '1.0.0', 'right', '1.0.0']],
+        direct: [['parent', '1.0.0', '1.0.0']],
+        registry: {
+          parent: { '1.0.0': { deps: { left: '1.0.0', right: '1.0.0' } }, '1.1.0': { deps: { left: '^1.1.0', right: '^1.1.0' } } },
+          left: { '1.1.0': {} },
+          right: { '1.1.0': {} },
+        },
+      });
+      assert.deepEqual(summary(result.decided), [{ owners: ['left@1 1.1.0', 'right@1 1.1.0'], members: ['left@1 1.1.0', 'parent@1 1.1.0', 'right@1 1.1.0'] }]);
+      assert.equal(result.decided.units[0].edits.length, 1);
+    });
+  });
+
+  describe('a package at fault is left out of the night’s set, with the reason it was left out for', () => {
+    it('is left out without a round, listed with what was remembered, while the others go in', async () => {
+      const remembered = { kind: 'at-fault', version: '4.6.6', date: '2026-12-17', url: 'https://github.com/o/r/actions/runs/9' };
+      const seen = [];
+      const result = await plan({
+        alerts: [alert('hono', '< 4.2.0', '4.2.0'), alert('zod', '< 4.6.6', '4.6.6')],
+        installed: [['hono', '4.1.0'], ['zod', '4.6.0']],
+        registry: { hono: { '4.2.0': {} }, zod: { '4.6.6': {} } },
+        held: (group) => {
+          seen.push(group);
+          return group.group === 'zod@4' ? remembered : null;
+        },
+      });
+      assert.deepEqual(result.forced, ['hono@4 4.2.0']);
+      assert.deepEqual(result.stuck.map((line) => [line.package, line.reason.kind, line.reason.version]), [['zod', 'at-fault', '4.6.6']]);
+      assert.deepEqual(seen.map((group) => [group.group, group.version]), [['hono@4', '4.2.0'], ['zod@4', '4.6.6']]);
     });
   });
 });

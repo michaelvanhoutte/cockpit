@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sendCommand, uploadAttachment } from '../../../src/api/client';
+import { api, sendCommand, uploadAttachment } from '../../../src/api/client';
 
 /**
  * F1, with `fetch` replaced at the network's edge: the outbox gives up on a
@@ -101,6 +101,19 @@ describe('Whiteboard', () => {
 
       expect(await sendCommand('place_card', payload)).toEqual({ ok: true, applied: true });
       expect(sent).toEqual([{ path: '/v1/commands/place_card', body: payload }]);
+    });
+  });
+});
+
+describe('Across the app', () => {
+  describe('the web app knows which addresses the API has', () => {
+    it('refuses an address the API does not have when the code is type checked', () => {
+      // Held by the type check, not the run: a client type that fell back to
+      // `any` would accept this, and the line below then fails as an unused
+      // expectation. Reading the property sends nothing.
+      // @ts-expect-error - there is no such address
+      const address = api.v1?.nowhere;
+      expect(address).toBeDefined();
     });
   });
 });

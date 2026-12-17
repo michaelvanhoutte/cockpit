@@ -61,11 +61,11 @@ export interface Visitor {
  * and anybody it already holds is found exactly as before.
  *
  * **Read again after losing a race to write.** Two first sign-ins of one
- * stranger at once both find nothing and both write; the register's uniqueness
+ * person at once can both find nothing recorded and both write; the register
  * lets one through, and the other reads again and finds it - so exactly one
  * person is made and both sign-ins land in their account. Bounded, because a
- * write can only lose to one that has already committed, so a second loss in
- * a row is two different strangers deriving the same ids twice over.
+ * write can only lose to one that has already committed, so losing every time
+ * takes several people racing for one address or one name.
  */
 export async function signInWithGoogle(
   env: Env,
@@ -75,6 +75,7 @@ export async function signInWithGoogle(
 ): Promise<SignIn> {
   for (let read = 1; read <= READS_BEFORE_GIVING_UP; read += 1) {
     const known = await signInSomebodyKnown(env, identity, now, from);
+    if (known === 'read again') continue;
     if (known) return known;
 
     const admitted = await admitNewcomer(env, identity, now);
@@ -90,7 +91,8 @@ const READS_BEFORE_GIVING_UP = 3;
 
 /**
  * Signs in somebody the register already holds, or answers `null` where it
- * holds nobody by either their Google identity or their address.
+ * holds nobody by either their Google identity or their address, and
+ * `'read again'` where what it read was out of date by the time it wrote.
  *
  * Somebody is looked for by their Google identity first and by their address
  * only if that finds nobody, which is what makes a changed address harmless and
@@ -104,7 +106,7 @@ async function signInSomebodyKnown(
   identity: Identity,
   now: Date,
   from: WhereFrom,
-): Promise<SignIn | null> {
+): Promise<SignIn | 'read again' | null> {
   const db = createDb(env.DB);
 
   const [known] = await db
@@ -132,7 +134,8 @@ async function signInSomebodyKnown(
   // Somebody whose address this is, but who is a different Google account than
   // the one that claimed it: refused, because an address given to a new owner
   // would otherwise be a way into the previous owner's account.
-  if (byAddress.googleSubject) return NOT_KNOWN;
+  const claimedBy = byAddress.googleSubject;
+  if (claimedBy != null && claimedBy !== identity.subject) return NOT_KNOWN;
   /**
    * Answered before the identity is recorded, so somebody whose access was
    * taken away before they ever signed in is turned away without this Cockpit
@@ -141,15 +144,17 @@ async function signInSomebodyKnown(
    */
   if (hasNoAccess(byAddress.disabledAt)) return TURNED_AWAY;
 
-  const recorded = await db
-    .update(users)
-    .set({ googleSubject: identity.subject })
-    .where(and(eq(users.id, byAddress.id), isNull(users.googleSubject)));
-  // Two first sign-ins at once: the other one recorded an identity while this
-  // one was deciding, so this request no longer knows whose account it is
-  // looking at and refuses rather than guessing. The next attempt finds the
-  // recorded identity by the query above and succeeds.
-  if (!recorded.meta.changes) return NOT_KNOWN;
+  // Already this same Google account, though the first query found nobody by
+  // it: another sign-in of theirs recorded it between the two reads.
+  if (claimedBy == null) {
+    const recorded = await db
+      .update(users)
+      .set({ googleSubject: identity.subject })
+      .where(and(eq(users.id, byAddress.id), isNull(users.googleSubject)));
+    // Another sign-in recorded an identity after the read above, and only
+    // reading again says whether it is this person's or somebody else's.
+    if (!recorded.meta.changes) return 'read again';
+  }
 
   return startVisit(env, { id: byAddress.id, name: byAddress.name }, now, from);
 }

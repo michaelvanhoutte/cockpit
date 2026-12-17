@@ -58,6 +58,19 @@ describe('Harness Monitor', () => {
       assert.equal(run(join(root, 'remote.git'), 'show', 'dependency-fixes/2026-12-17:pnpm-lock.yaml'), 'three');
     });
 
+    it('builds each set on the base, holds none of an earlier set’s files, and leaves the tree on the base', () => {
+      const dir = join(root, 'work');
+      const base = run(dir, 'rev-parse', 'HEAD');
+      const files = (...paths) => paths.map((path) => ({ path, text: `${path} of this set\n` }));
+      const first = publishBranch({ dir, branch: 'dependency-fixes/trial', files: files('pnpm-lock.yaml', 'package.json'), message: 'one', env, base });
+      const second = publishBranch({ dir, branch: 'dependency-fixes/trial', files: files('pnpm-lock.yaml'), message: 'two', env, base });
+      assert.notEqual(first, second);
+      assert.equal(run(join(root, 'remote.git'), 'rev-parse', 'dependency-fixes/trial'), second);
+      assert.equal(run(join(root, 'remote.git'), 'diff', '--name-only', 'main', 'dependency-fixes/trial'), 'pnpm-lock.yaml');
+      assert.equal(run(dir, 'rev-parse', 'HEAD'), base);
+      assert.equal(run(dir, 'status', '--porcelain'), '');
+    });
+
     it('hands none of the job’s tokens to any git command, and the push header to the push only', () => {
       const dir = join(root, 'work');
       const seen = { ...env, GITHUB_TOKEN: 'ghs_issue1234', APP_TOKEN: 'ghs_app12345', GH_TOKEN: 'ghs_other123' };

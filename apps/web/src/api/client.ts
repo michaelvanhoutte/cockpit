@@ -30,7 +30,7 @@ import { deviceTimeZone } from '../deviceTimeZone';
 /**
  * The typed client (architecture, "How the client talks to the backend"):
  * Hono's `hc` infers the whole surface
- * from the API's route chain, and responses are additionally runtime-validated
+ * from the API's list of routes with a contract, and responses are additionally runtime-validated
  * with the same shared Zod schemas the server serializes from.
  */
 export const api = hc<AppType>('/');
