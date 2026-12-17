@@ -30,6 +30,8 @@ pnpm dev
 
 **Put a design or architecture choice you stop to ask the engineer about in what they would see in the product, before any internal term.** Use a small concrete case ("your Rent Panel holds A, B and C, and you reopen B"), say what they would see under each option and why in a clause, then say which you would pick. Terms such as read, series, filing, position or snapshot come after, if at all, since the engineer decides from the product rather than the code: two choices behind "Open a Workspace without its finished Items" (pull request 1635) were agreed only once retold that way.
 
+**When you ask the engineer to approve something, open with one sentence saying what they decide and what happens on a yes; the details come after it.** Otherwise they have to work out the question from the material: the first list under "Tests: about 70 browser tests seem to repeat lower ones…" (issue 2357) had to be sent again because it did not say what to approve.
+
 **Four rules are checked rather than reviewed**, over every Markdown file outside `poc/`: an issue number with no title named for it, a `§N` or `rule N` citation resolving to nothing the file offers, an unbalanced `**`, and a paragraph appearing near-verbatim in two places. `pnpm test:scripts` runs them, as does CI's `Checks` job; `scripts/lib/writing-rules.mjs` holds each one's reach. The same run reports the counting words on the lines you touched — "three things", "both", "nine areas" — as a prompt to check the claim, not a failure.
 
 ## Starting an issue
