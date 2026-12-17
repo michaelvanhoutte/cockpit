@@ -2,6 +2,7 @@ import {
   assistantConversationSchema,
   assistantPartSchema,
   assistantReplySchema,
+  assistantSettledSchema,
   type AssistantConversation,
   type AssistantEvent,
   type AssistantMessage,
@@ -27,9 +28,11 @@ export async function readConversation(before?: number): Promise<AssistantConver
   return assistantConversationSchema.parse({ ...body, replies: body.replies.map(withKnownParts) });
 }
 
-export async function deleteConversation(conversation: string): Promise<void> {
+/** Deletes the conversation, or `nothing` where that is gone already; the one there now, if any, was begun since. */
+export async function deleteConversation(conversation: string): Promise<'deleted' | 'nothing'> {
   const res = await fetch(`${ADDRESS}/conversation?conversation=${encodeURIComponent(conversation)}`, { method: 'DELETE' });
   if (!res.ok) throw refusal('a new conversation', res.status);
+  return ((await res.json()) as { result: 'deleted' | 'nothing' }).result;
 }
 
 export async function sendMessage(message: AssistantMessage, signal: AbortSignal): Promise<AsyncIterable<AssistantEvent> | typeof BUSY> {
@@ -77,6 +80,7 @@ async function* eventsIn(body: ReadableStream<Uint8Array>): AsyncGenerator<Assis
 function knownEvent(event: AssistantEvent): AssistantEvent | null {
   if (event.type === 'reply') return { ...event, reply: assistantReplySchema.parse(withKnownParts(event.reply)) };
   if (event.type === 'part') return assistantPartSchema.safeParse(event.part).success ? event : null;
+  if (event.type === 'settled') return { ...event, ...assistantSettledSchema.parse(event) };
   return event;
 }
 

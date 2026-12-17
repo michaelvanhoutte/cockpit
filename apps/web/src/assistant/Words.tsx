@@ -15,13 +15,15 @@ import { safeHref } from '../description/safeHref';
  */
 export const Words = memo(function Words({ text }: { text: string }) {
   const tree = useMemo(() => fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }), [text]);
-  const addresses = new Map(
-    tree.children.filter((node): node is Definition => node.type === 'definition').map((node) => [node.identifier, node.url]),
-  );
+  const addresses = new Map(definitionsIn(tree).map((node) => [node.identifier, node.url]));
   return <div className="space-y-2 wrap-anywhere">{drawn(tree.children, addresses)}</div>;
 });
 
 type Addresses = ReadonlyMap<string, string>;
+
+/** Where the links and pictures written by reference go: said anywhere in the text, inside a quote or a list too. */
+const definitionsIn = (node: Nodes): Definition[] =>
+  node.type === 'definition' ? [node] : 'children' in node ? node.children.flatMap((child) => definitionsIn(child)) : [];
 
 const drawn = (nodes: readonly Nodes[], addresses: Addresses): ReactNode =>
   nodes.map((node, at) => <Fragment key={at}>{one(node, addresses)}</Fragment>);
@@ -90,9 +92,17 @@ function one(node: Nodes, addresses: Addresses): ReactNode {
         </div>
       );
     case 'link':
-      return <Away address={node.url}>{node.children}</Away>;
+      return (
+        <Away address={node.url} addresses={addresses}>
+          {node.children}
+        </Away>
+      );
     case 'linkReference':
-      return <Away address={addresses.get(node.identifier) ?? ''}>{node.children}</Away>;
+      return (
+        <Away address={addresses.get(node.identifier) ?? ''} addresses={addresses}>
+          {node.children}
+        </Away>
+      );
     case 'image':
       return <NotLoaded address={node.url} alt={node.alt} />;
     case 'imageReference':
@@ -113,10 +123,10 @@ function one(node: Nodes, addresses: Addresses): ReactNode {
 }
 
 /** A link, with where it goes beside words that say something else. One whose address is not a web or mail address is its words and no link. */
-function Away({ address, children }: { address: string; children: PhrasingContent[] }) {
+function Away({ address, addresses, children }: { address: string; addresses: Addresses; children: PhrasingContent[] }) {
   const href = safeHref(address);
   // Nothing inside a link is a link, and a picture inside one is its address as anywhere.
-  const words = drawn(children, new Map());
+  const words = drawn(children, addresses);
   const says = children.map((child) => ('value' in child ? child.value : '')).join('');
   const shown = says === address || `mailto:${says}` === address || `http://${says}` === address ? null : <span className="text-ink-faint"> ({address})</span>;
   if (!href || !address) {

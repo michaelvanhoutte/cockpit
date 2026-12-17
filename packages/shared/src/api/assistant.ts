@@ -80,6 +80,15 @@ const lookupPartSchema = z.object({
 export const assistantPartSchema = z.discriminatedUnion('kind', [wordsPartSchema, lookupPartSchema]);
 export type AssistantPart = z.infer<typeof assistantPartSchema>;
 
+/**
+ * How a reply stands, and why it failed. One this version does not know, which
+ * a newer Worker or one since rolled back can have saved, reads as interrupted
+ * and as something gone wrong: the conversation around it has to stay readable.
+ */
+const statusSchema = z.enum(ASSISTANT_REPLY_STATUSES).catch('interrupted');
+const reasonSchema = z.enum(ASSISTANT_FAILURES).nullable().catch('error');
+export const assistantSettledSchema = z.object({ status: statusSchema, reason: reasonSchema });
+
 /** One message of yours and everything the assistant answered it with. */
 export const assistantReplySchema = z.object({
   id: z.string(),
@@ -87,8 +96,8 @@ export const assistantReplySchema = z.object({
   position: z.number().int(),
   asked: z.string(),
   parts: z.array(assistantPartSchema),
-  status: z.enum(ASSISTANT_REPLY_STATUSES),
-  reason: z.enum(ASSISTANT_FAILURES).nullable(),
+  status: statusSchema,
+  reason: reasonSchema,
   startedAt: z.string(),
   settledAt: z.string().nullable(),
 });

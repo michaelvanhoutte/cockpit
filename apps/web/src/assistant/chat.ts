@@ -1,5 +1,5 @@
 import { uuidv7 } from '@cockpit/shared';
-import { replyAfter, type AssistantEvent, type AssistantReply, type AssistantWhere } from '@cockpit/shared/assistant';
+import { replyAfter, type AssistantConversation, type AssistantEvent, type AssistantReply, type AssistantWhere } from '@cockpit/shared/assistant';
 import { NotSignedIn } from '../api/client';
 import { BUSY, deleteConversation, followReply, readConversation, sendMessage } from './client';
 
@@ -57,17 +57,22 @@ export class Chat {
     const { signal } = this.#begin();
     if (this.#shown.standing === 'failed') this.#show({ standing: 'reading' });
     try {
-      const { conversation, ...read } = await readConversation();
+      const read = await readConversation();
       if (signal.aborted) return;
-      this.#conversation = conversation;
-      this.#show({ ...read, standing: 'read' });
+      this.#hold(read, signal);
     } catch (error) {
       if (signal.aborted) return;
       this.#ifSignedOut(error);
       this.#show({ standing: 'failed' });
-      return;
     }
-    const last = this.#shown.replies.at(-1);
+  }
+
+  /** Shows what was read, and follows the reply being written if there is one. A message that never got there is not in what was read, and stays until it is sent. */
+  #hold({ conversation, ...read }: AssistantConversation, signal: AbortSignal): void {
+    const unsent = this.#shown.replies.filter((reply) => reply.trouble === 'unsent' && !read.replies.some((one) => one.id === reply.id));
+    this.#conversation = conversation;
+    this.#show({ ...read, replies: [...read.replies, ...unsent], standing: 'read' });
+    const last = read.replies.at(-1);
     if (last?.status === 'running') void this.#rejoin(last.id, signal);
   }
 
@@ -108,18 +113,23 @@ export class Chat {
     return this.#sendAgain(reply, where);
   }
 
-  /** After trouble of this tab's own: the same message under the same id, so it is answered once, or the same reply looked up again. */
-  async again(reply: ShownReply, where: AssistantWhere): Promise<void> {
-    if (reply.trouble === 'lost') return this.read();
+  /** After trouble of this tab's own: the same message under the same id, so it is answered once, or the same reply looked up again. As `send`, it says whether the message was taken. */
+  async again(reply: ShownReply, where: AssistantWhere): Promise<'taken' | 'busy'> {
+    if (reply.trouble === 'lost') {
+      await this.read();
+      return 'taken';
+    }
     const { trouble: _over, ...sound } = reply;
     this.#change(reply.id, () => ({ ...sound, status: 'running' }));
-    await this.#sendAgain(sound, where);
+    return this.#sendAgain(sound, where);
   }
 
   async #sendAgain(reply: ShownReply, where: AssistantWhere): Promise<'taken' | 'busy'> {
-    await this.#deleting;
+    // Taken before the wait, so another New conversation during it ends this message with the rest.
     const { signal } = this.#requests;
+    await this.#deleting;
     try {
+      signal.throwIfAborted();
       const events = await sendMessage({ replyId: reply.id, text: reply.asked, where }, signal);
       if (events !== BUSY) {
         void this.#take(reply.id, events, signal);
@@ -130,8 +140,8 @@ export class Chat {
       this.#show({ notice: 'Another answer is being written. Your message is still in the box.' });
       return 'busy';
     } catch (error) {
-      if (signal.aborted) return 'taken';
-      this.#ifSignedOut(error);
+      if (!signal.aborted) this.#ifSignedOut(error);
+      // Also where going offline ended the request. After New conversation it is no longer on screen, and this changes nothing.
       this.#change(reply.id, (was) => ({ ...was, status: 'failed', trouble: 'unsent' }));
       return 'taken';
     }
@@ -141,22 +151,21 @@ export class Chat {
   async startAgain(): Promise<void> {
     // A message that never got there did not begin a conversation.
     const conversation = this.#conversation ?? this.#shown.replies.find((reply) => reply.trouble !== 'unsent')?.id ?? null;
-    this.#begin();
+    const { signal } = this.#begin();
     this.#conversation = null;
     this.#shown = NOTHING;
     this.#show({});
     if (conversation === null) return;
-    const deleted = deleteConversation(conversation).then(
-      () => true,
-      (error: unknown) => {
-        this.#ifSignedOut(error);
-        return false;
-      },
-    );
-    this.#deleting = deleted;
-    if ((await deleted) || this.#shown.replies.length > 0) return;
+    const deleting = deleteConversation(conversation).catch((error: unknown) => {
+      this.#ifSignedOut(error);
+      return 'failed' as const;
+    });
+    this.#deleting = deleting;
+    const result = await deleting;
+    if (result === 'deleted' || signal.aborted || this.#shown.replies.length > 0) return;
     await this.read();
-    this.#show({ notice: 'The conversation could not be deleted. Try New conversation again.' });
+    if (result === 'failed') this.#show({ notice: 'The conversation could not be deleted. Try New conversation again.' });
+    else if (this.#shown.replies.length > 0) this.#show({ notice: 'This conversation was begun in another tab. Press New conversation again to delete it.' });
   }
 
   async #take(replyId: string, events: AsyncIterable<AssistantEvent>, signal: AbortSignal): Promise<void> {
@@ -191,11 +200,8 @@ export class Chat {
       if (events === null) {
         const read = await readConversation().catch(() => undefined);
         if (signal.aborted) return;
-        if (read && read.replies.at(-1)?.status !== 'running') {
-          const { conversation, ...latest } = read;
-          this.#conversation = conversation;
-          return this.#show({ ...latest, standing: 'read' });
-        }
+        // Another tab can have asked the next question since, so it is this reply that has to have ended, not the last one.
+        if (read && read.replies.find((reply) => reply.id === replyId)?.status !== 'running') return this.#hold(read, signal);
       }
     }
     if (!signal.aborted) this.#change(replyId, (was) => ({ ...was, status: 'failed', trouble: 'lost' }));

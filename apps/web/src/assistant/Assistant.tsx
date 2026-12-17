@@ -43,8 +43,8 @@ export function Assistant({
   const log = useRef<HTMLDivElement>(null);
   /** Whether the end of the conversation is in view, so it stays in view as words arrive. */
   const atTheEnd = useRef(true);
-  /** The height before earlier replies are added above, so what is being read stays where it is. */
-  const heightBefore = useRef<number | null>(null);
+  /** The first reply and the height as last drawn, so what is being read stays where it is when earlier replies are added above. */
+  const drawn = useRef<{ first: string | undefined; height: number }>({ first: undefined, height: 0 });
 
   useEffect(() => {
     if (!offline) void chat.read();
@@ -61,30 +61,27 @@ export function Assistant({
   useLayoutEffect(() => {
     const area = log.current;
     if (!area) return;
-    if (heightBefore.current !== null && area.scrollHeight !== heightBefore.current) {
-      area.scrollTop += area.scrollHeight - heightBefore.current;
-      heightBefore.current = null;
-    } else if (atTheEnd.current) area.scrollTop = area.scrollHeight;
+    if (shown.replies.findIndex((reply) => reply.id === drawn.current.first) > 0) area.scrollTop += area.scrollHeight - drawn.current.height;
+    else if (atTheEnd.current) area.scrollTop = area.scrollHeight;
+    drawn.current = { first: shown.replies[0]?.id, height: area.scrollHeight };
   }, [shown]);
 
   const scrolled = () => {
     const area = log.current!;
     atTheEnd.current = area.scrollHeight - area.scrollTop - area.clientHeight < NEAR;
-    if (area.scrollTop < NEAR && shown.earlier) {
-      heightBefore.current = area.scrollHeight;
-      void chat.readEarlier();
-    }
+    if (area.scrollTop < NEAR && shown.earlier) void chat.readEarlier();
   };
 
   const running = shown.replies.some((reply) => reply.status === 'running');
   const cannotSend = offline || running || shown.standing !== 'read';
+  /** Puts words that were not taken back in the box, unless something else was typed there since. */
+  const backInTheBox = (words: string) => (sent: 'taken' | 'busy') => {
+    if (sent === 'busy') setText((was) => was || words);
+  };
   const send = (words: string) => {
     if (cannotSend || words.trim() === '') return false;
     atTheEnd.current = true;
-    void chat.send(words, { ...where, ...now() }).then((sent) => {
-      // Back in the box, unless something else was typed there since.
-      if (sent === 'busy') setText((was) => was || words);
-    });
+    void chat.send(words, { ...where, ...now() }).then(backInTheBox(words));
     return true;
   };
   const sendWhatIsTyped = () => {
@@ -105,7 +102,7 @@ export function Assistant({
         aria-label="Conversation"
         aria-busy={running}
         onScroll={scrolled}
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 text-sm text-ink"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain [overflow-anchor:none] px-4 py-4 text-sm text-ink"
       >
         {shown.standing === 'failed' && !offline && <Trouble onAgain={() => void chat.read()}>The conversation could not be read.</Trouble>}
         {shown.standing === 'read' && shown.replies.length === 0 && (
@@ -123,7 +120,7 @@ export function Assistant({
               onAgain={
                 offline || running
                   ? undefined
-                  : () => (reply.trouble ? void chat.again(reply, { ...where, ...now() }) : void send(reply.asked))
+                  : () => (reply.trouble ? void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked)) : void send(reply.asked))
               }
             />
           </Fragment>
