@@ -196,8 +196,15 @@ function cutShort(part: Extract<SaidPart, { type: 'tool_result' }>): SaidPart {
   return { ...part, text: `${cutTo(part.text, OLD_LOOKUP_CHARACTERS)}\n(Cut short. Look it up again for the rest.)` };
 }
 
+/** What Claude is sent of a part, in size: the memory is not sent, and `shows` is only for the chat to draw. */
+const sentOf = (part: SaidPart): unknown => {
+  if (part.type !== 'tool_result' || !part.shows) return part;
+  const { shows: _drawn, ...sent } = part;
+  return sent;
+};
+
 const sizeOf = (said: readonly SaidMessage[]): number =>
-  said.reduce((sum, message) => sum + tokensIn(JSON.stringify(message.content.filter((part) => part.type !== 'memory'))), 0);
+  said.reduce((sum, message) => sum + tokensIn(JSON.stringify(message.content.filter((part) => part.type !== 'memory').map(sentOf))), 0);
 
 /**
  * A saved reply as the chat is shown it: your words, and Claude's words and

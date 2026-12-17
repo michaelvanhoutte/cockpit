@@ -316,7 +316,7 @@ async function showOnDashboard(account: Account, given: Record<string, unknown>)
   if (item.status === 'done') return refused('That Item is finished, so no Dashboard shows it.');
   if (item.places.length === 0) return refused('That Item is on no Panel: it is in an Inbox or inside another Item.');
   return {
-    text: `Showing the user that Item on ${item.places[0]!.replace(' ▸ ', ', Panel ')}. Their screen moves as this answer reaches it; do not wait for that.`,
+    text: `Showing the user that Item on ${item.places.length === 1 ? item.places[0]!.replace(' ▸ ', ', Panel ') : `one of its ${item.places.length} Panels (${item.places.join('; ')})`}. Their screen moves as this answer reaches it; do not wait for that.`,
     failed: false,
     act: { kind: 'show_on_dashboard', itemId: item.id, workspaceId: item.workspaceId },
   };

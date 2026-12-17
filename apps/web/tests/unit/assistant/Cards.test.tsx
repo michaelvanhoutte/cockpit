@@ -149,6 +149,16 @@ describe('Assistant', () => {
       expect(opened).toEqual([]);
     });
 
+    it('says it could not read an Item, and not that it is gone, where its Workspace could not be read', async () => {
+      client.removeQueries({ queryKey: snapshotQuery('ws-work').queryKey });
+      answers = ({ path }) => (path.includes('ws-work') ? json({ error: 'down' }, 500) : json(holding(reply({ parts: cards(['a', 'w']) }))));
+      openTheChat();
+
+      expect(await log().findByText('Could not read this Item')).toBeVisible();
+      expect(log().getByText('Item a')).toBeVisible();
+      expect(log().queryByText('Finished a while ago, or deleted')).toBeNull();
+    });
+
     it('opens its Item where the Item is, in another Workspace too', async () => {
       answers = () => json(holding(reply({ parts: cards(['a', 'w']) })));
       const user = openTheChat();
@@ -193,6 +203,10 @@ describe('Assistant', () => {
     it('many bars are in proportion, and a zero has no width but still a number', () => {
       expect(bars([{ label: 'Today', value: 8 }, { label: 'Soon', value: 2 }, { label: 'Never', value: 0 }])()).toEqual(['100%', '25%', '0%']);
       expect(screen.getByText('0')).toBeVisible();
+    });
+
+    it('values under one are in proportion too, so the longest bar fills its row', () => {
+      expect(bars([{ label: 'A', value: 0.5 }, { label: 'B', value: 0.25 }])()).toEqual(['100%', '50%']);
     });
 
     it('all zeros draw no bar and divide by nothing', () => {

@@ -48,6 +48,18 @@ describe('Assistant', () => {
       expect(within(rememberedFor(11, null, said), said)).toEqual(said);
     });
 
+    it('counts what Claude is sent and not the cards and charts only the chat draws', () => {
+      const chart = { kind: 'chart' as const, title: 'T', unit: null, data: Array.from({ length: 30 }, (_, at) => ({ label: `${at}`.repeat(60), value: at })) };
+      const said: SaidMessage[] = Array.from({ length: 60 }, (_, at): SaidMessage[] => [
+        { replyPosition: at + 1, role: 'person', content: [{ type: 'text', text: 'Chart it.' }] },
+        { replyPosition: at + 1, role: 'assistant', content: [{ type: 'tool_use', id: `t${at}`, name: 'show_chart', input: {} }] },
+        { replyPosition: at + 1, role: 'tools', content: [{ type: 'tool_result', toolUseId: `t${at}`, text: 'Shown as a bar chart.', failed: false, shows: chart }] },
+      ]).flat();
+      said.push({ replyPosition: 61, role: 'person', content: [{ type: 'text', text: 'And now?' }] });
+      expect(sizeOf(said)).toBeGreaterThan(MEMORY_TOKENS);
+      expect(rememberedFor(61, null, said)).toEqual({ fromReply: 0, lookupsFromReply: 0 });
+    });
+
     it('reads the recent part of a longer one, starting at a message of yours', () => {
       const said = conversation(20, 2_500);
       expect(sizeOf(said)).toBeGreaterThan(MEMORY_TOKENS);

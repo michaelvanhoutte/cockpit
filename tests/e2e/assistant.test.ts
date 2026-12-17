@@ -59,6 +59,16 @@ test.describe('Assistant', () => {
       expect(Math.round(item.x + item.width)).toBe(1440);
       await expect(form.getByRole('button', { name: /^(Dock|Center)$/ })).toHaveCount(0);
 
+      // Below 1920 px the Dashboard gives way to the chat and the Item, and the form keeps the width it would have alone.
+      await expect(inbox(page)).toBeHidden();
+      expect(item.width).toBe(896);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      const narrow = (await form.boundingBox())!;
+      // What a chat of its normal width (420 px) leaves, not half of it, and nothing of the form clipped.
+      expect(narrow.width).toBeGreaterThan(800);
+      expect(await form.evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
+      await page.setViewportSize({ width: 1440, height: 900 });
+
       // Both can be typed in, which a form that took the keyboard from the chat would not allow.
       const message = assistant.getByRole('textbox', { name: 'Message to the assistant' });
       await message.fill('Half a question');
@@ -67,6 +77,15 @@ test.describe('Assistant', () => {
       await page.keyboard.type(' and the rest');
       await expect(message).toHaveValue('Half a question and the rest');
       await expect(form.getByRole('textbox', { name: 'Title' })).toHaveValue(`${title} edited`);
+
+      // Closing the Item brings the Dashboard back beside the chat.
+      await form.getByRole('button', { name: 'Close' }).click();
+      await expect(form).toBeHidden();
+      await expect(inbox(page)).toBeVisible();
+      await expect(assistant).toBeVisible();
+      await press(itemRow(page, `${title} edited`).getByRole('button', { name: 'Item actions' }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
+      await expect(form).toBeVisible();
 
       // With the chat closed the Item is the form it is today: it offers to be docked or centered again.
       await assistant.getByRole('button', { name: 'Close the assistant' }).click();

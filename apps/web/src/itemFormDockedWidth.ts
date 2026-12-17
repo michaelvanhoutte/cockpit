@@ -43,6 +43,19 @@ export function clampItemFormDockedWidth(preferred: number, windowWidth: number)
   );
 }
 
+/** What is left over of the window beside the assistant's column, for the page's own edges. */
+const BESIDE_THE_CHAT_EDGES_PX = 24;
+
+/**
+ * The preferred width where the Dashboard has given way to the chat and the
+ * form ("Assistant: show Items as cards...", issue 2408): there is nothing
+ * behind the form to leave room for, so it keeps what the chat's own width
+ * leaves, and the chat takes the rest. Never below the floor.
+ */
+export function clampItemFormDockedWidthBesideChat(preferred: number, windowWidth: number, chatWidth: number): number {
+  return Math.max(ITEM_FORM_DOCKED_WIDTH_FLOOR, Math.min(preferred, windowWidth - chatWidth - BESIDE_THE_CHAT_EDGES_PX));
+}
+
 /**
  * The stored width, where there is a usable one.
  *

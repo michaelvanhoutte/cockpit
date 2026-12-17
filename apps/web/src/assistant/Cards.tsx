@@ -51,11 +51,11 @@ function useKnownItems() {
       else if (!known.has(item.id)) known.set(item.id, { item, where: `${workspace.name} · Inbox`, workspaceId: workspace.id });
     }
   });
-  return { known, reading: reads.some((read) => read.isPending) };
+  return { known, reading: reads.some((read) => read.isPending), unread: reads.some((read) => read.isError) };
 }
 
 export function ItemCards({ title, ids }: { title?: string | null | undefined; ids: readonly string[] }) {
-  const { known, reading } = useKnownItems();
+  const { known, reading, unread } = useKnownItems();
   const open = useContext(OpensFromCards);
   const send = useSendCommand();
   const [failed, setFailed] = useState('');
@@ -75,7 +75,7 @@ export function ItemCards({ title, ids }: { title?: string | null | undefined; i
           if (!found) {
             return (
               <li key={id} className="px-3 py-2 text-ink-faint">
-                {reading ? 'Reading…' : 'Finished a while ago, or deleted'}
+                {reading ? 'Reading…' : unread ? 'Could not read this Item' : 'Finished a while ago, or deleted'}
               </li>
             );
           }
@@ -121,7 +121,8 @@ export function ItemCards({ title, ids }: { title?: string | null | undefined; i
 const CHART_COLOURS = ['slate', 'teal', 'amber', 'green', 'violet', 'rose', 'sky', 'grey'].map((name) => `var(--color-cat-${name})`);
 
 export function Chart({ title, data, unit }: { title: string; data: readonly { label: string; value: number }[]; unit?: string | null | undefined }) {
-  const most = Math.max(...data.map((row) => row.value), 1);
+  // The longest bar fills the track, however small its value; only a chart of nothing above zero has nothing to scale by.
+  const most = Math.max(...data.map((row) => row.value), 0) || 1;
   return (
     <Card title={title}>
       <dl className="flex flex-col gap-2 p-3">

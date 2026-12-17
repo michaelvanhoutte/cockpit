@@ -97,9 +97,11 @@ import { browserStore } from '../lastVisited';
 import { rememberItemFormSize, rememberedItemFormSize, type Size } from '../itemFormSize';
 import {
   clampItemFormDockedWidth,
+  clampItemFormDockedWidthBesideChat,
   readItemFormDockedWidth,
   writeItemFormDockedWidth,
 } from '../itemFormDockedWidth';
+import { DASHBOARD_BESIDE_CHAT_PX } from '../assistant/open';
 import { useScreenWidth } from '../panels/useScreenWidth';
 import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
@@ -1117,10 +1119,12 @@ function TheForm({
   }, [draggingDock, docked, commitDockHandle, clearDockDrag]);
 
   /** What the docked presentation is drawn at: the drag's own number while one is running, the stored preference otherwise, both brought inside the window's current bounds. */
-  const dockedWidthPx = clampItemFormDockedWidth(
-    dockDragPreview ?? dockedWidth ?? DEFAULT_SIZE.width,
-    screenWidth - besideTheChat,
-  );
+  const preferredDockedWidth = dockDragPreview ?? dockedWidth ?? DEFAULT_SIZE.width;
+  // The Dashboard has given way (`pages/Layout.tsx`), so the form keeps what the chat's own width leaves rather than half of it.
+  const dashboardGivesWay = besideTheChat > 0 && screenWidth < DASHBOARD_BESIDE_CHAT_PX;
+  const dockedWidthPx = dashboardGivesWay
+    ? clampItemFormDockedWidthBesideChat(preferredDockedWidth, screenWidth, besideTheChat)
+    : clampItemFormDockedWidth(preferredDockedWidth, screenWidth - besideTheChat);
 
   /**
    * Says how much of the right edge the docked form covers, so the bar that
