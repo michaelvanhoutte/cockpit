@@ -117,7 +117,7 @@ If the project's hook does not run in the desktop app, add a user-level hook in 
 | Job | Run it by hand when |
 |---|---|
 | `linking` | `GITHUB_TOKEN` was just set |
-| `linking --full` | a branch with a pull request still has no link; afterwards run plain `linking` until it has caught up |
+| `linking --full` | a branch with a pull request still has no link, or `src/excluded-files.json` changed; afterwards run plain `linking` until it has caught up |
 | `prices` | a model's missing price was added to `price-overrides.json` and deployed; requests already priced keep their price |
 | `rebuild` | a deploy changed the day rule, or added a column or key to the totals |
 | `claude-calls` | `USAGE_READ_TOKEN` was just set; repeat while it reports more to read |
@@ -220,12 +220,12 @@ Each environment has two kinds of database, and they are brought up to date at d
 
 ### How far back a rollback can go
 
-Promoting an earlier commit undoes no migration: old code then runs on the newer schema. Before promoting back, read "Rolled back after it has run" or "The rollback floor" in the comment of each newer store change.
+Promoting an earlier commit undoes no migration: old code then runs on the newer schema. Before promoting back, read the whole comment of every newer store change and register migration. They word the warning differently, so searching for "rollback floor" is not enough.
 
 | Between the two commits is | What happens | Way out |
 |---|---|---|
 | only expand steps | the old code works | none needed |
-| a contract step | code from before the release that stopped using the removed part fails on every read of it | a restore, not another promotion |
+| a contract step | code from before the release that stopped using the removed part fails on every read of it | promote a commit from that release or a later one. Only staying on the older code needs a restore |
 | a one-time rewrite of rows (a backfill) | rows the old code writes meanwhile are never rewritten, since the change is recorded as done | a new change with the same statements, which must be safe to repeat |
 
 So rolling back past a backfill is a decision, not only a promotion.
@@ -281,7 +281,9 @@ pnpm backup:restore --env <environment> --from ./backups/2026-09-06 --user tenan
 
 1. **Export what is there now**, since the restore removes it.
 2. **Run the restore.** It refuses an account that holds data unless you add `--force`. For production and staging it asks you to type the environment's name.
-3. **If it stops partway, run it again straight away**, with `--force` for the accounts it says went in. An account new to the environment has no owner yet, and somebody signing in for the first time under a matching name would be given it.
+3. **If it stops partway, finish it straight away, one account at a time with `--user`.** Add `--force` only for an account it says went in: without `--user`, it replaces every account in the backup.
+
+Why straight away: an account new to the environment has no owner yet, and somebody signing in for the first time under a matching name would be given it.
 
 - The register only gains rows. Where it disagrees with the backup about who somebody is, it is left alone: settle that by hand. `--force` does not help there, and replaces the accounts again.
 - A backup from a newer version than the one running is refused.
@@ -330,7 +332,7 @@ Each reads its token as "Tokens for the commands" below says.
 
 **Cockpit's own sign-in is the only thing in front of production and staging.** Anybody with a verified Google account gets in, and a new person gets an account of their own.
 
-- **There is no Cloudflare Access in front, on purpose.** To put it back, read the diff of "Remove Cloudflare Access from staging and production" (pull request 139): setting it up has traps. Leave `/health` and `/ingress/` open.
+- **There is no Cloudflare Access in front, on purpose.** To put it back, read the diff of "Remove Cloudflare Access from staging and production" (pull request 139): setting it up has traps. Leave open every path `apps/api/src/auth/gate.ts` lets through, and `/mcp`, `/apps`, `/oauth/` and `/.well-known/oauth-*`, or connected apps stop working.
 - **Before you take any such protection away, check which version the environment runs**, not what `main` contains. Production runs behind `main`, so the sign-in you rely on may not be there yet.
 
 ### The Worker's secrets
@@ -409,12 +411,14 @@ One per environment, so a secret leaked from one signs nobody in to the other. I
 2. Set up the consent screen: *External*, with a name and a support address.
 3. Make an OAuth client of type *Web application*, with one redirect URI: `<APP_ORIGIN>/v1/sign-in/google/callback`. Google takes no wildcards. Add no `localhost`, since development uses a stand-in for Google.
 4. Put the client id in `apps/api/wrangler.jsonc`, and the secret on the Worker as `GOOGLE_CLIENT_SECRET`.
-5. Give the first admin a real address, before they sign in: `seed.sql` holds only placeholders, and signing in first makes them a new, ordinary user. This is also the way back in if everybody is locked out.
+5. Give the first admin a real address in each environment (staging is `cockpit-staging` with `--env staging`), before they sign in: `seed.sql` holds only placeholders, and signing in first makes them a new, ordinary user.
 
    ```bash
    wrangler d1 execute cockpit --remote --env="" \
      --command "UPDATE users SET email = 'you@gmail.com' WHERE id = 'user-michael'"
    ```
+
+**If an environment has no admin left**, sign in, then make yourself one with `UPDATE users SET role = 'admin' WHERE email = '<yours>'`, run the same way. Check with a `SELECT`, since an `UPDATE` that matches no row reports no error.
 
 ### An Entra application
 
@@ -513,7 +517,7 @@ Run the commands from `apps/api`, each `wrangler` as `pnpm exec wrangler`, signe
    wrangler kv namespace create cockpit-oauth-staging
    ```
 
-2. **Put the new account's values in `apps/api/wrangler.jsonc`**, for both environments: the database and KV ids the commands printed, and `routes`, `APP_ORIGIN` and `USAGE_RECORDING_URL` where the addresses change. None of these is a secret.
+2. **Put the new account's values in `apps/api/wrangler.jsonc`**, for both environments: the database and KV ids the commands printed, `GOOGLE_CLIENT_ID` from "A Google OAuth client", and `routes`, `APP_ORIGIN` and `USAGE_RECORDING_URL` where the addresses change. None of these is a secret.
 
 3. **Create the tables, then add the first users.**
 
@@ -526,7 +530,7 @@ Run the commands from `apps/api`, each `wrangler` as `pnpm exec wrangler`, signe
 
    `seed.sql` adds an admin and an ordinary user, because nobody can open the admin pages until somebody is an admin. The ordinary user is a fixture you may delete on a new environment. Everyone else is added in Platform settings.
 
-4. **Give the admin their real Google address before anybody signs in**, with the last step of "A Google OAuth client". Signing in first makes you an ordinary user in a new empty account, and that row then holds your address. Check the result, since an `UPDATE` that matches no row reports no error:
+4. **Give the admin their real Google address before anybody signs in**, with the last step of "A Google OAuth client". Signing in first makes you an ordinary user in a new empty account, and that row then holds your address. Do it for staging too. Check the result, since an `UPDATE` that matches no row reports no error:
 
    ```bash
    wrangler d1 execute cockpit --remote --env="" --command "SELECT id, role, email FROM users"

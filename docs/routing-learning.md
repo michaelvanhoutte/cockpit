@@ -62,7 +62,7 @@ Each is *Sure*, *Likely* or *Guess*. *Sure* is meant to be right nine times in t
 - no other Panel in the Workspace has that name;
 - Claude is not also Sure the note belongs to an Item.
 
-A Panel always comes first, and an Item is offered only where Claude is Sure of it. If Claude fails, the lookup's answer is stored as Guesses and the job is tried again. All of this is `settleFilings`.
+A Panel always comes first, and an Item is offered only where Claude is Sure of it. `settleFilings` holds these rules. If Claude fails on a new note, the lookup's answer is stored as Guesses (`guessFromLookup`) and the job is tried again. A refresh after a filing is not.
 
 ## Checking a change to it
 
@@ -89,5 +89,5 @@ Nothing writes to the older `decision_history` any more.
 ## Not built
 
 - **Suggest again on one note.** Only a filing refreshes suggestions.
-- **Filing similar notes along with the one you just filed, without a model call.** Measure first whether notes that read alike belong together. It could not learn a Panel that is not about a subject.
+- **Filing similar notes along with the one you just filed, without a model call.** Measure first whether notes that read alike belong together. It could not learn a Panel that is not about a subject. File the group as one command, so one undo reverses it.
 - **Filing without asking.** Wait until suggestions are right often enough; no threshold is set.

@@ -41,6 +41,8 @@ Both editors' published documentation was misleading on these points:
 - **Milkdown's `html` node is safe. Keep it.** It shows raw HTML as text and runs nothing. Removing it would delete what somebody pasted.
 - **Both editors hide an unsafe link such as `javascript:` on screen, but keep it in the stored Markdown.** Cockpit therefore checks the address itself when a link is made (`apps/web/src/description/safeHref.ts`).
 
+**If a description is ever shown without the editor, use `react-markdown`**, which never makes an HTML string. `marked` passes raw HTML through, and descriptions hold text from other people's mail.
+
 ## Testability and mobile
 
 The editor measures itself on screen, which the simulated page in our fast tests cannot do. `apps/web/tests/setup.ts` fakes just enough for it to start. Anything about the cursor, a selection or the toolbar needs a browser test.

@@ -92,7 +92,7 @@ Should Gmail change the code, the link opens a blank message.
 
 ## Limits
 
-- **A check makes at most 40 calls out** (`CALLS_PER_RUN`), because Cloudflare's free plan allows 50 per invocation. Token refreshes and pushed changes count.
+- **A check makes at most 40 calls out** (`CALLS_PER_RUN`). It was set for the free plan's 50; Workers Paid, which Cockpit is on, allows 10,000. Token refreshes and pushed changes count.
 - A check that runs out saves its place inside the page, or a page larger than the budget would never finish.
 - `408`, `429`, any `5xx`, and a `403` whose reason is a rate limit mean "later". Any other refused label change is given up on, so it cannot hold up the rest.
 - The rate-limit reasons are `rateLimitExceeded`, `userRateLimitExceeded`, `dailyLimitExceeded` and `quotaExceeded`.

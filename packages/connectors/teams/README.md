@@ -60,7 +60,7 @@ This is done once per environment, and is deliberately not automated.
 1. Create an **Azure Bot** resource with a Microsoft App ID, **single-tenant**. Microsoft stopped creating multi-tenant bots after 31 July 2025, so only the bot's own tenant can install this app.
 2. Point its **messaging endpoint** at `https://<app origin>/ingress/teams/messages`.
 3. Enable the **Microsoft Teams** channel on it.
-4. Put the App ID in the environment: `wrangler secret put MS_BOT_APP_ID`, with `--env staging` for staging. Without it the address answers `404`, and nothing else changes.
+4. Put the App ID in the environment: `wrangler secret put MS_BOT_APP_ID`, with `--env staging` for staging. Without it the address answers `404`, Teams cannot be connected and pasted Teams links are not read.
 5. Put the App ID in `teams-app/app-ids.json`.
 6. Build and upload the package with the `teams-app-upload` skill, or build it with `node scripts/teams-package.mjs <staging|production>` and upload it in the Teams admin center. The tenant's custom app upload policy has to allow it.
 7. In Cockpit, connect that Microsoft account to a Workspace under **Settings › Connections**, so a save has somewhere to go.
