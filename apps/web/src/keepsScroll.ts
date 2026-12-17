@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type SyntheticEvent } from 'react';
 
 /** How far each scrolled box stood, kept apart from the boxes so one that goes away is forgotten with it. */
-const places = new WeakMap<Element, number>();
+const places = new WeakMap<Element, { top: number; left: number }>();
 
 /**
  * A box that is not drawn forgets how far it was scrolled, so what is hidden
@@ -15,12 +15,14 @@ export function useKeepsScroll(hidden: boolean) {
   useLayoutEffect(() => {
     if (hidden) return;
     for (const box of ref.current?.querySelectorAll('*') ?? []) {
-      const top = places.get(box);
-      if (top !== undefined && top !== box.scrollTop) box.scrollTop = top;
+      const place = places.get(box);
+      if (!place) continue;
+      if (place.top !== box.scrollTop) box.scrollTop = place.top;
+      if (place.left !== box.scrollLeft) box.scrollLeft = place.left;
     }
   }, [hidden]);
   const onScrollCapture = (event: SyntheticEvent) => {
-    if (!hidden && event.target instanceof Element) places.set(event.target, event.target.scrollTop);
+    if (!hidden && event.target instanceof Element) places.set(event.target, { top: event.target.scrollTop, left: event.target.scrollLeft });
   };
   return { ref, onScrollCapture };
 }
