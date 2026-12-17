@@ -14,6 +14,7 @@ import {
   startFromEmpty,
   storeNamed,
 } from '../seed.js';
+import { claudeAnswers, replyIn, sendMessage } from '../claude-chat.js';
 
 /**
  * Integration level, through the account's real store, its real alarm and the
@@ -269,7 +270,9 @@ beforeEach(async () => {
 afterEach(() => {
   env.ENRICHMENT = realQueue;
   delete env.TEST_CONNECTORS;
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  env.ANTHROPIC_API_KEY = '';
 });
 
 describe('Connector management', () => {
@@ -277,6 +280,15 @@ describe('Connector management', () => {
     it.each([
       { situation: 'marking it done', act: () => change('set_done', 'page-1', true), handed: [{ sourceId: 'page-1', open: false }] },
       { situation: 'dismissing it', act: () => change('set_dismissed', 'page-1', true), handed: [{ sourceId: 'page-1', open: false }] },
+      {
+        // The assistant's change is the app's command, so it goes back to the source as one from the row does (issue 2409).
+        situation: 'the assistant marking it done',
+        act: async () => {
+          claudeAnswers({ looksUp: { name: 'update_item', input: { id: known.get('page-1'), status: 'done' } } }, { says: ['Done.'] });
+          await replyIn(await sendMessage('Finish it'));
+        },
+        handed: [{ sourceId: 'page-1', open: false }],
+      },
       {
         situation: 'reopening it',
         act: async () => {

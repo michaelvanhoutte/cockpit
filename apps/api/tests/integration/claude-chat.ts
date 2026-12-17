@@ -12,7 +12,8 @@ import { ACCOUNT_NAME, asUser } from './seed.js';
 /** One answer of Claude's, a piece of words at a time. */
 export interface Answer {
   says?: readonly string[];
-  looksUp?: { name: string; input: unknown };
+  /** One call, or several asked together in one answer (ids `toolu_<n>_<i>`). */
+  looksUp?: { name: string; input: unknown } | readonly { name: string; input: unknown }[];
   stop?: 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal';
   tokens?: { in: number; out: number };
   /** Breaks the connection after the words, as a dropped one does. */
@@ -85,12 +86,15 @@ function streamed(answer: Answer, signal: AbortSignal | null): ReadableStream<Ui
       tell('content_block_stop', { index });
       index += 1;
     }
-    if (looksUp) {
-      tell('content_block_start', { index, content_block: { type: 'tool_use', id: `toolu_${nth}`, name: looksUp.name, input: {} } });
-      tell('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(looksUp.input) } });
+    const calls = looksUp === undefined ? [] : 'name' in looksUp ? [looksUp] : looksUp;
+    for (const [at, call] of calls.entries()) {
+      const id = 'name' in looksUp! ? `toolu_${nth}` : `toolu_${nth}_${at}`;
+      tell('content_block_start', { index, content_block: { type: 'tool_use', id, name: call.name, input: {} } });
+      tell('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(call.input) } });
       tell('content_block_stop', { index });
+      index += 1;
     }
-    const stopReason = answer.stop ?? (looksUp ? 'tool_use' : 'end_turn');
+    const stopReason = answer.stop ?? (calls.length > 0 ? 'tool_use' : 'end_turn');
     tell('message_delta', { delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: tokens.out } });
     tell('message_stop', {});
     controller.close();
@@ -147,6 +151,10 @@ export const continueFrom = (from: string, where: object = {}): Promise<Response
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ where: { ...NOWHERE, ...where } }),
   });
+
+/** Yes or No pressed on the card the reply `replyId` waits at. */
+export const answerCard = (replyId: string, yes: boolean, as?: string): Promise<Response> =>
+  asUser(`${CHAT}/replies/${replyId}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ yes }) }, as);
 
 /** A tab that joins a reply being written. */
 export const follow = (replyId: string): Promise<Response> => asUser(`${CHAT}/replies/${replyId}/stream`);
