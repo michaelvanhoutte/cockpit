@@ -31,7 +31,7 @@ import { spawnSync } from 'node:child_process';
 
 import { baseFromCheckoutLog, gainedPaths, inMergedTree, recheck, WEB_BUILD } from './lib/merge-recheck.mjs';
 import { command } from './lib/processes.mjs';
-import { checkTestTime, LIMIT_FILE, whatGrew } from './lib/test-time-limit.mjs';
+import { checkTestTime, LIMIT_FILE, testTimeFromMonitor, whatGrew } from './lib/test-time-limit.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const number = process.argv[2];
@@ -137,19 +137,6 @@ function monitorUrl() {
   throw new Error('HARNESS_MONITOR_URL is not set and the repository variable could not be read');
 }
 
-/** The `testTime` of the Harness Monitor's Cycle time answer for its smallest period; throws with why where there is none. */
-async function testTimeFromMonitor() {
-  const url = `${monitorUrl().replace(/\/$/, '')}/cycle-time?format=json&period=7d`;
-  let response;
-  try {
-    response = await fetch(url, { signal: AbortSignal.timeout(10_000), headers: { accept: 'application/json' } });
-  } catch {
-    throw new Error('the Harness Monitor did not answer within 10 seconds');
-  }
-  if (!response.ok) throw new Error(`the Harness Monitor answered ${response.status}`);
-  return (await response.json()).testTime ?? null;
-}
-
 const textAt = (ref) => {
   try {
     return git('show', `${ref}:${LIMIT_FILE}`);
@@ -199,7 +186,7 @@ const result = await recheck({
       body: () => gh('pr', 'view', number, '--json', 'body', '--jq', '.body'),
       changedPaths: () => git('diff', '--name-only', '--no-renames', `${tip}...${head}`).split('\n').filter(Boolean),
       limitAt: (where) => textAt(where === 'head' ? head : tip),
-      answer: testTimeFromMonitor,
+      answer: () => testTimeFromMonitor(monitorUrl()),
       closedPulls: () => JSON.parse(gh('api', 'repos/{owner}/{repo}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100', '--jq', '[.[] | {number, title, merged_at, body}]')),
       whatGrew: grew,
     }),

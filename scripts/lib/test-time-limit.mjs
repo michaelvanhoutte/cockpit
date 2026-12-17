@@ -94,6 +94,30 @@ export function changesApp(paths) {
   return paths.some((path) => /^(apps|packages)\//.test(path) && !path.startsWith('apps/harness-monitor/') && !isTest(path));
 }
 
+// ---- Asking the Harness Monitor
+
+/**
+ * The `testTime` of the Monitor's Cycle time answer for its smallest period, null where the answer has none; throws, saying why,
+ * where there was no answer within 10 seconds.
+ *
+ * @param {string} address the Monitor's address
+ * @param {typeof fetch} get
+ */
+export async function testTimeFromMonitor(address, get = fetch) {
+  let response;
+  try {
+    response = await get(`${address.replace(/\/$/, '')}/cycle-time?format=json&period=7d`, { signal: AbortSignal.timeout(10_000), headers: { accept: 'application/json' } });
+  } catch {
+    throw new Error('the Harness Monitor gave no answer (ten seconds are allowed)');
+  }
+  if (!response.ok) throw new Error(`the Harness Monitor answered ${response.status}`);
+  try {
+    return (await response.json()).testTime ?? null;
+  } catch {
+    throw new Error('the Harness Monitor did not answer with JSON');
+  }
+}
+
 // ---- The decision
 
 const minutes = (ms) => (ms / MINUTE).toFixed(1);

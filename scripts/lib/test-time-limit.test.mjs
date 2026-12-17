@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { LIMIT_FILE, REFUSED, changesApp, checkTestTime, engineerDecision, lowersLine, newestSpeedUp, parseLimit, raisesLimit, whatGrew } from './test-time-limit.mjs';
+import { LIMIT_FILE, REFUSED, changesApp, checkTestTime, engineerDecision, lowersLine, newestSpeedUp, parseLimit, raisesLimit, testTimeFromMonitor, whatGrew } from './test-time-limit.mjs';
 
 const MIN = 60_000;
 const LIMIT = { typicalMinutes: 10, maximumMinutes: 10, rounds: 10, countFrom: '2026-12-17T08:28:37Z', backendOrScreenTestSeconds: 1, browserTestSeconds: 15 };
@@ -228,5 +228,19 @@ describe('what grew', () => {
 
   it('names no area where nothing grew', () => {
     assert.deepEqual(whatGrew([rec('Triage > a', 1000)], [rec('Triage > a', 500)]), { tests: [], area: null });
+  });
+});
+
+describe('asking the Harness Monitor', () => {
+  const reply = (status, body) => async () => ({ ok: status < 400, status, json: async () => body });
+
+  it('reads the test time of its answer', async () => {
+    assert.deepEqual(await testTimeFromMonitor('https://monitor.test/', reply(200, { testTime: { counted: 3 } })), { counted: 3 });
+  });
+
+  it('gives null for an answer without one, and says why where there was none', async () => {
+    assert.equal(await testTimeFromMonitor('https://monitor.test', reply(200, {})), null);
+    await assert.rejects(testTimeFromMonitor('https://monitor.test', reply(503, {})), /answered 503/);
+    await assert.rejects(testTimeFromMonitor('https://monitor.test', async () => { throw new Error('refused'); }), /gave no answer/);
   });
 });
