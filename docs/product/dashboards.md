@@ -301,7 +301,9 @@ What Merge and Split do to the words is in [items.md](items.md).
 
 ## The whiteboard
 
-**A whiteboard is a kind of Panel where Items are laid out freely.** Each Item is a **card**; cards can sit in **boxes** and be joined by lines. A Dashboard has none until one is added and may have several, each starting empty. What is on it belongs to the Panel and is the same on every device, so it moves and is deleted with the Panel. **Panels never appear on it, and a box or a line is never an Item.**
+**A whiteboard is a kind of Panel where Items are laid out freely.** Each Item is a **card**; cards can sit in **boxes** and be joined by lines. A Dashboard has none until one is added and may have several, each starting empty.
+
+What is on it belongs to the Panel and is the same on every device, so it moves and is deleted with the Panel. **Panels never appear on it, and a box or a line is never an Item.**
 
 ### Where it is drawn
 

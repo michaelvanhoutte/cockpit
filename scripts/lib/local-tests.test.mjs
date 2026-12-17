@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { testsToRun, WRITING_RULES } from './local-tests.mjs';
+import { DOCUMENT_LIMITS, testsToRun, WRITING_RULES } from './local-tests.mjs';
 
 const PACKAGES = [
   { name: '@cockpit/api', dir: 'apps/api' },
@@ -67,7 +67,7 @@ describe('what to run for what changed', () => {
   it('prints only the writing rules, and never asks for the workspace, for documentation only', () => {
     const asked = [];
     const lines = testsToRun({ paths: ['docs/architecture.md', 'CLAUDE.md'], files: () => asked.push('files') && [], packages: () => asked.push('packages') && [] });
-    assert.deepEqual(lines, [`pnpm test:node ${WRITING_RULES}`]);
+    assert.deepEqual(lines, [`pnpm test:node ${DOCUMENT_LIMITS} ${WRITING_RULES}`]);
     assert.deepEqual(asked, []);
   });
 });
@@ -136,7 +136,7 @@ describe('what a command names', () => {
 
   it('adds the writing rules, in the same test:node command, when Markdown changed beside code', () => {
     for (const markdown of ['docs/architecture.md', 'tools/selection/README.md']) {
-      assert.deepEqual(run(['scripts/lib/thing.mjs', markdown]), [`pnpm test:node scripts/lib/thing.test.mjs ${WRITING_RULES}`], markdown);
+      assert.deepEqual(run(['scripts/lib/thing.mjs', markdown]), [`pnpm test:node ${DOCUMENT_LIMITS} scripts/lib/thing.test.mjs ${WRITING_RULES}`], markdown);
     }
   });
 });

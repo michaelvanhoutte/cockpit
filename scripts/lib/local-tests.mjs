@@ -33,8 +33,9 @@ const DECLARATION = /\.d\.ts$/;
 /** A file named like a test. */
 const TEST_FILE = /\.test\.(?:ts|tsx|js|jsx|mjs|cjs)$/;
 
-/** The writing rules, the one test a documentation change runs. */
+/** The writing rules and the limits on length, the tests a documentation change runs. */
 export const WRITING_RULES = 'scripts/lib/writing-rules.test.mjs';
+export const DOCUMENT_LIMITS = 'scripts/lib/document-limits.test.mjs';
 
 /** Where the Android widget's Gradle command is written down. */
 const WIDGET_DOC = '.claude/skills/testing/references/android-widget.md';
@@ -87,7 +88,10 @@ export function testsToRun({ paths, files, packages }) {
   let widget = false;
 
   // A documentation change, or any change to a Markdown file, is held to the writing rules.
-  if (changed.some((path) => isNonProduct(path) || (path.endsWith('.md') && !path.startsWith('poc/')))) node.add(WRITING_RULES);
+  if (changed.some((path) => isNonProduct(path) || (path.endsWith('.md') && !path.startsWith('poc/')))) {
+    node.add(DOCUMENT_LIMITS);
+    node.add(WRITING_RULES);
+  }
 
   const product = changed.filter((path) => !isNonProduct(path));
   if (product.length > 0) {
