@@ -1437,10 +1437,10 @@ function batchSize(asked: string | undefined): number | 'not a batch size' {
 }
 
 // --- route registration ------------------------------------------------------
-// The routes with a contract are listed, not chained, so the exported AppType
-// gives the web client end-to-end inference without a chain the type checker
-// describes again after every link. The routes without one follow the list as
-// plain statements and are not in AppType.
+// The routes with a contract are a list, which AppType is worked out from. A list
+// and not a chain, because the type checker describes the whole app again after
+// every link of a chain, which took over a third of a full type check. The routes
+// without a contract follow as statements and are not in AppType.
 
 const routes = [
   app.openapi(signOutRoute, async (c) => {
@@ -3137,12 +3137,9 @@ app.doc('/v1/openapi.json', {
 });
 
 /*
- * What the web app's typed client reads. It is built from the list above and
- * not from a chain of calls, because a chain makes the type checker describe
- * the whole app again after every route. A list gives each route's type once,
- * and these join them. Routes on one path are joined into one entry holding all
- * its methods; without that a path with two methods (GET and POST) would keep
- * only one of them.
+ * What the web app's typed client reads: every listed route's type, joined by
+ * path. A path's methods are combined into one entry, since a path typed as "GET
+ * or POST" would let the client call neither.
  */
 type SchemaOf<T> = T extends Hono<infer _Env, infer Schema, infer _Base> ? Schema : never;
 type RouteSchemas = SchemaOf<(typeof routes)[number]>;
