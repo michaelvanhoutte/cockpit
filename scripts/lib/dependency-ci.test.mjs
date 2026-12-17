@@ -170,5 +170,6 @@ describe('Harness Monitor', () => {
       const io = { ...clock(), runs: async () => [fork, done()], jobs: async (id) => (id === 2 ? all('failure') : all('success')) };
       const result = await waitForAnswer({ io, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 25 * 60_000, pollMs: 30_000 });
       assert.deepEqual([result.answer, result.runId], ['green', 7]);
-    });  });
+    });
+  });
 });

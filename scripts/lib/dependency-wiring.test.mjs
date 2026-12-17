@@ -241,6 +241,25 @@ describe('Harness Monitor', () => {
       await assert.rejects(ports().markReady(5), /would not mark/);
     });
 
+    it('running the failed part again is the workflow’s call on the pull request’s own run, never a fork’s run of the same commit', async () => {
+      const run = (id, repo, branch) => ({ id, name: 'CI', event: 'pull_request', head_branch: branch, head_repository: { full_name: repo }, created_at: id === 2 ? '2026-12-17T05:00:00Z' : '2026-12-17T04:00:00Z' });
+      let listed = [run(2, 'evil/r', `dependency-fixes/${DATE}`), run(1, REPO, `dependency-fixes/${DATE}`)];
+      const calls = fakeGitHub(({ path }) => (path === '/actions/runs' ? body(200, { workflow_runs: listed }) : path.endsWith('/rerun-failed-jobs') ? body(201, {}) : undefined));
+      await ports().ci.rerun({ sha: 'abc', branch: `dependency-fixes/${DATE}` });
+      const rerun = calls.find((call) => call.method === 'POST');
+      assert.deepEqual([rerun.path, rerun.token], ['/actions/runs/1/rerun-failed-jobs', WORKFLOW]);
+      assert.equal(calls[0].url.searchParams.get('head_sha'), 'abc');
+      listed = [run(2, 'evil/r', `dependency-fixes/${DATE}`)];
+      await assert.rejects(ports().ci.rerun({ sha: 'abc', branch: `dependency-fixes/${DATE}` }), /no run of CI/);
+    });
+
+    it('closing a pull request is the App’s: a note, the close, and the branch deleted', async () => {
+      const calls = fakeGitHub(({ method, path }) => (method === 'GET' && path === '/pulls/5' ? body(200, { head: { ref: `dependency-fixes/${DATE}` } }) : method === 'DELETE' ? body(204, null) : body(200, {})));
+      await ports().closePull(5, 'Closed.');
+      assert.deepEqual(calls.map((call) => [call.method, call.path, call.token]), [['GET', '/pulls/5', APP], ['POST', '/issues/5/comments', APP], ['PATCH', '/pulls/5', APP], ['DELETE', `/git/refs/heads/dependency-fixes/${DATE}`, APP]]);
+      assert.equal(calls[2].payload.state, 'closed');
+    });
+
     it('a merge GitHub refuses comes back with GitHub’s status, and a branch that cannot be brought in with nothing', async () => {
       fakeGitHub(({ path }) => (path === '/pulls/5/merge' ? body(405, {}) : path === '/pulls/5/update-branch' ? body(422, {}) : undefined));
       assert.deepEqual(await ports().merge({ number: 5, sha: 'abc', method: 'squash' }), { merged: false, status: 405 });
