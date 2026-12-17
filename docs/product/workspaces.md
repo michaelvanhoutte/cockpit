@@ -55,7 +55,7 @@ Gmail has the star because Outlook, its phone app included, cannot label Gmail m
 - **What a connection follows can be changed without connecting again**, and that counts from its own moment too. Items that came in under the other mark stay as they are, and are not kept in step until the connection follows that mark again.
 - **Disconnecting keeps the Items as they are** and forgets the sign-in. Microsoft offers no revoke for one application, so ending the grant itself is done at Microsoft.
 
-A followed conversation also sets its Item's status by who wrote last: see "An Item following a conversation sets its own status by who wrote last" in [items.md](items.md).
+A conversation followed by star, flag or category, though not by a Gmail label, also sets its Item's status: see "An Item following a conversation sets its own status by who wrote last" in [items.md](items.md).
 
 **Outlook can be told your Cockpit alias**, the address you mail or copy to capture something. A conversation with nobody on it but you and the alias is a note to yourself, so it arrives to do and not waiting for a reply.
 
