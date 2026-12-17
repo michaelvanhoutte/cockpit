@@ -1,91 +1,77 @@
-# Unified Inbox & Dashboards — Functional Definition (v0.7)
+# Unified Inbox & Dashboards: Functional Definition
 
-*Working title: TBD. Owner: Michael. Status: draft for refinement.*
+Why Cockpit exists, the problems every design is checked against, and what is decided or still open. What each area does is in the files under "Where the rest lives".
 
-## 1. Purpose
+## Purpose
 
-One application that aggregates what currently lands in many separate apps (email, Slack, Notion, later Linear, Calendar, Chrome, YouTube), so no app has to be checked individually. It does two jobs, delivered as two iterations ("Two iterations", below):
+One application that brings together what lands in many separate apps, so none of them has to be checked on its own. It does two jobs:
 
-1. **Overview** (iteration 1): configurable dashboards of movable, titled panels surfacing everything flagged for follow-up, organized by project, person, topic and priority.
-2. **Process** (iteration 2): a unified triage inbox where new items from every source arrive as "things to deal with", and each one gets read, reacted to, or flagged for follow-up (which feeds the iteration 1 overview).
+1. **Overview:** Dashboards of Panels showing everything flagged for follow-up.
+2. **Process:** an Inbox where each new thing is dealt with or filed for follow-up.
 
-The goal is to replace today's manual Notion setup with something faster to scan and triage, structured around *your* contexts (work, home, each customer, each project) rather than around which app a message came from.
+The goal is to replace a manual Notion setup with something faster to scan and triage, structured around *your* contexts (work, home, each customer, each project) rather than around which app a message came from.
 
-### 1.1 Two iterations
+## Problems this product must solve
 
-The split follows where the pain is largest: forgetting things already decided on hurts more than reading messages in separate apps.
+Check every design choice against these.
 
-**Iteration 1: follow-up tracking ("never lose a flagged item").** Only explicitly marked items are ingested — an email flagged in Gmail, a Slack message saved for later or an actionable @mention, a Notion action or comment assigned to me — and shown on the dashboards. The source apps remain where messages are read and answered. This needs the container hierarchy and Item/Association model, dashboards with Panels and action cards, Focus horizons, AI next-action labels and suggested associations, connectors limited to flagged items and reading nothing else, and reconciliation so items completed or removed at the source disappear here too. (Deadline colors have since shipped, ahead of the rest of this list.) Fast capture (problem 2) belongs here too: a quick idea is a follow-up item without an external source.
+1. **No single overview of everything to follow up on.** The main problem: items needing a reply are spread over many tools. *Today:* mail you mark in Gmail or Outlook and messages you save from Teams come in. Other sources do not.
+2. **Capturing a simple idea takes too much time**, so it does not get written down. *Today:* Capture, dictation, the Car view, sharing from an Android phone, and connected apps such as Claude.
+3. **Categorizing is too much work, so it doesn't happen**, and the result is one long mixed pile where items get lost. Structure is wanted, but structuring must cost almost no effort. *Today:* Cockpit suggests where an Item goes and you confirm.
+4. **"Today / this week" markers silently rot.** Days later, things are still marked "today" with a deadline in the past. Markers must be tied to a date and escalate on their own. *Today:* due dates, which turn red once passed. The Focus horizons once planned for this are not built.
+5. **The overview must not become a mess: some items group, others must stay individual.** Several Notion comments on one project probably belong together; five actions from one meeting, each about a different project, must stay separate. *Today:* one Item per mail conversation, Items inside an Item, and Merge. What else should drive grouping is open decision 14.
+6. **Automated notification email drowns out the mail that matters.** Turning it off at the source loses information the app may want as a signal, so it must stay out of the way and still be available. *Today:* only mail you mark comes in, so the noise stays out, but nothing reads it as a signal. Open decision 15.
+7. **No overview of payments still to make.** One overview should list each payment found in mail, with its amount and due date, and drop it once paid. *Not built.* Open decision 16.
+8. **Technology and research email is unreadable at its volume, so none of it gets read.** Reading it item by item is the wrong model: it needs a short daily selection on the topics you care about. Unlike notification noise, this mail is content to consume. *Not built.* Open decision 17.
+9. **A local copy is needed for speed and offline use, but it can drift out of sync.** A Dashboard cannot query every source on each refresh. The hard part is staleness: showing work that no longer exists destroys trust in the overview faster than missing items do, so a change at the source must flow back without double bookkeeping. *Today:* a mark taken off in the mailbox finishes the Item, and the other way round.
 
-**Iteration 2: unified inbox ("read and process everything here").** All emails and messages become readable in one place, where each item can be read, replied to, or flagged to handle later. Adds full-firehose ingestion, the To-Process triage flow, notification-email routing (problem 6), and the panels that need all mail rather than only flagged mail: Payments due (problem 7) and the Reading digest (problem 8).
+## Decisions already made
 
-In one sentence: iteration 1 tracks what was already flagged; iteration 2 brings the flagging, reading and replying into the app.
+- **Built for one person first, ready to be a service for many.** Several Users exist, each with an Account of their own. Never hard-code how many Accounts exist into the schema.
+- **The Inbox is a triage queue**, not a permanent mirror of every message. **What decides is filing:** an Item filed on a Panel has left the Inbox and is visible on every Panel holding it.
+- **The sources built are Gmail, Outlook and Microsoft Teams.** Slack and Notion, planned for the first version, are not built. Nor are Linear, Google Calendar, Chrome and YouTube, planned for later.
+- **Offline is for reading and capturing.** What was saved can be read, a capture waits for the connection, and every other change is refused ([offline.md](product/offline.md)).
 
-## 2. Problems this product must solve
+### The original plan: two iterations
 
-The concrete pains with today's way of working (a manual Notion board beside each tool). Every design choice below should be checked against them. Each is tagged with the iteration ("Two iterations", above) that addresses it.
+Forgetting what you already decided on hurts more than reading messages in separate apps. So iteration 1 was follow-up tracking, where only what you marked at the source comes in, and iteration 2 a unified inbox, where all mail is read and answered. What was built does not follow that split. Still not built:
 
-1. **No single overview of everything to follow up on.** *(Iteration 1.)* The main problem. Items needing a reply are spread across tools, and the only overview today is manual double work — adding a Notion item so a Slack message is not forgotten. (Addressed by the Item model, with flagged items routing straight to the dashboards; the full triage flow follows in iteration 2.)
-2. **Capturing a simple idea takes too much time.** *(Iteration 1.)* Logging a quick idea costs too much friction, which is why `c:\github\task-creator` was built as a stopgap; it should merge into this project as the fast capture path.
-3. **Categorizing items is too much work, so it doesn't happen.** *(Iteration 1.)* The result is one Notion block holding a long mixed pile that grows until items get lost. Structure is wanted, but structuring must cost almost no effort. (Addressed by AI-suggested associations.)
-4. **"Today / this week" markers silently rot.** *(Iteration 1.)* Unfinished items keep their markers, so days later things are still colored "today" with a deadline in the past. Priority markers must be date-anchored and escalate on their own. (Addressed by Focus horizons.)
-5. **The overview must not become a mess: some items group, others must stay individual.** *(Iteration 1.)* Several Notion comments about one project probably belong together as one entry; five MT-meeting actions each about a different project must stay separate. What drives that is undecided — open decision #14.
-6. **Automated notification email drowns out the mail that matters.** *(Iteration 2.)* Notion updates, meeting invites, GitHub activity and monitoring digests flood the inbox, but disabling them at the source loses information the app may want as a signal. So the noise must not clutter the inbox by default while staying available on demand and as machine-readable input. Routing is open decision #15.
-7. **No overview of payments still to make.** *(Iteration 2.)* Invoices, payment requests and renewal notices arrive mixed in with everything else. One overview should list every email-derived item involving an unmade payment, with amount and due date where extractable, dropping off once paid. (Addressed by a Payments panel, fed by AI classification; detecting "paid" is open decision #16.)
-8. **Technology and research email is unreadable at its volume, so none of it gets read.** *(Iteration 2.)* Reading this class item-by-item is the wrong model. Instead: a panel of highlights distilled from those emails on the topics I care about, so each day shows a short selection worth reading and the rest can be ignored. Unlike problem 6's notification noise, this mail is content to consume, not a signal. (Addressed by a Reading digest panel, fed by topic extraction; open decision #17.)
-9. **A local copy is needed for speed and offline use, but it can drift out of sync.** *(Iteration 1, growing in iteration 2.)* The main driver is rendering speed — a dashboard cannot query Gmail, Slack and Notion live on every refresh — with offline viewing largely a byproduct. The hard problem is staleness: showing work that no longer exists destroys trust in the overview faster than missing items do. Changes at the source (removed, completed, edited) must flow back without double bookkeeping. (Addressed by reconciliation; cadence is open decision #18.)
+- **From iteration 1:** Slack and Notion, Focus horizons, Highlights, and Panels for a Project, Person or Topic.
+- **From iteration 2:** all mail coming in rather than marked mail, notification-class email, Payments due, and the Reading digest.
 
-## 3. Decisions already made
+Whether each is still wanted has not been decided, so treat none of them as dropped or as next.
 
-- **Delivery — two iterations.** Iteration 1 tracks items flagged at the source; iteration 2 adds the read-and-process inbox on top ("Two iterations", above). The data model does not change between them.
-- **Audience — personal-first, SaaS-ready.** Built for one person first, with a data model, tenancy and auth that could become a multi-tenant product without a rewrite. **There is now more than one User**, each in an Account of their own and signing in with their Google account. So the tenancy the schema always carried is exercised rather than assumed, and what separates two people's work is a sign-in rather than a claim. Never hard-code how many Accounts exist into the schema.
-- **Offline — local-first.** Syncing happens online, but the app must open, show current status, read synced items and triage them without a connection; offline changes queue and reconcile on reconnect. Per problem 9, offline use falls out of the saved reads rather than driving machinery of its own: opening draws from the server, and the saved reads are drawn when it does not answer in time.
-- **Inbox — triage queue.** The Inbox lists what has arrived and not been dealt with, not a permanent mirror of every message. **What decides is filing**: an Item filed on a Panel has left the Inbox and is visible in every Panel holding it.
-- **v1 sources — Gmail, Slack, Notion.** Linear, Google Calendar, Chrome (bookmarks/downloads) and YouTube (saved videos) are later phases.
+## Non-functional requirements
 
-## 11. Non-functional requirements
+- **Responsive UI.** A desk uses the full width, with Panels side by side; a phone gets a single column made for touch.
+- **The app fits the screen it is on.** On a phone with a notch the page runs edge to edge, and nothing readable or pressable is left under the status bar, the home indicator or the rounded corners.
+- **Installable as a PWA**, for offline use and a place on the home screen. Only the Android widget is native ([home-screen-widget.md](product/home-screen-widget.md)).
+- **Ready for more than one customer.** Every row is scoped to an Account, and sign-in and source connections use OAuth.
+- **Security and privacy.** Source credentials are encrypted, a Workspace's boundary is enforced by the server and not only in the UI, and what message content goes to an AI service is written down (`docs/architecture.md`, "Security").
+- **Performance.** The app opens and captures fast enough to be reached for first. The limits are in `docs/architecture.md`, "Performance budgets".
 
-- **Responsive UI** — desktop layouts use the full screen (dense rows of several Panels across, not a narrow centered column); mobile reflows to a single-column, touch-and-swipe layout.
-- **The app fits the screen it is on.** On a phone with a notch the page runs edge to edge, so the Workspace's own colour reaches the top of the screen instead of a letterbox in one fixed colour — and nothing readable or pressable is left under the status bar, the home indicator or the rounded corners.
-- **Installable PWA** (or native shell) for offline use and mobile gestures.
-- **SaaS-ready architecture** — every row scoped to an account, now actually exercised by more than one; OAuth-based auth, which a User signs in with; per-user encrypted storage of source tokens.
-- **Security & privacy** — source credentials encrypted; workspace scoping enforced server-side, not just in the UI; clear handling of message content sent to any AI service.
-- **Performance** — dashboards draw from the server's answer within the cold-open budget; Capture opens at once from the saved reads, and syncing happens in the background.
+## Open decisions
 
-## 12. Open decisions (need your call — recommendations included)
+The numbers are cited elsewhere, so they never change.
 
-*Notification-class email, how "paid" is detected and the Reading digest's topics concern the iteration 2 inbox and its panels and can stay open until that phase. The rest touch the shared model and are best decided before or during iteration 1.*
+| # | Open | Recommendation so far |
+|---|---|---|
+| 1 | **Should marking done here change the source?** Settled for Gmail and Outlook: yes ([workspaces.md](product/workspaces.md)). Open for every other source. | Read-only, with two-way chosen per connector later. |
+| 2 | **Do new items go to the Inbox or straight to a Panel?** Settled for Gmail and Outlook: the Inbox, unless a label or category names a Panel ([workspaces.md](product/workspaces.md)). Open for every other source. | The Inbox by default, with rules per source for the obvious cases and a mark on cards that skipped it. |
+| 9 | **How do reminders reach you?** Push, email or both. Nothing is built. | None yet. |
+| 14 | **What groups Items (problem 5)?** The source conversation, a shared project, a suggestion, or a merge by hand. Partly answered by what is built; whether that closes it is undecided. | Individual Items by default. Suggest a group when open Items share both source and project, and let a person group and ungroup. A group is one card with a count that opens in place. |
+| 15 | **What happens to notification-class email (problem 6)?** | Classify it on arrival and keep it in a feed of its own. Let it update an Item it concerns. Only something addressed to you that needs an action reaches the Inbox. |
+| 16 | **How is "paid" detected (problem 7)?** | Marked by hand first, with confirmation emails as a suggested match, never an automatic one. Bank or accounting data later. |
+| 17 | **How does the Reading digest choose its topics, and what happens to what you don't read (problem 8)?** | Topics chosen by hand per Workspace. One selection a day, so it is not another growing feed. Unread highlights age out; the emails stay searchable. |
 
-1. **One-way vs two-way sync.** Should archiving or marking done here change the source? *Settled for Gmail and Outlook: two-way, on the one mark a connection follows — Gmail's `Cockpit` label or the star, Outlook's flag or `Cockpit` category — alone.* Marking an Item done or dismissing it takes the mark off its conversation (by Gmail's star, off the one email), and reopening it puts the mark back; nothing else in the mailbox is touched, and a change made here and not yet in Gmail wins over Gmail's (`docs/product/workspaces.md`). *Open for every other source, with the recommendation unchanged: read-only, two-way opt-in per connector later.* Highest-impact decision.
-2. **Inbox-first vs direct routing (see "How an Item reaches a box" in `docs/product/inbox.md`).** *Settled for Outlook mail: a connection set to file by category files a message on the Panel its category names, skipping the Inbox, with no "unseen" mark.* *Open for every other source, with the recommendation unchanged: hybrid — inbox by default, per-source rules for the obvious cases, with an "unseen" marker on auto-routed cards.*
-3. ~~**Swipe-right meaning.**~~ *Settled: it opens the picker, and there is no short-versus-long split — see "Swipe-right — settled".*
-4. ~~**Tasks — separate object or Item status?**~~ *Answered: neither. An Item is one thing with a Status, and a due date is a field (see `docs/product/items.md`). All panels still share one model.*
-5. **Auto-tagging trust level.** Applied automatically with undo, or suggested for confirmation? *Recommendation: suggest-and-confirm in v1; auto-apply once trusted.*
-6. **AI location vs offline.** *Recommendation: generate on sync in the cloud, cache the result so it reads offline.*
-7. **Multi-workspace items.** *Recommendation: one primary Workspace per item to keep the privacy boundary clean; use Topics/Projects for cross-cutting.*
-8. **Kanban in v1 or fast-follow?**
-9. **Reminders/notifications channel.** Push (PWA), email, both? Needed for the "Focus and Goals" reminders, above.
-10. **Reply detection / round-trip (see "action cards" in `docs/product/dashboards.md`).** *Recommendation: prompt on return in v1, sync-detection later. Depends on decision #1.*
-11. **Action-label generation (see "action cards" in `docs/product/dashboards.md`).** *Recommendation: AI drafts, you edit; store both the original subject and your label so nothing is lost.*
-12. **Live panels — de-dup and inbox interaction (see "What a Panel shows" in `docs/product/dashboards.md`).** Do matching items also hit the Inbox, and how is panel clutter avoided? *Recommendation: reuse the "inbox yes/no per rule" flag from "How an Item reaches a box" (`docs/product/inbox.md`); an item can appear in several panels but stays a single object, so acting on it once updates it everywhere.*
-13. **Workspace colors.** **Answered: auto then user-picked.** A new Workspace gets the first color no other Workspace is using, so it never exists without an identity and nobody is asked for one to create it; the form its own tab opens then offers swatches to change it. What is picked is a **theme of four colors** (see "Container hierarchy" in `docs/product/workspaces.md`), the accent stored on the Workspace and the other three found from the palette by it. Legibility comes from the palette being fixed sets designed together and from nothing else recoloring. Dark mode is not decided here; when it lands, each theme gains its dark set beside its light one.
-14. **Grouped vs individual actions (problem 5).** What drives grouping — the source container, a shared project association, an AI suggestion, or a manual merge? *Recommendation: default to individual Items; let AI suggest a group when several open items share both their source container and their project association, with manual group/ungroup as the override. A group renders as one card with a count and expands in place.*
-15. **Notification-class email (problem 6).** *Recommendation: classify on ingest (sender and header heuristics plus AI); keep notification-class items out of the Inbox in a collapsible Notifications feed; where a notification maps onto an existing Item or a Panel's live rule, apply it as a state-change signal instead of a new item. Escalate into the Inbox only when personally directed and actionable — an assignment, a mention, an invite needing a response.*
-16. **Payments — how is "paid" detected (problem 7)?** *Recommendation: manual mark-as-paid in v1, with AI-detected confirmation emails as a suggested (not automatic) match; bank or accounting reconciliation (e.g. Billit) as a later connector.*
-17. **Reading digest — topics of interest and leftovers (problem 8).** How are topics defined, what happens to unread highlights, and is the panel continuous or daily? *Recommendation: a short manual topic list per Workspace refined by click-through behavior later; age highlights out of the panel after a few days but keep the emails searchable; compose the selection once per day so it reads as "today's picks" rather than another growing feed.*
-18. **Reconciliation cadence and disappeared-item behavior (problem 9, and "Staleness and reconciliation" in `docs/product/offline.md`).** *Recommendation: push where available plus polling on app focus and every few minutes while open; completed-at-source auto-completes with an undo trail; deleted-at-source removes it from panels but keeps it findable with a "removed at source" marker. Add confirmation prompts only if silent resolution bites.*
+**Settled, and where each rule lives:**
 
-## 13. Scope per iteration (proposed)
+- [inbox.md](product/inbox.md): swipe-right (3), and how far Cockpit's guesses are trusted (5): where an Item goes is suggested.
+- [items.md](product/items.md): a task is an Item with a Status (4), the AI runs on the server and its result is stored (6), one Workspace per Item (7), reply detection (10), and the text beside what was captured (11). Text clean-up, the other half of (5), is applied and can be put back.
+- [dashboards.md](product/dashboards.md): boards (8), and Filter panels, which never show an Item still in the Inbox (12).
+- [workspaces.md](product/workspaces.md): Workspace colours (13), and what happens when something disappears at the source (18).
 
-**Iteration 1 — follow-up tracking:** Workspaces, Dashboards and Panels (move/title, on rows you size) with plain-English rule configuration (see "What a Panel shows" in `docs/product/dashboards.md`); the Item model with associations; Gmail/Slack/Notion connectors limited to flagged and assigned items, read-only but for the mark Gmail and Outlook follow ("One-way vs two-way sync", above); fast capture of internal notes (problem 2); Project, Person, Topic, Focus and Highlights panels; the four Focus horizons with overdue escalation; per-item AI summaries, next-action labels and suggested tags; local-first offline viewing with queued actions; source reconciliation (see "Staleness and reconciliation" in `docs/product/offline.md`).
-
-**Iteration 2 — unified inbox:** the same connectors widened to the full stream; the triage inbox with its swipes and filing; reading and replying in the app; flag-for-follow-up feeding the iteration 1 dashboards; notification-class email routing (#15); Payments due and Reading digest panels.
-
-**Later:** two-way sync beyond replies; Linear and Calendar; Chrome and YouTube; Kanban and calendar panels; end-of-period roll-up reminders; multi-user billing and onboarding.
-
-## Where this now lives
-
-What each area does, split by topic:
+## Where the rest lives
 
 - [Accounts](product/accounts.md)
 - [Workspaces](product/workspaces.md)
@@ -97,6 +83,4 @@ What each area does, split by topic:
 - [Home-screen widget](product/home-screen-widget.md)
 - [Glossary](product/glossary.md)
 
-Design — how the app looks — is `design-system.md`, not this document.
-
-Routing and text learning stay where they are: [routing-learning.md](routing-learning.md), [text-learning.md](text-learning.md).
+How the app looks is in [design-system.md](design-system.md). Learning where notes go and how you write is in [routing-learning.md](routing-learning.md) and [text-learning.md](text-learning.md).
