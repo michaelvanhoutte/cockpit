@@ -10,7 +10,7 @@ GitHub holds and draws the pages. This tool draws none.
 
 ## Reading it without running it
 
-On the Harness Monitor, at `/cycle-time` and, for one pull request's timeline, `/pr/<number>`
+On the Harness Monitor, at `/cycle-time`, where opening a pull request's row shows its timeline
 (`?format=json` answers the same view as JSON). The `Cycle time` job of
 [`.github/workflows/nightly.yml`](../../.github/workflows/nightly.yml) works the model out and sends it
 once a night, which says why it is not per merge, and by hand from the Actions tab when a night was missed.
@@ -196,7 +196,7 @@ reviews would be missing from it) or with no round, and `noChecks` counts the se
 
 The Harness Monitor draws them from the rows `--send` stores, never from the model file: the windows, the
 evolution panels, coding against the harness, a strip per pull request, and each pull request's own
-timeline. See `apps/harness-monitor`, and "The Harness Monitor" in [the architecture](../../docs/architecture.md).
+timeline. See [its README](../../apps/harness-monitor/README.md).
 
 ## How a run goes
 
