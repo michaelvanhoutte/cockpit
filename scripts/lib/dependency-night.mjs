@@ -320,8 +320,9 @@ async function mergeWhenGreen({ github, outcome, date, repo, log }) {
   // Whatever the call said, what happened is on GitHub: a pull request merged by somebody a moment ago, or by this call that then lost its answer, is merged.
   const after = await within('merge', () => github.viewPull(number));
   if (after.merged) return stay('merged');
-  // 409 is GitHub saying the head is not the commit CI passed: a later push, which is not a refusal of the merge itself.
-  if (answer.status === 409) return stay('head-moved');
+  // A later push (409) or `main` moving in the last moment (405, "base branch was modified") is not a refusal of the pull request itself.
+  if (answer.status === 409 || after.sha !== expected.sha) return stay('head-moved');
+  if (after.main !== built) return stay('main-moved');
   // Only a 4xx is GitHub saying no. A 5xx, or no answer at all, says nothing about the pull request: it stays, and the next night tries again.
   if (!(answer.status >= 400 && answer.status < 500)) {
     log(`the merge got no answer from GitHub (${answer.status ?? 'none'})`);

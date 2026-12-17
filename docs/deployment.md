@@ -606,7 +606,7 @@ The steps below are settings on GitHub. Most need the repository owner's account
    gh api -X PATCH repos/michaelvanhoutte/cockpit -F allow_auto_merge=true
    ```
 
-4. **Turn on the security settings.** Secret scanning and its push protection are free on a public repository, under Settings, Advanced Security. The two for Dependabot are commands; the second goes off again once "Security fixes for dependencies" says so:
+4. **Turn on the security settings.** Secret scanning and its push protection are free on a public repository, under Settings, Advanced Security. The two for Dependabot are commands; the second goes off after the first night that merges by itself:
 
    ```bash
    gh api -X PUT repos/michaelvanhoutte/cockpit/vulnerability-alerts      # Dependabot alerts

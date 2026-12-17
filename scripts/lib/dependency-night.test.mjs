@@ -648,6 +648,14 @@ describe('Harness Monitor', () => {
       assert.ok(!w.calls.some((call) => call.startsWith('issue')));
     });
 
+    it('main moved in the last moment, which GitHub answers with 405 "base branch was modified": that is main moving, not a refusal, and the issue is not written', async () => {
+      const w = world({ ...green, views: [{}, { main: 'main1' }], mergeAnswer: { merged: false, status: 405 } });
+      const outcome = await tonight(w);
+      assert.equal(outcome.merge.why, 'main-moved');
+      assert.equal(outcome.merge.refused, undefined);
+      assert.ok(!w.calls.some((call) => call.startsWith('issue')));
+    });
+
     it('the engineer merged it by hand between the look and the merge: GitHub refuses, the pull request is found merged, and nothing is written', async () => {
       const w = world({ ...green, views: [{}, { open: false, merged: true }], mergeAnswer: { merged: false, status: 405 } });
       const outcome = await tonight(w);

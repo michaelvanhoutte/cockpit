@@ -20,9 +20,11 @@ name: Dependency fixes
 # opened with a GitHub App's token, since GitHub starts no CI for what the
 # workflow's own token pushes. The App's key sits in the environment
 # `dependency-fixes`, which only `main` may use, so a run from another branch
-# cannot read it. The App merges, as itself, since a merge made with the workflow's own token starts no CI on `main`, so staging would
-# get nothing; it is the only account that can, and it cannot pass the required checks. The test time limit (scripts/merge-recheck.mjs) is never
-# asked: an upgrade adds no tests. When CI is red the job halves the set on a draft pull request
+# cannot read it. The App merges, as itself: a merge made with the workflow's
+# own token starts no CI on `main`, so staging would get nothing. The App is
+# not exempt from branch protection and makes no check pass; it merges only a
+# commit that CI already passed in all three. The test time limit
+# (scripts/merge-recheck.mjs) is never asked: an upgrade adds no tests. When CI is red the job halves the set on a draft pull request
 # that never merges ("Find the package that breaks CI, leave it out and list
 # it", issue 2421); scripts/lib/dependency-search.mjs holds the search.
 #
