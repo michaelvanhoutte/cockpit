@@ -41,7 +41,9 @@ Find what earlier runs filed, and compare each with your groups:
 gh api --paginate 'search/issues?q=repo:{owner}/{repo}+"periodic-review"+in:body&per_page=100' --jq '.items[] | {number, title, state, closed_at}'
 ```
 
-**Where a problem came back, find out why before proposing anything**: the fix was never followed, it covers too little, or it cannot work. The proposal then replaces the earlier fix, and never adds a second rule beside it. A fix that landed less than two weeks ago is too new to judge: leave the problem out, and say so in the closing line.
+**Where a problem came back, find out why before proposing anything**: the fix was never followed, it covers too little, or it cannot work. The proposal then replaces the earlier fix, and never adds a second rule beside it.
+
+A fix that landed less than two weeks ago is too new to judge: leave the problem out, and say so in the closing line.
 
 ## 4. Look for what can go
 
@@ -79,7 +81,7 @@ At most 250 words in all, in what the person would notice in the product or in t
 >
 > **Clean-up:** <n> rules can go, such as <one>. <n> open pull requests with old rules: <n> to merge, <n> to close.
 >
-> **Left out:** <n> other groups, <the largest, and why> and <n> faults in single features. <Any still broken.>
+> **Left out:** <n> groups, <the largest and why>. <Any fault still broken.>
 >
 > Which should I do: 1, 2, 3, the clean-up?
 
