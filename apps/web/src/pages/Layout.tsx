@@ -1119,14 +1119,14 @@ function TheShell() {
           there is only one. The sheet itself still runs to the screen's edge. */}
       <main
         ref={measureRow}
-        className="flex w-full min-h-0 flex-1 gap-1 p-1"
+        onScrollCapture={keepsPlace}
+        // Where the chat and an Item take the screen, the Inbox, the Dashboard and its Panel list give way: hidden, not removed, so they keep what they hold.
+        className={`flex w-full min-h-0 flex-1 gap-1 p-1${dashboardGivesWay ? ' [&>:not([data-assistant])]:hidden' : ''}`}
         style={{
           paddingInline:
             'calc(var(--spacing) + var(--edge-left)) calc(var(--spacing) + var(--edge-right))',
         }}
       >
-        {/* `contents` leaves the row as it is. Hidden, the Inbox, the Dashboard and its Panel list give way to the chat and the Item beside it, and keep what they hold. */}
-        <div {...keepsPlace} className={dashboardGivesWay ? 'hidden' : 'contents'}>
         {/* Folded, the Inbox keeps its place as a narrow strip: Capture on top,
             then the Inbox's name and count, so neither moves when it folds. */}
         {params.workspaceId && roomForTheInbox && inboxCollapsed && (
@@ -1263,7 +1263,6 @@ function TheShell() {
             />
           </Suspense>
         )}
-        </div>
         {assisting.open && hasAssistant && (
           <Suspense fallback={null}>
             <Assistant

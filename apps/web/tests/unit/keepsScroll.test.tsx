@@ -11,7 +11,7 @@ import { useKeepsScroll } from '../../src/keepsScroll';
 function Page({ hidden }: { hidden: boolean }) {
   const keeps = useKeepsScroll(hidden);
   return (
-    <div {...keeps} className={hidden ? 'hidden' : 'contents'}>
+    <div onScrollCapture={keeps} className={hidden ? 'hidden' : 'contents'}>
       <div data-testid="list" />
     </div>
   );

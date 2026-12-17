@@ -48,7 +48,8 @@ const opened = vi.hoisted(() => ({ item: undefined as string | undefined }));
 
 vi.mock('@tanstack/react-router', () => ({ useParams: () => ({ workspaceId: 'ws-work' }) }));
 
-vi.mock('../../../src/itemForm', () => ({
+vi.mock('../../../src/itemForm', async () => ({
+  AssistantTakes: (await import('react')).createContext(0),
   useReportDocked: () => () => {},
   useQuietOpening: () => () => false,
   useSettleQuietOpening: () => () => {},
