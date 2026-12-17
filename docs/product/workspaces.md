@@ -15,7 +15,7 @@ Workspace: "Work"
 
 **A Workspace is everything you want in front of you while you work in one context, and the privacy boundary.** It decides which source accounts are connected and visible, so private email is invisible while in *Work*: scoping, not filtering after the fact.
 
-**What decides between a Workspace and a Dashboard is whether the whole context changes.** A contractor working for two customers wants a Workspace each: different accounts, different mail, nothing shared. Somebody at one company serving two customers wants one Workspace and a Dashboard per customer, because only the view changes. The obvious advice, *one per customer*, gets the second case wrong, so the app says this where a Workspace is made and where a second mailbox is connected.
+**What decides between a Workspace and a Dashboard is whether the whole context changes.** A contractor working for two customers wants a Workspace each: different accounts, different mail, nothing shared. Somebody at one company serving two customers wants one Workspace and a Dashboard per customer, because only the view changes. The obvious advice, *one per customer*, gets the second case wrong, so the app says this where a second mailbox is connected.
 
 ## Making, changing and deleting one
 
