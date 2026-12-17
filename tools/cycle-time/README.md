@@ -94,6 +94,6 @@ A failed attempt names the step that failed. For `Test` and `E2E (F3)` it also n
 
 ## The code
 
-`src/github.js` does the reading from GitHub, and its header works out the request cost. `src/model.js` computes, and `src/monitor.js` sends. The session record's format belongs to `scripts/lib/session-record.mjs`. "The Harness Monitor" in [the architecture](../../docs/architecture.md) says what is stored.
+`src/github.js` does the reading from GitHub, and its header works out the request cost. `src/model.js` computes, and `src/monitor.js` sends. The session record's format belongs to `scripts/lib/session-record.mjs`. The [Monitor's readme](../../apps/harness-monitor/README.md) says what is stored.
 
 `pnpm --filter @cockpit/cycle-time test` runs the tests, with no network and no token.

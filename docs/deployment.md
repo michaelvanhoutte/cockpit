@@ -81,7 +81,7 @@ GitHub Pages holds the architecture page, and a redirect from each old report ad
 
 ### The Harness Monitor
 
-A separate Worker and D1 database, both named `harness-monitor`, in `apps/harness-monitor`. "The Harness Monitor" in [architecture.md](architecture.md) says what it does and why it is separate. Its pages are public; everything that writes needs a key.
+A separate Worker and D1 database, both named `harness-monitor`, in `apps/harness-monitor`. Its [readme](../apps/harness-monitor/README.md) says what it does, and "The Harness Monitor" in [architecture.md](architecture.md) why it is separate. Its pages are public; everything that writes needs a key.
 
 **Deploying.** A merge to `main` that touches it deploys it (`deploy-harness-monitor.yml`): tests, migrations, then the Worker. There is no staging, and rows from cloud sessions exist nowhere else. So migrations are expand-then-contract, and D1's point-in-time restore is the way back.
 

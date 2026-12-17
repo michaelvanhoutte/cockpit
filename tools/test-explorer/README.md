@@ -5,7 +5,7 @@ runs. It reads the repository and writes a model; the Harness Monitor draws it a
 which is where to read it.
 
 The Monitor holds the latest model of `main` and of each open pull request, sent by CI
-("The Harness Monitor" in [docs/architecture.md](../../docs/architecture.md)).
+([its readme](../../apps/harness-monitor/README.md)).
 `GET /tests?format=json` answers the tree, and `&pr=<number>` a pull request's.
 
 ## Running it

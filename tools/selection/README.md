@@ -83,6 +83,6 @@ node src/alarm-cli.js --model out/model.json --dry-run
 
 - `src/github.js` reads GitHub, `src/model.js` computes, `src/monitor.js` sends, and `src/alarm.js` decides the alarms.
 - **One pull request that cannot be read fails the whole run.** This tool looks for gaps, so a silent gap of its own would mislead.
-- The Monitor counts from its stored rows, so its figures can differ a little from `model.json`. "The Harness Monitor" in [the architecture](../../docs/architecture.md) says what is stored.
+- The Monitor counts from its stored rows, so its figures can differ a little from `model.json`. The [Monitor's readme](../../apps/harness-monitor/README.md) says what is stored.
 
 `pnpm --filter @cockpit/selection test` runs the tests, with no network and no token.
