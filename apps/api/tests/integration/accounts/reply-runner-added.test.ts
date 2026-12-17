@@ -28,10 +28,11 @@ const releasedWith = (applied: { tag: string; new_sqlite_classes?: string[] }[])
       {
         config: {
           ...{ name, main, compatibility_date, d1_databases, r2_buckets, kv_namespaces, queues },
-          vars: TEST_BINDINGS,
           durable_objects: { bindings: bindings.filter((binding) => created.includes(binding.class_name)) },
           migrations: applied,
         },
+        /** Here rather than in `config`, where a developer's `.dev.vars` would win and a capture would reach the real Claude. */
+        vars: TEST_BINDINGS,
       },
     ],
   };
