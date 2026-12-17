@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import {
+  LOOKUP_CHARACTERS,
+  MEMORY_AFTER_A_CUT,
+  MEMORY_TOKENS,
+  fitted,
+  memoryIn,
+  rememberedFor,
+  shownReply,
+  spentAlso,
+  spentOn,
+  tokensIn,
+  tokensOutWhenStopped,
+  within,
+  type SaidMessage,
+  type SavedReply,
+} from '../../../src/domain/assistant.js';
+
+/**
+ * L1: how much of a long conversation Claude is sent, and what the chat is
+ * shown of a saved reply. That a conversation is saved and read back this way is
+ * tests/integration/http/assistant.test.ts.
+ */
+
+/** A reply of about `tokens` tokens, half in the question and half in the answer. */
+function reply(position: number, tokens: number): SaidMessage[] {
+  const words = 'x'.repeat(Math.floor((tokens * 3) / 2));
+  return [
+    { replyPosition: position, role: 'person', content: [{ type: 'text', text: words }] },
+    { replyPosition: position, role: 'assistant', content: [{ type: 'text', text: words }] },
+  ];
+}
+
+/** A conversation of `count` replies, and the question after it. */
+const conversation = (count: number, tokensEach: number): SaidMessage[] => [
+  ...Array.from({ length: count }, (_, index) => reply(index + 1, tokensEach)).flat(),
+  { replyPosition: count + 1, role: 'person', content: [{ type: 'text', text: 'And tomorrow?' }] },
+];
+
+const sizeOf = (said: readonly SaidMessage[]) => said.reduce((sum, one) => sum + tokensIn(JSON.stringify(one.content)), 0);
+
+describe('Assistant', () => {
+  describe('Claude reads the recent part of a long conversation', () => {
+    it('reads all of one that is under 30,000 tokens', () => {
+      const said = conversation(10, 2_500);
+      expect(sizeOf(said)).toBeLessThan(MEMORY_TOKENS);
+      expect(within(rememberedFor(11, null, said), said)).toEqual(said);
+    });
+
+    it('reads the recent part of a longer one, starting at a message of yours', () => {
+      const said = conversation(20, 2_500);
+      expect(sizeOf(said)).toBeGreaterThan(MEMORY_TOKENS);
+      const read = within(rememberedFor(21, null, said), said);
+      expect(read[0]!.role).toBe('person');
+      expect(read).toEqual(said.slice(-read.length));
+      expect(sizeOf(read)).toBeLessThanOrEqual(MEMORY_AFTER_A_CUT);
+      expect(read.length).toBeGreaterThan(5);
+    });
+
+    it('starts at the same place one message later, so the part already sent stays the same', () => {
+      const said = conversation(20, 2_500);
+      const memory = rememberedFor(21, null, said);
+      const later = [...said, { ...said.at(-1)!, role: 'assistant' as const }, { ...said.at(-1)!, replyPosition: 22 }];
+      expect(rememberedFor(22, memory, later)).toEqual(memory);
+      const before = within(memory, said);
+      expect(within(memory, later).slice(0, before.length)).toEqual(before);
+    });
+
+    it('always reads the new message, however long the one before it was', () => {
+      const said = conversation(1, 60_000);
+      expect(within(rememberedFor(2, null, said), said)).toEqual(said.slice(-1));
+    });
+
+    it('cuts what it looked up earlier short before it forgets an answer', () => {
+      const list = 'A title\n'.repeat(15_000);
+      const said: SaidMessage[] = [
+        { replyPosition: 1, role: 'person', content: [{ type: 'text', text: 'What needs me today?' }] },
+        { replyPosition: 1, role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'find_items', input: {} }] },
+        { replyPosition: 1, role: 'tools', content: [{ type: 'tool_result', toolUseId: 't1', text: list, failed: false }] },
+        { replyPosition: 1, role: 'assistant', content: [{ type: 'text', text: 'Two things.' }] },
+        { replyPosition: 2, role: 'person', content: [{ type: 'text', text: 'Tell me about the second.' }] },
+      ];
+      const read = within(rememberedFor(2, null, said), said);
+      expect(read).toHaveLength(5);
+      expect(read[3]).toEqual(said[3]);
+      expect(JSON.stringify(read[2])).toContain('Cut short');
+      expect(sizeOf(read)).toBeLessThan(1_000);
+    });
+
+    it('keeps its place with the message it answers', () => {
+      const memory = { fromReply: 4, lookupsFromReply: 9 };
+      expect(memoryIn({ replyPosition: 9, role: 'person', content: [{ type: 'text', text: 'Hi' }, { type: 'memory', memory }] })).toEqual(memory);
+      expect(memoryIn(undefined)).toBeNull();
+    });
+  });
+
+  describe('the chat shows what was said and that something was looked up, never what was read', () => {
+    const saved: SavedReply = { id: 'r1', position: 1, status: 'interrupted', reason: null, startedAt: '2026-12-17T09:00:00.000Z', settledAt: '2026-12-17T09:01:00.000Z' };
+
+    it('in the order it came, a lookup that was cut off among them', () => {
+      const shown = shownReply(saved, [
+        { replyPosition: 1, role: 'person', content: [{ type: 'where', where: {} as never }, { type: 'text', text: 'What is late?' }] },
+        { replyPosition: 1, role: 'assistant', content: [{ type: 'text', text: 'Let me look.' }, { type: 'tool_use', id: 't1', name: 'find_items', input: {} }] },
+        { replyPosition: 1, role: 'tools', content: [{ type: 'tool_result', toolUseId: 't1', text: 'Secret title', failed: false }] },
+        { replyPosition: 1, role: 'assistant', content: [{ type: 'tool_use', id: 't2', name: 'find_items', input: {} }] },
+        { replyPosition: 2, role: 'person', content: [{ type: 'text', text: 'Another reply' }] },
+      ]);
+      expect(shown).toMatchObject({ id: 'r1', asked: 'What is late?', status: 'interrupted' });
+      expect(shown.parts.map((part) => (part.kind === 'words' ? part.text : `${part.tool} ${part.state}`))).toEqual([
+        'Let me look.',
+        'find_items done',
+        'find_items failed',
+      ]);
+      expect(JSON.stringify(shown)).not.toContain('Secret title');
+    });
+  });
+
+  describe('what one reply looks up has an end, however long the Items are', () => {
+    const found = (characters: number) => ({ text: 'x'.repeat(characters), failed: false });
+
+    it('gives a lookup whole up to its most, cuts a longer one short and says so, and gives nothing once the reply has had its share', () => {
+      expect(fitted(found(LOOKUP_CHARACTERS), 300_000)).toEqual(found(LOOKUP_CHARACTERS));
+
+      const cut = fitted(found(LOOKUP_CHARACTERS + 1), 300_000);
+      expect(cut.text).toMatch(/^x{100000}\n\(Cut short here/);
+      expect(fitted(found(50), 20).text).toMatch(/^x{20}\n\(Cut short here/);
+      expect(fitted({ text: '🙂🙂', failed: false }, 3).text).toMatch(/^🙂\n/u);
+      expect(fitted(found(50), 0)).toMatchObject({ failed: true, text: expect.stringContaining('Answer from what you have') });
+    });
+  });
+
+  describe('an answer that was stopped counts as about what Claude had written by then', () => {
+    it.each([
+      { situation: 'nothing heard after 10 seconds', heard: '', ms: 10_000, tokens: 1_000 },
+      { situation: 'more heard than the time says', heard: 'x'.repeat(900), ms: 1_000, tokens: 300 },
+      { situation: 'longer than an answer may take', heard: '', ms: 600_000, tokens: 8_000 },
+    ])('$situation: $tokens tokens', ({ heard, ms, tokens }) => {
+      expect(tokensOutWhenStopped(heard, ms, 8_000)).toBe(tokens);
+    });
+  });
+
+  describe('what the assistant may spend starts over with each UTC day', () => {
+    it('adds up inside a day and is nothing in the next', () => {
+      const morning = spentAlso('2026-12-17T08:00:00.000Z', 0.4, undefined);
+      const evening = spentAlso('2026-12-17T23:59:59.000Z', 0.3, morning);
+      expect(spentOn('2026-12-17T23:59:59.000Z', evening)).toBeCloseTo(0.7);
+      expect(spentOn('2026-12-18T00:00:00.000Z', evening)).toBe(0);
+      expect(spentAlso('2026-12-18T00:00:00.000Z', 0.1, evening)).toEqual({ day: '2026-12-18', dollars: 0.1 });
+    });
+  });
+});

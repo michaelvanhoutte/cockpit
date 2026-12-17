@@ -33,7 +33,11 @@ import type { AccountSnapshot, AllOrNoneApplied, AllOrNoneCommand, Answer, Chang
 import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StartExample, StorySources, UnfiledCandidate } from './repo.js';
 import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
-import type { FindAnswer, ItemSearch } from '../domain/item-search.js';
+import type { AssistantFailure, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
+import type { SaidMessage } from '../domain/assistant.js';
+import type { DashboardItemsAnswer } from '../domain/dashboard-items.js';
+import type { ChangeCursor, FindAnswer, FoundItem, ItemSearch } from '../domain/item-search.js';
+import type { ConversationRead, ReplyBegun } from './assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -381,6 +385,20 @@ export interface Account {
    * query filters on the account.
    */
   findItems(search: ItemSearch): Promise<FindAnswer>;
+  /** One page of the open Items one Dashboard shows, titles and fields only, or why there is no such Dashboard (issue 2406). */
+  dashboardItems(ask: { dashboard: string; today: string; after: ChangeCursor | null }): Promise<DashboardItemsAnswer>;
+  /** Up to 20 Items whole, by id; a dismissed one, or one this account never held, is left out (issue 2406). */
+  itemsInFull(itemIds: readonly string[]): Promise<FoundItem[]>;
+  /** The assistant's conversation, which only its reply runner reads and writes (issue 2406). */
+  assistant: {
+    conversation(before: number | null, held: string | null): Promise<ConversationRead>;
+    replyBegun(message: { replyId: string; text: string; where: AssistantWhere }): Promise<ReplyBegun>;
+    said(replyId: string, messages: readonly Pick<SaidMessage, 'role' | 'content'>[]): Promise<'added' | 'gone'>;
+    replySettled(replyId: string, status: AssistantReplyStatus, reason: AssistantFailure | null): Promise<{ settledAt: string }>;
+    conversationDeleted(conversation: string): Promise<'deleted' | 'nothing'>;
+    moneyLeft(at: string): Promise<boolean>;
+    spent(at: string, dollars: number): Promise<void>;
+  };
   /** A recording sent to be transcribed, counted against the account's 20 a minute (issue 1043). */
   transcriptionArrived(at: string): Promise<'admitted' | 'too-many'>;
   /** The guest account about to call the model: admitted, or refused once the UTC day's 300 are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */
@@ -593,6 +611,17 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     appCaptureArrived: async (grantId, at) => store.appCaptureArrived(grantId, at),
     appFindArrived: async (grantId, at) => store.appFindArrived(grantId, at),
     findItems: async (search) => unwrap(await store.findItems(accountName, search)),
+    dashboardItems: async (ask) => unwrap(await store.dashboardItems(accountName, ask)),
+    itemsInFull: async (itemIds) => unwrap(await store.itemsInFull(accountName, itemIds)),
+    assistant: {
+      conversation: async (before, held) => unwrap(await store.assistantConversation(accountName, before, held)),
+      replyBegun: async (message) => unwrap(await store.assistantReplyBegun(accountName, message)),
+      said: async (replyId, messages) => unwrap(await store.assistantSaid(accountName, replyId, messages)),
+      replySettled: async (replyId, status, reason) => unwrap(await store.assistantReplySettled(accountName, replyId, status, reason)),
+      conversationDeleted: async (conversation) => unwrap(await store.assistantConversationDeleted(accountName, conversation)),
+      moneyLeft: async (at) => store.assistantMoneyLeft(at),
+      spent: async (at, dollars) => store.assistantSpent(at, dollars),
+    },
     transcriptionArrived: async (at) => store.transcriptionArrived(at),
     guestModelCallArrived: async (at) => store.guestModelCallArrived(at),
     guestModelCallFailed: async (at) => store.guestModelCallFailed(at),
@@ -715,8 +744,8 @@ export type Deleted =
  * product that empties an account, and one only a backup taken beforehand can
  * undo.
  *
- * **The order is the answer to stopping halfway**: sign-ins, then the account's
- * data, then the register.
+ * **The order is the answer to stopping halfway**: sign-ins, then the reply the
+ * assistant may be writing, then the account's data, then the register.
  *
  * | Stopped | What is left |
  * |---|---|
@@ -747,6 +776,8 @@ export async function deleteUser(env: Env, userId: string, askedBy: string): Pro
   if (!who.deletable) return { deleted: false, refused: who.refused, because: who.because };
 
   await endSignInsOf(env, userId);
+  // Before the data: a reply still being written would save its next message and so begin the store again.
+  await env.REPLY_RUNNER?.get(env.REPLY_RUNNER.idFromName(who.accountId)).stop();
   await env.ACCOUNT.get(env.ACCOUNT.idFromName(who.accountId)).destroy();
   await removeFromRegister(env, { userId, accountId: who.accountId });
   return { deleted: true };

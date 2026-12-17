@@ -1,3 +1,4 @@
+import { ASSISTANT_KEY } from './assistant/open';
 import { CAPTURE_KEY } from './captureShortcut';
 import { INBOX_KEY } from './inboxCollapsed';
 import { FIND_ITEM_KEY, PANEL_LIST_KEY } from './panelList';
@@ -33,6 +34,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { does: 'Collapse or open the Inbox', keys: [upper(INBOX_KEY)] },
       { does: 'Go to a Panel · this Workspace', keys: [upper(PANEL_LIST_KEY)] },
       { does: 'Find an Item · this Workspace', keys: [upper(FIND_ITEM_KEY)] },
+      { does: 'Open or close the assistant', keys: [upper(ASSISTANT_KEY)] },
       { does: 'This list', keys: [SHORTCUTS_KEY] },
     ],
   },

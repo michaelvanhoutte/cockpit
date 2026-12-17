@@ -108,7 +108,7 @@ layers:
         description: 'Sign-in with OIDC, sessions, the gate in front of every route, operator and admin access, attachment links.'
       - path: apps/api/src/assistant
         name: 'assistant'
-        description: 'The ReplyRunner Durable Object, one per account, where the assistant will run its replies. Empty, and nothing reaches it yet.'
+        description: 'The ReplyRunner Durable Object, one per account: it writes the assistant''s reply, looks things up with the tools in mcp, saves each step in the account''s store and streams it to every tab.'
       - path: apps/api/src/mcp
         name: 'mcp'
         description: 'The MCP server at /mcp: OAuth for connected apps, consent, grants and its tools: create_item, report_run, find_items, update_item, delete_item, restore_item, read_whiteboard, create_whiteboard, edit_whiteboard, read_structure, edit_workspaces, edit_dashboards and edit_panels.'

@@ -13,5 +13,6 @@ export const ON_CLOUDFLARE: Readonly<Record<string, readonly string[]>> = {
   'the timer and the queue': ['tests/integration/connectors/connection-check-now.test.ts'],
   files: ['tests/integration/http/attachment-links.test.ts'],
   'the key store': ['tests/integration/http/mcp-title-kept.test.ts'],
+  'an object that works on after its caller left, and its streams': ['tests/integration/http/assistant-followed.test.ts'],
   'the register and the visitor’s country': ['tests/integration/http/sign-in-history.test.ts'],
 };

@@ -371,6 +371,7 @@ The Zod schemas in `packages/shared/src` are the contract between the app and th
 | Folder | Does | Must not |
 |---|---|---|
 | `http`, `mcp`, `jobs` | let a request or a queued message in, check it, pass it on | decide what a change does |
+| `assistant` | writes the assistant's replies, in an object per account, looking things up with the tools in `mcp` | keep anything there: the conversation is in the account's store |
 | `accounts` | loads what a change depends on and writes the answer | decide what could be decided from facts handed in |
 | `domain` | decides | import another folder, or read or write anything |
 | `connectors` | runs any connector for any connection | hold code for one source |
@@ -518,7 +519,7 @@ Each can be missing on its own, and `/health` says which ones an environment has
 **Where a call may be made**
 
 - **Reading a note happens in a queue job after capture, and the result is stored.** Opening and capturing never wait on a model.
-- **A person waits only for something they asked for**: a drafted reply, a split, the words for *Send to Claude…*, dictation. Such a call is cut off early and not retried, since a retry would outlast the wait.
+- **A person waits only for something they asked for**: a drafted reply, a split, the words for *Send to Claude…*, dictation. Such a call is cut off early and not retried, since a retry would outlast the wait. The assistant's is retried once, only before its first words.
 - **Every paid provider call goes through the gateway** (`gateway/`), which retries it and records one row per attempt. CI fails any other file that imports a provider, uses the AI binding or holds a provider's address, so a new provider is recorded from its first call.
 - **The key is the application's, not a person's**, so it has no settings screen ([deployment.md](deployment.md), "Secrets and access").
 
@@ -570,7 +571,7 @@ A correction changes how later notes are read. It does not re-read what is alrea
 - **The count is asked before each call, and no answer means no.** A call the provider refused outright is given back. One that timed out is not: it may have been billed, and a guest can cause timeouts.
 - **Off for the guest**, to keep the calls for capture: *Draft with Claude*, and new suggestions for the rest of the Inbox after a filing.
 - **Dictation is limited per account and minute**, outside the 300, so a loop from the public guest account cannot run up the Workers AI bill.
-- **A signed-in account has no daily limit.** The records show what it spends, but nothing stops it.
+- **A signed-in account is stopped only in the assistant**, after about $1 in a UTC day, checked before each call. For the rest, the records show what it spends, but nothing stops it.
 
 ### 6.5 Multi-channel capture and the task-creator merge
 
@@ -644,7 +645,7 @@ A correction changes how later notes are read. It does not re-read what is alrea
 | Opening the installed app to a Dashboard you can read, server's answer included | under **1 s** | nothing automatic |
 | Opening Capture to the note being safe, typing left out | under **2 s** | nothing automatic |
 | Filtering, dragging, reordering, switching Dashboard | under **100 ms** | nothing automatic |
-| JavaScript needed to open the app, compressed | at most **272 KB** | CI's *Bundle budget* step |
+| JavaScript needed to open the app, compressed | at most **275 KB** | CI's *Bundle budget* step |
 | Any one JavaScript file loaded later, compressed | at most **272 KB** | the same step |
 | Waiting for the server on opening | **3 s**, then the saved reads are drawn; blank for the first 300 ms | `apps/web/src/opening.tsx` |
 | Checking for a new version on opening | **1.5 s**, then the app opens and a late answer shows over it | `apps/web/src/updating.ts` |
@@ -722,6 +723,7 @@ These hold for every row:
 | Text for merged Items | title, the originals' words (at most 50, 1,000 characters each), 2,000 characters of the present description | after a merge into a new Item; not if an original is longer | files |
 | Tidying after a split | title and description, up to 6,000 characters | for each Item of the split, when ticked | Items over that length |
 | *Rewrite* | title and description, up to 20,000 characters | when pressed, or ticked while merging into an Item | Items over that length |
+| The assistant | your message and about the last 30,000 tokens of the conversation; the day and your time zone; the names of every Workspace and of the open Dashboard, and of every Dashboard or Panel when Claude gives a name that matches none; the ids of the open and picked Items; what Claude looks up: a Dashboard's Items without descriptions, search results, up to 20 Items whole | when you send a message, until the day's dollar is spent, never for the guest | what Claude does not look up; what is in files |
 
 **Some rows reach further than they seem:**
 

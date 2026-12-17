@@ -1,0 +1,169 @@
+import { vi } from 'vitest';
+import { env } from 'cloudflare:test';
+import { replyAfter, type AssistantConversation, type AssistantEvent, type AssistantReply } from '@cockpit/shared/assistant';
+import { ACCOUNT_NAME, asUser } from './seed.js';
+
+/**
+ * Claude as the assistant's chat reaches it, faked at the network boundary: the
+ * streamed answer in the events the Messages API sends, and the tab's side of
+ * the stream the Worker answers with.
+ */
+
+/** One answer of Claude's, a piece of words at a time. */
+export interface Answer {
+  says?: readonly string[];
+  looksUp?: { name: string; input: unknown };
+  stop?: 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal';
+  tokens?: { in: number; out: number };
+  /** Breaks the connection after the words, as a dropped one does. */
+  breaks?: boolean;
+  /** Fails in the stream before any words, as an overloaded Claude does after it answered 200. */
+  overloaded?: boolean;
+  /** Waits for this after its first words, or before anything at all where there are none. */
+  until?: Promise<unknown>;
+}
+
+export interface SentToClaude {
+  system: { text: string }[];
+  tools: { name: string }[];
+  messages: { role: string; content: { type: string; text?: string; content?: string; tool_use_id?: string; is_error?: boolean }[] }[];
+}
+
+/** Every request the assistant made of Claude since `claudeAnswers`, in order. */
+export const askedOfClaude: SentToClaude[] = [];
+
+/** Claude answers with each of these in turn, and with the last of them from then on. `unreachable` fails the connection. */
+export function claudeAnswers(...answers: readonly (Answer | 'unreachable')[]): void {
+  askedOfClaude.length = 0;
+  env.ANTHROPIC_API_KEY = 'a-test-key';
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    if (url.hostname !== 'api.anthropic.com') throw new Error(`the suite tried to reach ${url.origin}`);
+    const sent = JSON.parse(input instanceof Request ? await input.clone().text() : String(init?.body)) as SentToClaude;
+    const answer = answers[Math.min(askedOfClaude.length, answers.length - 1)]!;
+    askedOfClaude.push(sent);
+    if (answer === 'unreachable') throw new TypeError('the connection was refused');
+    return new Response(streamed(answer, init?.signal ?? null), { headers: { 'content-type': 'text/event-stream' } });
+  });
+}
+
+function streamed(answer: Answer, signal: AbortSignal | null): ReadableStream<Uint8Array> {
+  const { says = [], looksUp, tokens = { in: 10, out: 10 }, breaks, overloaded, until } = answer;
+  const bytes = new TextEncoder();
+  const nth = askedOfClaude.length;
+  const write = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    const tell = (type: string, rest: object) => controller.enqueue(bytes.encode(`event: ${type}\ndata: ${JSON.stringify({ type, ...rest })}\n\n`));
+    if (says.length === 0 && until) await until;
+    tell('message_start', {
+      message: {
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-sonnet-5-5',
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: tokens.in, output_tokens: 1 },
+      },
+    });
+    if (overloaded) {
+      tell('error', { error: { type: 'overloaded_error', message: 'Overloaded' } });
+      return controller.close();
+    }
+    let index = 0;
+    if (says.length > 0) {
+      tell('content_block_start', { index, content_block: { type: 'text', text: '' } });
+      for (const [at, text] of says.entries()) {
+        tell('content_block_delta', { index, delta: { type: 'text_delta', text } });
+        if (at === 0 && until) await until;
+      }
+      if (breaks) {
+        // A turn later, since a stream that errors drops what nobody has read yet.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return controller.error(new TypeError('the connection was lost'));
+      }
+      tell('content_block_stop', { index });
+      index += 1;
+    }
+    if (looksUp) {
+      tell('content_block_start', { index, content_block: { type: 'tool_use', id: `toolu_${nth}`, name: looksUp.name, input: {} } });
+      tell('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(looksUp.input) } });
+      tell('content_block_stop', { index });
+    }
+    const stopReason = answer.stop ?? (looksUp ? 'tool_use' : 'end_turn');
+    tell('message_delta', { delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: tokens.out } });
+    tell('message_stop', {});
+    controller.close();
+  };
+  return new ReadableStream({
+    start(controller) {
+      signal?.addEventListener('abort', () => {
+        try {
+          controller.error(new DOMException('aborted', 'AbortError'));
+        } catch {
+          // Already over.
+        }
+      });
+      // Not awaited, so the words written before a wait are read before it ends. A write after an abort fails, and nobody listens.
+      void write(controller).catch(() => {});
+    },
+  });
+}
+
+/** Something a case holds Claude's answer back with until it lets go. */
+export function aWait(): { until: Promise<void>; letGo: () => void } {
+  let letGo = () => {};
+  const until = new Promise<void>((resolve) => (letGo = resolve));
+  return { until, letGo };
+}
+
+const CHAT = 'http://cockpit.test/v1/assistant';
+
+const NOWHERE = { workspace: null, dashboard: null, openItemId: null, pickedItemIds: [], today: '2026-12-17', timeZone: 'Europe/Brussels' };
+
+let messages = 0;
+export const aReplyId = () => `018f0000-0000-7000-8000-a${String((messages += 1)).padStart(11, '0')}`;
+
+export function sendMessage(text: string, more: { replyId?: string; where?: object; as?: string } = {}): Promise<Response> {
+  return asUser(
+    `${CHAT}/messages`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ replyId: more.replyId ?? aReplyId(), text, where: { ...NOWHERE, ...more.where } }),
+    },
+    more.as,
+  );
+}
+
+/** A tab that joins a reply being written. */
+export const follow = (replyId: string): Promise<Response> => asUser(`${CHAT}/replies/${replyId}/stream`);
+
+const eventIn = (said: string) => JSON.parse(said.slice('data: '.length)) as AssistantEvent;
+const after = (reply: AssistantReply, event: AssistantEvent) => replyAfter(reply, event);
+
+/** The reply a stream ends with, as a tab that reads all of it has it. */
+export async function replyIn(answered: Response): Promise<AssistantReply> {
+  if (answered.status !== 200) throw new Error(`the message was answered ${answered.status}: ${await answered.text()}`);
+  const events = (await answered.text()).split('\n\n').filter(Boolean).map(eventIn);
+  return events.reduce(after, null as unknown as AssistantReply);
+}
+
+/** Asks and waits for the whole answer. */
+export const answerTo = async (text: string, more: Parameters<typeof sendMessage>[1] = {}) => replyIn(await sendMessage(text, more));
+
+export const wordsOf = (reply: AssistantReply) => reply.parts.map((part) => (part.kind === 'words' ? part.text : `(${part.tool} ${part.state})`)).join('');
+
+export async function conversation(before?: number, as?: string): Promise<AssistantConversation> {
+  const answered = await asUser(`${CHAT}/conversation${before === undefined ? '' : `?before=${before}`}`, {}, as);
+  if (answered.status !== 200) throw new Error(`the conversation was answered ${answered.status}`);
+  return answered.json();
+}
+
+export async function newConversation(id: string): Promise<string> {
+  const answered = await asUser(`${CHAT}/conversation?conversation=${id}`, { method: 'DELETE' });
+  return ((await answered.json()) as { result: string }).result;
+}
+
+/** The account's reply runner. */
+export const runner = (accountName: string = ACCOUNT_NAME) => env.REPLY_RUNNER!.get(env.REPLY_RUNNER!.idFromName(accountName));

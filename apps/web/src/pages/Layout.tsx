@@ -28,12 +28,16 @@ const KeyboardShortcutsWindow = lazy(() => import('../components/KeyboardShortcu
 // The saving sign shows only once a change has waited half a second, so it is
 // fetched after the first paint; the queue and its leave-site guard stay in the bundle.
 const SavingMark = lazy(() => import('../components/SavingMark'));
+// The assistant's chat, fetched when it is first opened and never kept on the device.
+// Not asked for while offline: a browser that failed to fetch a module once can refuse it until a reload.
+const Assistant = lazy(() => (isOffline() ? import('../assistant/Unreachable') : import('../assistant/AssistantHere').catch(() => import('../assistant/Unreachable'))));
+import { assistantWidth, readAssistantOpen, togglesTheAssistant, writeAssistantOpen } from '../assistant/open';
 import { StageQuestionHost } from '../components/StageQuestionHost';
 import { DashboardBar } from '../components/DashboardBar';
 import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
 import { goOnline, workOffline } from '../opening';
 import { useEndingTheSelection } from '../selection';
-import { useIsOffline } from '../offline';
+import { isOffline, useIsOffline } from '../offline';
 import { InboxChip, InboxHeading, InboxPanel } from '../components/InboxPanel';
 import { discardKeptCapture, peekKeptCapture } from '../keptCapture';
 import { tabMemory } from '../updating';
@@ -316,16 +320,38 @@ function TheShell() {
   >(null);
   const inboxColumnRef = useRef<HTMLElement>(null);
   /**
+   * Who is signed in - and, when it comes back refused, that nobody is.
+   *
+   * **Nothing waits for it.** The open has already had the server answer (or
+   * not) by the time this mounts (`opening.tsx`), and the screen below does not
+   * hold on this read: a sign-in that has gone is refused by the Workspace list
+   * that open waited on, and by this one behind the screen, where it ends here.
+   */
+  const { data: me, error: sessionFailure } = useQuery(meQuery);
+  const signedOut = sessionFailure instanceof NotSignedIn;
+  // The server refuses a guest too.
+  const hasAssistant = me !== undefined && me.user.id !== GUEST_USER_ID;
+  /** Whether the assistant's column is open ("Assistant: Claude's own app can't see where you are in Cockpit: ask from a chat beside the Dashboard and get an answer about your Items", issue 2406), and whether a reload found it so. */
+  const [assisting, setAssisting] = useState(() => ({ open: readAssistantOpen(browserStore()), justOpened: false }));
+  const assist = useCallback((open: boolean) => {
+    setAssisting({ open, justOpened: open });
+    writeAssistantOpen(browserStore(), open);
+  }, []);
+
+  /**
    * How wide the row the column shares with the dashboard actually is - what
    * the cap in `inboxWidth.ts` is half of. Measured rather than derived, for
    * the reason `useMeasuredWidth`'s own doc comment gives: showing or hiding
    * the Inbox resizes the row without the window moving at all, and writing
    * the shell's own layout a second time in JavaScript is what this avoids.
-   * The screen's width stands in until the row has been measured once.
+   * The screen's width stands in until the row has been measured once. What the
+   * assistant's column takes is off it, so beside the chat the columns are still
+   * held to what is left for them and the Dashboard.
    */
   const [measureRow, rowWidth] = useMeasuredWidth();
   const screenWidth = useScreenWidth();
-  const availableRowWidth = rowWidth ?? screenWidth;
+  const assistantTakes = assisting.open && hasAssistant && roomForTheInbox ? assistantWidth(screenWidth) : 0;
+  const availableRowWidth = (rowWidth ?? screenWidth) - assistantTakes;
   /**
    * The same number, in a ref that is always this render's - read by the
    * drag's own `pointermove` handler below, which is declared once per drag
@@ -538,16 +564,18 @@ function TheShell() {
     setManaging('settings');
   }, []);
 
-  /**
-   * Who is signed in - and, when it comes back refused, that nobody is.
-   *
-   * **Nothing waits for it.** The open has already had the server answer (or
-   * not) by the time this mounts (`opening.tsx`), and the screen below does not
-   * hold on this read: a sign-in that has gone is refused by the Workspace list
-   * that open waited on, and by this one behind the screen, where it ends here.
-   */
-  const { data: me, error: sessionFailure } = useQuery(meQuery);
-  const signedOut = sessionFailure instanceof NotSignedIn;
+  useEffect(() => {
+    if (!hasAssistant) return;
+    const onKey = (event: KeyboardEvent) => {
+      const { key, ctrlKey, altKey, metaKey, shiftKey, repeat, defaultPrevented } = event;
+      const press = { key, ctrlKey, altKey, metaKey, shiftKey, repeat, defaultPrevented, typing: isTypedInto(event.target) };
+      if (!togglesTheAssistant(press, somethingIsOpenOverThePage())) return;
+      event.preventDefault();
+      assist(!assisting.open);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hasAssistant, assisting.open, assist]);
 
   /**
    * Coming back from Microsoft or Google after connecting reopens Settings on
@@ -954,6 +982,18 @@ function TheShell() {
               savedAt={workspace.data ? workspace.dataUpdatedAt : undefined}
               onPress={() => setProfileMenuOpen(true)}
             />
+            {hasAssistant && (
+              <button
+                type="button"
+                title="Assistant (A)"
+                aria-label="Assistant"
+                aria-pressed={assisting.open}
+                onClick={() => assist(!assisting.open)}
+                className="mb-2 ml-2 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-base text-accent-deep hover:bg-accent-tint focus-visible:outline-2 focus-visible:outline-accent aria-pressed:bg-accent-tint"
+              >
+                ✦
+              </button>
+            )}
             {/* Who you are, and the way out - a circle carrying your initial
                 rather than the three dots every other menu opens with, so the
                 two controls read as different jobs rather than as one menu cut
@@ -1213,6 +1253,17 @@ function TheShell() {
               collapsed={panelListCollapsed}
               onCollapse={collapsePanelList}
               rowWidth={availableRowWidth}
+            />
+          </Suspense>
+        )}
+        {assisting.open && hasAssistant && (
+          <Suspense fallback={null}>
+            <Assistant
+              key={me.user.id}
+              userId={me.user.id}
+              userName={me.user.name}
+              justOpened={assisting.justOpened}
+              onClose={() => assist(false)}
             />
           </Suspense>
         )}

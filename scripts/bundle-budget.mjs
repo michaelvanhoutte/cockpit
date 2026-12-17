@@ -15,8 +15,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  BUDGET_BYTES,
   asALine,
+  fetchedWithoutAsking,
   javascriptIn,
   referencedByTheDocument,
   whatTheBundleCosts,
@@ -44,19 +44,27 @@ if (assets.length === 0) {
   process.exit(1);
 }
 
-const report = whatTheBundleCosts(assets, referencedByTheDocument(html), BUDGET_BYTES);
-const cap = `${(report.budget / 1024).toFixed(0)}KB`;
+const referenced = referencedByTheDocument(html);
+const report = whatTheBundleCosts(assets, referenced);
+const inKB = (bytes) => `${(bytes / 1024).toFixed(0)}KB`;
 
-console.log(`Initial bundle, compressed: ${(report.initialBytes / 1024).toFixed(1)}KB of ${cap}`);
+console.log(`Initial bundle, compressed: ${(report.initialBytes / 1024).toFixed(1)}KB of ${inKB(report.budget.initial)}`);
 for (const chunk of report.initial.sort((a, b) => b.bytes - a.bytes)) console.log(`  ${asALine(chunk)}`);
 if (report.separate.length > 0) {
-  console.log(`\nFetched separately, each charged on its own against ${cap}:`);
+  console.log(`\nFetched separately, each charged on its own against ${inKB(report.budget.separate)}:`);
   for (const chunk of report.separate.sort((a, b) => b.bytes - a.bytes)) console.log(`  ${asALine(chunk)}`);
 }
 
-if (report.over.length === 0) process.exit(0);
+const unasked = fetchedWithoutAsking(
+  assets.map(({ file }) => file),
+  referenced,
+  readFileSync(join(dist, 'sw.js'), 'utf8'),
+);
+if (report.over.length === 0 && unasked.length === 0) process.exit(0);
 
-console.error('\nOver budget:');
+if (unasked.length > 0) console.error('\nShould be fetched only when asked for:');
+for (const problem of unasked) console.error(`  ${problem}`);
+if (report.over.length > 0) console.error('\nOver budget:');
 for (const { what, bytes, budget } of report.over) {
   console.error(`  ${what}: ${(bytes / 1024).toFixed(1)}KB, over ${(budget / 1024).toFixed(0)}KB`);
 }

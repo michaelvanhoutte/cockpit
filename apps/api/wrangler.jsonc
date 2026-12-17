@@ -110,9 +110,8 @@
   // why provisioning one needs no deploy and nothing here can drift out of step
   // with live infrastructure.
   //
-  // `REPLY_RUNNER` is where the assistant's replies will run, one per account and
-  // keeping nothing of its own; nothing reaches it yet
-  // (src/assistant/reply-runner.ts).
+  // `REPLY_RUNNER` is where the assistant's replies run, one per account and
+  // keeping nothing of its own (src/assistant/reply-runner.ts).
   //
   // `durable_objects` is NOT inheritable, so it is repeated per environment
   // below, for the same reason `d1_databases` is. `migrations` IS inheritable

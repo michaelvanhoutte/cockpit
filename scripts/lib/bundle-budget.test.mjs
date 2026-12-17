@@ -11,9 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { javascriptIn, referencedByTheDocument, whatTheBundleCosts } from './bundle-budget.mjs';
+import { fetchedWithoutAsking, javascriptIn, referencedByTheDocument, whatTheBundleCosts } from './bundle-budget.mjs';
 
 const KB = 1024;
+const BOTH_200KB = { initial: 200 * KB, separate: 200 * KB };
 
 /**
  * What Vite emits, including the two files the PWA plugin writes outside
@@ -95,7 +96,7 @@ describe('the two budget lines', () => {
         { file: 'sw.js', bytes: 12 * KB },
       ],
       named,
-      200 * KB,
+      BOTH_200KB,
     );
 
     assert.equal(report.initialBytes, 180 * KB);
@@ -115,7 +116,7 @@ describe('the two budget lines', () => {
         { file: 'assets/RichDescription-abc.js', bytes: 140 * KB },
       ],
       named,
-      200 * KB,
+      BOTH_200KB,
     );
 
     assert.deepEqual(report.over, []);
@@ -128,7 +129,7 @@ describe('the two budget lines', () => {
         { file: 'assets/shared-abc.js', bytes: 20 * KB },
       ],
       named,
-      200 * KB,
+      BOTH_200KB,
     );
 
     assert.deepEqual(
@@ -144,7 +145,7 @@ describe('the two budget lines', () => {
         { file: 'assets/RichDescription-abc.js', bytes: 201 * KB },
       ],
       named,
-      200 * KB,
+      BOTH_200KB,
     );
 
     assert.deepEqual(
@@ -160,18 +161,53 @@ describe('the two budget lines', () => {
         { file: 'assets/RichDescription-abc.js', bytes: 260 * KB },
       ],
       named,
-      200 * KB,
+      BOTH_200KB,
     );
 
     assert.equal(report.over.length, 2);
   });
 
+  it('allows the app’s own code more than any one file fetched later', () => {
+    const assets = [
+      { file: 'assets/index-abc.js', bytes: 274 * KB },
+      { file: 'assets/RichDescription-abc.js', bytes: 274 * KB },
+    ];
+
+    assert.deepEqual(
+      whatTheBundleCosts(assets, named).over.map(({ what }) => what),
+      ['assets/RichDescription-abc.js'],
+    );
+  });
+
   // Zero is under budget, so this alone would pass a build that emitted
   // nothing. Refusing an empty build is the runner's job, not the arithmetic's.
   it('charges nothing where nothing was built', () => {
-    const report = whatTheBundleCosts([], named, 200 * KB);
+    const report = whatTheBundleCosts([], named, BOTH_200KB);
 
     assert.equal(report.initialBytes, 0);
     assert.deepEqual(report.over, []);
   });
+});
+
+describe('the assistant is fetched only when it is opened', () => {
+  const files = ['assets/index-abc.js', 'assets/AssistantHere-abc.js', 'sw.js'];
+  const opening = new Set(['assets/index-abc.js']);
+  const ahead = 'precacheAndRoute([{url:"assets/index-abc.js",revision:null}])';
+
+  it('is content with a chunk of its own that nothing fetches ahead', () => {
+    assert.deepEqual(fetchedWithoutAsking(files, opening, ahead), []);
+  });
+
+  for (const { situation, args, says } of [
+    { situation: 'the service worker fetches it ahead', args: [files, opening, 'precacheAndRoute([{url:"assets/AssistantHere-abc.js"}])'], says: /ahead/ },
+    { situation: 'the page opens with it', args: [files, new Set(files), ahead], says: /as the app opens/ },
+    { situation: 'it has no chunk of its own', args: [['assets/index-abc.js'], opening, ahead], says: /no chunk/ },
+  ]) {
+    it(`says so where ${situation}`, () => {
+      const problems = fetchedWithoutAsking(...args);
+
+      assert.equal(problems.length, 1);
+      assert.match(problems[0], says);
+    });
+  }
 });

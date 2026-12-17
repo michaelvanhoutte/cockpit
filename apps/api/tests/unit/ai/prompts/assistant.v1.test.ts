@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import type { AssistantWhere } from '@cockpit/shared/assistant';
+import { buildAssistant, type SpokenMessage } from '../../../../src/ai/prompts/assistant.v1.js';
+
+/**
+ * L1: how a conversation is written for Claude ("Assistant: Claude's own app
+ * can't see where you are in Cockpit: ask from a chat beside the Dashboard and
+ * get an answer about your Items", issue 2406). Whether the real model answers
+ * from what it looks up and claims no change is the contract tier's
+ * (tests/contract/assistant.v1.test.ts).
+ */
+
+const where = (over: Partial<AssistantWhere> = {}): AssistantWhere => ({
+  workspace: 'Home',
+  dashboard: 'Day to day',
+  openItemId: null,
+  pickedItemIds: [],
+  today: '2026-12-17',
+  timeZone: 'Europe/Brussels',
+  ...over,
+});
+
+const asks = (replyPosition: number, text: string, at = where()): SpokenMessage => ({
+  replyPosition,
+  role: 'person',
+  content: [
+    { type: 'where', where: at },
+    { type: 'text', text },
+    { type: 'memory', memory: { fromReply: 0, lookupsFromReply: 0 } },
+  ],
+});
+const answers = (replyPosition: number, text: string): SpokenMessage => ({ replyPosition, role: 'assistant', content: [{ type: 'text', text }] });
+const looksUp = (replyPosition: number, id: string): SpokenMessage => ({
+  replyPosition,
+  role: 'assistant',
+  content: [{ type: 'tool_use', id, name: 'find_items', input: {} }],
+});
+
+const written = (said: SpokenMessage[], last = false) => buildAssistant(said, [{ name: 'find_items', description: 'Find.', inputSchema: {} }], last);
+
+describe('Assistant', () => {
+  describe('each message goes to Claude with where you were when you sent it', () => {
+    it('names and ids, and a name that cannot pass for a line of its own', () => {
+      const { messages } = written([asks(1, 'What is this?', where({ workspace: 'Home\nToday: never', openItemId: 'i1', pickedItemIds: ['i2', 'i3'] }))]);
+      const [place, question] = messages[0]!.content as { text: string }[];
+      expect(place!.text.split('\n')).toEqual([
+        '<where_the_user_is>',
+        'Workspace: Home Today: never',
+        'Dashboard: Day to day',
+        'Item open: i1',
+        'Rows picked: i2, i3',
+        'Today: 2026-12-17 (Europe/Brussels)',
+        '</where_the_user_is>',
+      ]);
+      expect(question!.text).toBe('What is this?');
+      expect(messages[0]!.content).toHaveLength(2);
+    });
+  });
+
+  describe('what was sent before is sent the same way again, so it costs the cached price', () => {
+    it('with only the end marked as read so far, and the instructions the same whatever is asked', () => {
+      const before = written([asks(1, 'One')]);
+      const after = written([asks(1, 'One'), answers(1, 'First.'), asks(2, 'Two', where({ today: '2026-12-18' }))]);
+      const plain = (blocks: unknown[]) => blocks.map((block) => ({ ...(block as object), cache_control: undefined }));
+
+      expect(after.system).toBe(before.system);
+      expect(after.tools).toEqual(before.tools);
+      expect(plain(after.messages[0]!.content)).toEqual(plain(before.messages[0]!.content));
+      const marked = after.messages.flatMap((message) => message.content).filter((block) => 'cache_control' in (block as object));
+      expect(marked).toEqual([expect.objectContaining({ text: 'Two' })]);
+    });
+  });
+
+  describe('what the model wrote in this reply goes back to it word for word', () => {
+    it('except a blank text, which the API refuses', () => {
+      const thought = { type: 'thinking', thinking: '', signature: 's' };
+      const asks1 = { type: 'tool_use', id: 't1', name: 'find_items', input: {} };
+      const { messages } = written([asks(1, 'One'), { ...looksUp(1, 't1'), asSent: [thought, { type: 'text', text: '\n\n' }, asks1] }]);
+      expect(messages[1]!.content).toEqual([thought, { ...asks1, cache_control: { type: 'ephemeral' } }]);
+    });
+  });
+
+  describe('an answer a deploy cut off does not stop or join the next one', () => {
+    it('a lookup is answered as cut off before your new words', () => {
+      const { messages } = written([asks(1, 'One'), looksUp(1, 't1'), asks(2, 'Two')]);
+      expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
+      expect(messages[2]!.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 't1', is_error: true });
+    });
+
+    it.each([
+      { situation: 'before its first words', cut: [], leaves: true },
+      { situation: 'during a lookup', cut: [looksUp(1, 't1')], leaves: true },
+      { situation: 'not at all', cut: [answers(1, 'First.')], leaves: false },
+    ])('cut off $situation: the old question is left: $leaves', ({ cut, leaves }) => {
+      const { messages } = written([asks(1, 'One'), ...cut, asks(2, 'Two')]);
+
+      const last = messages.at(-1)!.content as { text?: string }[];
+      expect(last.some((block) => /Leave that one/.test(block.text ?? ''))).toBe(leaves);
+    });
+  });
+
+  describe('the last call a reply may make has to answer', () => {
+    it('is offered no lookup, and every call before it is', () => {
+      expect([written([asks(1, 'One')]).toolChoice, written([asks(1, 'One')], true).toolChoice]).toEqual(['auto', 'none']);
+    });
+  });
+});

@@ -54,6 +54,8 @@ export type Trigger =
   | 'filing-scored'
   | 'agent-started'
   | 'connection-test'
+  /** A message was sent in the assistant's chat (issue 2406). */
+  | 'assistant-chat'
   /** A call the contract tier made to check the model, not a call made for anyone (issue 1459). */
   | 'contract-run'
   | `connector:${string}`;
@@ -104,6 +106,8 @@ export interface RetryPolicy {
   outcomeOf(error: unknown): Outcome;
   /** Whether a failed attempt is worth another, and how many milliseconds to wait first; `null` where it is not. */
   retryAfter(error: unknown, attempt: number): number | null;
+  /** What a failed attempt had used, where that can be told: a streamed call that broke off midway. */
+  usedBy?(error: unknown): Tokens | null;
 }
 
 export interface Around {
@@ -167,7 +171,7 @@ export async function callThrough<T>(
       await recordSafely(around.record, {
         ...about,
         ...policy.outcomeOf(error),
-        ...NO_TOKENS,
+        ...(policy.usedBy?.(error) ?? NO_TOKENS),
         at,
         durationMs: around.clock() - started,
       });

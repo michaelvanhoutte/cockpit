@@ -229,8 +229,11 @@ import {
   type FilingContext,
 } from './repo.js';
 import { couldStillBeActedOn, pairOf, saidAgainBy } from '../domain/duplicates.js';
-import { foundItem, pageOfMatches, type FindAnswer, type ItemSearch } from '../domain/item-search.js';
-import { distinctPanelNames, itemsOnPanelsNamed, panelsNamed } from '../domain/panel-search.js';
+import { foundItem, pageOfMatches, type ChangeCursor, type FindAnswer, type FoundItem, type ItemSearch } from '../domain/item-search.js';
+import { distinctPanelNames, itemsOnPanelsNamed, panelsNamed, type WorkspaceBoard } from '../domain/panel-search.js';
+import { ITEMS_BY_ID_LIMIT, itemsOfDashboard, type DashboardItemsAnswer } from '../domain/dashboard-items.js';
+import { ASSISTANT_DOLLARS_PER_DAY, spentAlso, spentOn, type AssistantSpending, type SaidMessage } from '../domain/assistant.js';
+import { addToReply, beginReply, deleteConversation, readConversation, settleReply, type ConversationRead, type ReplyBegun } from './assistant.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
@@ -244,7 +247,7 @@ import {
 } from '../domain/text-corrections.js';
 import { finishedKeptAfter } from '../domain/workspace-read.js';
 import { readWhiteboard } from './whiteboard-read.js';
-import { findPlace, type ReadableWorkspaceWithStages, type StructureNames, type StructureRead } from '../domain/structure-read.js';
+import { describeNames, findPlace, type ReadableWorkspaceWithStages, type StructureNames, type StructureRead } from '../domain/structure-read.js';
 import { LayoutEditRefusedError, layoutSaveFor } from './layout-edit.js';
 import { NothingToRestoreError, RestoreRefusedError } from './structure-restore.js';
 import { CHANGES_THE_ALARM, PERSON_OPENS_OR_CLOSES, acceptedInAllOrNone } from './change-kinds.js';
@@ -253,6 +256,7 @@ import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, cardsOfTheBo
 import { WhiteboardMovedError } from './whiteboard-panels.js';
 import { FixedLineKindError, HeldEndNotOnTheBoardError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkEndRefusedError, LinkNotFoundError, LinkNotOnTheBoardError } from './links.js';
 import type { StageList } from '@cockpit/shared/stages';
+import type { AssistantFailure, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
 import { StagesRefusedError, listStageLists, stageNameForApp } from './stages.js';
 import { bringUpToDate, type Change } from './up-to-date.js';
 import { retireAgents, whyItFailed } from './retire-agents.js';
@@ -481,12 +485,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    */
   structure(accountName: string, scope: string | null): Answer<StructureRead> {
     return this.#answer(accountName, (db) => {
-      const names: StructureNames[] = listWorkspaces(db, accountName).map((workspace) => ({
-        id: workspace.id,
-        name: workspace.name,
-        colour: workspace.color,
-        dashboards: listDashboards(db, accountName, workspace.id).map((dashboard) => ({ id: dashboard.id, name: dashboard.name })),
-      }));
+      const names = this.#names(db, accountName);
       if (scope === null) return { shown: 'names', workspaces: names };
       const found = findPlace(names, scope);
       if (!found.ok) return { shown: 'refused', refusal: found.refusal };
@@ -1171,23 +1170,23 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         // An Item belonging to no Workspace yet is in every one's list but filed on no Panel.
         const found = new Map<string, Item>();
         for (const { workspaceId, panels } of withTheName) {
-          const board = {
-            // Open Items only: a finished one is on no Panel, so its row is not worth reading.
-            items: listItemsToSearch(db, accountName, workspaceId, false),
-            filings: listFilingsInWorkspace(db, accountName, workspaceId),
-            panels,
-            dashboards: listDashboards(db, accountName, workspaceId),
-            withRun: itemIdsWithRun(listOpenAgentRuns(db, accountName, workspaceId)),
-            cards: cardsOfTheBoards(db, accountName, workspaceId).all(),
-          };
+          const board = this.#board(db, accountName, workspaceId, panels);
           for (const item of itemsOnPanelsNamed(board, panelName, search.today)) found.set(item.id, item);
         }
         candidates = [...found.values()];
       }
       const page = pageOfMatches(candidates, search);
-      const pageIds = page.items.map((item) => item.id);
-      const where = placesOfItems(db, accountName, pageIds);
-      const files = attachmentsOfItems(db, accountName, pageIds);
+      return { items: this.#asFound(db, accountName, page.items), next: page.next };
+    });
+  }
+
+  /** These Items as a reply carries them, each with where it is filed, its stage and its files' names. */
+  #asFound(db: AccountDb, accountName: string, found: readonly Item[]): FoundItem[] {
+    // In groups, since a statement takes 100 bound values and the account's name is bound beside the ids.
+    return inGroupsOf(found, 30).flatMap((some) => {
+      const ids = some.map((item) => item.id);
+      const where = placesOfItems(db, accountName, ids);
+      const files = attachmentsOfItems(db, accountName, ids);
       // Each stage is named from its own Workspace's lists, read only for the Workspaces whose Items on this page sit in one or were closed with an ending.
       const listsOf = new Map<string, StageList[]>();
       const listsFor = (workspaceId: string) => {
@@ -1195,25 +1194,134 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         return listsOf.get(workspaceId)!;
       };
       const stageOf = (item: Item) => (item.stageId ? stageNameForApp(item.stageId, listsFor(item.workspaceId)) : null);
-      return {
-        items: page.items.map((item) =>
-          foundItem(
-            item,
-            [
-              ...placesFiledOn(item, where.filings, where.panels, where.dashboards),
-              // Inside an Item rather than on a Panel ("Brainstorming: an Item can't hold other Items", issue 1825): not in the Inbox either.
-              ...where.parents.filter((parent) => parent.childId === item.id).map((parent) => `inside ${itemLabel(parent)}`),
-            ],
-            files.filter((file) => file.itemId === item.id).map(({ id, filename }) => ({ id, filename })),
-            stageOf(item),
-            item.endingId ? endingNamed(item.endingId, listsFor(item.workspaceId)) : null,
-            // Plain To do, In progress or Done need no list read.
-            item.stageId || item.endingId ? itemStatusLabel(item, listsFor(item.workspaceId)) : statusGroupName(itemStatus(item)),
-          ),
+      return some.map((item) =>
+        foundItem(
+          item,
+          [
+            ...placesFiledOn(item, where.filings, where.panels, where.dashboards),
+            // Inside an Item rather than on a Panel ("Brainstorming: an Item can't hold other Items", issue 1825): not in the Inbox either.
+            ...where.parents.filter((parent) => parent.childId === item.id).map((parent) => `inside ${itemLabel(parent)}`),
+          ],
+          files.filter((file) => file.itemId === item.id).map(({ id, filename }) => ({ id, filename })),
+          stageOf(item),
+          item.endingId ? endingNamed(item.endingId, listsFor(item.workspaceId)) : null,
+          // Plain To do, In progress or Done need no list read.
+          item.stageId || item.endingId ? itemStatusLabel(item, listsFor(item.workspaceId)) : statusGroupName(itemStatus(item)),
         ),
-        next: page.next,
+      );
+    });
+  }
+
+  /**
+   * One page of the open Items one Dashboard shows, titles and fields only
+   * ("Assistant: Claude's own app can't see where you are in Cockpit: ask from a
+   * chat beside the Dashboard and get an answer about your Items", issue 2406).
+   * `dashboard` is its name, or `Workspace ▸ Dashboard`; a name that matches none
+   * or several is refused with the names there are, as `structure` refuses one.
+   */
+  dashboardItems(accountName: string, ask: { dashboard: string; today: string; after: ChangeCursor | null }): Answer<DashboardItemsAnswer> {
+    return this.#answer(accountName, (db) => {
+      const names = this.#names(db, accountName);
+      const place = findPlace(names, ask.dashboard);
+      if (!place.ok) return { found: false as const, refusal: place.refusal };
+      const { workspaceId, dashboardId } = place;
+      const workspace = names.find((one) => one.id === workspaceId)!;
+      if (dashboardId === null) {
+        return { found: false as const, refusal: `${JSON.stringify(workspace.name)} is a Workspace. Name one of its Dashboards. ${describeNames([workspace])}` };
+      }
+      const { total, page, next } = itemsOfDashboard(this.#board(db, accountName, workspaceId), dashboardId, ask.today, ask.after);
+      const panels = new Map(page.map((one) => [one.item.id, one.panels]));
+      return {
+        found: true as const,
+        workspace: workspace.name,
+        dashboard: workspace.dashboards.find((one) => one.id === dashboardId)!.name,
+        total,
+        items: this.#asFound(db, accountName, page.map((one) => one.item)).map(
+          ({ description, attachments: _files, places: _places, workspaceDecided: _decided, ...fields }) => ({
+            ...fields,
+            panels: panels.get(fields.id)!,
+            described: (description ?? '').trim() !== '',
+          }),
+        ),
+        next,
       };
     });
+  }
+
+  /** Up to `ITEMS_BY_ID_LIMIT` Items whole, finished ones included, in the order asked (issue 2406). One that is dismissed, or that this account never held, is left out. */
+  itemsInFull(accountName: string, itemIds: readonly string[]): Answer<FoundItem[]> {
+    return this.#answer(accountName, (db) => {
+      const ids = [...new Set(itemIds)].slice(0, ITEMS_BY_ID_LIMIT);
+      const found = ids.map((id) => getItem(db, accountName, id)).filter((item) => item !== null && item.deletedAt === null);
+      return this.#asFound(db, accountName, found as Item[]);
+    });
+  }
+
+  /** One page of the assistant's conversation (`assistant.ts`). `held` is the reply the runner is writing, if any: any other saved as running was cut off. */
+  assistantConversation(accountName: string, before: number | null, held: string | null): Answer<ConversationRead> {
+    return this.#answer(accountName, (db) => readConversation(db, accountName, before, held, new Date().toISOString()));
+  }
+
+  /** A message to the assistant saved with its reply, running, or the reply it already has (`assistant.ts`). */
+  assistantReplyBegun(accountName: string, message: { replyId: string; text: string; where: AssistantWhere }): Answer<ReplyBegun> {
+    return this.#answer(accountName, (db) => beginReply(db, accountName, message, new Date().toISOString()));
+  }
+
+  /** What was said in a running reply, saved; `gone` where the conversation was deleted meanwhile. */
+  assistantSaid(accountName: string, replyId: string, messages: readonly Pick<SaidMessage, 'role' | 'content'>[]): Answer<'added' | 'gone'> {
+    return this.#answer(accountName, (db) => addToReply(db, accountName, replyId, messages, new Date().toISOString()));
+  }
+
+  /** A running reply ended. */
+  assistantReplySettled(accountName: string, replyId: string, status: AssistantReplyStatus, reason: AssistantFailure | null): Answer<{ settledAt: string }> {
+    return this.#answer(accountName, (db) => {
+      const settledAt = new Date().toISOString();
+      settleReply(db, accountName, replyId, status, reason, settledAt);
+      return { settledAt };
+    });
+  }
+
+  /** *New conversation*: the whole conversation named goes, or nothing (`assistant.ts`). */
+  assistantConversationDeleted(accountName: string, conversation: string): Answer<'deleted' | 'nothing'> {
+    return this.#answer(accountName, (db) => deleteConversation(db, accountName, conversation));
+  }
+
+  /**
+   * Whether the account may spend more on the assistant in the UTC day `at`
+   * falls in. **In the object's key-value storage**, as the guest's count is, so
+   * an evicted object wakes holding the same amount and *New conversation* does
+   * not start the day over.
+   */
+  assistantMoneyLeft(at: string): boolean {
+    return spentOn(at, this.ctx.storage.kv.get<AssistantSpending>(ASSISTANT_SPENDING) ?? undefined) < ASSISTANT_DOLLARS_PER_DAY;
+  }
+
+  /** What one call to Claude cost, added to the day's. */
+  assistantSpent(at: string, dollars: number): void {
+    this.ctx.storage.kv.put(ASSISTANT_SPENDING, spentAlso(at, dollars, this.ctx.storage.kv.get<AssistantSpending>(ASSISTANT_SPENDING) ?? undefined));
+  }
+
+  /** Every live Workspace with its Dashboards, names and ids only. */
+  #names(db: AccountDb, accountName: string): StructureNames[] {
+    return listWorkspaces(db, accountName).map((workspace) => ({
+      id: workspace.id,
+      name: workspace.name,
+      colour: workspace.color,
+      dashboards: listDashboards(db, accountName, workspace.id).map((dashboard) => ({ id: dashboard.id, name: dashboard.name })),
+    }));
+  }
+
+  /** What says which open Item each Panel of a Workspace shows. */
+  #board(db: AccountDb, accountName: string, workspaceId: string, panels: readonly Panel[] = listPanelsInWorkspace(db, accountName, workspaceId)): WorkspaceBoard {
+    return {
+      // Open Items only: a finished one is on no Panel, so its row is not worth reading.
+      items: listItemsToSearch(db, accountName, workspaceId, false),
+      filings: listFilingsInWorkspace(db, accountName, workspaceId),
+      panels,
+      dashboards: listDashboards(db, accountName, workspaceId),
+      withRun: itemIdsWithRun(listOpenAgentRuns(db, accountName, workspaceId)),
+      cards: cardsOfTheBoards(db, accountName, workspaceId).all(),
+    };
   }
 
   /**
@@ -2431,6 +2539,9 @@ const ALARM_SET_FOR = 'alarm-set-for';
 
 /** Where the guest's model calls of the day are kept in the object's key-value storage. */
 const GUEST_MODEL_CALLS = 'guest-model-calls';
+
+/** Where what the day's assistant calls cost is kept in the object's key-value storage. */
+const ASSISTANT_SPENDING = 'assistant-spending';
 
 /** Where the time one refresh last ran is kept - named for the account for the same reason. */
 function refreshRanKey(accountName: string, refresh: string): string {

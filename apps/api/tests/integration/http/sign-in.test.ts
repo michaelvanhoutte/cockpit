@@ -1029,26 +1029,6 @@ describe('Sign-in', () => {
     });
   });
 
-  /** The assistant's object exists and nothing reaches it ("Assistant: going back to an earlier release would fail…", issue 2405). */
-  describe('an address Cockpit does not answer yet is not found, even signed in', () => {
-    it('answers nothing where the assistant will be', async () => {
-      const signedIn = carrying(await signInAs(USER_ID));
-      const answered = [];
-      for (const [method, path] of [
-        ['GET', '/v1/assistant/conversation'],
-        ['DELETE', '/v1/assistant/conversation'],
-        ['POST', '/v1/assistant/messages'],
-        ['POST', '/v1/assistant/stop'],
-        ['POST', '/v1/assistant/changes/018f0000-0000-7000-8000-000000000001/answer'],
-      ] as const) {
-        const res = await SELF.fetch(`http://cockpit.test${path}`, { ...signedIn, method });
-        answered.push({ asked: `${method} ${path}`, status: res.status });
-      }
-
-      expect(answered.filter(({ status }) => status !== 404)).toEqual([]);
-    });
-  });
-
   describe('signing out ends the sign-in for good', () => {
     /**
      * The live-updates stream is the one thing that outlives its own admission:

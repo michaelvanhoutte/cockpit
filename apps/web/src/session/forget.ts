@@ -3,6 +3,7 @@ import { browserStore, forgetEveryView } from '../lastVisited';
 import { forgetItemFormSize } from '../itemFormSize';
 import { forgetItemFormDockedWidth } from '../itemFormDockedWidth';
 import { forgetInboxWidth } from '../inboxWidth';
+import { writeAssistantOpen } from '../assistant/open';
 import { forgetInboxCollapsed } from '../inboxCollapsed';
 import { forgetPanelListCollapsed, forgetPanelListWidth } from '../panelList';
 import { forgetEveryDashboardFilter } from '../dashboardFilter';
@@ -37,11 +38,11 @@ import { changes } from '../api/changes';
  * - which view each workspace was last on, which panels were last filed into,
  *   the size a drag last left the item form at, the width a drag last left it
  *   docked to, the size a drag last left the Inbox column and the Panel list at, whether the
- *   Inbox and the Panel list are collapsed, which dashboards are filtered,
+ *   Inbox and the Panel list are collapsed, whether the assistant is open, which dashboards are filtered,
  *   which workspaces show their All items tab, which Panels show their later Items, which column each
  *   Panel's one-column board shows, where each whiteboard Panel's board was left, and which of what Cockpit
- *   changed on an item has been seen, all fourteen in localStorage - the last
- *   thirteen of them
+ *   changed on an item has been seen, all fifteen in localStorage - the last
+ *   fourteen of them
  *   because leaving one behind gives the first person's answer to the second;
  * - the note an update's reload kept from Capture, in this tab's session storage;
  * - what the undo bar is still offering, which is a title of theirs drawn over
@@ -74,6 +75,7 @@ export async function forgetEverything(queryClient: QueryClient): Promise<void> 
   forgetItemFormDockedWidth(browserStore());
   forgetInboxWidth(browserStore());
   forgetInboxCollapsed(browserStore());
+  writeAssistantOpen(browserStore(), false);
   forgetPanelListCollapsed(browserStore());
   forgetPanelListWidth(browserStore());
   forgetEveryDashboardFilter(browserStore());

@@ -23,7 +23,11 @@ import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
-import type { FindAnswer, ItemSearch } from '../domain/item-search.js';
+import type { AssistantFailure, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
+import type { SaidMessage } from '../domain/assistant.js';
+import type { DashboardItemsAnswer } from '../domain/dashboard-items.js';
+import type { ChangeCursor, FindAnswer, FoundItem, ItemSearch } from '../domain/item-search.js';
+import type { ConversationRead, ReplyBegun } from './assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -371,6 +375,24 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   appFindArrived(grantId: string, at: string): Awaitable<'admitted' | 'too-many-this-minute' | 'too-many-today'>;
   /** One page of the Items a connected app's `find_items` matches, with where each is filed (issue 1242). */
   findItems(accountName: string, search: ItemSearch): Awaitable<Answer<FindAnswer>>;
+  /** One page of the open Items one Dashboard shows, titles and fields only (issue 2406). */
+  dashboardItems(accountName: string, ask: { dashboard: string; today: string; after: ChangeCursor | null }): Awaitable<Answer<DashboardItemsAnswer>>;
+  /** Up to 20 Items whole, by id; a dismissed one, or one this account never held, is left out (issue 2406). */
+  itemsInFull(accountName: string, itemIds: readonly string[]): Awaitable<Answer<FoundItem[]>>;
+  /** One page of the assistant's conversation, oldest first (issue 2406). */
+  assistantConversation(accountName: string, before: number | null, held: string | null): Awaitable<Answer<ConversationRead>>;
+  /** A message to the assistant saved with its reply, or the reply it already has (issue 2406). */
+  assistantReplyBegun(accountName: string, message: { replyId: string; text: string; where: AssistantWhere }): Awaitable<Answer<ReplyBegun>>;
+  /** What was said in a running reply, saved; `gone` where its conversation was deleted meanwhile. */
+  assistantSaid(accountName: string, replyId: string, messages: readonly Pick<SaidMessage, 'role' | 'content'>[]): Awaitable<Answer<'added' | 'gone'>>;
+  /** A running reply ended. */
+  assistantReplySettled(accountName: string, replyId: string, status: AssistantReplyStatus, reason: AssistantFailure | null): Awaitable<Answer<{ settledAt: string }>>;
+  /** *New conversation*: the conversation of this first reply goes whole, or nothing does. */
+  assistantConversationDeleted(accountName: string, conversation: string): Awaitable<Answer<'deleted' | 'nothing'>>;
+  /** Whether the account may spend more on the assistant in the UTC day `at` falls in. */
+  assistantMoneyLeft(at: string): Awaitable<boolean>;
+  /** What one of the assistant's calls cost, added to the day's. */
+  assistantSpent(at: string, dollars: number): Awaitable<void>;
   /** A recording sent to be transcribed ("Hold each account to 20 transcriptions a minute", issue 1043) - admitted, or one of too many from this account. */
   transcriptionArrived(at: string): Awaitable<'admitted' | 'too-many'>;
   /** The guest account about to call the model: admitted, or refused once the UTC day's calls are spent (the guest's model calls, `jobs/guest-model-calls.ts`). */

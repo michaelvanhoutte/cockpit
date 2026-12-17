@@ -12,7 +12,8 @@ import type { Env } from '../env.js';
 import { enqueueCleanUp, enqueueReadingItsMeaning, enqueueRepropose, enqueueMergeRewrite } from '../jobs/enrichment.js';
 import { imagesToRead } from '../jobs/capture-images.js';
 import { REPORT_RUN, readReport, reportRunTool } from './report-run.js';
-import { FIND_ITEMS, describeFound, findItemsTool, readFind, refusePanel } from './find-items.js';
+import { FIND_ITEMS, describeFound, findItemsTool } from './find-items.js';
+import { searchItems } from './search-items.js';
 import {
   DELETE_ITEM,
   NO_SUCH_ITEM,
@@ -355,11 +356,9 @@ async function find(
     return { refusal: 'Too many searches today (500 a day). Try again tomorrow.' };
   }
 
-  const workspaces = await account.workspaces();
-  const read = readFind(args, workspaces, now);
-  if (!read.ok) return { refusal: read.refusal };
-  const found = await account.findItems(read.search);
-  if ('noSuchPanel' in found) return { refusal: refusePanel(read.search, found, workspaces) };
+  const search = await searchItems(account, args, now);
+  if ('refusal' in search) return search;
+  const { found, workspaces } = search;
   return { reply: describeFound(found, workspaces, env.APP_ORIGIN, await linksToFilesOf(env, accountName, found, now)) };
 }
 

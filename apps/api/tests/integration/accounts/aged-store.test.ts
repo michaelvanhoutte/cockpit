@@ -112,6 +112,12 @@ function withoutLaterColumns(row: Record<string, SqlStorageValue>): Record<strin
  */
 const withoutTheLink = ({ series_id: _seriesId, ...row }: Record<string, SqlStorageValue>) => row;
 
+/** An account without the three tables `0153-assistant-conversation` adds on the same open, all empty. */
+const withoutTheAssistant = <T extends Record<string, unknown>>(kept: T): T => {
+  const { assistant_replies: _replies, assistant_messages: _messages, assistant_changes: _changes, ...rest } = kept;
+  return rest as T;
+};
+
 /** An Item's row without the columns `0152-deletes-keep-what-they-cleared` adds, NULL on every row an account already had. */
 const withoutTheDeleteRecord = ({ stage_before_delete: _stage, stage_cleared_by: _by, ...row }: Record<string, SqlStorageValue>) => row;
 
@@ -722,6 +728,24 @@ const rowsFor: {
     table: 'account_guides',
     sql: "INSERT INTO account_guides (tenant_id, name, settled_at, how) VALUES (?, 'whiteboard', ?, 'seen')",
     params: (name) => [name, AT],
+  },
+  {
+    // A conversation with the assistant (`0153-assistant-conversation`), for the next update to meet: a reply, then what it holds.
+    table: 'assistant_replies',
+    sql: "INSERT INTO assistant_replies (id, tenant_id, position, status, started_at, settled_at) VALUES ('ar-before', ?, 1, 'done', ?, ?)",
+    params: (name) => [name, AT, AT],
+  },
+  {
+    table: 'assistant_messages',
+    sql: `INSERT INTO assistant_messages (id, tenant_id, reply_id, position, role, content, created_at)
+          VALUES ('am-before', ?, 'ar-before', 1000, 'person', '[{"type":"text","text":"What is overdue?"}]', ?)`,
+    params: (name) => [name, AT],
+  },
+  {
+    table: 'assistant_changes',
+    sql: `INSERT INTO assistant_changes (id, tenant_id, reply_id, tool, arguments, shown, status, created_at, settled_at)
+          VALUES ('ac-before', ?, 'ar-before', 'update_item', '{}', '{}', 'done', ?, ?)`,
+    params: (name) => [name, AT, AT],
   },
 ];
 
@@ -4298,7 +4322,7 @@ describe('Triage', () => {
       // Every table holds as many rows as it did, but the records of the changes run on this opening.
       const { account_changes: _ranBefore, ...othersBefore } = countsBefore;
       const { account_changes: _ranAfter, ...othersAfter } = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
-      expect(othersAfter).toEqual(othersBefore);
+      expect(withoutTheAssistant(othersAfter)).toEqual(othersBefore);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBe(before.filter((row) => row.deleted_at === null).length);
@@ -4346,7 +4370,7 @@ describe('Triage', () => {
       // Every table holds as many rows as it did, but the records of the changes run on this opening.
       const { account_changes: _ranBefore, ...othersBefore } = countsBefore;
       const { account_changes: _ranAfter, ...othersAfter } = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
-      expect(othersAfter).toEqual(othersBefore);
+      expect(withoutTheAssistant(othersAfter)).toEqual(othersBefore);
 
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();
@@ -4430,7 +4454,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     // `0144-account-guides`' table, holding the *core, existing* row `0145-guides-settled-for-existing` gives an account in use.
     account_guides: _guides,
     ...rest
-  } = kept;
+  } = withoutTheAssistant(kept);
   return {
     ...rest,
     items: rows('items')
@@ -6458,7 +6482,7 @@ describe('Accounts', () => {
       expect(panelsAfter!.map((row) => (row as Record<string, unknown>).card_size)).toEqual(panelsAfter!.map(() => null));
       expect(
         {
-          ...othersAfter,
+          ...withoutTheAssistant(othersAfter),
           panels: panelsAfter!.map((row) => { const { card_size: _size, deleted_place: _place, ...rest } = row as Record<string, unknown>; return rest; }),
           ...(itemsAfter ? { items: itemsAfter.map((row) => withoutTheDeleteRecord(row as Record<string, SqlStorageValue>)) } : {}),
         },

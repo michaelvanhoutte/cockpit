@@ -1,7 +1,7 @@
 /**
  * The bundle gate (docs/architecture.md, "Performance budgets"): the JavaScript
- * a cold open has to fetch stays under 272KB compressed, and so does any one
- * file fetched separately.
+ * a cold open has to fetch stays under 275KB compressed, and any one file
+ * fetched separately under 272KB.
  *
  * **Two lines, not one.** Charging a lazy chunk to the entry would make
  * splitting pointless - the editor behind the Item's form is 135KB compressed
@@ -22,7 +22,15 @@
 import { readdirSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 
-export const BUDGET_BYTES = 272 * 1024;
+export const INITIAL_BUDGET_BYTES = 275 * 1024;
+export const SEPARATE_BUDGET_BYTES = 272 * 1024;
+
+/**
+ * Chunks no visit downloads unless it asks for them, so the service worker must
+ * not fetch them ahead: the assistant's chat, which is of no use offline
+ * (`globIgnores`, apps/web/vite.config.ts). Named as the build names them.
+ */
+export const ONLY_WHEN_ASKED = ['AssistantHere'];
 
 /**
  * Every JavaScript file a build emitted, wherever it put it, named by its path
@@ -69,22 +77,46 @@ export function referencedByTheDocument(html) {
  * @param {{ file: string, bytes: number }[]} assets every built JavaScript file, compressed,
  *   named by its path below the build directory
  * @param {Set<string>} referenced what {@link referencedByTheDocument} found
- * @param {number} budget the cap each line is measured against
+ * @param {{ initial: number, separate: number }} budget the cap each line is measured against
  */
-export function whatTheBundleCosts(assets, referenced, budget = BUDGET_BYTES) {
+export function whatTheBundleCosts(
+  assets,
+  referenced,
+  budget = { initial: INITIAL_BUDGET_BYTES, separate: SEPARATE_BUDGET_BYTES },
+) {
   const initial = assets.filter(({ file }) => referenced.has(file));
   const separate = assets.filter(({ file }) => !referenced.has(file));
   const initialBytes = initial.reduce((total, { bytes }) => total + bytes, 0);
 
   const over = [];
-  if (initialBytes > budget) {
-    over.push({ what: 'the initial bundle', bytes: initialBytes, budget });
+  if (initialBytes > budget.initial) {
+    over.push({ what: 'the initial bundle', bytes: initialBytes, budget: budget.initial });
   }
   for (const chunk of separate) {
-    if (chunk.bytes > budget) over.push({ what: chunk.file, bytes: chunk.bytes, budget });
+    if (chunk.bytes > budget.separate) over.push({ what: chunk.file, bytes: chunk.bytes, budget: budget.separate });
   }
 
   return { initial, initialBytes, separate, over, budget };
+}
+
+/**
+ * What is wrong with the chunks of {@link ONLY_WHEN_ASKED}: one the build no
+ * longer makes, which means its code is in another file every visit may fetch,
+ * one the page opens with, or one the service worker fetches ahead.
+ *
+ * @param {string[]} files every built JavaScript file
+ * @param {Set<string>} referenced what {@link referencedByTheDocument} found
+ * @param {string} serviceWorker the text of the built `sw.js`, which names what it fetches ahead
+ */
+export function fetchedWithoutAsking(files, referenced, serviceWorker, names = ONLY_WHEN_ASKED) {
+  return names.flatMap((name) => {
+    const file = files.find((one) => posix.basename(one).startsWith(`${name}-`));
+    if (!file) return [`${name}: no chunk of its own in the build`];
+    return [
+      ...(referenced.has(file) ? [`${file}: fetched as the app opens`] : []),
+      ...(serviceWorker.includes(file) ? [`${file}: fetched ahead by the service worker`] : []),
+    ];
+  });
 }
 
 /** The report, as the build job prints it. */

@@ -198,8 +198,10 @@ export default defineConfig({
           // script beside it is not caught.
           /^\/share-target([?#]|$)/,
         ],
-        // Kept out of the precache for the same reason.
-        globIgnores: ['**/privacy.html'],
+        // Kept out of the precache: the privacy page for the same reason, and the
+        // assistant's chat because it is of no use offline, so nobody who does
+        // not open it downloads it (`pnpm bundle:budget` checks that it stays out).
+        globIgnores: ['**/privacy.html', '**/AssistantHere-*.js'],
         runtimeCaching: [],
         // The share target's handler (public/share-target-sw.js), run by the
         // generated worker so the update lifecycle above stays the plugin's own.

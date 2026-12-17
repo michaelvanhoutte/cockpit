@@ -40,7 +40,9 @@ import type {
   Source,
   StoredPanelKind,
 } from '@cockpit/shared';
+import type { AssistantFailure, AssistantReplyStatus } from '@cockpit/shared/assistant';
 import type { Swatch } from '@cockpit/shared/board';
+import type { SaidBy } from '../domain/assistant.js';
 import type { CheckReason } from '../domain/connection-history.js';
 
 /**
@@ -3135,6 +3137,88 @@ export const pulledLinks = sqliteTable(
     check('pulled_links_linked_at_is_timestamp', isTimestamp('linked_at')),
     check('pulled_links_open_wanted_is_flag', sql.raw('open_wanted IS NULL OR open_wanted IN (0, 1)')),
     check('pulled_links_names_is_json', sql.raw('names IS NULL OR json_valid(names)')),
+  ],
+);
+
+/**
+ * One message you sent the assistant and how its answer stands ("Assistant: Claude's own app can't see where you are in
+ * Cockpit: ask from a chat beside the Dashboard and get an answer about your Items", issue 2406). Deleted for good with
+ * the rest of the conversation by *New conversation*, so there is no tombstone.
+ */
+export const assistantReplies = sqliteTable(
+  'assistant_replies',
+  {
+    /** Made by the tab that sent the message, so the same message sent again is not a second reply. */
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    /** Its place in the conversation, counted from 1. */
+    position: integer('position').notNull(),
+    /** No CHECK on the six there are: a reply saved by a newer release has to stay readable after a rollback. */
+    status: text('status').notNull().$type<AssistantReplyStatus>(),
+    /** Why it failed, or null. */
+    reason: text('reason').$type<AssistantFailure>(),
+    startedAt: text('started_at').notNull(),
+    settledAt: text('settled_at'),
+  },
+  (t) => [
+    uniqueIndex('assistant_replies_tenant_position').on(t.tenantId, t.position),
+    check('assistant_replies_started_at_is_timestamp', isTimestamp('started_at')),
+    check('assistant_replies_settled_at_is_timestamp', isTimestamp('settled_at')),
+  ],
+);
+
+/** What was said inside a reply: your message, Claude's answers, and what each lookup told it. */
+export const assistantMessages = sqliteTable(
+  'assistant_messages',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    replyId: text('reply_id')
+      .notNull()
+      .references(() => assistantReplies.id, { onDelete: 'restrict' }),
+    /** The reply's own position times `MESSAGES_PER_REPLY`, plus the message's place in it, so a run of replies is one range of this index. */
+    position: integer('position').notNull(),
+    role: text('role').notNull().$type<SaidBy>(),
+    /** A JSON list of `SaidPart` (`domain/assistant.ts`). */
+    content: text('content').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('assistant_messages_tenant_position').on(t.tenantId, t.position),
+    check('assistant_messages_content_is_json', sql.raw('json_valid(content)')),
+    check('assistant_messages_created_at_is_timestamp', isTimestamp('created_at')),
+  ],
+);
+
+/**
+ * A change the assistant made or asks to make. **Nothing writes one yet**: the assistant only answers questions until
+ * "Assistant: it can talk about your Items but not change them: let it add, change and delete them, asking first before
+ * a delete or more than five" (issue 2409).
+ */
+export const assistantChanges = sqliteTable(
+  'assistant_changes',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    replyId: text('reply_id')
+      .notNull()
+      .references(() => assistantReplies.id, { onDelete: 'restrict' }),
+    /** The tool asked for, and what with, as JSON. */
+    tool: text('tool').notNull(),
+    arguments: text('arguments').notNull(),
+    /** What the chat says of it, as JSON, so an old message still reads once the Item is gone. */
+    shown: text('shown').notNull(),
+    /** waiting, started, done, refused or declined. */
+    status: text('status').notNull(),
+    createdAt: text('created_at').notNull(),
+    settledAt: text('settled_at'),
+  },
+  (t) => [
+    index('assistant_changes_tenant_reply').on(t.tenantId, t.replyId),
+    check('assistant_changes_arguments_is_json', sql.raw('json_valid(arguments)')),
+    check('assistant_changes_shown_is_json', sql.raw('json_valid(shown)')),
+    check('assistant_changes_created_at_is_timestamp', isTimestamp('created_at')),
+    check('assistant_changes_settled_at_is_timestamp', isTimestamp('settled_at')),
   ],
 );
 

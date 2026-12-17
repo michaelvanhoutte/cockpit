@@ -42,12 +42,24 @@ function copyOf(value: unknown, seen: Map<object, unknown>): unknown {
     return copy;
   }
   if (value instanceof Date || value instanceof RegExp || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return kept(structuredClone(value));
+  // Handed over rather than copied, and only a stream of bytes crosses.
+  if (value instanceof ReadableStream) return kept(bytesOnly(value));
   if (Object.getPrototypeOf(value) !== Object.prototype) {
     throw cannotCross((value.constructor as { name?: string } | undefined)?.name || 'Object');
   }
   const copy: Record<string, unknown> = kept({});
   for (const [key, one] of Object.entries(value)) copy[key] = copyOf(one, seen);
   return copy;
+}
+
+/** A stream of anything but bytes is refused as Cloudflare refuses it, which a reader that asks for bytes tells. */
+function bytesOnly(stream: ReadableStream): ReadableStream {
+  try {
+    stream.getReader({ mode: 'byob' }).releaseLock();
+  } catch {
+    throw new TypeError('This ReadableStream did not come from a byte stream, so it cannot be sent.');
+  }
+  return stream;
 }
 
 function errorCrossing(error: Error, seen: Map<object, unknown>, kept: <C extends object>(copy: C) => C): Error {

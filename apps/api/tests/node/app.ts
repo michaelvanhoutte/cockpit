@@ -8,6 +8,7 @@ export interface App {
     queue(batch: MessageBatch<unknown>, env: Env, ctx: ExecutionContext): Promise<void> | void;
   };
   readonly AccountStore: new (ctx: never, env: never) => object;
+  readonly ReplyRunner: new (ctx: never, env: never) => object;
   /** The table recording which account changes have run, whose making is how an account's first opening starts. */
   readonly changeLedger: string;
   /** Accounts whose first opening also writes outside their own store, so a copy of one would be missing that. */
@@ -32,6 +33,7 @@ async function load(): Promise<App> {
   return {
     worker: entry.default as unknown as App['worker'],
     AccountStore: entry.AccountStore as unknown as App['AccountStore'],
+    ReplyRunner: entry.ReplyRunner as unknown as App['ReplyRunner'],
     changeLedger: CHANGE_LEDGER,
     neverReadyMade: new Set([GUEST_ACCOUNT_NAME, PROBE_NAME]),
   };

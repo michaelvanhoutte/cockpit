@@ -143,7 +143,7 @@ function chosenFrom<K extends string>(names: Record<K, string>, given: unknown):
 }
 
 /** Whether this is a real calendar day, `2026-02-30` not being one. */
-function isADay(text: string): text is Day {
+export function isADay(text: string): text is Day {
   const [year, month, date] = text.split('-').map(Number);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
   const day = new Date(Date.UTC(year!, month! - 1, date!));
