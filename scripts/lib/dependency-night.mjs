@@ -68,9 +68,11 @@ export async function runNight({ ports, date, repo = '', log: write = () => {}, 
   const log = quiet ? () => {} : write;
   const github = ports.github;
   const findIssue = ports.findIssue ?? github?.findIssue;
+  // A real night has its readers among the GitHub ports, a dry run beside them.
+  const mainIsRed = ports.mainIsRed ?? github?.mainIsRed;
   const outcome = { alerts: 0, forced: [], moves: [], stuck: [], closed: [], pull: null, issue: { kind: 'none' }, units: 0, rounds: 0, proof: [], notes: [], main: { red: false } };
 
-  outcome.main = ports.mainIsRed ? await within('main', () => ports.mainIsRed()) : { red: false };
+  outcome.main = mainIsRed ? await within('main', () => mainIsRed()) : { red: false };
   if (outcome.main.red) {
     // From here the night stops: last night's drafts are closed, the issue says why, and nothing is opened.
     if (github) {
@@ -217,8 +219,13 @@ async function prove({ github, ports, decided, outcome, date, repo, lockfile, fi
   outcome.moves = moves;
   const result = await ask(clean.sha, 0, 'the pull request without the packages at fault');
   if (result.answer === 'green') {
-    await within('publish', () => github.markReady(clean.number));
-    outcome.pull.ready = true;
+    // The pull request is green and stays open as a draft: a failure here must not lose what the night found, so it is said in the issue.
+    try {
+      await github.markReady(clean.number);
+      outcome.pull.ready = true;
+    } catch {
+      outcome.notes.push({ kind: 'not-ready' });
+    }
   } else outcome.notes.push(result.answer === 'red' ? { kind: 'clean-red', url: link(result) } : { kind: 'no-answer' });
   return { after: parseLockfile(resolved.lockfile) };
 }

@@ -169,7 +169,7 @@ describe('Harness Monitor', () => {
       assert.match(body, /still red, so it was not made ready\. Run: https:\/\/github\.com\/o\/r\/actions\/runs\/4/);
       assert.match(body, /CI gave no answer in time/);
       assert.ok(!body.includes('made-up'));
-      assert.deepEqual(Object.keys(NOTES).sort(), ['clean-red', 'no-answer', 'rounds']);
+      assert.deepEqual(Object.keys(NOTES).sort(), ['clean-red', 'no-answer', 'not-ready', 'rounds']);
     });
 
     it('lists what was not settled without a date, since it is tried again tomorrow', () => {

@@ -165,7 +165,7 @@ ${names.map((name) => `  ${name}@${fixed.has(name) ? '1.0.1' : '1.0.0'}: {}`).jo
 const fixedOf = (text) => new Set([...text.matchAll(/^ {2}([\w-]+)@1\.0\.1:/gm)].map((match) => match[1]));
 
 /** Everything a night reaches, over plain data; `calls` is the order GitHub was written to in. */
-function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], faulty = (fixed) => fixed.has('zod'), open = [], issue = null, main = { red: false }, answer, failTrial = false, resolves } = {}) {
+function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], faulty = (fixed) => fixed.has('zod'), open = [], issue = null, main = { red: false }, answer, failTrial = false, failReady = false, resolves } = {}) {
   const calls = [];
   const published = new Map();
   const state = { next: 0, waits: 0, resolves: [], marked: [] };
@@ -183,6 +183,7 @@ function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], 
       return { url: `https://github.com/${REPO}/pull/${number}`, number, sha };
     },
     markReady: async (number) => {
+      if (failReady) throw new Error('GitHub would not mark the pull request ready');
       state.marked.push(number);
       calls.push(`ready ${number}`);
     },
@@ -278,6 +279,16 @@ describe('Harness Monitor', () => {
       assert.match(outcome.issue.body, /still red, so it was not made ready\. Run: https:\/\/github\.com\/o\/r\/actions\/runs\/\d+/);
     });
 
+    it('GitHub will not make the green clean pull request ready: it stays a draft, the packages at fault are still written, and the issue says to do it by hand', async () => {
+      const w = world({ failReady: true });
+      const outcome = await tonight(w);
+      assert.equal(outcome.pull.ready, false);
+      assert.ok(w.calls.includes('close 100'));
+      assert.deepEqual(w.calls.filter((call) => call.startsWith('issue')), ['issue create']);
+      assert.match(outcome.issue.body, /is green, but GitHub would not make it ready\. Mark it ready by hand\./);
+      assert.match(outcome.issue.body, /- `zod` 1: CI failed with/);
+    });
+
     it('every package at fault: no clean pull request, the red one is closed and all are listed', async () => {
       const w = world({ names: ['alpha', 'beta', 'gamma'], faulty: (fixed) => fixed.size > 0 });
       const outcome = await tonight(w);
@@ -333,6 +344,15 @@ describe('Harness Monitor', () => {
       assert.equal(outcome.stoppedFor, 'main');
       assert.match(outcome.issue.body, /main is red, so no pull request was opened/);
       assert.match(outcome.issue.body, /runs\/42/);
+    });
+
+    it('main is red, with its reader among the GitHub ports as a real night has it: the night stops all the same', async () => {
+      const w = world({ main: { red: true, runUrl: 'https://github.com/o/r/actions/runs/42' } });
+      w.github.mainIsRed = w.ports.mainIsRed;
+      delete w.ports.mainIsRed;
+      const outcome = await tonight(w);
+      assert.equal(outcome.stoppedFor, 'main');
+      assert.ok(!w.calls.some((call) => call.startsWith('open')));
     });
 
     it('the job dies while splitting: the draft is closed anyway, nothing is written to the issue, and the step is the CI one', async () => {

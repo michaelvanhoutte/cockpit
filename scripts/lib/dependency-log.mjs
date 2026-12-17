@@ -8,6 +8,7 @@
 //
 
 import { reasonText } from './dependency-issue.mjs';
+import { MOST_ROUNDS } from './dependency-search.mjs';
 
 /** Whether the job runs on GitHub Actions, where its log is public. */
 export const onActions = (env = process.env) => env.GITHUB_ACTIONS === 'true';
@@ -31,7 +32,7 @@ export function renderOutcome(outcome, { dryRun, quiet }) {
     if (outcome.rounds > 0) out.push('', `Rounds of CI used: ${outcome.rounds}`, ...outcome.proof.map((line) => `  ${line}`));
     out.push('', `Closed pull requests: ${outcome.closed.join(', ') || 'none'}`, `Pull request: ${outcome.pull?.url ?? 'none'}${outcome.pull?.ready === false ? ' (draft: not made ready)' : ''}`, `Issue: ${outcome.issue.kind}`);
   } else {
-    out.push('', `main: ${outcome.main?.red ? 'red, a real night would stop here' : 'not red'}. ${outcome.units ?? 0} units that move together; if CI were red twice and one package were at fault, finding it and checking the rest would take ${outcome.worstRounds ?? 0} rounds with no limit; a night stops at 8, and the last round checks the rest on the clean pull request.`);
+    out.push('', `main: ${outcome.main?.red ? 'red, a real night would stop here' : 'not red'}. ${outcome.units ?? 0} units that move together; if CI were red twice and one package were at fault, finding it and checking the rest would take ${outcome.worstRounds ?? 0} rounds with no limit; a night stops at ${MOST_ROUNDS}, and the last round checks the rest on the clean pull request.`);
   }
   if (dryRun) out.push('', outcome.issue.kind === 'none' ? 'No issue would be opened.' : `The issue, if none existed, would read:\n${outcome.issue.body}`);
   return `${out.join('\n')}\n`;

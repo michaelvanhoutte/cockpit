@@ -1,7 +1,7 @@
 //
 // The search for the packages that break CI in the nightly dependency fixes
 // ("Find the package that breaks CI, leave it out and list it", issue 2421; the
-// design is decision 7 of the parent issue). Pure: the units to try and a CI
+// design is the parent issue's decision to split the set on a draft). Pure: the units to try and a CI
 // function that answers for a set go in, what to keep and what to leave out
 // comes out; nothing here reads the network or the clock.
 //
