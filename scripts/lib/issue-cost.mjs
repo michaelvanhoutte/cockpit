@@ -342,7 +342,7 @@ export function reviewLevel(args) {
   return REVIEW_LEVELS.exec(String(args ?? ''))?.[1] ?? null;
 }
 
-/** The `/code-review` and `/security-review` runs one line holds - the Skill tool, self-invoked per CLAUDE.md rather than typed by a person. */
+/** The `/code-review` and `/security-review` runs one line holds - the Skill tool, self-invoked per the pull-request skill rather than typed by a person. */
 export function reviewSkillCallsOnLine(line) {
   const calls = [];
   if (line?.type !== 'assistant' || !Array.isArray(line.message?.content)) return calls;
@@ -564,7 +564,7 @@ export function buildReport({ projectDirs, resolveIssue, resolveMarks = null, ma
       }
 
       // `/code-review` runs inline, so its Skill call lives in the main session; `/security-review`
-      // runs as its own Agent subagent per CLAUDE.md, so its Skill call lives in the subagent's
+      // runs as its own Agent subagent per the pull-request skill, so its Skill call lives in the subagent's
       // transcript instead - both are counted the same way, wherever the line came from.
       for (const call of reviewSkillCallsOnLine(line)) {
         if (call.skill === 'code-review') bump(stats.reviews.codeReview, call.level ?? '(no level)');

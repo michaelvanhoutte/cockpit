@@ -768,7 +768,7 @@ These hold for every row:
 
 #### Checking a change
 
-- **The review is run by whoever makes the change, before pushing.** A change to a security path also gets a security review (CLAUDE.md, "Review findings"). CI does not check that either was done.
+- **The review is run by whoever makes the change, before pushing.** A change to a security path also gets a security review (the `pull-request` skill, "Review findings"). CI does not check that either was done.
 - **CodeQL reads `main`, not pull requests**, after each merge and weekly. So it finds a problem after it has merged, and nobody should count on it earlier. It reads the workflow files too, since those hold deploy keys and a Claude token.
 
 ### 8.1 App login: hand-rolled Google OIDC + own sessions

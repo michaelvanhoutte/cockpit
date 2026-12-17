@@ -41,7 +41,7 @@ Count a comment or decline restated on another surface once; add `--paginate` fo
 
 ### 3. Place each instance
 
-Open the original issue and pull request and decide where the mistake got through, which decides the fix. A declined finding is placed by what the review got wrong instead (it flagged something intended, misread the change's intent, or raised a nit not worth a round), and its fix is a rule for the reviewer: an edit to CLAUDE.md's "Review findings" section saying what not to flag and why, since local `/code-review` follows CLAUDE.md and `/security-review` has no local file of its own.
+Open the original issue and pull request and decide where the mistake got through, which decides the fix. A declined finding is placed by what the review got wrong instead (it flagged something intended, misread the change's intent, or raised a nit not worth a round), and its fix is a rule for the reviewer: an edit to "What a review leaves out" in the [pull-request](../pull-request/SKILL.md) skill, saying what not to flag and why.
 
 | Where it got through | Proposed fix |
 |---|---|
@@ -64,7 +64,7 @@ Drop a lesson whose fix already landed, or that an open issue covers (match on b
 
 ### 6. Propose and file
 
-**Show at most seven proposals, ranked by impact — how often the mistake happened times what it cost — each written for a person who has not read this skill.** Lessons that land as one change are one proposal: every reviewer lesson becomes one list for "Review findings", every scoping lesson one set of questions scoping asks. Each proposal is a numbered heading saying what keeps happening, then:
+**Show at most seven proposals, ranked by impact — how often the mistake happened times what it cost — each written for a person who has not read this skill.** Lessons that land as one change are one proposal: every reviewer lesson becomes one list for "What a review leaves out", every scoping lesson one set of questions scoping asks. Each proposal is a numbered heading saying what keeps happening, then:
 
 - **What happens:** one or two instances told as what someone saw — a title cut to a few words on a phone, `main` red, a job that never linked anything — each with its pull request number.
 - **How often, and what it cost:** the count in the window and its visible consequence.
