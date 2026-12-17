@@ -28,7 +28,7 @@ There are four kinds of test, and **a behaviour is checked in one of them only**
 |---|---|---|
 | **Backend test** | the behaviour is about data: what is allowed, refused, changed or undone | `tests/unit` and `tests/integration` of `apps/api`, `packages/shared` and the connectors: without the service's own real storage, or with it |
 | **Screen test** | the behaviour is about what you see: labels, what is greyed out, what opens | `apps/web/tests` |
-| **Browser test** | one per feature: the normal way you use it, from start to finish | `tests/e2e` |
+| **Browser test** | no faster test can notice the behaviour breaking, or it goes through a connection between parts no browser test goes through yet ([When to add a browser test](#when-to-add-a-browser-test)) | `tests/e2e` |
 | **Cloudflare test** | only what depends on Cloudflare itself | no folder of its own: the backend tests `apps/api/tests/on-cloudflare.ts` names, run on Cloudflare's simulation too |
 
 Within a kind, climb only as far as the behaviour needs, and cover *only* what the lower step could not: nothing real first, then the service's own real storage, then other services (unbuilt). **Duplicating coverage upward is a violation.** If a unit test proves the calculation, the test with storage proves only that it is reachable and wired.
@@ -68,10 +68,31 @@ A backend test with storage that starts two services is a test across services, 
 ## What each level is for
 
 - **Correctness lives at the bottom.** Exhaustive inputs, boundary values and failure behaviour belong in a test with nothing real. New behaviour normally gets a backend or screen test, not a browser test.
-- **A browser test is one per feature, the normal way you use it, from start to finish.** A feature is something a person does, such as snoozing an Item, and an area holds several. Further checks on that way are assertions in the same test. A browser test never re-tests business logic, enumerates edge cases or asserts what a lower test proves.
-- **A second browser test for a feature is only for what exists only in a real browser**, such as dragging, scrolling or the layout on a phone. Its title or a plain comment says which.
+- **A browser test never re-tests business logic, enumerates edge cases or asserts what a lower test proves.** When one is added is the next section.
 - **A browser test runs on the phone as well only where the phone looks or behaves differently**; otherwise it skips the phone with `test.skip(isMobile, '<why>')`.
 - **If a browser test fails and the fix is in pure logic, a lower test was missing.** Add it there too.
+
+## When to add a browser test
+
+**Write the faster tests first. Add a browser test, or a check to one, only if:**
+
+1. you broke the behaviour on purpose and no faster test could notice it, or
+2. it goes through a connection between parts that no browser test goes through yet.
+
+**If an existing browser test already gets there, add the check to that one**; otherwise a new test's title or a plain comment says which of the two it is for. A screen test is enough proof of what a person sees.
+
+| Change | Browser test? | Why |
+|---|---|---|
+| An Item's colour is still there after a reload | No | Faster tests check both the saving and the drawing |
+| Dropping a row onto another puts it inside | No | Faster tests check what the drop does, and other browser tests already drag rows |
+| Wait for reply starts with the days from Settings | No | It is a value passed along, not a new connection |
+| A long title must not run under the ⋮ button | Yes, 1 | Only a browser knows how wide things are; add it to an existing test that opens that screen |
+| Resizing a box on a whiteboard | Yes, 1 | No faster test draws the real whiteboard |
+| Connecting Gmail: sign in, mail arrives, Done takes the label off | Yes, 2 | It links Google, the timer, the server and the screen |
+
+**This wins over the test list in a ticket**, which may have been written before it; say in the pull request which of its browser tests you left to faster ones.
+
+**It is about adding browser tests, never a reason to remove one**, since an existing one also catches what a later change breaks by accident. What may remove one is in "Mandatory coverage", "Budget" and "Flakiness".
 
 ## Where the test goes
 
@@ -109,7 +130,7 @@ Good: *A panel shows exactly the actions assigned to it.* *A change replayed aft
 
 ## Mandatory coverage
 
-1. **Every feature has at least one test of what a person sees**: a browser test, or a screen test with its own backend where a browser test genuinely cannot reach it. A feature is a user-facing one from the functional definition ("snooze an inbox item", "swipe to remove a row"). Backend tests never count as that proof.
+1. **Every feature has at least one test of what a person sees**: a screen test, or a browser test where "When to add a browser test" asks for one. A feature is a user-facing one from the functional definition ("snooze an inbox item", "swipe to remove a row"). Backend tests never count as that proof.
 2. **Every bug fix gets a regression test at the lowest kind that reproduces the bug.**
 3. **New logic ships with backend or screen tests in the same change.** Never a follow-up task.
 4. A behaviour agreed but not yet built is `describe.todo` / `it.todo` in the real test file at the real level. **No todo may survive a merge**: removing one requires, in the same diff, either the test appearing or a comment saying we chose not to test it. A behaviour blocked on an unanswered product question becomes an issue, not a todo.
@@ -153,7 +174,7 @@ Each kind has its own runner command where it exists (`test:unit`, `test:integra
 ## Budget
 
 - **The fast tests complete in under 5 minutes, those with nothing real in seconds.** A hard gate, since CI runs them in full on every push and a merge waits for that round. Past it, restore it (push tests down, delete redundant ones, parallelize); never skip runs.
-- **Keep tests across services and browser tests few and thin.** Before adding one, ask what it proves that nothing below can, and whether an assertion in a test that already reaches that state would do.
+- **Keep tests across services and browser tests few and thin.**
 - **A backend or screen test a change adds or edits takes at most 1 second, a browser test 15.** Past it the round fails naming the test; cut it back to the normal way the feature is used. A test the change did not touch is never judged, since the same test swings 2 to 4 times between runs. The API's run on Cloudflare's simulation is left out. Browser limits, the shard budget and how they are measured: [references/browser-tests.md](references/browser-tests.md).
 - **A pull request's tests take at most the time in the limit file**, `apps/harness-monitor/src/test-time-limit.json`: the middle value of the last ten rounds and the slowest but one of them. Over it, the next change makes the tests faster, moves them to a cheaper kind or removes them before another feature merges; adding runners does not count. Only the engineer raises it.
 
@@ -171,7 +192,7 @@ The cause found every time so far is a browser test acting on what the app has d
 
 ## Reviewing tests
 
-Reject: tests of the wrong kind; coverage duplicated upward; a new test where an assertion in an existing one would do; a second browser test for a feature that does not say what only a real browser shows; tests with nothing real that use real dependencies or assert on choreographed calls; backend tests with storage that use horizontal dependencies; a test with storage or its own backend calling an internal function instead of entering through the real interface; a feature with no test of what a person sees; an outer describe that is not a feature area; a describe or table label carrying a word the Glossary does not have (run the grep above), or one so circular it restates itself; a surviving todo; a test that still passes once the behaviour it covers is taken back out; a behaviour stated as what a function returns where the wiring is what could be wrong; a "done" claim not backed by the definition of done.
+Reject: tests of the wrong kind; coverage duplicated upward; a new test where an assertion in an existing one would do; a browser test or check added for neither reason in "When to add a browser test", or a new one that does not say which; tests with nothing real that use real dependencies or assert on choreographed calls; backend tests with storage that use horizontal dependencies; a test with storage or its own backend calling an internal function instead of entering through the real interface; a feature with no test of what a person sees; an outer describe that is not a feature area; a describe or table label carrying a word the Glossary does not have (run the grep above), or one so circular it restates itself; a surviving todo; a test that still passes once the behaviour it covers is taken back out; a behaviour stated as what a function returns where the wiring is what could be wrong; a "done" claim not backed by the definition of done.
 
 **Make a violation impossible rather than catch it in review.** Built today:
 

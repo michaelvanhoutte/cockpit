@@ -11,7 +11,7 @@ The method was worked out on "Render actions in panels, backed by one shared act
 3. **Collapse the surface into statements.** Find the statement those behaviours are consequences of, and write it instead.
 4. **Build each statement's table**: the situations that exercise it, and the places each is checked against.
 5. **Prune.**
-6. **Choose a kind of test per statement**, with a one-clause reason, per "Pick the level" in SKILL.md. Where a test already reaches the state a statement needs, the statement becomes an assertion in it, not a new test.
+6. **Choose a kind of test per statement**, with a one-clause reason, per "Pick the level" in SKILL.md, and for a browser test which of the two reasons in its "When to add a browser test". Where a test already reaches the state a statement needs, the statement becomes an assertion in it, not a new test.
 7. **Add the ways-things-break checklist as statements**, not as situations sprinkled through the feature statements.
 8. **List what the work does not answer**, moving anything that is really a missing situation into the statement where it belongs.
 
@@ -68,7 +68,7 @@ Places count as separate only when they are separate queries with different filt
 >
 > Good: assignment situations against the panels involved and the Inbox, which are complementary filters; the action list only on the situations that change what it returns, which is deletion and workspace.
 
-**A row that changes how a surface is laid out is the exception: it is checked at phone width and at desk width as separate places, each saying what that screen shows**, because a browser test asserts only what the list asks and a layout that fits one width can break at the other. Drop the phone place only where the interaction does not exist on a phone, which makes it its own feature.
+**A row that changes how a surface is laid out is the exception: it is checked at phone width and at desk width as separate places, each saying what that screen shows**, because a browser test asserts only what the list asks and a layout that fits one width can break at the other. Both are assertions in a browser test that already opens that screen, where one does. Drop the phone place only where the interaction does not exist on a phone, which makes it its own feature.
 
 > Bad: "the toolbar shows its four controls" passes on a desk while the controls wrap on a phone.
 >

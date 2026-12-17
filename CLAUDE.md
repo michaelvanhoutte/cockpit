@@ -81,7 +81,7 @@ The desktop-app tools named here are missing from a terminal, scheduled or remot
 Three of its rules are restated here because this file is in context always and the skill only once something triggers it:
 
 - **Test at the lowest level that can prove the behaviour**, and escalate only for what that level physically cannot verify. Never re-prove lower-level coverage higher up the pyramid.
-- **Add an assertion to a test that already reaches the state before writing a new test**, since an assertion costs almost nothing and a test costs every later run. Browser tests are one per feature, the normal way you use it.
+- **Add an assertion to a test that already reaches the state before writing a new test**, since an assertion costs almost nothing and a test costs every later run. Add a browser test only where no faster test can notice the behaviour breaking, or for a connection between parts no browser test goes through yet.
 - **Nothing is "working" until the app has been started and the changed behaviour driven in the browser.** Green unit and integration tests are not evidence that the app runs. The exception is a change that has no browser pass, below.
 
 **Write those steps down in the pull request** — what to open, what to click, what should happen. You have already driven them, and recording them saves the next person rediscovering it. Keep it to what a reader would not guess, and where a change has no product surface to drive, say that instead. **A check the issue or pull request says must be done on a real device gets its own line, `Real device: <device> - <what happened>`**, because `/build` refuses to mark the pull request ready while such a line has no result.
