@@ -68,6 +68,7 @@ Its own rules are in [its README](../apps/harness-monitor/README.md).
 
 - **Not Postgres**, because Cloudflare doesn't host it. A second vendor would add a network trip to every query.
 - **What that costs:** weaker full-text search and JSON queries, no vector extension, at most 10 GB per account, and no join between the register and an account's data.
+- **Full-text search, when the archive needs it, is SQLite's own FTS5** in the account's store, not an outside service.
 - **A change is one transaction in an account's store.** D1 has none a handler can hold open, so register writes that belong together go in one batch.
 - **Attachments go to R2.** The store holds only what describes the file.
 - **Drizzle, not Prisma.** It stays close to SQL, so the queries can be read. Plain SQL also keeps a move to Postgres possible.
@@ -81,15 +82,16 @@ These hold for every table, because adding them later means rewriting every row.
 - **`tenant_id` on every row, never null, and in every query.** A request that reaches the wrong store then finds nothing. Workspace scoping is enforced on the server too; the UI's scoping protects nothing.
 - **The client makes the id** (UUIDv7) of what a person creates, so making an Item never waits for the server. Rows the server makes use the same format.
 - **The last change wins, per Item.** See "Mutations are commands, not object PUTs".
-- **Tombstones, not deletes.** Items, Workspaces, Dashboards and Panels are marked deleted. Rows that only say where something sits, such as a filing, are removed. A connection's credential is really deleted, also when its Workspace is.
+- **Tombstones, not deletes.** Items, Workspaces, Dashboards and Panels are marked deleted. A Panel's filings are removed. A whiteboard card and an Item's place inside another Item are marked deleted, because Undo brings the same row back. A connection's credential is really deleted, also when its Workspace is.
 - **An Item's fields are in three groups.** A source overwrites the fields it owns. It never touches the app's own, which include the title: a subject gives the title once, so a renamed Item keeps its name. The captured message is written once.
-- **One command may rewrite the captured message:** `read_pasted_link`, once, when the message behind a pasted link has been read. The database doesn't enforce this.
+- **One command may rewrite the captured message:** `read_pasted_link`, once, when the message behind a pasted link, or in a chat screenshot, has been read. The database doesn't enforce this.
 
 #### The database is the second lock
 
 The command handlers check first. The schema also holds when a migration, a backfill or a hand-typed query writes rows they never saw.
 
-- **Every table is STRICT**, so a column holds only its declared type. Drizzle cannot express it: every migration and account change adds it by hand, and the two `constraints.test.ts` files catch one that forgot. Backups rely on it, since no column can hold a blob.
+- **Every table is STRICT**, so a column holds only its declared type. Drizzle cannot express it: every migration and account change adds it by hand, and the two `constraints.test.ts` files catch one that forgot.
+- **Never add a BLOB column without giving the backup an encoding for it.** Backups are JSON, and complete only because every column is text, integer or real.
 - **A CHECK for what is true by definition, never for what the product tunes.** A timestamp, a flag or an order gets one. Kinds, colours and limits get a Zod schema only, because changing a CHECK costs a table rebuild. Some older CHECKs, such as the one on priority, break this rule; don't copy them.
 - **Foreign keys never cascade** (`ON DELETE RESTRICT`), so deleting something means deciding what happens to the rows that point at it. The command log has no foreign keys, because it must outlive what it names.
 - **A CHECK cannot be added to a table that already has children**, on D1. SQLite cannot alter one, and D1 refuses to drop a table that rows still point at, whatever `PRAGMA foreign_keys` says. A new column can bring its own CHECK.
@@ -120,7 +122,7 @@ The command handlers check first. The schema also holds when a migration, a back
 **Every change is a small named command**, such as `capture_item` or `set_done`. It carries an id the client made, the time the client made it, and only the fields it needs.
 
 - **A command sent twice applies once**, so a phone on a bad network can simply resend.
-- **Every change leaves a line in the command log.** Open tabs learn of changes from that log, so a write that skips it is never announced.
+- **Every change leaves a line in the command log.** Open tabs learn of changes from that log, so a write that skips it is never announced. Two things are announced from their own rows instead: a note's meaning and a connection's history.
 - **A general `PUT` is ruled out**, because two devices would overwrite each other's fields.
 
 ### 4.4 `packages/shared`: schema and command rationale
@@ -145,7 +147,7 @@ The Zod schemas in `packages/shared/src` are the contract between the app and th
 **What a command carries:**
 
 - **A uuid names what it creates; a plain string names what must exist already.** The client needs the same id for a resend. A Workspace's first Dashboard has an id derived from the Workspace's, not a uuid.
-- **A whole order, never a relative move.** Two moves that cross would give an order nobody chose. An order that misses something, or names something that has gone, is refused. The moved thing is named as well, so the log says what somebody did.
+- **A whole order, never a relative move.** Two moves that cross would give an order nobody chose. An order that misses something, or names something that has gone, is refused. The exception is an Item finished more than a day ago: no up-to-date read carries it, so an order may leave it out, and it keeps its place. The moved thing is named as well, so the log says what somebody did.
 - **One command per whole concept, not one per gesture.** `save_layout` carries the whole arrangement, so several commands never write the same rows.
 - **Only what changed, for independent fields.** The Item form and Panel settings leave out what nobody touched, so they don't write over another tab's change.
 - **The server works out what a stale tab could get wrong:** a new Workspace's colour, where a new Panel lands.
@@ -156,7 +158,7 @@ The Zod schemas in `packages/shared/src` are the contract between the app and th
 
 **Limits apply to what is sent, never to what is read back.** A Workspace is read in one piece, so one refused value would blank the whole screen. A stored value this release doesn't know falls back to something harmless: an unknown Panel kind is drawn as an empty Panel.
 
-- **A copy saved on the device is not parsed again**, so a newer field can be missing. Read it through a function that decides what missing means. A missing `workspaceDecided` reads as decided, because the other answer would show an Item in every Workspace.
+- **A field added to a read is optional or has a default.** A copy saved on the device is checked against today's schema, so a new required field would drop every Item saved before it. Choose a default that does no harm: a missing `workspaceDecided` reads as decided, because the other answer would show an Item in every Workspace.
 - **Limits are the product's, not the database's.** Text has a limit because every device holds a copy of it. A name has at most 60 characters because a longer tab can't be read.
 - **Names are one line, and one rule covers Workspaces, Dashboards and Panels.** Creating and renaming share it, so they cannot drift. Invisible characters are not all refused, since some emoji need them.
 
@@ -171,8 +173,9 @@ The Zod schemas in `packages/shared/src` are the contract between the app and th
 
 #### Capture and filing
 
-- **A capture is never refused because a place is gone.** A Panel, parent or stage that no longer exists is skipped, and with none left the note lands in the Inbox. Two choices do refuse it: Panels with different stage lists, and an email that can't be followed.
-- **An Item can be on many Panels, and the Inbox is the absence of a filing.** A Panel is a view, not a folder. The order belongs to the Panel, or reordering one would reorder another. An Item whose last Panel goes is back in the Inbox.
+- **A capture is never refused because a place is gone.** A Panel, parent or stage that no longer exists is skipped, and with none left the note lands in the Inbox. A deleted Workspace does refuse it, as do Panels with different stage lists and an email that can't be followed.
+- **An Item can be on many Panels.** A Panel is a view, not a folder. The order belongs to the Panel, or reordering one would reorder another.
+- **The Inbox is every open Item with no place:** on no live Panel and inside no open Item. Nothing is stored to say an Item is in it, so one whose last place goes is back there.
 - **On a whiteboard, the card is the filing.** Moving onto a board writes a card instead of a Panel row, in the same transaction. The device and the server place it by the same rule, and the server's answer wins.
 - **Suggestions are checked again as they are written.** The Panel or Item may have gone since the model was asked. A list replaces the earlier one whole, and an empty list withdraws it.
 
@@ -252,7 +255,7 @@ The Zod schemas in `packages/shared/src` are the contract between the app and th
 **Opening**
 
 - **The app draws the server's answer, never a saved read first.** Drawing the saved copy and correcting it afterwards lets a copy in an old shape reach the screen. The cost is one round trip on every open.
-- **Saved reads are drawn only when the server does not answer** within the limit in "Performance budgets". A later answer replaces them.
+- **Saved reads are drawn only when the server cannot be used:** it does not answer within the limit in "Performance budgets", the device says it is offline, or the person chose to work offline. A later answer replaces them, except after that choice, which ends only when the person goes online.
 - **Capture and the Car view are the exception.** They open at once from the saved reads, because a note must never wait on a connection.
 
 **Being offline**
@@ -554,9 +557,9 @@ Each can be missing on its own, and `/health` says which ones an environment has
 | Case | What happens |
 |---|---|
 | No key, or the guest's day is spent | no call; the note stays as typed |
-| A job's call fails | the queue tries the job again |
+| A job's call fails | the queue tries the job again, but not for new suggestions after a filing, or for reading which place a note names |
 | A call someone waits for fails | the window opens without Claude's help; *Draft with Claude* says so and makes no draft |
-| The answer is unusable | it is logged and dropped, and not asked again |
+| The answer is unusable | it is logged and dropped, and not asked again; only a filing suggestion is asked again, with a guess shown meanwhile |
 
 A correction changes how later notes are read. It does not re-read what is already in the Inbox.
 
@@ -608,6 +611,7 @@ A correction changes how later notes are read. It does not re-read what is alrea
 | `update_item` | safe for fields; an added file is attached twice |
 | `report_run` | safe while the run is open, refused once it has ended |
 | `create_item` | makes a second Item, which the duplicate mark may catch |
+| `create_whiteboard` | refused, because the name is taken |
 | The list tools | not safe: read first, then send |
 
 `create_item` cannot recognise a repeat, because a call carries no id that every app gives. So once the Item is written, nothing may answer as if the capture failed, or the app captures it again.
@@ -704,11 +708,11 @@ These hold for every row:
 |---|---|---|---|
 | Cleaning up a note: the note | its words (for an email, subject and text), the names of links read, the day of capture | once per capture or arriving message | Panel names, other open Items |
 | Cleaning up a note: images | the first 3 pictures of your own capture, whole | with the note | PDFs, video, text files, larger images |
-| Cleaning up a note: how you write | from 30 days, the notes whose texts you corrected, before and after, and up to 10 titles you left alone | with the note | the rest of the account |
+| Cleaning up a note: how you write | from 30 days and every Workspace, the notes whose texts you corrected, before and after, and up to 10 titles you left alone | with the note | the rest of the account |
 | Where a note says it goes | the words naming the place, and the names of every Workspace the note may go to, with its Dashboards and Panels | only when a note names a place | Items |
 | Suggesting where to file: the note | its words, title and first 600 characters of description | once per capture; after a filing, up to 20 waiting notes | files |
 | Suggesting where to file: people | for an email, the addresses of everyone else on it, and their companies' domains | with the note | addresses of your own connected mailboxes |
-| Suggesting where to file: the Workspace | each Panel with its categories and 6 newest titles, 25 similar titles, 40 open Items with 160 characters each | with the note | other Workspaces, Panels set never to be suggested |
+| Suggesting where to file: the Workspace | each Panel with its categories and 6 newest titles, 25 similar titles, 40 open Items with 160 characters each | with the note | other Workspaces |
 | Summarising a web page or PDF | the link; the words beside it, to choose the language | for the first 3 links of a note of your own | the rest of the account |
 | Restating an Item for *Send to Claude…* | its title and description; over 12,000 characters nothing is sent | when the window opens | past prompts, folders |
 | Picking a saved start, in the same call | the Item's Panels; up to 10 starts, each with its 8 latest Items' titles and Panels, from any Workspace | if starts exist and the Item was never sent | descriptions of those Items |
@@ -719,16 +723,17 @@ These hold for every row:
 | Tidying after a split | title and description, up to 6,000 characters | for each Item of the split, when ticked | Items over that length |
 | *Rewrite* | title and description, up to 20,000 characters | when pressed, or ticked while merging into an Item | Items over that length |
 
-**Two rows reach further than they seem:**
+**Some rows reach further than they seem:**
 
 - **Anthropic downloads the page, not Cockpit.** So the website sees Anthropic, and Anthropic sees the link, a private one included.
 - **An email brought in is a note like any other.** Its text, written by somebody outside Cockpit, is sent without anybody pressing anything.
+- **A Panel set never to be suggested still has Items that are sent.** The Panel is not offered, but its open Items can be among the 40, with their words and the Panel's name.
 
 **How long Anthropic keeps it is in their commercial terms**, which this repository cannot promise anything about. Read them before adding a field. Keeping nothing is something to agree with them, not a setting here.
 
 **What an answer cannot do**, because a note, page or email can be written to mislead the model:
 
-- **A page can change only the title and description of the note that linked it.** It cannot set a priority, date, Panel or next action.
+- **What a page says can change only the title and description of the note that linked it.** Its title is the exception: the clean-up sees it, and only the prompt keeps it from affecting the priority, date, place or next action.
 - **A restated Item with a link or command the Item did not have is discarded**, so nothing is slipped into a prompt the person is about to run.
 - **A picked start can only be one of those offered**, and the reason given is shown as plain text.
 - **A label is one to three plain words**, with no link, path or command.
@@ -744,9 +749,9 @@ These hold for every row:
 | Gmail, Outlook | marks on and off; for a draft, the title as subject, or the thread, and Claude's text if asked | Done and reopen; *Email…* and *Reply…* | a sent email: Cockpit only makes drafts |
 | Microsoft Teams | which message a pasted link names | when a note holds a Teams link | the note |
 | Your own Claude app | the prompt you reviewed, with sender and source, and links to its files | when you press send | anything, before you press |
-| Apps you allowed (MCP, the Android widget) | what the consent page lists: for MCP, every Item whole, with one-hour links to its files; for the widget, Panels | whenever the app asks | other accounts, connections, settings |
+| Apps you allowed (MCP, the Android widget) | what the consent page lists: for MCP, every Item whole with one-hour links to its files, whiteboards, and how Cockpit is arranged, Panel settings included; for the widget, Panels | whenever the app asks | other accounts, connections, account settings |
 | Google, Microsoft | what their sign-in needs | signing in, connecting, renewing | Items |
-| Cloudflare Web Analytics | the page address (with Workspace and Dashboard ids), the site you came from, load times | visits to production | Item text is not handed over, but see below |
+| Cloudflare Web Analytics | the page address (with Workspace and Dashboard ids), the site you came from, load times, the slowest part of the page, your IP address and browser | visits to production | Item text is not handed over, but see below |
 | The Harness Monitor | Claude calls: purpose, model, tokens, cost | copied from production | user, account, Item, words |
 
 - **A link to a file opens it for one hour without a sign-in**, because a Claude session cannot sign in. Whoever holds the link can open the file. It is sealed, so it cannot be changed or read.
@@ -828,7 +833,7 @@ These hold for every row:
 - **The browser tests are a check of their own**, so a test in the wrong place is seen, and starting the whole app delays no fast test.
 - **A change to documentation only skips the product checks, and skipped counts as passed.** The list of what may skip is read from `main`, so a pull request cannot excuse itself, and an unknown path runs everything.
 - **Reports are sent by a separate run after CI on `main`**, so a report that fails never makes the tests look red.
-- **Tests against the real Claude, Google and Microsoft do not block a merge**, because they can fail for reasons the change did not cause. They run weekly, and when the code or prompts they cover change. A failure there is fixed first, not run again.
+- **Tests against the real Claude, Google and Microsoft do not block a merge**, because they can fail for reasons the change did not cause. They run weekly, and on a pull request that changes the Claude or dictation code, or the tests themselves. A change to a connector's own code does not start them, so run them by hand. A failure there is fixed first, not run again.
 
 ### 9.2 Observability
 
