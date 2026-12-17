@@ -23,6 +23,8 @@
 // rule is asserted by `node --test`.
 //
 
+import { BULLET, quotedWords, real } from './pull-request-lines.mjs';
+
 export const LIMIT_FILE = 'apps/harness-monitor/src/test-time-limit.json';
 
 /** The exit code of a refusal by this check; 1 means merge `main` in and fix, which does not apply here. */
@@ -31,10 +33,6 @@ export const REFUSED = 3;
 const MINUTE = 60_000;
 
 // ---- Reading a pull request's body
-
-const BULLET = String.raw`^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?[*_]*`;
-const PLACEHOLDER = /^(?:<[^>]*>|\[[^\]]*\]|\.{3}|…|\?+|todo|tbd|pending|n\/a)\.?$/i;
-const real = (text) => text !== '' && !PLACEHOLDER.test(text);
 
 /** The line saying the pull request makes the tests faster, `Lowers test time: <from> to <to>, <how>`, as `{ from, to, how }`; null where there is none or it is left as the template's placeholder. */
 export function lowersLine(body) {
@@ -53,13 +51,7 @@ export function lowersLine(body) {
 /** The engineer's words from `Engineer's decision on the test time limit: "<their words>"`, straight or curly quotes and apostrophe; null where there are none. */
 export function engineerDecision(body) {
   const label = new RegExp(`${BULLET}engineer['’]s decision on the test time limit[*_]*\\s*:[*_]*\\s*(.*)$`, 'i');
-  for (const line of String(body ?? '').split(/\r?\n/)) {
-    const rest = label.exec(line)?.[1]?.trim();
-    if (rest === undefined) continue;
-    const words = /^["“”](.*)["“”][.]?\s*$/.exec(rest)?.[1]?.trim();
-    if (words !== undefined && real(words)) return words;
-  }
-  return null;
+  return quotedWords(body, label);
 }
 
 // ---- The limit file

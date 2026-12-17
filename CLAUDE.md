@@ -21,6 +21,7 @@ pnpm dev
 
 **Say it once, in as few sentences as it takes.** Documents, issues, pull request bodies and review replies are all read by agents on a context budget, so length is a cost paid on every future read.
 
+- **Before adding a line to a document, ask whether somebody who reads the code would decide wrongly without it.** If not, leave it out. Most changes need no document change.
 - **Give the instruction, then the reason in a clause.** A rule without a reason gets argued with; a rule buried in a paragraph of background gets skimmed.
 - **Say what to do, not how the tool behaves.** Reach the mechanism only if the reason needs it.
 - **No history.** The incident, the sampling, the costs and what was weighed stay in the issue or pull request that decided it. A document says what is true now and what to do about it.
@@ -31,6 +32,8 @@ pnpm dev
 **Put a design or architecture choice you stop to ask the engineer about in what they would see in the product, before any internal term.** Use a small concrete case ("your Rent Panel holds A, B and C, and you reopen B"), say what they would see under each option and why in a clause, then say which you would pick. Terms such as read, series, filing, position or snapshot come after, if at all, since the engineer decides from the product rather than the code: two choices behind "Open a Workspace without its finished Items" (pull request 1635) were agreed only once retold that way.
 
 **When you ask the engineer to approve something, open with one sentence saying what they decide and what happens on a yes; the details come after it.** Otherwise they have to work out the question from the material: the first list under "Tests: about 70 browser tests seem to repeat lower ones…" (issue 2357) had to be sent again because it did not say what to approve.
+
+**Length is checked**: no paragraph, list item or table cell over 80 words, and a maximum for each document (`scripts/document-limits.json`). Over it, cut something and say in the pull request body what you cut. Where you shorten a document, lower its maximum. **Only the engineer raises one**, quoted in the body: `Engineer's decision on the document limits: "<their words>"`.
 
 **Four rules are checked rather than reviewed**, over every Markdown file outside `poc/`: an issue number with no title named for it, a `§N` or `rule N` citation resolving to nothing the file offers, an unbalanced `**`, and a paragraph appearing near-verbatim in two places. `pnpm test:scripts` runs them, as does CI's `Checks` job; `scripts/lib/writing-rules.mjs` holds each one's reach. The same run reports the counting words on the lines you touched — "three things", "both", "nine areas" — as a prompt to check the claim, not a failure.
 
@@ -121,6 +124,7 @@ Three of its rules are restated here because this file is in context always and 
 - **Outside the work**: another issue's scope, code the issue neither builds nor touches, a deliberate copy of a sibling path's rule.
 - **Not worth a round**: an efficiency point at a small bounded size, an edge needing an unlikely coincidence, a style-only point.
 - **Untraced**: an unguarded state or a race whose writers or event order you have not traced; trace them first, and report it only if they reach it.
+- **Not in a document**: a document that does not mention the change. One the change made false is a finding.
 - **Wrong level**: asking for a test that re-proves lower-level coverage, or one its level cannot fail (see Tests).
 - **Deliberate**: sharing code between tools kept apart by design; blanking or deleting deployed rows in an expand step, which belongs to the contract step; and, in a security review, another layer where an existing control already bounds the risk.
 

@@ -112,7 +112,3 @@ Michael says what matters; this covers how things break. Cross the two. Each ite
 Per statement: it in product language, its rows with expected outcomes, where each is checked, and the kind of test with its one-clause reason. Then a **separate table of what was cut and why**: it is how the pruning criterion gets checked, and the part a reviewer can disagree with fastest. Mark rows inferred rather than stated. Counts at the end, so the review effort is visible before it is spent.
 
 Anything genuinely unanswered is an open question routed to the tracker, not a todo in a test file.
-
-## Known gap
-
-Every example here comes from issue 36, so they all concern one entity with panels and assignments. A connector issue or the offline queue is shaped differently and has nothing analogous to look at. Add a second worked example from a mechanism-heavy issue once one exists.

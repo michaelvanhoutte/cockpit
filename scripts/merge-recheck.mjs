@@ -15,7 +15,8 @@
 // what failed on the last line - merge main in and fix. Exit 2: could not
 // re-check (no CI run for the head yet, or a fetch, gh call or install
 // failed) - fix that cause and run it again, since merging main fixes
-// nothing there. Exit 3: refused by the limit on test time, which merging main
+// nothing there. Exit 3: refused by the limit on test time, or for raising a limit
+// on a document's length (scripts/lib/document-limits.mjs), which merging main
 // in does not change - bring the tests faster, or have the engineer decide. Nothing is committed or pushed, and this
 // session's branch and working tree are never touched: the merge exists in a
 // temporary worktree under the OS temp directory, removed afterwards and
@@ -31,6 +32,7 @@ import { spawnSync } from 'node:child_process';
 
 import { baseFromCheckoutLog, gainedPaths, inMergedTree, recheck, WEB_BUILD } from './lib/merge-recheck.mjs';
 import { command } from './lib/processes.mjs';
+import { LIMITS_FILE, refusedRaise } from './lib/document-limits.mjs';
 import { checkTestTime, LIMIT_FILE, testTimeFromMonitor, whatGrew } from './lib/test-time-limit.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -137,9 +139,9 @@ function monitorUrl() {
   throw new Error('HARNESS_MONITOR_URL is not set and the repository variable could not be read');
 }
 
-const textAt = (ref) => {
+const textAt = (ref, file = LIMIT_FILE) => {
   try {
-    return git('show', `${ref}:${LIMIT_FILE}`);
+    return git('show', `${ref}:${file}`);
   } catch {
     return null;
   }
@@ -178,6 +180,17 @@ async function grew(lastUnder) {
   if (!after || !before) throw new Error('no successful run of main was found at that time');
   if (after.id === before.id) throw new Error('the newest successful run of main is the one from when the tests were last within the limit');
   return whatGrew(timesOfRun(before), timesOfRun(after));
+}
+
+const raised = refusedRaise({
+  // From where the branch left main, so a limit main has lowered since does not read as raised here.
+  mainText: textAt(git('merge-base', head, tip), LIMITS_FILE),
+  headText: textAt(head, LIMITS_FILE),
+  body: gh('pr', 'view', number, '--json', 'body', '--jq', '.body'),
+});
+if (raised) {
+  console.error(raised);
+  process.exit(3);
 }
 
 const result = await recheck({

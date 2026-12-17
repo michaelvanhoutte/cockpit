@@ -53,9 +53,9 @@ Then ask which to write. Inside `/build` the list and the question are the last 
 
 ### 5. Place and draft each picked rule
 
-Draft only the rules the person picked. Put each in the file actually read at the moment it matters: this repository's CLAUDE.md for anything a session needs before acting, a skill for anything that triggers on a task — the split CLAUDE.md draws for itself in "Say it in one place" — or a doc for the reasoning behind a decision, the way `scoping` sends Cockpit's own decisions to `functional-definition.md` and `architecture.md`. Name the incident in one clause; never retell it. Cite it the way every other rule here is cited: a quoted title and the number of the issue or pull request this session itself produced, where one exists; where the session shipped nothing of its own, name it in a clause with no number.
+Draft only the rules the person picked. Put each in the file actually read at the moment it matters: this repository's CLAUDE.md for anything a session needs before acting, a skill for anything that triggers on a task — the split CLAUDE.md draws for itself in "Say it in one place" — or a doc for the reasoning behind a decision, the way `scoping` sends Cockpit's own decisions to `functional-definition.md` and `architecture.md`. Leave the incident out of the rule and put it in the pull request's body, since a rule is read by every session and its history by almost none.
 
-Where a picked rule sharpens or replaces one already on the page — the way pull request 112 rewrote CLAUDE.md's "Run the review yourself before pushing" paragraph in place rather than adding beside it — edit that rule instead. Add a wholly new rule only where nothing already covers the ground it covers.
+**First look for a rule to change or remove.** Where a picked rule sharpens or replaces one already on the page, edit that one. Add a new rule only where nothing covers its ground, and then cut at least as many words elsewhere in the same file.
 
 ### 6. Write, check, open and merge the pull request
 
