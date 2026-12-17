@@ -34,10 +34,10 @@ import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources
 import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { AssistantFailure, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
-import type { SaidMessage } from '../domain/assistant.js';
+import type { SaidMessage, SavedChange } from '../domain/assistant.js';
 import type { DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import type { ChangeCursor, FindAnswer, FoundItem, ItemSearch } from '../domain/item-search.js';
-import type { ContinueBegun, ConversationRead, ReplyBegun } from './assistant.js';
+import type { CardAnswered, ChangeAsked, ContinueBegun, ConversationRead, ReplyBegun } from './assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -396,6 +396,10 @@ export interface Account {
     replyContinued(from: string, where: AssistantWhere): Promise<ContinueBegun>;
     said(replyId: string, messages: readonly Pick<SaidMessage, 'role' | 'content'>[]): Promise<'added' | 'gone'>;
     replySettled(replyId: string, status: AssistantReplyStatus, reason: AssistantFailure | null): Promise<{ settledAt: string }>;
+    /** The assistant's changes (issue 2409): saved before any is made, then each with how it went, and Yes or No on a card. */
+    changesSaved(replyId: string, changes: readonly ChangeAsked[]): Promise<'added' | 'gone'>;
+    changeSettled(replyId: string, change: SavedChange): Promise<void>;
+    cardAnswered(replyId: string, yes: boolean): Promise<CardAnswered>;
     conversationDeleted(conversation: string): Promise<'deleted' | 'nothing'>;
     moneyLeft(at: string): Promise<boolean>;
     spent(at: string, dollars: number): Promise<void>;
@@ -620,6 +624,11 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       replyContinued: async (from, where) => unwrap(await store.assistantReplyContinued(accountName, from, where)),
       said: async (replyId, messages) => unwrap(await store.assistantSaid(accountName, replyId, messages)),
       replySettled: async (replyId, status, reason) => unwrap(await store.assistantReplySettled(accountName, replyId, status, reason)),
+      changesSaved: async (replyId, changes) => unwrap(await store.assistantChangesSaved(accountName, replyId, changes)),
+      changeSettled: async (replyId, change) => {
+        unwrap(await store.assistantChangeSettled(accountName, replyId, change));
+      },
+      cardAnswered: async (replyId, yes) => unwrap(await store.assistantCardAnswered(accountName, replyId, yes)),
       conversationDeleted: async (conversation) => unwrap(await store.assistantConversationDeleted(accountName, conversation)),
       moneyLeft: async (at) => store.assistantMoneyLeft(at),
       spent: async (at, dollars) => store.assistantSpent(at, dollars),

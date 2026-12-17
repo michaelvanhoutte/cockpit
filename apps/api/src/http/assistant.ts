@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { assistantContinueSchema, assistantMessageSchema } from '@cockpit/shared/assistant';
+import { assistantCardAnswerSchema, assistantContinueSchema, assistantMessageSchema } from '@cockpit/shared/assistant';
 import type { GatedEnv } from '../auth/gate.js';
 import { isTheGuest } from '../auth/guest-connections.js';
 import type { Env } from '../env.js';
@@ -56,6 +56,15 @@ export const assistantRoutes = new Hono<GatedEnv>()
     if (went.refused === 'busy') return c.json({ error: 'another reply is being written', busy: true }, 409);
     if (went.refused === 'spent') return c.json({ error: 'the assistant is done for today', spent: true }, 429);
     return c.json({ error: 'only the last reply, while it is interrupted or a failed continuation, can be gone on from', cannot: true }, 409);
+  })
+  .post('/replies/:id/answer', async (c) => {
+    const body = assistantCardAnswerSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'a card is answered with yes: true or false', issues: body.error.issues }, 400);
+    const { accountName } = c.get('visitor');
+    const answered = await runnerOf(c.env, accountName).answerCard(accountName, c.req.param('id'), body.data.yes);
+    if (answered.stream) return events(answered.stream);
+    if (answered.refused === 'busy') return c.json({ error: 'another reply is being written', busy: true }, 409);
+    return c.json({ error: 'there is no such card' }, 404);
   })
   .get('/replies/:id/stream', async (c) => {
     const followed = await runnerOf(c.env, c.get('visitor').accountName).follow(c.req.param('id'));

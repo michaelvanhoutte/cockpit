@@ -24,10 +24,10 @@ import type { NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { AssistantFailure, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
-import type { SaidMessage } from '../domain/assistant.js';
+import type { SaidMessage, SavedChange } from '../domain/assistant.js';
 import type { DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import type { ChangeCursor, FindAnswer, FoundItem, ItemSearch } from '../domain/item-search.js';
-import type { ContinueBegun, ConversationRead, ReplyBegun } from './assistant.js';
+import type { CardAnswered, ChangeAsked, ContinueBegun, ConversationRead, ReplyBegun } from './assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -389,6 +389,12 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   assistantSaid(accountName: string, replyId: string, messages: readonly Pick<SaidMessage, 'role' | 'content'>[]): Awaitable<Answer<'added' | 'gone'>>;
   /** A running reply ended. */
   assistantReplySettled(accountName: string, replyId: string, status: AssistantReplyStatus, reason: AssistantFailure | null): Awaitable<Answer<{ settledAt: string }>>;
+  /** Changes saved before any is made; `gone` where the reply no longer runs (issue 2409). */
+  assistantChangesSaved(accountName: string, replyId: string, changes: readonly ChangeAsked[]): Awaitable<Answer<'added' | 'gone'>>;
+  /** A change begun, made or refused (issue 2409). */
+  assistantChangeSettled(accountName: string, replyId: string, change: SavedChange): Awaitable<Answer<null>>;
+  /** Yes or No on a card (issue 2409). */
+  assistantCardAnswered(accountName: string, replyId: string, yes: boolean): Awaitable<Answer<CardAnswered>>;
   /** *New conversation*: the conversation of this first reply goes whole, or nothing does. */
   assistantConversationDeleted(accountName: string, conversation: string): Awaitable<Answer<'deleted' | 'nothing'>>;
   /** Whether the account may spend more on the assistant in the UTC day `at` falls in. */

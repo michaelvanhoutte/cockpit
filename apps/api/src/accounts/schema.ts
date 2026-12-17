@@ -3191,9 +3191,9 @@ export const assistantMessages = sqliteTable(
 );
 
 /**
- * A change the assistant made or asks to make. **Nothing writes one yet**: the assistant only answers questions until
- * "Assistant: it can talk about your Items but not change them: let it add, change and delete them, asking first before
- * a delete or more than five" (issue 2409).
+ * A change the assistant made or asks to make ("Assistant: it can talk about your Items but not change them: let it add,
+ * change and delete them, asking first before a delete or more than five", issue 2409), saved before it is made and
+ * again with how it went. Its id is its reply's and its tool call's together (`accounts/assistant.ts`).
  */
 export const assistantChanges = sqliteTable(
   'assistant_changes',

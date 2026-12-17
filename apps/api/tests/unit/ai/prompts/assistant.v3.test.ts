@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AssistantWhere } from '@cockpit/shared/assistant';
-import { buildAssistant, type SpokenMessage } from '../../../../src/ai/prompts/assistant.v2.js';
+import { buildAssistant, type SpokenMessage } from '../../../../src/ai/prompts/assistant.v3.js';
 
 /**
  * L1: how a conversation is written for Claude ("Assistant: Claude's own app
  * can't see where you are in Cockpit: ask from a chat beside the Dashboard and
  * get an answer about your Items", issue 2406). Whether the real model answers
  * from what it looks up and claims no change is the contract tier's
- * (tests/contract/assistant.v2.test.ts).
+ * (tests/contract/assistant.v3.test.ts).
  */
 
 const where = (over: Partial<AssistantWhere> = {}): AssistantWhere => ({

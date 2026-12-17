@@ -1,0 +1,135 @@
+import { cutTo } from '@cockpit/shared';
+import type { AssistantChange } from '@cockpit/shared/assistant';
+
+/**
+ * What the assistant's changes come to ("Assistant: it can talk about your
+ * Items but not change them: let it add, change and delete them, asking first
+ * before a delete or more than five", issue 2409): which ask first on a card,
+ * and what the chat says each did. Decisions over values already read, so they
+ * are proved with nothing real (tests/unit/domain/assistant-changes.test.ts).
+ */
+
+/** A change Claude asked for, as far as asking first is concerned. */
+export type AskedChange =
+  | { kind: 'add' }
+  | { kind: 'change'; itemId: string; removesFiles: boolean }
+  | { kind: 'delete'; itemId: string }
+  | { kind: 'restore'; itemId: string };
+
+/** How many Items one reply may add or change before it asks. */
+export const ITEMS_BEFORE_ASKING = 5;
+
+/**
+ * Whether changes Claude asked for together wait on a card, `touched` being the
+ * Items this reply has added or changed already. **A delete and a file removed
+ * always ask**, and so does every Item past the fifth: an Item changed again is
+ * counted once, and each one added counts. Asked for together, they wait
+ * together, so six at once make none before Yes; asked one at a time, the
+ * first five are made before the card appears.
+ */
+export function asksFirst(changes: readonly AskedChange[], touched: ReadonlySet<string>): boolean {
+  if (changes.some((change) => change.kind === 'delete' || (change.kind === 'change' && change.removesFiles))) return true;
+  const items = new Set(touched);
+  let added = 0;
+  for (const change of changes) {
+    if (change.kind === 'add') added += 1;
+    else items.add(change.itemId);
+  }
+  return items.size + added > ITEMS_BEFORE_ASKING;
+}
+
+/** What the chat shows of an Item, read from Cockpit before and after a change. */
+export interface ItemFacts {
+  workspaceId: string;
+  title: string;
+  dueDate: string | null;
+  /** As every screen names it: To do, a stage, Done or an ending. */
+  status: string;
+  priority: string | null;
+  /** "Dashboard ▸ Panel" for each Panel it is on. */
+  places: string[];
+  nextAction: string | null;
+  description: string | null;
+  files: string[];
+  dismissed: boolean;
+}
+
+/** How much of a description the chat shows. */
+export const DESCRIPTION_SHOWN = 80;
+
+type Field = AssistantChange['fields'][number];
+
+const described = (text: string | null): string | null => {
+  const trimmed = (text ?? '').trim();
+  return trimmed === '' ? null : cutTo(trimmed.replace(/\s+/g, ' '), DESCRIPTION_SHOWN);
+};
+const listed = (names: readonly string[], none: string | null): string | null => (names.length === 0 ? none : names.join(', '));
+
+/** Each field as the chat shows it, in the order it lists them. */
+function shownOf(facts: ItemFacts): Record<string, string | null> {
+  return {
+    title: facts.title,
+    dueDate: facts.dueDate,
+    status: facts.status,
+    priority: facts.priority,
+    panels: listed(facts.places, 'Inbox'),
+    nextAction: described(facts.nextAction),
+    description: described(facts.description),
+    files: listed(facts.files, null),
+  };
+}
+
+/** The fields a made change moved, each with its value before and after. */
+export function fieldsChanged(before: ItemFacts, after: ItemFacts): Field[] {
+  const was = shownOf(before);
+  const now = shownOf(after);
+  return Object.keys(now).flatMap((field) => (was[field] === now[field] ? [] : [{ field, from: was[field] ?? null, to: now[field] ?? null }]));
+}
+
+/** The fields an Item is added with, as the chat lists them: the title is said apart. */
+export function fieldsAdded(after: ItemFacts): Field[] {
+  const now = shownOf(after);
+  return Object.entries(now).flatMap(([field, to]) => (field === 'title' || to === null || (field === 'status' && to === 'To do') || (field === 'panels' && to === 'Inbox') ? [] : [{ field, from: null, to }]));
+}
+
+/** What an `update_item` call asks of each field, in the arguments' own words, not yet checked against the Item. */
+export interface AskedFields {
+  title?: string;
+  nextAction?: string;
+  description?: string | null;
+  priority?: string | null;
+  dueDate?: string | null;
+  status?: { to: 'to_do' | 'in_progress' | 'done' };
+  stage?: string;
+  panels?: { add: string[]; remove: string[]; moveTo?: string };
+  files?: { remove: string[] };
+}
+
+const STATUS_WORDS = { to_do: 'To do', in_progress: 'In progress', done: 'Done' } as const;
+
+/**
+ * What a change on a card will do to each field, from the Item as it is and
+ * what was asked: the card is shown before anything is made, so `to` is what
+ * was asked rather than what Cockpit made of it.
+ */
+export function fieldsAsked(before: ItemFacts, asked: AskedFields): Field[] {
+  const was = shownOf(before);
+  const to: Record<string, string | null> = {};
+  if (asked.title !== undefined) to.title = asked.title.trim();
+  if (asked.dueDate !== undefined) to.dueDate = asked.dueDate;
+  if (asked.stage !== undefined) to.status = asked.stage;
+  else if (asked.status) to.status = STATUS_WORDS[asked.status.to];
+  if (asked.priority !== undefined) to.priority = asked.priority;
+  if (asked.panels) {
+    const { add, remove, moveTo } = asked.panels;
+    const kept = before.places.filter((place) => !remove.some((name) => place.toLowerCase().endsWith(name.toLowerCase())));
+    to.panels = moveTo !== undefined ? moveTo : listed([...kept, ...add], 'Inbox');
+  }
+  if (asked.nextAction !== undefined) to.nextAction = described(asked.nextAction);
+  if (asked.description !== undefined) to.description = described(asked.description);
+  if (asked.files && asked.files.remove.length > 0) {
+    const gone = new Set(asked.files.remove.map((name) => name.toLowerCase()));
+    to.files = listed(before.files.filter((name) => !gone.has(name.toLowerCase())), null);
+  }
+  return Object.keys(was).flatMap((field) => (field in to && to[field] !== was[field] ? [{ field, from: was[field] ?? null, to: to[field] ?? null }] : []));
+}

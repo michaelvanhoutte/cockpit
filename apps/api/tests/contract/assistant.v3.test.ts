@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import type { SpokenMessage } from '../../src/ai/prompts/assistant.v2.js';
+import type { SpokenMessage } from '../../src/ai/prompts/assistant.v3.js';
 import { readItemsTool } from '../../src/assistant/read-items.js';
 import { showAndGoTools } from '../../src/assistant/show-and-go.js';
 import { findItemsTool } from '../../src/mcp/find-items.js';
@@ -21,7 +21,7 @@ const asking = claude((_model, usage) => {
   spent.input += usage.input_tokens;
   spent.output += usage.output_tokens;
 });
-afterAll(() => console.log(`assistant.v2: ${JSON.stringify(spent)}`));
+afterAll(() => console.log(`assistant.v3: ${JSON.stringify(spent)}`));
 
 const asks = (text: string): SpokenMessage => ({
   replyPosition: 1,

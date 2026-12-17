@@ -40,6 +40,7 @@ import {
   readCapture,
   senderFrom,
   stepsAfterCapture,
+  type ToolDefinition,
 } from './create-item.js';
 import {
   CREATE_WHITEBOARD,
@@ -65,6 +66,7 @@ import { grantHolder } from './grant.js';
 import { MCP_PATH } from '../auth/mcp-paths.js';
 import { attachmentLinkAddress, attachmentLinkKey } from '../auth/attachment-link.js';
 import type { FoundPage } from '../domain/item-search.js';
+import type { Trigger } from '../gateway/attempts.js';
 
 /**
  * `/mcp`, once the OAuth library has accepted an access token made for it
@@ -128,11 +130,13 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
       { status: 500 },
     );
   }
-  const app = {
+  const tools = cockpitTools(env, ctx, account, holder.accountName, {
     clientId: ctx.auth?.clientId ?? 'unknown',
     clientName: holder.clientName,
     grantId: grantIdOf(ctx.auth?.token),
-  };
+    trigger: 'mcp',
+    listed: true,
+  });
 
   const server = new Server(
     { name: 'cockpit', version: '1.0.0' },
@@ -140,61 +144,15 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     try {
-      // The Workspaces with their Panels: what each write tool names them from.
-      const catalogue = await account.panelCatalogue();
-      const workspaces = catalogue.map((one) => one.workspace);
-      return {
-        tools: [
-          createItemTool(catalogue),
-          reportRunTool(),
-          findItemsTool(workspaces),
-          updateItemTool(catalogue),
-          deleteItemTool(),
-          restoreItemTool(),
-          readWhiteboardTool(),
-          createWhiteboardTool(catalogue),
-          editWhiteboardTool(),
-          readStructureTool(),
-          editWorkspacesTool(),
-          editDashboardsTool(),
-          editPanelsTool(),
-        ],
-      };
+      return { tools: await tools.list() };
     } catch (error) {
       logged(error);
       throw new McpError(ErrorCode.InternalError, SOMETHING_BROKE);
     }
   });
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const known = [CREATE_ITEM, REPORT_RUN, FIND_ITEMS, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM, READ_WHITEBOARD, CREATE_WHITEBOARD, EDIT_WHITEBOARD, READ_STRUCTURE, EDIT_WORKSPACES, EDIT_DASHBOARDS, EDIT_PANELS];
-    if (!known.includes(params.name)) {
-      return toolError(`There is no tool called ${params.name}.`);
-    }
     try {
-      const said =
-        params.name === REPORT_RUN
-          ? await reportRun(account, app, params.arguments)
-          : params.name === FIND_ITEMS
-            ? await find(env, account, holder.accountName, app, params.arguments)
-            : params.name === UPDATE_ITEM
-              ? await update(env, ctx, account, holder.accountName, app, params.arguments)
-              : params.name === DELETE_ITEM || params.name === RESTORE_ITEM
-                ? await dismiss(account, app, params.name === DELETE_ITEM, params.arguments)
-                : params.name === READ_WHITEBOARD
-                  ? await readBoard(account, app, params.arguments)
-                  : params.name === CREATE_WHITEBOARD
-                    ? await createBoard(account, app, params.arguments)
-                    : params.name === EDIT_WHITEBOARD
-                      ? await editBoard(account, app, params.arguments)
-                      : params.name === READ_STRUCTURE
-                        ? await readStructure(account, app, params.arguments)
-                        : params.name === EDIT_WORKSPACES
-                          ? await editWorkspaces(account, app, params.arguments)
-                          : params.name === EDIT_DASHBOARDS
-                            ? await editDashboards(account, app, params.arguments)
-                            : params.name === EDIT_PANELS
-                              ? await editPanels(account, app, params.arguments)
-                              : await capture(env, ctx, account, holder.accountName, app, params.arguments);
+      const said = await tools.call(params.name, params.arguments);
       return 'refusal' in said ? toolError(said.refusal) : { content: [{ type: 'text', text: said.reply }] };
     } catch (error) {
       logged(error);
@@ -213,6 +171,93 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
 }
 
 /**
+ * Who a tool call is from: an app connected through OAuth, or Cockpit's own
+ * assistant ("Assistant: it can talk about your Items but not change them",
+ * issue 2409), which calls the same tools inside the Worker.
+ */
+export interface ToolCaller {
+  clientId: string;
+  /** Shown as the sender of an Item it adds. */
+  clientName: string;
+  /** What the calls of a minute are counted by. */
+  grantId: string;
+  /** What the Claude calls an Item it adds starts are recorded under. */
+  trigger: Trigger;
+  /** An app the Connected apps list shows, which notes when it last added an Item. */
+  listed: boolean;
+}
+
+/** What a tool call comes to: its answer, or what was refused, with the Item it added where it added one. */
+export type ToolSaid = { reply: string; itemId?: string } | { refusal: string; itemId?: string };
+
+/**
+ * The tools without the protocol round them, so `/mcp` and the assistant run
+ * one command per change and no second path. `call` throws where something on
+ * Cockpit's side broke; each caller says so in its own way.
+ */
+export function cockpitTools(
+  env: Env,
+  ctx: Pick<ProtectedContext, 'waitUntil'>,
+  account: Account,
+  accountName: string,
+  caller: ToolCaller,
+) {
+  return {
+    async list(): Promise<ToolDefinition[]> {
+      // The Workspaces with their Panels: what each write tool names them from.
+      const catalogue = await account.panelCatalogue();
+      const workspaces = catalogue.map((one) => one.workspace);
+      return [
+        createItemTool(catalogue),
+        reportRunTool(),
+        findItemsTool(workspaces),
+        updateItemTool(catalogue),
+        deleteItemTool(),
+        restoreItemTool(),
+        readWhiteboardTool(),
+        createWhiteboardTool(catalogue),
+        editWhiteboardTool(),
+        readStructureTool(),
+        editWorkspacesTool(),
+        editDashboardsTool(),
+        editPanelsTool(),
+      ];
+    },
+    async call(name: string, args: unknown): Promise<ToolSaid> {
+      switch (name) {
+        case CREATE_ITEM:
+          return capture(env, ctx, account, accountName, caller, args);
+        case REPORT_RUN:
+          return reportRun(account, caller, args);
+        case FIND_ITEMS:
+          return find(env, account, accountName, caller, args);
+        case UPDATE_ITEM:
+          return update(env, ctx, account, accountName, caller, args);
+        case DELETE_ITEM:
+        case RESTORE_ITEM:
+          return dismiss(account, caller, name === DELETE_ITEM, args);
+        case READ_WHITEBOARD:
+          return readBoard(account, caller, args);
+        case CREATE_WHITEBOARD:
+          return createBoard(account, caller, args);
+        case EDIT_WHITEBOARD:
+          return editBoard(account, caller, args);
+        case READ_STRUCTURE:
+          return readStructure(account, caller, args);
+        case EDIT_WORKSPACES:
+          return editWorkspaces(account, caller, args);
+        case EDIT_DASHBOARDS:
+          return editDashboards(account, caller, args);
+        case EDIT_PANELS:
+          return editPanels(account, caller, args);
+        default:
+          return { refusal: `There is no tool called ${name}.` };
+      }
+    },
+  };
+}
+
+/**
  * One `create_item` call: admitted, read against the account as it is now,
  * written through `capture_item` exactly as the capture page writes one, and
  * the same two jobs queued after it.
@@ -225,12 +270,12 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
  */
 async function capture(
   env: Env,
-  ctx: ProtectedContext,
+  ctx: Pick<ProtectedContext, 'waitUntil'>,
   account: Account,
   accountName: string,
-  app: { clientId: string; clientName: string; grantId: string },
+  app: ToolCaller,
   args: unknown,
-): Promise<{ reply: string } | { refusal: string }> {
+): Promise<ToolSaid> {
   // Asked together: the count is the store's memory and the two reads are its
   // tables, and a call refused for being one too many has simply read for
   // nothing. Every call is counted, refused ones included.
@@ -297,10 +342,10 @@ async function capture(
     };
   }
   // The screenshots it attached are read with its words, unless the app gave a title, which is kept as it was (issue 2149).
-  ctx.waitUntil(enqueueCleanUp(env, accountName, itemId, 'mcp', read.title ? [] : imagesToRead(stored.map((file) => ({ id: file.attachmentId, type: file.contentType })))));
-  ctx.waitUntil(enqueueReadingItsMeaning(env, accountName, itemId, 'mcp'));
+  ctx.waitUntil(enqueueCleanUp(env, accountName, itemId, app.trigger, read.title ? [] : imagesToRead(stored.map((file) => ({ id: file.attachmentId, type: file.contentType })))));
+  ctx.waitUntil(enqueueReadingItsMeaning(env, accountName, itemId, app.trigger));
   // What the Connected apps list says this app last did (issue 600).
-  ctx.waitUntil(noteCapture(env, app.grantId, new Date().toISOString()));
+  if (app.listed) ctx.waitUntil(noteCapture(env, app.grantId, new Date().toISOString()));
 
   // **The Item is written by now**, so nothing after this may answer as if it
   // were not: a failure would have the app try again and capture it twice.
@@ -326,9 +371,10 @@ async function capture(
     const attached = applied.results.slice(filesFrom).filter((result) => result.applied).length;
     return {
       refusal: `Captured "${title}" ${where}, but ${applied.stopped.at >= filesFrom ? 'a file could not be attached' : 'a change after the capture could not be applied'}: ${applied.stopped.what}.${stored.length ? ` ${attached} of ${stored.length} files were attached.` : ''} Open it: ${link.href}`,
+      itemId,
     };
   }
-  return { reply: `Captured "${title}" ${where}${stored.length ? `, with ${describeAdded(stored)}` : ''}. Open it: ${link.href}` };
+  return { reply: `Captured "${title}" ${where}${stored.length ? `, with ${describeAdded(stored)}` : ''}. Open it: ${link.href}`, itemId };
 }
 
 /**
@@ -457,7 +503,7 @@ const DISMISSED_ITEM = 'That item is dismissed. Restore it with restore_item fir
  */
 async function update(
   env: Env,
-  ctx: ProtectedContext,
+  ctx: Pick<ProtectedContext, 'waitUntil'>,
   account: Account,
   accountName: string,
   app: { grantId: string },

@@ -6,7 +6,7 @@ import type { AssistantAi, AssistantAnswer } from './assistant-ai.js';
  * key on purpose. It looks one thing up and then answers with the question and
  * what the lookup began with, a few words at a time, so the lookup, the stream
  * and the saved conversation are driven for real. What the real model answers is
- * the contract tier's question (tests/contract/assistant.v2.test.ts).
+ * the contract tier's question (tests/contract/assistant.v3.test.ts).
  */
 export const standInAssistant: AssistantAi = {
   async answer({ said, heard, signal }): Promise<AssistantAnswer> {
