@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { AssistantConversation, AssistantEvent, AssistantReply } from '@cockpit/shared/assistant';
 import { Assistant } from '../../../src/assistant/Assistant';
 import { resetStanding, stand } from '../../../src/offline';
+import { weekdayDayLabel } from '../../../src/dateFormat';
 
 /**
  * The assistant's chat as a person sees it ("Assistant: Claude's own app can't
@@ -114,12 +115,16 @@ describe('Assistant', () => {
       expect(log().queryByText('Answering…')).toBeNull();
     });
 
-    it('offers what it can do where you are, and leaves out what it cannot do yet', async () => {
-      openTheChat({ where: { workspace: 'Home', dashboard: 'Day to day', openItemId: 'i1', pickedItemIds: ['i2'] } });
+    it.each([
+      { place: 'an open Item and picked rows', openItemId: 'i1', pickedItemIds: ['i2'], offers: ['Suggest a next action', 'Find related Items', 'Plan them over this week', 'Summarise the picked rows'] },
+      { place: 'nothing open or picked', openItemId: null, pickedItemIds: [], offers: ['Sort out my Inbox', 'What needs me today?', 'Chart this Workspace'] },
+    ])('offers what it can do with $place, and says under the box that it asks before it deletes', async ({ openItemId, pickedItemIds, offers }) => {
+      openTheChat({ where: { workspace: 'Home', dashboard: 'Day to day', openItemId, pickedItemIds } });
       await screen.findByText(/What can I do for you/);
 
       const offered = screen.getAllByRole('button').map((button) => button.textContent);
-      expect(offered.filter((label) => label!.length > 1)).toEqual(['Find related Items', 'Summarise the picked rows']);
+      expect(offered.filter((label) => label!.length > 1)).toEqual(offers);
+      expect(screen.getByText('It can be wrong. It asks before it deletes.')).toBeVisible();
     });
   });
 
@@ -771,6 +776,117 @@ describe('Assistant', () => {
       expect([...words.querySelectorAll('li')].map((item) => item.textContent)).toEqual(['Pay the rent', 'Book']);
       expect([...words.querySelectorAll('th, td')].map((cell) => cell.textContent)).toEqual(['Item', 'Due', 'Rent', 'Friday']);
       expect(words.querySelector('strong')).toHaveTextContent('Pay');
+    });
+  });
+
+  /** The line that names a change, whose words are split over several elements. */
+  const lineAbout = (title: string) => log().findByText((_, element) => element?.tagName === 'P' && (element.textContent ?? '').includes(title));
+
+  describe('the chat says what each change was, in Cockpit’s words', () => {
+    const aChange = (over: Partial<Extract<AssistantReply['parts'][number], { kind: 'change' }>>): AssistantReply['parts'][number] => ({
+      kind: 'change',
+      id: 'c1',
+      what: 'change',
+      itemId: 'i1',
+      workspaceId: 'w1',
+      title: 'Pay rent',
+      fields: [],
+      state: 'done',
+      why: null,
+      ...over,
+    });
+
+    it('a due date, status, priority, title, Panel and description, each old and new', async () => {
+      const fields = [
+        { field: 'title', from: 'Pay rent', to: 'Pay the rent' },
+        { field: 'dueDate', from: '2026-12-17', to: '2026-12-18' },
+        { field: 'status', from: 'To do', to: 'Done' },
+        { field: 'priority', from: null, to: 'high' },
+        { field: 'panels', from: 'Inbox', to: 'Home ▸ Bills' },
+        { field: 'description', from: null, to: 'Before the 20th' },
+      ];
+      answers = () => json(holding(reply({ parts: [aChange({ fields })] })));
+      openTheChat();
+
+      const line = (await lineAbout('Pay rent')).closest('div')!;
+      expect(line).toHaveTextContent('Changed Pay rent');
+      expect([...line.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
+        'Title: Pay rent → Pay the rent',
+        `Due date: ${weekdayDayLabel('2026-12-17')} → ${weekdayDayLabel('2026-12-18')}`,
+        'Status: To do → Done',
+        'Priority: none → High',
+        'Panel: Inbox → Home ▸ Bills',
+        'Description: none → Before the 20th',
+      ]);
+    });
+
+    it('a change Cockpit refused says why, and is not listed as made', async () => {
+      answers = () => json(holding(reply({ parts: [aChange({ state: 'refused', why: 'priority must be low, normal or high.', fields: [{ field: 'priority', from: null, to: 'urgent' }] })] })));
+      openTheChat();
+
+      const line = (await lineAbout('Pay rent')).closest('div')!;
+      expect(line).toHaveTextContent("Couldn't change Pay rent");
+      expect(line).toHaveTextContent('priority must be low, normal or high.');
+      expect(line.querySelectorAll('li')).toHaveLength(0);
+    });
+
+    it('cut off between making it and saving how it went, it may have been made', async () => {
+      answers = () => json(holding(reply({ status: 'interrupted', parts: [aChange({ state: 'unknown', what: 'delete' })] })));
+      openTheChat();
+
+      expect(await lineAbout('Pay rent')).toHaveTextContent('May have deleted Pay rent: it may have been made');
+    });
+  });
+
+  describe('a card asks first, naming each Item, and only your press answers it', () => {
+    const card = (answer: 'waiting' | 'yes' | 'no', state: 'asked' | 'done' | 'declined' = 'asked'): AssistantReply['parts'][number] => ({
+      kind: 'card',
+      id: 'r1',
+      answer,
+      changes: ['Pay rent', 'Call Ada'].map((title, at) => ({ id: `c${at}`, what: 'delete' as const, itemId: `i${at}`, workspaceId: 'w1', title, fields: [], state, why: null })),
+    });
+
+    it('says what it will do with Cockpit’s words, and Yes sends the card’s answer and draws the changes as they are made', async () => {
+      const stream = aStream();
+      answers = ({ method }) => (method === 'POST' ? stream.response : json(holding(reply({ status: 'waiting', parts: [card('waiting')] }))));
+      const user = openTheChat();
+
+      expect(await log().findByText('Delete these 2 Items?')).toBeVisible();
+      expect(log().getByText('Pay rent')).toBeVisible();
+      expect(log().getByText('Call Ada')).toBeVisible();
+      await user.click(log().getByRole('button', { name: 'Delete 2 Items' }));
+
+      expect(sent()).toEqual([expect.objectContaining({ path: '/v1/assistant/replies/r1/answer', body: { yes: true } })]);
+      expect(log().queryByRole('button', { name: 'Delete 2 Items' })).toBeNull();
+      await stream.sends({ type: 'reply', reply: reply({ status: 'running', settledAt: null, parts: [card('yes', 'done')] }), remembersFrom: null });
+      expect(log().getAllByText(/Deleted/)).toHaveLength(2);
+      expect(log().getByText('You said yes')).toBeVisible();
+    });
+
+    it('Cancel answers No, and the card shows nothing was made', async () => {
+      const stream = aStream();
+      answers = ({ method }) => (method === 'POST' ? stream.response : json(holding(reply({ status: 'waiting', parts: [card('waiting')] }))));
+      const user = openTheChat();
+
+      await user.click(await log().findByRole('button', { name: 'Cancel' }));
+      await stream.sends({ type: 'reply', reply: reply({ parts: [card('no', 'declined')] }), remembersFrom: null });
+
+      expect(sent()[0]).toMatchObject({ path: '/v1/assistant/replies/r1/answer', body: { yes: false } });
+      expect(log().getAllByText(/Not deleted/)).toHaveLength(2);
+      expect(log().getByText('You cancelled this')).toBeVisible();
+    });
+
+    it('a new message instead declines it', async () => {
+      const stream = aStream();
+      answers = ({ method }) => (method === 'POST' ? stream.response : json(holding(reply({ status: 'waiting', parts: [card('waiting')] }))));
+      const user = openTheChat();
+      await log().findByText('Delete these 2 Items?');
+
+      await user.type(box(), 'Leave them{Enter}');
+
+      expect(sent()[0]!.path).toBe('/v1/assistant/messages');
+      expect(log().getByText('You cancelled this')).toBeVisible();
+      expect(log().queryByRole('button', { name: 'Delete 2 Items' })).toBeNull();
     });
   });
 });
