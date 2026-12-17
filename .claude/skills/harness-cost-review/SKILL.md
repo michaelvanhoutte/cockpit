@@ -18,17 +18,21 @@ Put each figure in consecutive 14-day windows, as far back as the data goes. Com
 | Figure | Read from |
 |---|---|
 | Harness against coding, harness minutes, local test minutes, CI minutes, rounds (medians per pull request) | `<monitor>/cycle-time?format=json&period=all`: `balance`, `time`, `time.localParts` and `rounds` of each of `pulls` |
-| How often `main`'s full run passes, of the runs that finished, and how many were cancelled | `gh api --paginate 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100'` |
-| Deploy minutes and failures | the same for `deploy-staging.yml` and `deploy-production.yml`; the time per step from `<monitor>/stability?format=json` |
+| How often `main`'s full run passes, of the runs that finished, and how many were cancelled | the runs of `ci.yml`, with the command below |
+| Deploy minutes and failures | the runs of `deploy-staging.yml` and `deploy-production.yml`; the time per step, for the last 7 and 30 days only, from `<monitor>/stability?format=json` |
 | Failures that passed on a re-run | `flukes` of each of `pulls` |
 | Number of tests of each kind, against lines of app code | the repository at a commit from each window, counting test definitions |
-| Token cost per merged pull request, and its split | `pnpm cost:issue --since <date> --json` |
+| Token cost per merged pull request, and its split | `pnpm cost:issue --since <date> --json`, split into windows by each issue's `wallClock`, with the unpriced tokens beside it |
 
 `<monitor>` is `gh variable get HARNESS_MONITOR_URL`. Read a tool's README before quoting its figures.
 
+```bash
+gh api --paginate 'repos/{owner}/{repo}/actions/workflows/<file>/runs?branch=main&created=>=<start>&per_page=100' --jq '.workflow_runs[] | [.created_at, .conclusion, .run_attempt, .run_started_at, .updated_at] | @tsv'
+```
+
 - **Give the size of the pull requests beside the minutes**, since larger ones take longer.
 - **Split a window at a large change to the harness**, or the old figures hide the new ones.
-- **Say what could not be read.** A missing or stale figure is a finding, since nobody is watching it.
+- **Say what could not be read.** A missing or stale figure is a finding, since nobody is watching it: `<monitor>/v1/cycle-time` and `<monitor>/v1/stability` give the newest row held.
 
 ### 2. Find out why
 
