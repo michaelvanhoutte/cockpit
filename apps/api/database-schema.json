@@ -1724,6 +1724,272 @@
           ]
         },
         {
+          "name": "assistant_changes",
+          "strict": true,
+          "queriedAs": "assistantChanges",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "reply_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "assistant_replies",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "replyId"
+            },
+            {
+              "name": "tool",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tool"
+            },
+            {
+              "name": "arguments",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "arguments"
+            },
+            {
+              "name": "shown",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "shown"
+            },
+            {
+              "name": "status",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "status"
+            },
+            {
+              "name": "created_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "createdAt"
+            },
+            {
+              "name": "settled_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "settledAt"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "assistant_changes_tenant_reply",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "reply_id"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "assistant_messages",
+          "strict": true,
+          "queriedAs": "assistantMessages",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "reply_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "assistant_replies",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "replyId"
+            },
+            {
+              "name": "position",
+              "type": "INTEGER",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "position"
+            },
+            {
+              "name": "role",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "role"
+            },
+            {
+              "name": "content",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "content"
+            },
+            {
+              "name": "created_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "createdAt"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "assistant_messages_tenant_position",
+              "unique": true,
+              "columns": [
+                "tenant_id",
+                "position"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "assistant_replies",
+          "strict": true,
+          "queriedAs": "assistantReplies",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "position",
+              "type": "INTEGER",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "position"
+            },
+            {
+              "name": "status",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "status"
+            },
+            {
+              "name": "reason",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "reason"
+            },
+            {
+              "name": "started_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "startedAt"
+            },
+            {
+              "name": "settled_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "settledAt"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "assistant_replies_tenant_position",
+              "unique": true,
+              "columns": [
+                "tenant_id",
+                "position"
+              ]
+            }
+          ]
+        },
+        {
           "name": "associations",
           "strict": true,
           "queriedAs": "associations",

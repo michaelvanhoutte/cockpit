@@ -265,6 +265,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     OLD_RECURRING_ITEMS_DROPPED,
     PANEL_CARD_SIZE,
     DELETES_KEEP_WHAT_THEY_CLEARED,
+    ASSISTANT_CONVERSATION,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3246,6 +3247,80 @@ const DELETES_KEEP_WHAT_THEY_CLEARED: Change = {
     { sql: 'ALTER TABLE `items` ADD COLUMN `stage_cleared_by` text' },
     {
       sql: 'CREATE INDEX IF NOT EXISTS `items_tenant_stage_cleared_by` ON `items` (`tenant_id`,`stage_cleared_by`) WHERE `stage_cleared_by` IS NOT NULL',
+    },
+  ],
+};
+
+/**
+ * The assistant's conversation ("Assistant: Claude's own app can't see where you are in Cockpit: ask from a chat beside
+ * the Dashboard and get an answer about your Items", issue 2406): `assistant_replies`, `assistant_messages` and
+ * `assistant_changes`; `schema.ts` says what each carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: `CREATE` statements only, and no statement reads or writes a
+ *   row. The tables start empty, so no row can break a rule.
+ * - **If it stops halfway, or runs twice:** the statements and the record that they ran commit in one transaction, so a
+ *   store has all three tables or none; once recorded it never runs again, and each statement is `IF NOT EXISTS`.
+ * - **Rolled back after it has run:** an older release never names the tables, so a conversation waits unread until the
+ *   release returns.
+ * - **A backup restored from before it:** the restore replays the recorded changes, so this one applies the next time
+ *   the account is opened.
+ */
+const ASSISTANT_CONVERSATION: Change = {
+  name: '0153-assistant-conversation',
+  statements: [
+    {
+      sql: `CREATE TABLE IF NOT EXISTS \`assistant_replies\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`position\` integer NOT NULL,
+	\`status\` text NOT NULL,
+	\`reason\` text,
+	\`started_at\` text NOT NULL,
+	\`settled_at\` text,
+	${timestampCheck('assistant_replies', 'started_at')},
+	${timestampCheck('assistant_replies', 'settled_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `assistant_replies_tenant_position` ON `assistant_replies` (`tenant_id`,`position`)',
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS \`assistant_messages\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`reply_id\` text NOT NULL,
+	\`position\` integer NOT NULL,
+	\`role\` text NOT NULL,
+	\`content\` text NOT NULL,
+	\`created_at\` text NOT NULL,
+	FOREIGN KEY (\`reply_id\`) REFERENCES \`assistant_replies\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "assistant_messages_content_is_json" CHECK(json_valid(content)),
+	${timestampCheck('assistant_messages', 'created_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `assistant_messages_tenant_position` ON `assistant_messages` (`tenant_id`,`position`)',
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS \`assistant_changes\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`reply_id\` text NOT NULL,
+	\`tool\` text NOT NULL,
+	\`arguments\` text NOT NULL,
+	\`shown\` text NOT NULL,
+	\`status\` text NOT NULL,
+	\`created_at\` text NOT NULL,
+	\`settled_at\` text,
+	FOREIGN KEY (\`reply_id\`) REFERENCES \`assistant_replies\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "assistant_changes_arguments_is_json" CHECK(json_valid(arguments)),
+	CONSTRAINT "assistant_changes_shown_is_json" CHECK(json_valid(shown)),
+	${timestampCheck('assistant_changes', 'created_at')},
+	${timestampCheck('assistant_changes', 'settled_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE INDEX IF NOT EXISTS `assistant_changes_tenant_reply` ON `assistant_changes` (`tenant_id`,`reply_id`)',
     },
   ],
 };
