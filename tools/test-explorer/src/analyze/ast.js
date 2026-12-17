@@ -2,7 +2,7 @@
  * Shared TypeScript-compiler-API plumbing: parsing a file. Ported from
  * poc/coverage-explorer/src/analyze/signals.js, trimmed to what this tool
  * needs — purity/impure-globals detection is dropped, since obligation
- * inference (decision 3.3) is not part of this model (docs/test-explorer-spec.md §2).
+ * inference is not part of this model (tools/test-explorer/README.md, "What it deliberately does not do").
  */
 
 import ts from 'typescript';

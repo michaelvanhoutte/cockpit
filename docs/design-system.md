@@ -1,146 +1,216 @@
 # Design system
 
-How Cockpit looks, as against what it does (`docs/product/`). Everything here is drawn from what the code already holds — `apps/web/src/styles.css` and `packages/shared/src/domain/workspace-themes.ts` — not from a plan for it.
+What each colour, size and shape in Cockpit is for, so a new screen looks like the rest. The values are in `apps/web/src/styles.css` and the Workspace themes in `packages/shared/src/domain/workspace-themes.ts`.
 
-## Typography
+## Principles
 
-**Inter Variable**, self-hosted via the `@fontsource-variable/inter` package rather than linked from a third-party origin: the app is an installed PWA that has to paint from cache on a train, and a webfont on someone else's CDN is a network request in front of first paint. Body text is 15px at a 1.55 line height.
-
-## The fixed palette
-
-The page, the header's card, the Panels' cards and every list's well are the same in every Workspace. Only the accent, the header's top stripe and the logo's dot follow one (below), which is what lets a Workspace's colour be chosen freely without touching legibility anywhere else.
-
-- **Page and card** — `ground` is the page (`#f4f4f2` light, `#18191d` dark) and `card` what stands on it: the header and every Panel, `#ffffff` light and `#24252b` dark. Text is held to 4.5:1 on a card in both appearances (`appearanceTokens.test.ts`).
-
-- **Ink** — the Conselit brand's: `ink-strong` `#16181d` (headings), `ink` `#3a3f4b` (body), `ink-soft` `#555b68`, `ink-faint` `#5a5f6d`, on the neutral surfaces. `over-ink`, an error as text, is `#9d4d46`. Every text is at least 4.5:1 on the page and both wells, held by `appearanceTokens.test.ts`. `shade`, the same `#16181d`, is what hairlines, dimming and shadows are at low alpha; nothing is black.
-- **Neutral surfaces** — `surface`, and `ground`: the page is warm grey `#e2e2df` everywhere: inside a Workspace, on the logon page, the MCP consent page and the installed app's splash. `ground` is one value: the consent page reads the palette's, and the stylesheet and the manifest state it, held to the palette's by `appearanceTokens.test.ts`.
-- **Category colours** — the brand's six (`cat-slate`, `cat-teal`, `cat-amber`, `cat-green`, `cat-violet`, `cat-grey`) and two more a whiteboard's boxes and line kinds and a Panel take, `cat-rose` (`#a83f5c` on `#fbe8ee`) and `cat-sky` (`#1b65a6` on `#e3effa`), each with a `-tint` for hover and selected fills and a `-light` for use on the chrome. Status colours map onto them where the hue is close rather than keeping near-duplicates. **A box's eight colours, and *None*, and a line kind's eight, are these in the order slate, teal, green, amber, rose, violet, sky, grey** (`SWATCHES`, `@cockpit/shared/board`), each at least 4.5:1 on its tint, a dialog and a list's well in light and on its tint, the page and a list's well in dark, held by `appearanceTokens.test.ts`.
-- **Accent** — `accent`, `accent-deep`, `accent-soft`, `accent-tint`: headings, buttons, focus rings and type labels. `on-accent` is the text on a fill of `accent`, and `accent-hover` that fill under the pointer. The shell sets them from the Workspace, so menus and windows opened over the page follow it too; outside a Workspace they are the default theme's.
-- **Due / overdue** — `due`, `due-soft`, `due-ink`, `due-deep`, `over`, `over-deep`, `over-deep-ink`: the amber and red of a deadline, never of a whole row. **A row says it as one word at its right end, with no fill**: red (`over-deep-ink`) once passed (*9 days late*, *Yesterday*), amber (`due-ink`) from today to a week off (*Today*, *Tomorrow*, *In 3 days*), and the short date in `ink-faint` beyond that (`dueWordOf`, `dueDate.ts`); the full date is its hover, and a board by due date hides it, its column saying the same. **The pill steps up as the date closes** only where a deadline is a chip — the Item form's Due chip, a whiteboard card, the follow-up list: an outline in `due` with `due-ink` text, a `due-soft` fill, solid `due` with `due-deep` text, then `over-deep` with white text once passed, each at least 4.5:1 on what it is written on. `over-deep` exists because the swipe reveal also fills a band with `over` and writes a word inside it, and white on `over` itself falls short of readable at that size.
-- **Status** — one colour per Item status (`to-process`, `task`, `waiting`, `delegated`, `snoozed`, `reference`), always paired with the word beside it: colour alone cannot separate six statuses, and cannot be read by a screen reader at all.
-
-## Workspace themes
-
-A Workspace theme is designed as a set: **tint** (the saturated colour: the accent, the tab dot, the logo's dot), **bar** (a deep shade of the tint), **deep** (the tint where it is text), **onAccent** (the text on a fill of the tint) and the two neutrals **ground** and **header**, which are the same in all eight. **`bar` and `header` are still stored and still held to the tests below, but nothing draws them since the header became a white card**; the tint is drawn as the header's top stripe, the open tab's fill and the logo's dot.
-
-**Every band and deep shade is designed per theme, not mixed**, and held by a test to: near-white text on the band at least 4.5:1, `deep` as text on the page and on both wells at least 4.5:1, `deep` on the selected chip's fill (the tint at 14% over white) at least 4.5:1, `onAccent` on the tint at least 4.5:1, and the tint lifted 30% towards white at least 3:1 as the logo's dot on the top bar. A band is the tint darkened 20% where that already reads, and further where it does not (Amber, Olive, Cyan).
-
-**Text on an accent fill is dark ink (`#16181d`) on the five light themes (Terracotta, Teal, Amber, Cyan, Olive) and white on Violet, Blue and Magenta**, because white on those five falls under 4.5:1. Every filled button writes `text-on-accent`, never `text-white`. **A pressed toggle (a filter option) is filled with `accent` and written `text-on-accent`; an unpressed one has no fill, so on and off differ by fill, not tint. A field holding a value wears a 2px `accent` border.** On the five, the hover fill is the tint mixed 15% towards white, since `deep` is darker than ink can be read on. `deep` and `onAccent` are not stored, so changing either rewrites no Workspace.
-
-The palette is eight designed sets, handed out to new Workspaces in this order. `header` and `ground` are `#2d2e35` and `#f4f4f2` in every row:
-
-| Theme | Tint | Bar | Deep | On accent |
-|---|---|---|---|---|
-| Violet | `#6f62b5` | `#594e91` | `#665aa6` | white |
-| Blue | `#3a72c8` | `#2e5ba0` | `#3364b0` | white |
-| Terracotta | `#c06a45` | `#9a5537` | `#965336` | ink |
-| Teal | `#3f8f78` | `#327260` | `#316f5d` | ink |
-| Magenta | `#a8548c` | `#864370` | `#954b7c` | white |
-| Amber | `#b58a2f` | `#866623` | `#7e6020` | ink |
-| Cyan | `#4f8fa8` | `#3f7286` | `#3b6b7e` | ink |
-| Olive | `#7d8f3f` | `#637132` | `#5d6a2f` | ink |
-
-A Workspace is never assigned colours outside this table, and is drawn in the row its tint names whatever else it stored, or the default (Violet) where the tint is not in the table. A theme pick is accepted by its tint alone, and only the tint is stored. Nothing stored is rewritten.
-
-## Chrome
-
-- **Header** — one white card (`card`) with a hairline under it, and the Workspace's tint as a 3px stripe along its top. Left to right: the logo and the Workspace tabs; at a desk a hairline divider, the Dashboard tabs and *Add Panel*; at the right the saving and offline marks and the profile circle. **Tabs are plain text on the card.** The open Workspace is a pill in `accent-tint` with `accent-deep` text, and the open Dashboard is bold with a 2px `accent` line under it; each carries a small caret. **There is no `+` and no `…` in it**: a press on the open tab, or a right-click or long press on any, opens its menu. A menu opens with a small heading of the thing's name, its entries indented under it, no dividers inside, and one divider before *New Workspace…*, which is on every Workspace's menu; *Add Dashboard…* is on the open Workspace's menu only, never a Dashboard's. *Capture* is a tab of the header only outside a Workspace (it opens as the open pill on its own page).
-- **Add Panel** — an outlined button (`border-shade/15` on `card`, `rounded-md`) at the end of the Dashboard tabs, in view beside them at a desk and last in their scrolling row on a phone. The empty Dashboard's *+ Add a Panel* presses it.
-- **Phone's second row** — below the header, inside a Workspace only: *+ Capture* (with the count not yet sent), then the Inbox and Dashboard tabs and *Add Panel*. A desk has no such row.
-- **Inbox column** — the first column, left of the Panels: a sticky top of the accent-filled *Capture* button (a `+`, the word, the count not yet sent, a `C` key cap) and the heading *Inbox* with its count and the fold control, over the list. **Folded**, it is a 2.5rem strip in the same place: a square *+* Capture button over *Inbox* written vertically with the count; a press on it unfolds it. Left to right the screen reads Capture, Inbox, Panels.
-- **Item row** — a flag in the priority's colour only where a priority is set (the slot is kept, so titles line up), the title, the source on a line under it (a link back to the original with a `↗` shown under the pointer, and no line for an Item written here), the status and wait as text on that line, and the due word at the right end. **Under a fine pointer the ✓ and ⋮ appear only while the row is under it**; a touch screen shows ⋮ faintly. There is no age, no mark for a description and no *also in* line.
-- **Logo** — four rounded squares in a two-by-two grid, the fourth in the Workspace's tint and the other three in `ink-strong` (`components/Logo.tsx`), beside the name and gone with it below `sm`. The favicon and installed-app icon are the same mark on a graphite tile with the default violet fourth square. A C is Conselit's own mark and is never drawn.
-- **Credit** — "© 2026 Conselit · conselit.be" (the years run to the current one), linking www.conselit.be in a new tab: faint under the logon page's card, and the last profile-menu entry below a divider.
-- **Panel frame** — each panel is a card: a `rounded-xl` hairline (`shade` at 10%) around its heading and list. Its header controls (view, fit, add, menu) show while the header or Panel is under a fine pointer or has focus. **A coloured Panel's frame is 2px solid in the swatch's ink, its heading filled in the tint and its name in the ink**; its rows are never tinted. An Item's own colour is a different mark: a 3px rounded stripe down the left edge of its row or card in the swatch's ink (`--color-cat-<name>`), over a picked row's fill and under no tint or dot.
-
-## Surfaces
-
-- **Well** — a list sunk into the sheet: no radius, no border, a shallow inner shadow along the top edge, mixed from the page's `ground` lifted towards white: 40% of the page for a list (about `#f3f3f2`, 1.17:1 above the page), parted from it by tone alone. The sheet stays one surface and the list is a hollow in it rather than a card on it; a header above it sits up on the sheet, and only the list goes down.
-- **Item row fills** — on a card or a well, a row under the pointer is the ink `#16181d` at 8% (`--color-row-hover`, `styles.css`), the same in every Workspace so hover never reads as a colour. A picked row is the Workspace's `accent` at 30% over the list (`row-picked`), and at 36% under the pointer (`row-picked-hover`), so a hovered row never passes for a picked one and a picked one under the pointer is deeper. Chips, Section bands and the shown row keep `accent-tint`. A row's fill never carries an Item's colour: that is the stripe down its left edge (see Panel frame).
-- **Well (Inbox)** — the same hollow, 62% of the page (about `#ededeb`, 1.11:1 above it), marking the one column that is the same on every screen of a Workspace. Neutral like the rest: no hollow carries a hue.
-- **Well (Go to panel)** — the plain well, as a full-height column at the right of a Dashboard (224px, `w-56`, dragged wider by its left edge up to a third of the row, as the Inbox column is; a double-click on the edge resets it) or its strip (w-8, two halves, each « over its name written vertically over its key caps: *Go to panel* with `G`, then *Find item* with `F`, a hairline between). In its second mode, Find item, the heading reads *Find item* with an `F` key cap and an entry is the Item's label over its place in `text-[11px]` ink-faint; "and n more — keep typing" closes a full list; the other Dashboards' rows stand under an *Other Dashboards* sub-heading in the Section band's small caps. The legend reads *G Panels · F Items*. Its heading is the Inbox's (`text-xs` uppercase semibold in `accent-deep`, a `G` key cap and » in ink-faint), then a search box, then the list on its own scroll, then a legend of the keys at its foot (`text-[10px]` ink-faint). Entries are Inbox-row type under their Dashboard's sub-heading; `accent-tint` on hover, and solid on the entry the keys have highlighted. A Panel the Dashboard filter hides reads faint with *filtered* in place of its count. Under the search of Go to panel, with several Workspaces, sits the scope switch, two plain text buttons *Workspace · All* in `text-xs` (neither has a key; Find item has none): the chosen one `bg-accent-tint font-semibold text-accent-deep` with `rounded px-1.5 py-0.5`, the other `text-ink-faint` (`hover:text-ink`). A Dashboard is a pinned `text-xs font-semibold text-accent-deep` sub-heading over its indented Panels, and in *All* a Workspace is a pinned uppercase heading with its colour dot above its Dashboards, both drawn in the well's own colour so entries scroll under them. A Section is the band in small: a `text-[11px]` semibold uppercase `tracking-[0.08em]` `accent-deep` sub-heading on `accent-tint` (`px-2 py-1`, truncated, not pinned), `rounded-t` over a 2px `accent-deep` rule, inset `mx-2` from the well's sides, standing between the runs of Panels inside its Dashboard's group; it is no entry, so the keys never land on it. The Panel gone to is outlined in the accent for a moment.
-- **Section band** — a Section on a Dashboard: a full-width strip in `accent-tint`, `rounded-t-md` (square at the bottom) over a 3px `accent-deep` rule, `px-3 py-2`, its title in `text-sm` semibold uppercase `tracking-[0.11em]` `accent-deep` (the Panel heading's letterform one size up), its menu button at the right as on a Panel's header. No count, no well; renamed in place in the strip. The rule is `accent-deep`, never `accent`, which falls under 3:1 against the light page in Teal, Amber, Cyan and Olive.
-- **Group heading (grouped Panel)** — in a Filter Panel grouped by Panel, the heading over each group: the group's name in `accent-deep` (`text-xs` semibold uppercase), over a 1px `accent-deep` hairline at 55% (`border-accent-deep/55`), on `surface`. The "· Dashboard" text and the count stay `ink-faint`. The name, with its "· Dashboard", is a button that looks the same at rest and underlines on hover; the count is outside it.
-- **Proposal group header (Inbox)** — over each group of rows proposed for one Panel: `text-xs` `ink-faint` on `surface` over a 1px `shade` hairline at 10%, sticky at the top of the Inbox, the Panel or Item name in `accent-deep` semibold, after `→ Dashboard ▸` for a Panel and `Child of` or `Merge into` for an Item, the name and count one button that selects the group, and *File all* a pill in `accent-tint`. The **Other** heading over the rows outside every group is the same header with the name `Other` and the count, no arrow, Dashboard or *File all*, and the name plain text rather than a button.
-- **Milled** — a control that reads as a surface rather than a filled rectangle: a faint vertical gradient over whatever background colour it already has, and a one-pixel highlight along its top edge. Additive: it paints over a control's own Tailwind background colour rather than replacing it, meant to be felt rather than seen.
-- **Filter question** — the dialog behind *Filter…*, 34rem wide. Each condition is its own `rounded-md` card with a hairline, beside a 3.5rem right-aligned gutter that joins the rows in `text-sm text-ink-soft`: *Where*, then *and*, fixed words. A row of one condition is a plain card; a row of several is a `rounded-lg` box tinted `accent-tint` at 40% with an `accent-soft` hairline, its cards separated by a small *or* in `text-xs` semibold ink-soft and ending in a *+ Or…* button. A *+ And…* button of the same outlined form sits under the rows. **With two or more sets** each set is a `rounded-xl` box with a `shade` hairline at 15% on a 5% `shade` fill, holding its own rows and its own *+ And…*; between sets a line in `accent-soft` at 40% with *or* in `text-sm` semibold `accent-deep` centred on it; under the last set a *+ Or another set…* button of the same outlined form; and under that a hairline and a `text-xs` ink-soft line, *Funnel reads:* in semibold, then the sentence. One set has no box, no *or* line and no such line. Inside a box one grid, `5rem 6.5rem minmax(0,1fr) auto`, holds the field name (`font-semibold text-ink-strong`), the operator or window `select`, the values and a × remove button in `text-ink-faint`, so the columns line up from card to card. **Values are chips**: a pill (`rounded-full`, `text-sm`) in `accent-tint` with an `accent` border and `accent-deep` text, its own × inside, and a Panel's Dashboard after its name in `text-xs` at 70% (*Errands · Day to day*); under *is not* the pill is `over-ink` on a 10% `over-ink` fill with the name struck through. After the chips a dashed-outline pill named for the condition, *+ Panel* or *+ Status*, opens a 16rem popover of checkboxes on `surface` with the `rounded-md` hairline and `shadow-lg` of a menu; above six options it opens on a search box, and group headings are `text-xs` uppercase semibold ink-faint, sticking to the top while the options scroll under them. Below the boxes a hairline divides off *Display*: a `text-xs` uppercase semibold ink-faint label, the *Group by* segmented control, and a `text-xs` ink-faint line under it saying what the choice does.
-- **Full-screen form** — what every phone form except a short yes-or-no question becomes below 768px (a form marks its dialog `data-sheet` and its row of buttons `data-sheet-actions`; `styles.css` does the rest): the dialog fills the screen with no radius, border or shadow, and its button row is fixed across the top on `surface` with a hairline under it, the way out as plain text at the left (`text-base`, no border) and the answer at the right, a line of problems wrapping under them. Content scrolls beneath the bar, so the keyboard covers neither button. Capture's own button is fixed at the header's right in the profile's place. Delete and Replace carry neither mark and stay the small centred card.
-- **Bottom sheet** — what a phone opens in place of a bar of controls (the Dashboard filter): slides up from the bottom over a dimmed scrim (`bg-shade/40`), `surface` fill, rounded top corners (`rounded-t-2xl`), a grab handle, a header with its action at the right, one labelled row per control with the label in a fixed 6rem column, and a full-width accent **Done**. A swipe down on the handle and header closes it. Its pinned counterpart, the one-row summary line, sits in the bar's own outline with the pressed-style pills and an *Edit* in `accent-deep`.
-- **Shown row** — the Item's row that **Show** on the undo bar, or Find item, has brought the screen to (outlined for a moment, or until focus leaves it when Enter landed there): a 2px `accent` outline drawn inside its box and an `accent-tint` fill for 2.5 seconds, while its Panel carries the Panel outline Go to panel gives (`data-item-id` and `data-shown`, `styles.css`).
-- **Elevation** — a two-step shadow scale (`panel`, `raised`) for what genuinely floats: a dialog, a menu, the row lifted under a drag. A Panel itself is not elevated — its list is sunk (`well`, above) rather than raised, so nothing on a Dashboard advances towards you. Floating layers stack in one order: page content, then pinned bars (the Dashboard filter bar, the selection bar), then menus, submenus and dialogs with their dimming (`z-floating`), then the undo toast and the "Updating" notice. The undo toast stands aside while the selection bar's Edit menu is open, and lifts above a Dashboard's selection bar, so neither is under it. A new pinned element goes below `z-floating`; a new floating layer takes it.
-
-## Field chips
-
-On an Item's phone page, once editing, the fields are one wrapping row of pill chips, 36px tall so a thumb hits them, 8px apart. **A field with nothing set is an outline in `ink-faint` carrying its own name**, so the row reads as what can still be set; **a set one is filled and says its value**: Status in a faint shade with `ink`, Priority in its own `priority-*` fill with white text, and Due as the row's deadline pill (the same fills as above, a plain shade when the date is over a week off). **+ Attach** is always an outline. A chip opens its picker as a menu with the current choice ticked; Due opens a small sheet of *Today*, *Tomorrow*, *+7d*, the date picker and *Clear*.
-
-## The dark appearance
-
-The whole app, logon page included, when the device is set to dark or the choice stored on this device (`cockpit.appearance`: `light` or `dark`, absent for Match device) says so. **Dimmed, not inverted**, like the Car view's night: a near-black page, grey ink, the header and Panels cards a notch lighter than the page, a dialog set apart by its ring and shadow rather than by its tone, and the wells sunk below the page. The same names take a second set of values under `html[data-app-dark]` in `styles.css`; **a new colour is light until it is given a value there**. Every text below is at least 4.5:1 on what it is drawn on, held by `workspace-themes.test.ts` (the accent) and `appearanceTokens.test.ts` (the rest).
-
-| Name | Dark value |
-|---|---|
-| `ground` (page; the logon page and the shell) | `#23242a`, the same in every Workspace |
-| `surface` (dialogs, menus, cards) | `#24252b` |
-| `field` (inputs, opaque white in light) | `#141519` |
-| wells | the page mixed towards black, parted from it by tone alone: 56% of the page for a list (`well`, `#141418`), 66% for the Inbox (`well-inbox`, `#17181c`), the edge a faint white ring in place of the dark one |
-| `ink-strong`, `ink`, `ink-soft`, `ink-faint` | `#e4e5ea`, `#c2c5cd`, `#9a9eaa`, `#8a8e9a` |
-| `shade` (hairlines, hover fills) | `#e4e5ea`, used at low alpha as in light |
-| `row-hover` token (an Item row under the pointer) | white at 8%, where light is `#16181d` at 8%; the picked fills are the accent and unchanged |
-| `scrim` (behind a dialog) | black, where light is `#16181d`; `bg-shade` is never a scrim |
-| `toast` (undo bar, shortcut tip, white written on it) | `#34363e`, where light is `#3a3f4b` |
-| `over-ink`, `over-deep-ink` (an error as text; a failed chip) | both `#e0867f`; `over` and `over-deep` are unchanged from light, being fills under white |
-| `due-soft`, `due-ink` | `#4a3519`, `#e8c08a`; `due` and `due-deep` unchanged |
-| `cat-*` and `cat-*-tint` | the `-light` set as text on a near-black tint (`slate` `#252b35` through `grey` `#2a2c31`; `rose` `#f08aa6` on `#3a222b`, `sky` `#7cb8ee` on `#1d2b3a`) |
-
-**The Workspace's accent is computed against that page** (`shellColours`, `packages/shared`), not stated per theme. The header's top stripe and the logo's dot are the Workspace's tint in both appearances. Accent as text (`accent-deep`) is the tint mixed 45% towards white, and the selected fill (`accent-tint`) is the tint at 22% over the page; the mix holds 4.5:1 on the page, a dialog, both wells and the fill in all eight themes, so none has a hand-set value. The fill of the tint, its ink (`onAccent`) and the hover are as in light.
-
-**Settings on a phone is a full screen, not a window**: below 640px the modal fills the screen inside the safe areas, Close and its title in a row across the top with Close at the left, its sections in a row under them, and its content below; from 640px it is the centred window with the sections down the left. On a phone it holds *Appearance* and *Connections*, since a phone can be someone's first and only device, and on an Android phone *Android widget*.
-
-## The dark Car view
-
-Switched on from inside the Car view, for capturing at night, **and always on while the app is dark**: either one gives the night look, and the moon/sun switch is hidden while the app is dark and returns, with its own remembered choice as it was, once the app is light. The Car view's flag (`data-car-dark`) and stored choice are its own and untouched by the app's. **Dimmed, not inverted**: a near-black ground, grey text, each surface one notch lighter. The header is the app's own. The tokens are `night*` in `styles.css`; every text is at least 4.5:1 on what it is drawn on (held by a test), except the set-apart placeholder and provisional words at 3:1.
-
-| Where | Value |
-|---|---|
-| ground (page, shell edge) | `night` `#111216` |
-| words card, footer controls, Write \| Car switch | `night-card` `#1a1b20`, border white at 5% (card) or 10% (controls) |
-| status line and card text | `night-ink` `#a9acb4`; an error `night-over` `#d0716a` |
-| footer text, Capture heading, tag, switch text | `night-ink-soft` `#868993`; the lit side of the switch is white at 10% with `night-ink` |
-| placeholder and provisional words | `night-faint` `#6b6e78` |
-| round button | `accent-deep` idle and captured, `over-deep` listening, no shadow, brightness 70%, icon `night-icon` `#c9cbd1`; the listening ring is `over` at 15% |
+- **Neutral first.** The page, the header and every list are the same greys in every Workspace. Only the accent changes.
+- **A fill means something**: picked, pressed, under the pointer. A row at rest has none.
+- **Colour never stands alone.** A word or an icon says the same thing, since a screen reader cannot read a colour.
+- **Text is at least 4.5:1 on what it is written on**, in light and in dark. `appearanceTokens.test.ts` and `workspace-themes.test.ts` hold this for the pairs they list, so add a new pair there.
 
 ## One token set
 
-Every colour, radius and shadow in the web app is a name from `styles.css`: no hex, `rgb(`, `black`, or arbitrary Tailwind colour, radius or shadow value is written anywhere else, and `scripts/lib/theme-tokens.test.mjs` fails on one. A value the theme cannot name at build time arrives as a runtime variable (`bg-[var(--tab-on)]`). A value with no token gets a named one. Font sizes are outside this.
+Every colour, radius and shadow is a name from `styles.css`. No hex, `rgb(`, `black`, opaque `bg-white`, or arbitrary Tailwind colour, radius or shadow is written anywhere else; `scripts/lib/theme-tokens.test.mjs` fails on one.
 
-## Radius
+Give a value without a name one, light and dark. A value known only at run time arrives as a variable: `bg-[var(--tab-on)]`. Font sizes are outside this rule.
 
-Three steps — `sm` (4px), `md` (10px), `lg` (14px) — used by control size rather than by component identity.
+## The fixed palette
+
+These are the same in every Workspace. The accent is in "Workspace themes".
+
+**Surfaces**
+
+| Token | Use it for |
+|---|---|
+| `ground` | the page behind everything, the logon page included |
+| `card` | the header and every Panel |
+| `surface` | dialogs, menus, notices |
+| `field` | the inside of a text box |
+| `well` | a list or column sunk into the page; `well-fill` for a heading pinned over it |
+| `well-inbox` | the Inbox only, a shade apart from other lists |
+| `scrim` | dimming behind a dialog (`bg-scrim/30`); never `shade`, which turns light in dark |
+| `toast` | the undo bar and tips: dark in both appearances, with white text |
+| `mark-tile` | the tile behind another product's logo, white in both appearances |
+
+**Ink and lines**
+
+| Token | Use it for |
+|---|---|
+| `ink-strong` | headings and names |
+| `ink` | body text |
+| `ink-soft` | secondary text, labels of quiet buttons |
+| `ink-faint` | counts, dates, hints, empty fields |
+| `shade` at low alpha | hairlines (`border-shade/10`) and quiet fills (`bg-shade/5`); never black, so it can turn light in dark |
+
+**Deadlines and errors**
+
+| Token | Use it for |
+|---|---|
+| `due-ink` | amber text: due today or within a week |
+| `due`, `due-soft`, `due-deep` | amber as a solid fill, as a soft fill, and the text on the solid fill |
+| `over-deep-ink` | red text: late, or failed |
+| `over-ink` | an error message, and a menu entry that deletes |
+| `over-deep` | a red fill with white text on it |
+| `over` | a red mark or faint wash; white text on it is under 4.5:1 |
+| `priority-*` | a priority's flag, drawn only where a priority is set |
+
+A deadline colours one word or one pill, never the row. A list row says it as coloured text at its right end. Where the date is a chip (the Item form, a whiteboard card) it is a pill that fills as the date nears (`apps/web/src/dueDate.ts`).
+
+**Categories**
+
+The eight `cat-*` colours are slate, teal, green, amber, rose, violet, sky and grey, always offered in that order (`SWATCHES`). Write `cat-<name>` on `cat-<name>-tint`.
+
+Where a person picks one, it means what they decide and has one fixed place:
+
+- **An Item's colour** is a stripe down the left edge of its row or card, never a fill, since the fill says picked.
+- **A Panel's colour** is its frame, its heading's fill and its name. Its rows are never tinted.
+
+## Workspace themes
+
+There are eight, designed as sets: Violet (the default), Blue, Terracotta, Teal, Magenta, Amber, Cyan and Olive. Nobody picks a free colour, because each set is checked for contrast.
+
+A Workspace's colour shows in the stripe along the top of the header, its tab, the logo's fourth square, and the accent:
+
+| Token | Use it for |
+|---|---|
+| `accent` | a filled button, a pressed toggle, the focus ring, the line under the open Dashboard |
+| `on-accent` | text on a fill of `accent`; never `text-white` |
+| `accent-hover` | that fill under the pointer |
+| `accent-deep` | the accent as text or as a rule across the page |
+| `accent-tint` | the quiet chosen or hovered fill, with `accent-deep` text |
+| `accent-soft` | the soft ring round a focused field |
+
+- **`on-accent` is dark ink on Terracotta, Teal, Amber, Cyan and Olive** and white on the other three, because white on those five is under 4.5:1.
+- **Text and rules take `accent-deep`, never `accent`**, which is too pale on the lighter themes.
+- **Menus and dialogs wear the default violet in every Workspace.** They are drawn outside the element that sets the accent (`apps/web/src/pages/Layout.tsx`).
+- **Choose a theme's `deep` by hand and test it**: a fixed darkening that reads on Violet fails on Amber.
+- **Do not change a `tint`.** It is stored, and it is how a Workspace finds its theme: the old value would get Violet's text shades. `deep` and `onAccent` are not stored and can change.
+- **Do not use `bar` or `header`.** They are still stored and tested, but the app does not draw them.
+
+## Typography
+
+Inter Variable, served by the app itself from the `@fontsource-variable/inter` package: the installed app has to paint offline.
+
+| Role | Size and weight |
+|---|---|
+| Name of a page that stands alone (logon) | `text-xl`, semibold |
+| Title of a dialog or window | `text-base`, semibold, `ink-strong` |
+| Name of a Panel | `text-[15px]`, semibold, `ink-strong` |
+| Body text | 15px at a 1.55 line height, the default |
+| Rows, buttons, menu entries, fields | `text-sm` |
+| Counts, dates, sources, hints | `text-xs`, `ink-faint` |
+| Heading of a group or label of a field | `text-xs` or `text-[11px]`, semibold, uppercase, letter-spaced |
+
+- **An uppercase heading is `accent-deep` when it names a place** (a Section, a Dashboard, a group of rows) and `ink-faint` when it labels a field.
+- Buttons are medium, names semibold.
+- **Numbers that change or line up** take `tabular-nums`.
+
+## Spacing and shape
+
+Spacing is Tailwind's scale: `p-5` in a dialog, `px-3 py-1.5` in a button, `p-1` in a menu with `px-2 py-1.5` entries, `gap-2` between controls.
+
+| Radius | Use it for |
+|---|---|
+| `rounded` or `rounded-sm` | marks, and things inside a control or menu |
+| `rounded-md` | buttons, fields, menus |
+| `rounded-lg` | dialogs, popovers, notices, toasts |
+| `rounded-xl` | a Panel, a settings card |
+| `rounded-full` | chips and pills |
+| none | a well |
+
+A hairline or a change of tone sets a box apart. A filled accent button takes `milled`, a faint sheen over its colour.
+
+## Elevation
+
+A Panel is a flat card with a hairline. A shadow is for what lies over the page or stands alone on it.
+
+- `shadow-lg` is for what floats: dialogs, menus, popovers, toasts.
+- `shadow-panel` is for a single card on an empty page, such as the logon card, and for a card on a whiteboard.
+
+Layers stack in one order, lowest first:
+
+1. The page's content.
+2. Bars pinned to it: the Dashboard filter and the selection bar (`z-20`).
+3. Menus, submenus and dialogs with their dimming (`z-floating`).
+4. The undo toast and the "Updating" notice (`z-50`).
+
+## States
+
+| State | How it looks |
+|---|---|
+| Hover, on a row | `row-hover`, a grey, so it never reads as picked |
+| Hover, on a menu entry or quiet button | `accent-tint` with `accent-deep` text |
+| Hover, on a filled button | `accent-hover` |
+| Picked row | `row-picked`, and `row-picked-hover` under the pointer |
+| Chosen one of a few (tab, segment, section) | `accent-tint` with `accent-deep` text |
+| Pressed toggle, such as a filter option | filled `accent` with `on-accent`; unpressed has no fill |
+| Filter field holding a value | a 2px `accent` border |
+| Keyboard focus | a 2px `accent` outline or ring; a text box takes an `accent` border and a soft ring |
+| Empty field shown as a chip | an outline with the field's own name in `ink-faint`; once set it is filled and says its value |
+| Disabled | half opacity; a menu entry stays in place, goes `ink-faint` and says why |
+| Just arrived at (Go to panel, Show) | a 2px `accent` outline for a moment |
+| Refused | the reason in `over-ink` next to the control, with what was typed kept |
+
+Controls that appear only under the pointer are for a mouse. They stay in the tab order, and a touch screen always shows them (`pointer-fine:`).
+
+## Components to reuse
+
+All are in `apps/web/src/components/`.
+
+| Need | Use |
+|---|---|
+| A menu, from ⋮ or a right-click | `Menu.tsx` |
+| A yes-or-no question, deleting included | `DeleteQuestion.tsx` |
+| Asking for a name | `NameQuestion.tsx` |
+| A window with a list or settings in it | `ManageWindow.tsx`; with sections, `SettingsModal.tsx` |
+| One choice of a few that stays visible | `Segmented.tsx` |
+| Priority and due date buttons | `StripChoices.tsx` |
+| A heading across a Dashboard | `SectionBand.tsx` |
+| The mark | `Logo.tsx`; never a letter C, which is Conselit's own mark |
+
+A dialog ends with the way out, outlined, then its answer, filled.
+
+## Phone
+
+A phone is any window under 768px (`isPhoneWidth`).
+
+- **A form fills the screen**, with the way out as plain text at the top left and the answer at the top right, so the keyboard covers neither. Mark the dialog `data-sheet` and its buttons `data-sheet-actions`; `styles.css` does the rest.
+- **A short yes-or-no question stays a small centred card**: mark neither.
+- **Settings turns full screen at 640px**, not 768px.
+- **A bar of controls becomes one summary line and a bottom sheet**, as the Dashboard filter does.
+- **Targets are at least 36px, and 44px in the bars** a thumb uses.
+- **A text box that takes focus is `text-base`**: iOS zooms into anything smaller and does not zoom back.
+- **Anything that touches a screen edge adds `--edge-top`, `--edge-right`, `--edge-bottom` or `--edge-left`**, which hold the space of the notch and the home bar.
+
+## The dark appearance
+
+The same names take a second set of values under `html[data-app-dark]` in `styles.css`.
+
+- **Dimmed, not inverted**: a near-black page, grey text, cards a notch lighter than the page, wells darker than it. A dialog is the cards' colour, so its ring and shadow set it apart.
+- **A new colour keeps its light value in dark until you give it one there.**
+- **The accent is computed, not listed**: `shellColours` lifts the tint towards white for text and mixes it into the page for the chosen fill. A theme needs no dark values.
+- `widget-*` is for the Android widget's picture in Settings only, and is the same in both, since the real widget follows the phone and not Cockpit.
+
+## The dark Car view
+
+The Car view has a night look of its own, switched from inside it and always on while the app is dark. Its tokens are `night*`, used nowhere else.
+
+`night-faint` is the one text colour allowed at 3:1, for placeholder and provisional words. A new surface under Capture stays light there until it gets a rule under `html[data-car-dark]` in `styles.css`.
 
 ## The Harness Monitor
 
-The Harness Monitor's pages wear this look: the graphite top bar with a tab per page running into the violet band, the warm grey ground, panels that put an uppercase accent heading over a sunk well, Inter, tabular numbers, and the dark appearance, which follows the device until *Match device*, *Light* or *Dark* is chosen in the select at the right of the top bar (on a phone, at the right of the brand row) and remembered in that browser, as Cockpit's *Appearance* is. A filter holding a value takes a 2px accent border. It imports nothing from Cockpit, so `apps/harness-monitor/src/look.ts` copies the values from this document and `apps/web/src/styles.css` by value, except its series colours below; **change one there when you change it here.** It differs: the accent is the default theme's, since it has no Workspaces; its colours are written as hex in `look.ts`, since "One token set" is the web app's rule; and Inter is a file the Monitor serves itself from `public/fonts`, under a versioned name and cached for good, because it has no bundler to take the package from.
+The Monitor shares Cockpit's type, inks, wells and violet, and shares no code with it. `apps/harness-monitor/src/look.ts` holds its own copy of the values, so **a token changed in `styles.css` is changed there by hand**. Its graphite top bar, violet band and page greys are its own.
 
-**A page explains itself, and so does each chart, tile and table on it.** Its top tab names the question the page answers on pointing, and the page opens with that question and a sentence defining the words a newcomer will not know, that sentence running to the width of the panels below it. A chart, tile or grouping tab's table carries a small round (i) beside its heading or label, never inside the heading, so the section stays named by its title alone. Pointing at the (i) opens its explanation (*What it shows*, *How to read it*, *What to look for*; a table has only the first), a click or tap keeps it open, and it closes on leaving, a second click, a click elsewhere or Escape, one at a time. On a phone a tile's (i) stays on its label's last line. The text is fixed, never composed from the figures; a note that is composed from them stays under its chart. `apps/harness-monitor/src/explain.ts` draws it and `cycle-time-explain.ts` is the voice the other pages match.
+**Every page and every chart, tile or table explains itself.** A page opens with the question it answers. Each chart has an (i) beside its heading, not in it, drawn by `src/explain.ts`. That text is fixed; a note worked out from the figures goes under the chart.
 
-The Monitor's charts draw series in a palette of their own, `--series-1` to `--series-8` and `--series-grey` in `look.ts`, because one hue shows how much but not which:
+**Charts use a palette of their own**, `--series-1` to `--series-8` and `--series-grey`, since one hue shows how much but not which:
 
-- **Eight hues in a fixed order** (violet, orange, raspberry, teal, brown, blue, olive, purple), each with its own light and dark step, and a grey for other or none. Red is only for what is bad and green only for a verdict that is fine, so neither is a series colour, and the page tabs carry no dots.
-- **A series keeps its colour by what it is, never by its rank, and no chart cycles.** A series counted by its place on record (a model, an engineer, a feature, a starter, a workflow ever red) takes its place's slot, and the ninth onward fold into one grey Other.
-- **Grey stacks at one end of a bar, and the series beside it takes violet, orange or blue,** the only hues the grey clears.
-- **Every mark is at least 3:1 against the well,** and every pair side by side in a stack or among a chart's first six clears normal-vision ΔE 15 and colour-blind ΔE 8 (`apps/harness-monitor/tests/unit/chart-palette.test.ts` holds it, and the orders the costs and Cycle time bars stack steps in). Past six series no palette clears that, so every line chart picks a line out when it or its key is pointed at or focused, fading the others but the total.
-- **A step of the process has one colour on every page that draws it, in light and dark** (`STEP` in `src/palette.ts`; no page picks a slot for a step itself):
+- **Red means bad and green means a verdict that is fine.** Neither is ever a series.
+- **A series keeps its colour by what it is, never by its rank.** The ninth and later fold into a grey *Other*; no chart starts the colours again.
+- **Grey sits at one end of a stacked bar, next to violet, orange or blue**, the only hues it stands apart from.
+- **A step of the process has one colour on every page**: take it from `STEP` in `src/palette.ts`, never pick a slot.
+- **Stacked parts keep a hairline between them**, and a line chart fades the other lines when one is pointed at, because no palette tells every pair apart past six.
+- **A colour that names nothing is not drawn.**
 
-  | Colour | Step |
-  |---|---|
-  | Violet | Building, writing and fixing |
-  | Orange | Tests; the Test job where it is drawn beside E2E |
-  | Brown | Browser pass; the E2E job where it is drawn beside Test |
-  | Teal | Code review, with CI reviews joined to it |
-  | Raspberry | Security review |
-  | Blue | CI rounds and After push; every check inside a CI round, whichever it is |
-  | Olive | Scoping & planning |
-  | Purple | Process review |
-  | Grey | Outside the process, Unphased, Waiting to merge, Away, and local minutes stored without their kinds |
-
-  Local checks is never one block: it is drawn as code review, security review, tests and browser pass wherever it appears, an opened row included. A chart that draws phases joins CI reviews to Code review under that name; the stored phase, the Phase filter, the export and a pull request's own page keep both. Every stacked bar keeps a hairline between steps, since teal, raspberry or brown beside a grey is too close to tell apart where the steps between them are missing. A colour that names nothing is not drawn: Test coverage's levels and Cycle time's checks carry none. Things that are not steps (models, engineers, features, environments, pull request outcomes, how a run or a selection ended) keep their own slots of the same eight hues. A pull request's strip uses the same colours, fixing a lighter violet, Waiting to merge the grey tinted into the well; red only rings a failed job and marks a red round, and a CI Round's name is dark on the blue (`src/pull-request-timeline.ts`).
+`apps/harness-monitor/tests/unit/chart-palette.test.ts` holds each mark to 3:1 against the chart and neighbouring colours apart, for colour-blind readers too.

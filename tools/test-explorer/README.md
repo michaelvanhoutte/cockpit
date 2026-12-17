@@ -1,143 +1,139 @@
 # Test Explorer
 
-Answers, without reading the code: which parts of the product own which tests, at which
-test level (the testing skill's), and which branches nothing exercises. Writes the model from the
-repository as it exists right now; the Harness Monitor's Tests page draws it.
+Says which part of the product owns which tests, at which level, and which code no test
+runs. It reads the repository and writes a model; the Harness Monitor draws it at `/tests`,
+which is where to read it.
 
-The design rationale — what was tried and rejected, and why it is shaped this way —
-lives in [docs/test-explorer-spec.md](../../docs/test-explorer-spec.md). This is the
-practical "how do I run it and what does it read" version.
-
-## Reading it without running it
-
-On the Harness Monitor, at `/tests`. [deployment.md](../../docs/deployment.md), "The environments", says where
-the Monitor is and what became of the old address, the root of the GitHub Pages site.
-
-The Monitor holds `main`'s latest model and keeps no history: the `Tests snapshot` job of `.github/workflows/main-after-ci.yml` sends the model
-`Test Explorer` wrote with `--model`, as the tree without source lines, then each area's source lines,
-then the switch that shows them. An open pull request's latest model goes there too, sent with
-`--pull-request` by `.github/workflows/pr-tests.yml` from its run's `test-explorer-model` artifact. Both
-come from the `Test Explorer` job in `.github/workflows/ci.yml`.
-`GET /tests?format=json` on the Monitor answers the tree it shows, and `&pr=<number>` a pull request's
+The Monitor holds the latest model of `main` and of each open pull request, sent by CI
 ("The Harness Monitor" in [docs/architecture.md](../../docs/architecture.md)).
+`GET /tests?format=json` answers the tree, and `&pr=<number>` a pull request's.
 
 ## Running it
 
-```bash
-pnpm test:explorer          # from the repo root — writes out/model.json
-pnpm test:explorer:check    # fails if a test names a feature area not in concepts.json, or not-worth-a-test.json has an entry it cannot place
-```
+| From the repo root | Does |
+|---|---|
+| `pnpm test:coverage` | runs the suites with coverage; run it first, or every coverage figure reads unknown |
+| `pnpm test:explorer` | writes `tools/test-explorer/out/model.json` (gitignored) |
+| `pnpm test:explorer:check` | the CI check ("The concepts.json CI check" below) |
+| `node tools/test-explorer/src/cli.js --help` | lists the rest: another checkout, another output file, sending to the Monitor |
+| `pnpm --filter @cockpit/test-explorer test` | runs this package's own tests |
 
-Or directly from this package:
+`--send <file>` replaces the tests the Monitor shows for `main`, or with
+`--pull-request <n>` for that pull request. CI does both, so nobody needs it by hand.
 
-```bash
-cd tools/test-explorer
-node src/cli.js                    # writes out/model.json
-node src/cli.js --model <file>     # writes the model there instead
-node src/cli.js --send <file>      # sends a model to the Harness Monitor as main's tests, with
-                                   # HARNESS_MONITOR_URL and HARNESS_WRITE_KEY set
-node src/cli.js --send <file> --pull-request <n>   # the same, as pull request n's tests
-node src/cli.js --check-concepts   # the CI check, see below
-node src/cli.js --repo <path>      # analyze a different checkout
-node src/cli.js --help
-```
+## Where the rows come from, and where the counts come from
 
-`out/model.json` is gitignored. For the "branches nothing takes" figures to hold real data
-instead of `unknown`, run `pnpm test:coverage` first.
+| | Comes from |
+|---|---|
+| Which rows exist, and how they nest | [`concepts.json`](./concepts.json) alone, whether or not a test names the area |
+| Every rule, case and count in a row | the `describe` and `it` blocks in the test files |
+| Statements run, and branches nothing takes | the merged coverage of the last instrumented run |
 
-## Where the rows come from — and where the counts come from
+A row at zero is not a fault: the registry names the area and no test does yet. Where a row
+looks wrong, open `concepts.json` first.
 
-Two different questions, easy to conflate:
+## The area registry
 
-**Which rows exist** comes entirely from [`concepts.json`](./concepts.json), the
-checked-in area registry, not from test files. An entry can be declared with empty
-`sourcePatterns` *ahead of* any code that will back it (`Focus`, `Connector management`
-and `User management` are exactly this today), and can carry `"parent": "<key>"` to nest
-under another entry — which is what makes the rows read as the product's own containment,
-a Workspace holding an Inbox and Dashboards, a Dashboard holding Panels. Both are
-registry decisions, unconnected to whether any test exists.
+`concepts.json` lists the areas of the product, in the Glossary's words.
 
-**What populates a row** — every count, rule, case and coverage figure — is derived from
-what is really in the repository: real `describe`/`it` blocks and real merged coverage. None of it is ever invented.
+| Field | Rule |
+|---|---|
+| `key` | exactly the text of the tests' outer `describe` |
+| `sourcePatterns` | the source files the area owns, as paths or globs |
+| `parent` | optional: the `key` of the area this one nests under, as the product nests (a Dashboard holds Panels) |
+| `basicBrowserTest` | [browser-tests.md](../../.claude/skills/testing/references/browser-tests.md), "Which tests a pull request runs" |
 
-So a row at zero across the board is not a bug: the registry knows the area's name and
-nothing has tested it yet. If a row looks wrong or unexpected, `concepts.json` is always
-the first place to look.
+- **A file may belong to several areas.** `apps/api/src/domain/items.ts` serves Capture and
+  Triage, so a rule of one area per file cannot hold. A row's total counts such a file once.
+- **A file no pattern matches falls under Infrastructure**, always the last row.
+- **`sourcePatterns` may be empty**: for an area that only holds others (`Workspaces`), one
+  declared ahead of its code (`Focus`), or one whose code is not TypeScript (`Home-screen widget`).
+- **Renaming or deleting a source file means changing its path here.** A path that names no
+  file fails `tests/integration/concepts-registry.test.js`, because the area would otherwise
+  quietly lose that file's coverage. A glob that matches nothing passes.
+- **A `parent` that does not exist, or loops, gives a warning** and the area becomes a top row,
+  so a typo never hides rows.
 
-## How a run goes
+The file also holds `e2eShardBudget`, which this tool does not read (browser-tests.md, "Time
+limits").
 
-```
-analyze(repo)  →  Model  →  out/model.json
-   (src/analyze/)  (src/model.js)     sendSnapshot(Model)  →  the Harness Monitor, with --send
-```
+## What counts as a rule
 
-1. **`analyze/workspace.js`** reads `pnpm-workspace.yaml` and walks every package for its
-   source files and test files.
-2. **`analyze/rules.js`** statically parses each test file's AST — never runs the suite —
-   to find every `describe`/`it`, mapping the folder to one of the seven columns
-   (`apps/api/tests/unit` → L1, `apps/web/tests/service` → F2, `tests/e2e` → F3, a
-   connector's or `apps/api`'s `tests/contract` → Contract).
-3. **`analyze/concepts.js`** loads `concepts.json`, matches every source file to the
-   area(s) whose patterns cover it — a file can match more than one, which is expected —
-   and builds the tree from each entry's `parent`.
-4. **`analyze/ast.js`** parses each test file once for the rule extraction.
-5. **`analyze/coverage.js`** merges each package's `coverage/coverage-final.json` if
-   present, to find branches no test path took and give each area file its statements,
-   how many ran and the lines none ran.
-6. **`analyze/index.js`** orchestrates the above into one `Model`, plus a `commitUrl`
-   from the `origin` remote and a source-context snippet per file:line reference.
-The run stops after step 6 and writes the Model itself; the Harness Monitor draws it.
+The tool reads the test files and never runs them, so it works while the suite is red, and it
+cannot say whether a test passes.
 
-## The concepts.json CI check
+- **The outer `describe` is the area, each `describe` directly inside it a rule, and each `it`
+  a case.** An area with no inner `describe` counts as one rule.
+- **A skipped test counts as a case. A todo is listed but not counted as one.**
+- **The folder decides the level**, whatever the test does:
 
-`pnpm test:explorer:check` runs the full analysis and fails if any test's outer
-`describe` names a feature area not in `concepts.json` — a typo, or an unregistered area.
-It also fails on an entry of [`not-worth-a-test.json`](./not-worth-a-test.json) naming a file the
-analyzer does not walk, giving no reason, or with no count of statements not run. It does
-**not** fail on a row full of zeros, and it does not gate on report content.
+| Level | Folder |
+|---|---|
+| L1 | `tests/unit/` of `apps/api`, `apps/harness-monitor` and every package |
+| L2 | `tests/integration/` of the same |
+| L3 | `tests/system/` of the same; none exists |
+| F1, F2 | `apps/web/tests/unit/`, `apps/web/tests/service/` |
+| F3 | `tests/e2e/` |
+| Contract | `tests/contract/` of `apps/api` and the connectors |
 
-## Files decided not worth a test
-
-[`not-worth-a-test.json`](./not-worth-a-test.json), beside `concepts.json`, lists the source
-files judged not worth a test (wiring, a type, a log line): each one's path as the analyzer
-walks it, the reason, in a sentence a reviewer can disagree with, and how many of its
-statements CI's coverage run on main left unrun when it was decided (`notRun`): the Test
-coverage page's Statements not run for it, or its `total` less `covered` in the model
-`pnpm test:coverage` then `node tools/test-explorer/src/cli.js` writes. Whoever acts on a prompt copied from the Harness Monitor's Test coverage page writes the
-entry, in the pull request that decides it, so the decision is reviewed like code. The
-analyzer carries the list into the model, where the Monitor's Gaps tab shows the file under
-Decided not to test with its reason, until more than `notRun` of its statements go unrun and
-it returns to Files to test next, marked changed since decided.
+**n/a is not zero.** Contract reads n/a for an area no contract suite names. L3 reads n/a only
+while the repository has one Worker, and it has two.
 
 ## Coverage
 
-"Branches nothing takes", and each area file's statements run that the Harness Monitor
-draws as Covered, need instrumented coverage; there is no way around running the suite
-for them.
+- **A missing measurement reads unknown, never zero**, since a zero would look like a clean result.
+  A file the run did not measure is left out of its area's figures and named in a warning.
+- **Only `main` has coverage.** A pull request's run is not instrumented, so its figures read unknown.
+- **Browser tests are not in it**, so code only they reach reads as not run.
+- **`apps/api` and `apps/harness-monitor` need the `istanbul` provider**; the others use `v8`.
+  Their tests run in Cloudflare's runtime, where `v8` coverage cannot attach.
+- **The share of statements run is read where it is low, never as a target**: a line can run
+  with nothing checking what it does.
 
-```bash
-pnpm test:coverage   # from the repo root — runs every package's test:coverage script
-```
+## The concepts.json CI check
 
-`apps/api` uses the `istanbul` provider rather than `v8`, because the Workers runtime its
-tests run inside has no `node:inspector` Session API for V8's native coverage to attach
-to. `apps/web` and `packages/shared` use `v8`. Both emit the same shape, so the merge
-step needs no provider-awareness.
+`pnpm test:explorer:check` fails on:
+
+- an outer `describe` naming an area that is not in `concepts.json`: a typo, or a new area to add;
+- an entry of `not-worth-a-test.json` that names no source file the tool reads, is listed twice,
+  gives no reason, or has no `notRun`.
+
+It does not fail on a count, a row of zeros or a coverage figure.
+
+## Files decided not worth a test
+
+[`not-worth-a-test.json`](./not-worth-a-test.json) lists the source files judged not worth a
+test: wiring, a type, a log line.
+
+| Field | Holds |
+|---|---|
+| `file` | the path from the repo root |
+| `reason` | one sentence a reviewer can disagree with |
+| `notRun` | how many of its statements no test ran when it was decided |
+
+Read `notRun` off "Statements not run" on the Monitor's page, or work it out from the model as
+the file's `total` less `covered`.
+
+Whoever acts on a prompt copied from that page writes the entry, in the pull request that
+decides it, so the decision is reviewed like code. The Monitor's Gaps tab then lists the file
+under "Decided not to test". Once more than `notRun` of its statements go unrun, it returns
+to "Files to test next".
+
+## What it deliberately does not do
+
+- **It does not block a merge on what the tests cover.** A limit here would reward arguing that a code
+  path needs no test over writing one.
+- **It does not say which tests an area owes.** A behaviour is checked at one level only, so an
+  empty level is not a gap by itself.
+- **It puts no suggested tests among the figures.** Every figure is measured, and an opinion beside
+  them would make the rest harder to trust. The Monitor gives a prompt to copy instead.
+- **It does not link an untaken branch to a rule**, since nothing measures which test ran which line.
 
 ## Known limitations
 
-- **`` it.each`template`(...) `` is not recognized**; the array form is. Neither is used here today.
-- **L3 reads `n/a` everywhere.** It needs a second backend service to mean anything, and
-  is derived from real workspace data, so it lights up on its own.
-- **Contract reads `n/a` for an area no contract suite names**, not 0. Every live contract
-  suite counts, in `apps/api/tests/contract/` or a connector's `tests/contract/`, under the
-  area its outer `describe` names.
-
-## Tests
-
-`tools/test-explorer/tests/unit/` and `tests/integration/`, run with `pnpm test` from the
-repo root or `pnpm --filter @cockpit/test-explorer test`. They cover the glob matcher and
-tree-building, rule and case extraction including the `.each`, `.skip`/`.only` and
-empty-describe cases, the coverage merge, one fixture-repo test exercising `analyze()`
-end to end, and `concepts-registry.test.js`, which holds `concepts.json`'s non-glob
-patterns to files the analyzer really walks.
+- **`describe.each` is not seen as an area or a rule.** Its cases count under the plain
+  `describe` around it, and are lost when that one is an area holding other rules.
+- **A test written directly in an area that also holds rules is not counted**; put it in a rule.
+- **A table given as a variable, or as a tagged template, counts as one case**, or none for the
+  tagged template. Only an array written in place gives a case per row.
+- **The home-screen widget's Kotlin tests are not counted**; Gradle runs them.

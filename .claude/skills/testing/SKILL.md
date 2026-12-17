@@ -18,7 +18,7 @@ A test is called a test. Folders, commands, the CI job `E2E (F3)` and older code
 | [references/browser-tests.md](references/browser-tests.md) | writing, changing or debugging a browser test under `tests/e2e/`, or anything about its stack, shards, budgets or selection |
 | [references/third-parties.md](references/third-parties.md) | a test touching an outside service or a Claude prompt: fixtures, contract tests, behaviour suites, `scripts/outside-services.json`, credentials |
 | [references/android-widget.md](references/android-widget.md) | a test of the home-screen widget (`apps/android-widget`, Kotlin) |
-| [references/statement-lists.md](references/statement-lists.md) | generating a statement list, which the [engineering-plan](../engineering-plan/SKILL.md) skill does for every new piece of work. Worked example: [docs/statements-issue-36-experiment.md](../../../docs/statements-issue-36-experiment.md) |
+| [references/statement-lists.md](references/statement-lists.md) | generating a statement list, which the [engineering-plan](../engineering-plan/SKILL.md) skill does for every new piece of work. |
 
 ## Pick the level: lowest that can prove the behaviour
 

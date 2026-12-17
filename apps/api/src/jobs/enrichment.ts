@@ -1282,9 +1282,7 @@ async function aLaterAskTookItsPlace(account: Account, refresh: string, ask: Ref
  * is a separate matter the client's own 3-second poll already coarsens on
  * its own (`collectInvalidations`, `apps/api/src/accounts/events.ts`
  * collapses several changes to one Workspace into the latest), and a chip
- * only ever changing below wherever triage has reached is
- * `docs/routing-learning.md`, "Moment 3 in slow motion"'s own proposal for
- * the inbox-open trigger this job fires instead of - unimplemented
+ * only ever changing below wherever triage has reached is unimplemented
  * client-side, not a property this job's own ordering provides.
  */
 export async function reproposePanels(env: Env, job: ReproposePanelsJob): Promise<void> {

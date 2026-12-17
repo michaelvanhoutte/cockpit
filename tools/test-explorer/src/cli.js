@@ -83,7 +83,7 @@ async function send(file, pullRequest) {
 }
 
 /**
- * docs/test-explorer-spec.md §7 (amended by §2a): every feature area a test
+ * tools/test-explorer/README.md, "The concepts.json CI check": every feature area a test
  * file actually declares (its outer describe) must be registered in
  * concepts.json. Exits nonzero listing every unregistered name — this is the
  * check CI runs, and it is a build-hygiene failure (a typo, or a new area

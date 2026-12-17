@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Reports how reliable each CI job on main is, from the Actions API. See docs/ci-stability-options.md.",
+  "description": "Reports how reliable each CI job on main is, from the Actions API. See README.md.",
   "engines": {
     "node": ">=22"
   },

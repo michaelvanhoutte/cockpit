@@ -14,11 +14,11 @@ import { teamsAccountFrom, teamsSignIn } from './sign-in.js';
  * The Microsoft Teams connector: one message action, "Save to Cockpit"
  * ("Save a Teams message to Cockpit", issue 486).
  *
- * **Push only, today.** Teams' own Saved list has no Graph API
- * (docs/microsoft-teams-integration-options.md), so what an explicit save
- * means here is a click Teams delivers to this application rather than
- * something to go and read. `sync` therefore has nothing to pull; the
- * subscriptions that would give it something are their own later issues.
+ * **Push only, today.** Teams' own Saved list has no Graph API (checked
+ * August 2026), so what an explicit save means here is a click Teams delivers
+ * to this application rather than something to go and read. `sync` therefore
+ * has nothing to pull; the subscriptions that would give it something are
+ * their own later issues.
  *
  * Everything this package knows about Bot Framework calls, and everything a
  * developer has to do once by hand, is in its README.

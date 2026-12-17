@@ -89,7 +89,7 @@ export function analyze(repo, { notWorthATest = NOT_WORTH_A_TEST } = {}) {
     }
   }
 
-  // §7/§2a: every feature area a describe actually names must be registered,
+  // "The concepts.json CI check" (tools/test-explorer/README.md): every feature area a describe actually names must be registered,
   // whether or not it has cases yet — an area with no cases written is still
   // a real area a typo could hide inside, and using `rules` here (which
   // extractRules never produces for an empty describe) would miss exactly

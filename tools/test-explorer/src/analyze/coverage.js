@@ -1,6 +1,6 @@
 /**
  * "Branches nothing takes" and each file's share of statements run:
- * docs/test-explorer-spec.md §6.3.
+ * tools/test-explorer/README.md, "Coverage".
  *
  * Unlike rule extraction, this needs the suite to
  * have actually run with v8 coverage instrumentation — there is no way to
@@ -11,8 +11,7 @@
  * merges what it finds with istanbul-lib-coverage.
  *
  * No coverage config exists yet on any branch as of this writing (the
- * per-level Vitest configs are still landing — docs/test-explorer-spec.md
- * §3). So today this always returns `available: false`, and every concept's
+ * per-level Vitest configs are still landing). So today this always returns `available: false`, and every concept's
  * branchesNothingTakes renders as "unknown" rather than a false zero. That is
  * the intended degradation, not a bug: a missing measurement must never look
  * like a clean one.

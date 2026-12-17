@@ -1,5 +1,5 @@
 /**
- * Rule extraction: docs/test-explorer-spec.md §6.2.
+ * Rule extraction: tools/test-explorer/README.md, "What counts as a rule".
  *
  * A static AST parse of every test file, never a test run — a report that
  * needs the suite to run is a report that stops working the moment the suite
@@ -7,8 +7,7 @@
  *
  * Convention read here (.claude/skills/testing/SKILL.md, "Name it after the
  * product, not the mechanism" — this superseded the
- * dotted `concept.subaction` convention this file originally shipped with;
- * see docs/test-explorer-spec.md §2a for what changed and why):
+ * dotted `concept.subaction` convention this file originally shipped with):
  *
  *   describe('Triage', () => {
  *     describe('a dismissed item leaves the lists but is never erased', () => {
@@ -72,7 +71,7 @@ export function levelForTestFile(relPath) {
  * @returns {{ rules: import('../model.js').Rule[], areasSeen: string[], warnings: string[] }}
  *   areasSeen is every top-level describe's text found, regardless of whether it produced a rule —
  *   an empty/not-yet-written describe still names a feature area that concepts.json must know about,
- *   which is what --check-concepts (§7) needs; using only `rules` here would miss exactly that case.
+ *   which is what --check-concepts needs; using only `rules` here would miss exactly that case.
  */
 export function extractRules(source, relFile, level) {
   /** @type {import('../model.js').Rule[]} */
@@ -183,8 +182,7 @@ function directChildDescribes(body) {
 /**
  * Collects it/test/it.each/test.each calls (real) and it.todo/test.todo calls (todo), anywhere
  * under a node, each as a `{ text, file, line }` — the case's own description and location, not
- * just a count, so the report can show what a case actually says (docs/test-explorer-spec.md,
- * "How the built tool got its current shape" (§2b)).
+ * just a count, so the report can show what a case actually says.
  *
  * `it.each(table)(name, fn)` is two chained calls, not one: the outer call's callee is itself a
  * CallExpression (`it.each(table)`), whose own callee is the `it.each` property access. Matching
@@ -282,8 +280,8 @@ function collectCases(node, relFile, source) {
 /**
  * Turns `it.each(table)(template, fn)` into one real case per row, `template`'s own `$key`/`%s`-style
  * placeholders substituted with that row's actual value where it's statically known — this is what
- * makes a case display as "without a request id" rather than the raw template text "$situation"
- * (docs/test-explorer-spec.md, "How the built tool got its current shape" (§2b)). Every element of `table` becomes one case regardless of whether
+ * makes a case display as "without a request id" rather than the raw template text "$situation".
+ * Every element of `table` becomes one case regardless of whether
  * its own values are literal — the row *count* is always known once `table` is a real array literal;
  * only the substitution degrades (an unresolvable property is left as its literal `$key` token) when a
  * value can't be. If `table` isn't an array literal at all (built from a variable, a function call, a

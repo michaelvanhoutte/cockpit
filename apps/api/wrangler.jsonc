@@ -150,11 +150,9 @@
   // bucket per account would buy.
   //
   // **`r2_buckets` is NOT inheritable**, like `d1_databases` above, so
-  // staging and `env.local` each repeat it below. **Not yet created on the
-  // real account** - `wrangler r2 bucket create cockpit-attachments` has to
-  // run before the first deploy that names it, the same way a queue would
-  // fail a deploy naming it before `wrangler queues create` ran; recorded as
-  // a pending step of its own (docs/deployment.md, "Bootstrap runbook").
+  // staging and `env.local` each repeat it below. A new account needs
+  // the bucket created before the first deploy that names it
+  // (docs/deployment.md, "Bootstrap runbook").
   "r2_buckets": [
     {
       "binding": "ATTACHMENTS",
@@ -314,8 +312,7 @@
       ],
       // Its own bucket, for the reason it has its own database: `r2_buckets`
       // is not inheritable, and a shared name would let staging write into
-      // production's attachments. Also not yet created - see the top level's
-      // own comment.
+      // production's attachments. Created by hand too.
       "r2_buckets": [
         {
           "binding": "ATTACHMENTS",

@@ -7,21 +7,20 @@
  *
  * This is deliberately NOT the poc/coverage-explorer model. That one held a
  * state (met/thin/gap/later/na) per node per level, inferred from branch
- * count, purity and fan-in. Settled discussion (docs/testing-decisions-wip.md
- * §"What the explorer shows") dropped the inference: a rule lives at exactly
+ * count, purity and fan-in. This one (tools/test-explorer/README.md,
+ * "What it deliberately does not do") dropped the inference: a rule lives at exactly
  * one level, so there is no "owed but absent" state to compute. What is left
  * is measurement — counts of what exists, plus real coverage gaps — which is
  * what this model carries.
  *
- * Amended after first use (docs/test-explorer-spec.md, "How the built tool got
- * its current shape" (§2b)): areas are a
+ * Amended after first use (tools/test-explorer/README.md, "The area registry"): areas are a
  * **tree**, not a flat list — they nest the way the product does, a Workspace
  * holding an Inbox and Dashboards and a Dashboard holding Panels, and a row's
  * own rule counts are not the whole subtree's (it carries both). Columns are the actual six
  * levels of the testing skill plus Contract, not the coarser backend/frontend/
  * browser grouping the first version collapsed them into.
  *
- * Amended again after second use (same section): a rule
+ * Amended again after second use: a rule
  * used to carry only case *counts*; it now carries each case's own text and
  * location, because "3 cases" doesn't answer "what exactly is tested" the
  * way the printed case name does. Every file:line anywhere in the model
@@ -84,7 +83,7 @@ export const INFRASTRUCTURE_LABEL = 'Infrastructure';
  * }} Rule
  *   `concept` is the outer describe's text verbatim — a feature area in product language
  *   ("Capture", "Triage", "Offline"), per the testing skill. Not dotted, not an entity
- *   name; see docs/test-explorer-spec.md §2a. `statement` is the inner describe (the rule, in
+ *   name; see tools/test-explorer/README.md, "What counts as a rule". `statement` is the inner describe (the rule, in
  *   product language); falls back to the feature-area text itself when a describe has no
  *   children. `level` is one of LEVEL_IDS. `line` is the rule's own describe line.
  *
@@ -147,7 +146,7 @@ export const INFRASTRUCTURE_LABEL = 'Infrastructure';
  *                                                        service to mean anything, per the testing skill),
  *                                                        so every node's count for it renders n/a, not zero.
  * @property {string[]} unregisteredAreas  Feature-area names used by some describe but absent from
- *                                          concepts.json. What `--check-concepts` fails the build on (§7).
+ *                                          concepts.json. What `--check-concepts` fails the build on.
  * @property {NotWorthATest[]} notWorthATest  The files judged not worth a test, from not-worth-a-test.json
  *                                          beside concepts.json: each names a file the analyzer walks.
  * @property {string[]} notWorthATestProblems  Each entry of that list the analyzer could not place (a
@@ -159,7 +158,7 @@ export const INFRASTRUCTURE_LABEL = 'Infrastructure';
 /**
  * How many branch gaps a set of nodes holds between them, counted once per
  * **file**. concepts.json deliberately lets one source file belong to several
- * areas ("The area registry" in docs/test-explorer-spec.md), so a plain sum
+ * areas ("The area registry" in tools/test-explorer/README.md), so a plain sum
  * counts that file's gaps once per area it belongs to.
  *
  * The file is the identity, not `file:line`: a line genuinely holds two gaps
