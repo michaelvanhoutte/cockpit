@@ -872,6 +872,10 @@ test.describe('Dashboards', () => {
       const title = page.getByRole('textbox', { name: 'Title' });
       await expect(title).toHaveCount(1);
       await expect(title).toHaveValue(found);
+      await stoodStill();
+      // Behind the form, where a role is found only when hidden ones are asked for.
+      const behind = page.getByRole('listitem', { includeHidden: true }).filter({ hasText: found });
+      expect(await inView(behind), 'the row double-clicked is in view').toBe(true);
     });
   });
 
