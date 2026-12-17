@@ -126,7 +126,8 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => held.navigate,
 }));
 
-vi.mock('../../../src/itemForm', () => ({
+vi.mock('../../../src/itemForm', async () => ({
+  AssistantTakes: (await import('react')).createContext(0),
   useItemForm: () => ({ openItemId: held.openItemId, close: held.close }),
   useOpenItem: () => held.open,
   useDockedItem: () => ({ openId: null, show: held.show }),
