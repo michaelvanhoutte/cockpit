@@ -86,7 +86,7 @@ export function failedStep({ recorded, setup, token } = {}) {
 /** The body for a night that failed: which step, then the list as the last good night left it. */
 export function renderFailure(previous, { step, runUrl }) {
   const list = listOf(previous);
-  const about = `**The last night failed**, so nothing was changed: ${FAILED_STEPS[failedStep({ recorded: step })]}${runUrl ? ` Run: ${runUrl}` : ''}`;
+  const about = `**The last night failed**, and no fixes were proposed: ${FAILED_STEPS[failedStep({ recorded: step })]}${runUrl ? ` Run: ${runUrl}` : ''}`;
   return `${MARKER}\n${about}\n\n${INTRO}${list ? `\n\n${list}` : ''}\n`;
 }
 

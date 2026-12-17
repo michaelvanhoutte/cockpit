@@ -30,9 +30,9 @@ describe('Harness Monitor', () => {
     });
     afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-    it('forces the versions for the first resolve, takes the force away for the second, and returns the lockfile', () => {
+    it('forces the versions for the first resolve, takes the force away for the second but keeps the 3-day wait, and returns the lockfile', () => {
       const seen = [];
-      const result = resolveIn(dir, PLAN, {
+      const result = resolveIn(dir, { ...PLAN, exempt: ['hono@4.2.0'] }, {
         minimumReleaseAgeMinutes: 4320,
         run: () => {
           seen.push(readFileSync(join(dir, 'pnpm-workspace.yaml'), 'utf8'));
@@ -40,7 +40,10 @@ describe('Harness Monitor', () => {
         },
       });
       assert.match(seen[0], /overrides:\n {2}'hono@4': '4.2.0'/);
-      assert.equal(seen[1], SETTINGS);
+      assert.match(seen[0], /minimumReleaseAge: 4320/);
+      assert.doesNotMatch(seen[1], /overrides/);
+      assert.match(seen[1], /minimumReleaseAge: 4320\nminimumReleaseAgeExclude:\n {2}- 'hono@4\.2\.0'/);
+      assert.equal(readFileSync(join(dir, 'pnpm-workspace.yaml'), 'utf8'), SETTINGS);
       assert.equal(result.lockfile, 'resolved 2\n');
       assert.deepEqual(result.files.map((file) => file.path), ['package.json']);
       assert.match(readFileSync(join(dir, 'package.json'), 'utf8'), /"hono": "4.2.0"/);

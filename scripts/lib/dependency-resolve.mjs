@@ -37,9 +37,11 @@ export function resolveIn(dir, { forced, edits, exempt }, { run, minimumReleaseA
   try {
     for (const [path, text] of edited) writeFileSync(join(dir, path), text);
     // Ages are checked by the job first; pnpm's own check is the net for what the new versions bring with them, and is told which fixes may be younger.
-    writeFileSync(settings, `${original}${overridesBlock(forced)}${releaseAgeBlock(minimumReleaseAgeMinutes, exempt)}`);
+    // It stays for the second resolve, which picks a version afresh wherever the force no longer holds one.
+    const ages = releaseAgeBlock(minimumReleaseAgeMinutes, exempt);
+    writeFileSync(settings, `${original}${overridesBlock(forced)}${ages}`);
     run(dir);
-    writeFileSync(settings, original);
+    writeFileSync(settings, `${original}${ages}`);
     run(dir);
   } catch (error) {
     for (const [path, text] of originals) writeFileSync(join(dir, path), text);
