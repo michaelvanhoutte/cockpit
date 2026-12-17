@@ -164,7 +164,7 @@ export async function replyIn(answered: Response): Promise<AssistantReply> {
 /** Asks and waits for the whole answer. */
 export const answerTo = async (text: string, more: Parameters<typeof sendMessage>[1] = {}) => replyIn(await sendMessage(text, more));
 
-export const wordsOf = (reply: AssistantReply) => reply.parts.map((part) => (part.kind === 'words' ? part.text : `(${part.tool} ${part.state})`)).join('');
+export const wordsOf = (reply: AssistantReply) => reply.parts.map((part) => (part.kind === 'words' ? part.text : part.kind === 'lookup' ? `(${part.tool} ${part.state})` : `(${part.kind})`)).join('');
 
 export async function conversation(before?: number, as?: string): Promise<AssistantConversation> {
   const answered = await asUser(`${CHAT}/conversation${before === undefined ? '' : `?before=${before}`}`, {}, as);

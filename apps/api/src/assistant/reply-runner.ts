@@ -14,8 +14,8 @@ import type { ReplyBegun } from '../accounts/assistant.js';
 import { openAccount, type Account } from '../accounts/index.js';
 import { AssistantBrokeOff, type AssistantAi } from '../ai/assistant-ai.js';
 import { assistantAiFor } from '../ai/index.js';
-import type { SpokenMessage } from '../ai/prompts/assistant.v1.js';
-import { LOOKUPS_PER_REPLY_CHARACTERS, fitted, shownReply, type SaidPart } from '../domain/assistant.js';
+import type { SpokenMessage } from '../ai/prompts/assistant.v2.js';
+import { LOOKUPS_PER_REPLY_CHARACTERS, fitted, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
 import type { Env } from '../env.js';
 import type { ReplyRunnerRpc } from './rpc.js';
 import { assistantTools, lookUp } from './tools.js';
@@ -30,6 +30,8 @@ interface Running {
   reply: AssistantReply;
   remembersFrom: number | null;
   listeners: Set<ReadableByteStreamController>;
+  /** The listeners that are also told what the tab is to do: the one stream of the tab that sent the message or pressed Continue. */
+  acting: Set<ReadableByteStreamController>;
   abort: AbortController;
   /** Settles once the reply has written the last it will write. */
   finished: Promise<void>;
@@ -87,11 +89,13 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       reply: shownReply(begun.reply, begun.said),
       remembersFrom: begun.remembersFrom,
       listeners: new Set(),
+      acting: new Set(),
       abort: new AbortController(),
       finished: Promise.resolve(),
     };
     this.#running = running;
-    const stream = this.#listen(running);
+    // The tab that sent the message is the one that does what the answer asks of it.
+    const stream = this.#listen(running, true);
     running.finished = this.#run(account, accountName, running, begun.said);
     this.ctx.waitUntil(running.finished);
     return stream;
@@ -194,6 +198,7 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     this.#tell(running, { type: 'settled', status, reason, settledAt });
     for (const listener of running.listeners) end(listener);
     running.listeners.clear();
+    running.acting.clear();
     await this.ctx.storage.deleteAlarm();
   }
 
@@ -202,6 +207,7 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     const { signal } = running.abort;
     const { id: replyId, position: replyPosition } = running.reply;
     const tools = await assistantTools(account);
+    const where = whereOf(said, replyPosition);
     const save = async (role: 'assistant' | 'tools', content: SaidPart[]) => {
       if (content.length > 0 && (await account.assistant.said(replyId, [{ role, content }])) === 'gone') {
         running.abort.abort();
@@ -246,10 +252,14 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
         // Stopped between two lookups: no more are made, and the ones asked for stay unanswered, which what Claude is next sent says.
         signal.throwIfAborted();
         this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: 'running' } });
-        const found = fitted(await lookUp(account, this.env.APP_ORIGIN, name, input, new Date()), left);
+        const found = fitted(await lookUp(account, this.env.APP_ORIGIN, name, input, new Date(), where), left);
         left -= found.text.length;
-        this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: found.failed ? 'failed' : 'done' } });
-        results.push({ type: 'tool_result', toolUseId: id, text: found.text, failed: found.failed });
+        const shows = found.failed ? undefined : found.shows;
+        const act = found.failed ? undefined : found.act;
+        this.#tell(running, { type: 'part', part: shows ? { ...shows, id } : { kind: 'lookup', id, tool: name, state: found.failed ? 'failed' : 'done' } });
+        // Not kept in the reply and not sent to a tab that only follows: it is done once, by the tab that asked.
+        if (act) this.#tellActing(running, { type: 'act', id, act });
+        results.push({ type: 'tool_result', toolUseId: id, text: found.text, failed: found.failed, ...(shows ? { shows } : {}) });
       }
       await save('tools', results);
       said = [
@@ -273,7 +283,19 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     }
   }
 
-  #listen(running: Running): ReadableStream<Uint8Array> {
+  /** Passes an event to the tab that acts, and to no other: what it asks of a tab is done once, where the message was sent. */
+  #tellActing(running: Running, event: AssistantEvent): void {
+    for (const listener of running.acting) {
+      try {
+        listener.enqueue(asBytes(event));
+      } catch {
+        running.acting.delete(listener);
+        running.listeners.delete(listener);
+      }
+    }
+  }
+
+  #listen(running: Running, acts = false): ReadableStream<Uint8Array> {
     let mine: ReadableByteStreamController;
     // A byte stream, the only kind that crosses from one object to another.
     return new ReadableStream({
@@ -282,9 +304,11 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
         mine = controller;
         mine.enqueue(asBytes({ type: 'reply', reply: running.reply, remembersFrom: running.remembersFrom }));
         running.listeners.add(mine);
+        if (acts) running.acting.add(mine);
       },
       cancel: () => {
         running.listeners.delete(mine);
+        running.acting.delete(mine);
       },
     });
   }

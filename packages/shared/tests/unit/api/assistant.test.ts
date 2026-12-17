@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { continuationOf, isContinuation, replyAfter, type AssistantReply } from '../../../src/api/assistant.js';
+import {
+  ASSISTANT_BARS_LIMIT,
+  ASSISTANT_CARDS_LIMIT,
+  assistantActSchema,
+  assistantPartSchema,
+  continuationOf,
+  isContinuation,
+  replyAfter,
+  type AssistantReply,
+} from '../../../src/api/assistant.js';
 
 /**
  * L1: the ids of replies that go on from another, and what a reply ending
@@ -45,6 +54,40 @@ describe('Assistant', () => {
       const ended = replyAfter(reply, { type: 'settled', status: 'stopped', reason: null, settledAt: '2026-12-17T10:00:01.000Z' });
 
       expect(ended.parts.map((part) => part.kind === 'lookup' && part.state)).toEqual(['done', 'failed']);
+    });
+  });
+
+  describe('cards and a chart are parts a reply is drawn from, with their own limits', () => {
+    const cards = { kind: 'items', id: 't1', title: null, ids: ['a'] };
+    const chart = { kind: 'chart', id: 't2', title: 'Open', unit: null, data: [{ label: 'Inbox', value: 0 }] };
+
+    it('hold a zero, a long name cut by the limit and no Item’s words', () => {
+      expect(assistantPartSchema.safeParse(cards).success).toBe(true);
+      expect(assistantPartSchema.safeParse(chart).success).toBe(true);
+      expect(assistantPartSchema.safeParse({ ...cards, ids: Array(ASSISTANT_CARDS_LIMIT + 1).fill('a') }).success).toBe(false);
+      expect(assistantPartSchema.safeParse({ ...chart, data: Array(ASSISTANT_BARS_LIMIT + 1).fill({ label: 'x', value: 1 }) }).success).toBe(false);
+      expect(assistantPartSchema.safeParse({ ...chart, data: [{ label: 'x', value: Number.NaN }] }).success).toBe(false);
+    });
+
+    it('are added to a reply and then replaced where they come again under the same id, as a lookup is', () => {
+      const reply: AssistantReply = { id: FIRST, position: 1, asked: 'Q', parts: [{ kind: 'lookup', id: 't1', tool: 'show_items', state: 'running' }], status: 'running', reason: null, startedAt: 'x', settledAt: null };
+      const shown = replyAfter(reply, { type: 'part', part: { kind: 'items', id: 't1', title: 'Late', ids: ['a'] } });
+      expect(shown.parts).toEqual([{ kind: 'items', id: 't1', title: 'Late', ids: ['a'] }]);
+      expect(replyAfter(shown, { type: 'act', id: 't3', act: { kind: 'open_item', itemId: null, workspaceId: null } })).toBe(shown);
+    });
+  });
+
+  describe('what a tab is asked to do names where, and nothing it could not read is let through', () => {
+    it('knows each act and refuses one it does not', () => {
+      const acts = [
+        { kind: 'go_to', workspaceId: 'w', page: 'dashboard', dashboardId: 'd' },
+        { kind: 'open_item', itemId: null, workspaceId: null },
+        { kind: 'show_on_dashboard', itemId: 'i', workspaceId: 'w' },
+        { kind: 'filter_dashboard', dashboardId: 'd', workspaceId: 'w', filter: { text: '', statuses: [], priorities: [], due: null, waiting: false } },
+        { kind: 'pick_items', dashboardId: 'd', workspaceId: 'w', itemIds: ['i'] },
+      ];
+      expect(acts.map((act) => assistantActSchema.safeParse(act).success)).toEqual([true, true, true, true, true]);
+      expect(assistantActSchema.safeParse({ kind: 'delete_item', itemId: 'i' }).success).toBe(false);
     });
   });
 });

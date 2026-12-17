@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ITEM_FORM_DOCKED_WIDTH_FLOOR,
   clampItemFormDockedWidth,
+  clampItemFormDockedWidthBesideChat,
   itemFormDockedWidthCeiling,
   readItemFormDockedWidth,
   writeItemFormDockedWidth,
@@ -33,6 +34,14 @@ describe('Item editing', () => {
       },
     ])('$situation', ({ preferred, windowWidth, clamped }) => {
       expect(clampItemFormDockedWidth(preferred, windowWidth)).toBe(clamped);
+    });
+
+    it.each([
+      { situation: 'what the chat leaves, not half of it, where the preference is wider', preferred: 896, windowWidth: 1280, chat: 420, width: 836 },
+      { situation: 'the preference where there is room for it', preferred: 896, windowWidth: 1440, chat: 420, width: 896 },
+      { situation: 'the floor where the chat leaves less', preferred: 896, windowWidth: 700, chat: 420, width: ITEM_FORM_DOCKED_WIDTH_FLOOR },
+    ])('beside the chat, with the Dashboard gone, it keeps $situation', ({ preferred, windowWidth, chat, width }) => {
+      expect(clampItemFormDockedWidthBesideChat(preferred, windowWidth, chat)).toBe(width);
     });
 
     it('never answers a ceiling narrower than the floor, however narrow the window', () => {

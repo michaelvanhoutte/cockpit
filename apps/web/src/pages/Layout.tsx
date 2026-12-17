@@ -31,7 +31,8 @@ const SavingMark = lazy(() => import('../components/SavingMark'));
 // The assistant's chat, fetched when it is first opened and never kept on the device.
 // Not asked for while offline: a browser that failed to fetch a module once can refuse it until a reload.
 const Assistant = lazy(() => (isOffline() ? import('../assistant/Unreachable') : import('../assistant/AssistantHere').catch(() => import('../assistant/Unreachable'))));
-import { assistantWidth, readAssistantOpen, togglesTheAssistant, writeAssistantOpen } from '../assistant/open';
+import { useKeepsScroll } from '../keepsScroll';
+import { DASHBOARD_BESIDE_CHAT_PX, assistantWidth, readAssistantOpen, togglesTheAssistant, writeAssistantOpen } from '../assistant/open';
 import { StageQuestionHost } from '../components/StageQuestionHost';
 import { DashboardBar } from '../components/DashboardBar';
 import { GoOnlineOffer, OfflineMark } from '../components/OfflineMark';
@@ -49,7 +50,7 @@ import { creditLine } from '../credit';
 import { WorkspaceTabs, stripTabClass } from '../components/WorkspaceTabs';
 import { PhoneTitle } from '../components/PhoneDashboards';
 import { PhoneShell } from '../components/PhoneShell';
-import { OpensItemForms } from '../itemForm';
+import { AssistantTakes, OpensItemForms, useDockedItem } from '../itemForm';
 import { Logo } from '../components/Logo';
 import { opensCapture } from '../captureShortcut';
 import { SHORTCUTS_KEY, opensTheShortcuts } from '../keyboardShortcuts';
@@ -351,6 +352,10 @@ function TheShell() {
   const [measureRow, rowWidth] = useMeasuredWidth();
   const screenWidth = useScreenWidth();
   const assistantTakes = assisting.open && hasAssistant && roomForTheInbox ? assistantWidth(screenWidth) : 0;
+  /** An Item is docked open beside the chat, on a screen too small to hold the Dashboard as well: the Dashboard gives way until it is closed. */
+  const dockedItem = useDockedItem().openId;
+  const dashboardGivesWay = assistantTakes > 0 && dockedItem !== null && screenWidth < DASHBOARD_BESIDE_CHAT_PX;
+  const keepsPlace = useKeepsScroll(dashboardGivesWay);
   const availableRowWidth = (rowWidth ?? screenWidth) - assistantTakes;
   /**
    * The same number, in a ref that is always this render's - read by the
@@ -1114,7 +1119,9 @@ function TheShell() {
           there is only one. The sheet itself still runs to the screen's edge. */}
       <main
         ref={measureRow}
-        className="flex w-full min-h-0 flex-1 gap-1 p-1"
+        onScrollCapture={keepsPlace}
+        // Where the chat and an Item take the screen, the Inbox, the Dashboard and its Panel list give way: hidden, not removed, so they keep what they hold.
+        className={`flex w-full min-h-0 flex-1 gap-1 p-1${dashboardGivesWay ? ' [&>:not([data-assistant])]:hidden' : ''}`}
         style={{
           paddingInline:
             'calc(var(--spacing) + var(--edge-left)) calc(var(--spacing) + var(--edge-right))',
@@ -1263,6 +1270,8 @@ function TheShell() {
               userId={me.user.id}
               userName={me.user.name}
               justOpened={assisting.justOpened}
+              onAPhone={!roomForTheInbox}
+              wide={dashboardGivesWay}
               onClose={() => assist(false)}
             />
           </Suspense>
@@ -1346,7 +1355,9 @@ function TheShell() {
           opened by that same address (`itemForm.tsx`). Here rather than in the
           lists, because there is one form open at a time. */}
       <Suspense fallback={null}>
-        <ItemForm />
+        <AssistantTakes.Provider value={assistantTakes}>
+          <ItemForm />
+        </AssistantTakes.Provider>
       </Suspense>
       {shortcutTip.tip && (
         <Suspense fallback={null}>

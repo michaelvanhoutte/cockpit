@@ -1,7 +1,7 @@
 import type { AssistantFailure } from '@cockpit/shared/assistant';
 import type { SaidPart } from '../domain/assistant.js';
 import type { Tokens } from '../gateway/attempts.js';
-import type { AssistantTool, SpokenMessage } from './prompts/assistant.v1.js';
+import type { AssistantTool, SpokenMessage } from './prompts/assistant.v2.js';
 
 /**
  * One call to Claude for the assistant, whose words arrive as they are written

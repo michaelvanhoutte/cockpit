@@ -8,9 +8,10 @@ import {
 } from '@cockpit/shared/assistant';
 import { useIsOffline } from '../offline';
 import { COARSE_POINTER } from '../selection';
-import { Chat, answersAgainFrom, type ShownReply } from './chat';
+import { Chat, answersAgainFrom, type Acting, type ShownReply } from './chat';
 import { Column, Trouble } from './Column';
 import type { AssistantProps } from './AssistantHere';
+import { Chart, ItemCards } from './Cards';
 import { Words } from './Words';
 
 type Place = Omit<AssistantWhere, 'today' | 'timeZone'>;
@@ -30,12 +31,14 @@ export function Assistant({
   userId,
   userName,
   justOpened,
+  wide,
   onClose,
   where,
   now,
   signedOut,
-}: AssistantProps & { where: Place; now: () => Pick<AssistantWhere, 'today' | 'timeZone'>; signedOut: () => void }) {
-  const [chat] = useState(() => new Chat(signedOut));
+  acting,
+}: AssistantProps & { where: Place; now: () => Pick<AssistantWhere, 'today' | 'timeZone'>; signedOut: () => void; acting?: Acting }) {
+  const [chat] = useState(() => new Chat(signedOut, acting));
   const shown = useSyncExternalStore(chat.subscribe, chat.shown);
   const offline = useIsOffline();
   const [text, setText] = useState(() => (draft.userId === userId ? draft.text : ''));
@@ -102,6 +105,7 @@ export function Assistant({
 
   return (
     <Column
+      wide={wide}
       onNew={() => {
         atTheEnd.current = true;
         void chat.startAgain();
@@ -222,7 +226,10 @@ function suggestionsFor(where: Place): { label: string; asks: string }[] {
     ...(where.openItemId ? [{ label: 'Find related Items', asks: 'Find Items related to the open one.' }] : []),
     ...(where.pickedItemIds.length > 0 ? [{ label: 'Summarise the picked rows', asks: 'Summarise the rows I picked.' }] : []),
     ...(!where.openItemId && where.pickedItemIds.length === 0
-      ? [{ label: 'What needs me today?', asks: 'What needs my attention today? Look across all my Workspaces.' }]
+      ? [
+          { label: 'What needs me today?', asks: 'What needs my attention today? Look across all my Workspaces.' },
+          ...(where.dashboard ? [{ label: 'Chart this Workspace', asks: 'Chart how many open Items each Panel on this Dashboard holds.' }] : []),
+        ]
       : []),
   ];
 }
@@ -255,13 +262,27 @@ function Reply({ reply, onAgain }: { reply: ShownReply; onAgain: (() => void) | 
   );
 }
 
+/** What each of the assistant's tools is doing, what it did, and what it could not do. A tool this version does not know is a lookup. */
+const TOOL_WORDS: Record<string, [string, string, string]> = {
+  go_to: ['Going there', 'Went there', "Couldn't go there"],
+  open_item: ['Opening it', 'Opened it', "Couldn't open it"],
+  show_on_dashboard: ['Finding it on the Dashboard', 'Showed it on the Dashboard', "Couldn't show it on the Dashboard"],
+  filter_dashboard: ['Filtering the Dashboard', 'Changed the Dashboard’s filter', "Couldn't filter the Dashboard"],
+  pick_items: ['Picking rows', 'Picked rows', "Couldn't pick rows"],
+  show_items: ['Showing Items', 'Showed Items', "Couldn't show the Items"],
+  show_chart: ['Drawing a chart', 'Drew a chart', "Couldn't draw the chart"],
+};
+const LOOKING: [string, string, string] = ['Looking through your Items', 'Looked through your Items', "Couldn't look through your Items"];
+
 function Part({ part, running }: { part: AssistantPart; running: boolean }) {
   if (part.kind === 'words') return <Words text={part.text} />;
+  if (part.kind === 'items') return <ItemCards title={part.title} ids={part.ids} />;
+  if (part.kind === 'chart') return <Chart title={part.title} unit={part.unit} data={part.data} />;
   const looking = part.state === 'running' && running;
+  const [doing, did, couldNot] = TOOL_WORDS[part.tool] ?? LOOKING;
   return (
     <p className="text-xs text-ink-faint">
-      <span aria-hidden="true">{looking ? '●' : part.state === 'done' ? '✓' : '✕'}</span>{' '}
-      {looking ? 'Looking through your Items…' : part.state === 'done' ? 'Looked through your Items' : "Couldn't look through your Items"}
+      <span aria-hidden="true">{looking ? '●' : part.state === 'done' ? '✓' : '✕'}</span> {looking ? `${doing}…` : part.state === 'done' ? did : couldNot}
     </p>
   );
 }

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AssistantWhere } from '@cockpit/shared/assistant';
-import { buildAssistant, type SpokenMessage } from '../../../../src/ai/prompts/assistant.v1.js';
+import { buildAssistant, type SpokenMessage } from '../../../../src/ai/prompts/assistant.v2.js';
 
 /**
  * L1: how a conversation is written for Claude ("Assistant: Claude's own app
  * can't see where you are in Cockpit: ask from a chat beside the Dashboard and
  * get an answer about your Items", issue 2406). Whether the real model answers
  * from what it looks up and claims no change is the contract tier's
- * (tests/contract/assistant.v1.test.ts).
+ * (tests/contract/assistant.v2.test.ts).
  */
 
 const where = (over: Partial<AssistantWhere> = {}): AssistantWhere => ({
@@ -68,6 +68,43 @@ describe('Assistant', () => {
       expect(plain(after.messages[0]!.content)).toEqual(plain(before.messages[0]!.content));
       const marked = after.messages.flatMap((message) => message.content).filter((block) => 'cache_control' in (block as object));
       expect(marked).toEqual([expect.objectContaining({ text: 'Two' })]);
+    });
+  });
+
+  describe('the fixed instructions say what the assistant shows and where it takes you, and still that it changes nothing', () => {
+    const { system } = written([asks(1, 'One')]);
+
+    it('a set of Items comes as cards and is not repeated as a list, counts come as a chart', () => {
+      expect(system).toMatch(/call show_items with their ids/);
+      expect(system).toMatch(/Do not repeat the cards as a list/);
+      expect(system).toMatch(/call show_chart/);
+    });
+
+    it('names each tool that takes the user somewhere, and only when asked', () => {
+      for (const tool of ['go_to', 'open_item', 'show_on_dashboard', 'filter_dashboard', 'pick_items']) expect(system).toContain(tool);
+      expect(system).toMatch(/do not take them anywhere they did not ask to go/);
+    });
+
+    it('cannot add, change, move, finish or delete an Item', () => {
+      expect(system).toMatch(/cannot add, change, move, finish or delete anything/);
+      expect(system).toMatch(/Never say or suggest that you changed something/);
+    });
+
+    it('and nothing about the screen or the day stands in them, so the cached start is the same', () => {
+      expect(written([asks(1, 'Two', where({ workspace: 'Work' }))]).system).toBe(system);
+    });
+  });
+
+  describe('what a tool showed is never sent to Claude with its answer', () => {
+    it('only the words it was told', () => {
+      const shown: SpokenMessage = {
+        replyPosition: 1,
+        role: 'tools',
+        content: [{ type: 'tool_result', toolUseId: 't1', text: 'Shown as 2 cards.', failed: false, shows: { kind: 'items', title: 'Late', ids: ['secret-id'] } }],
+      };
+      const { messages } = written([asks(1, 'One'), looksUp(1, 't1'), shown]);
+      expect(JSON.stringify(messages)).toContain('Shown as 2 cards.');
+      expect(JSON.stringify(messages)).not.toContain('secret-id');
     });
   });
 

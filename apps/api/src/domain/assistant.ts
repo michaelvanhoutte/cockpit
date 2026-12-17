@@ -32,7 +32,12 @@ export type SaidPart =
   /** How much of the conversation the reply to this message was given (`rememberedFor`). */
   | { type: 'memory'; memory: Memory }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
-  | { type: 'tool_result'; toolUseId: string; text: string; failed: boolean };
+  /** `shows`: what the chat draws for a tool that shows something (cards, a chart), kept with the answer so a reload draws it again. Claude is not sent it. */
+  | { type: 'tool_result'; toolUseId: string; text: string; failed: boolean; shows?: Shown };
+
+/** Cards or a chart as a tool saved them: the chat's part without the id, which is the tool call's. */
+export type Shown = DistributiveOmit<Extract<AssistantPart, { kind: 'items' | 'chart' }>, 'id'>;
+type DistributiveOmit<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 
 /** A message as it is saved. */
 export interface SaidMessage {
@@ -84,8 +89,8 @@ export const LOOKUP_CHARACTERS = 100_000;
 export const LOOKUPS_PER_REPLY_CHARACTERS = 300_000;
 
 /** A lookup's answer as Claude is given it, with `left` characters still to give in this reply. */
-export function fitted(found: { text: string; failed: boolean }, left: number): { text: string; failed: boolean } {
-  if (left <= 0) return { text: 'This reply has looked up as much as it may. Answer from what you have, and say what you did not read.', failed: true };
+export function fitted<T extends { text: string; failed: boolean }>(found: T, left: number): T {
+  if (left <= 0) return { ...found, text: 'This reply has looked up as much as it may. Answer from what you have, and say what you did not read.', failed: true };
   const most = Math.min(left, LOOKUP_CHARACTERS);
   if (found.text.length <= most) return found;
   return { ...found, text: `${cutTo(found.text, most)}\n(Cut short here, as it was too long. Ask for less at once: fewer ids, or a narrower search.)` };
@@ -100,6 +105,16 @@ const TOKENS_A_SECOND = 100;
 /** About what Claude had written of an answer Cockpit ended after `ms` milliseconds, `most` being what it may write. */
 export function tokensOutWhenStopped(heard: string, ms: number, most: number): number {
   return Math.min(Math.max(tokensIn(heard), Math.ceil((ms / 1000) * TOKENS_A_SECOND)), most);
+}
+
+/** Where the person was when they sent the message the reply at `position` answers: what the tools that name "the open Dashboard" mean. */
+export function whereOf(said: readonly SaidMessage[], position: number): AssistantWhere | null {
+  for (const message of said.toReversed()) {
+    if (message.role !== 'person' || message.replyPosition !== position) continue;
+    const found = message.content.find((part) => part.type === 'where');
+    if (found) return found.where;
+  }
+  return null;
 }
 
 /** Which part of the conversation Claude is sent: the replies from `fromReply` on, with the lookups of those before `lookupsFromReply` cut short. */
@@ -181,8 +196,15 @@ function cutShort(part: Extract<SaidPart, { type: 'tool_result' }>): SaidPart {
   return { ...part, text: `${cutTo(part.text, OLD_LOOKUP_CHARACTERS)}\n(Cut short. Look it up again for the rest.)` };
 }
 
+/** What Claude is sent of a part, in size: the memory is not sent, and `shows` is only for the chat to draw. */
+const sentOf = (part: SaidPart): unknown => {
+  if (part.type !== 'tool_result' || !part.shows) return part;
+  const { shows: _drawn, ...sent } = part;
+  return sent;
+};
+
 const sizeOf = (said: readonly SaidMessage[]): number =>
-  said.reduce((sum, message) => sum + tokensIn(JSON.stringify(message.content.filter((part) => part.type !== 'memory'))), 0);
+  said.reduce((sum, message) => sum + tokensIn(JSON.stringify(message.content.filter((part) => part.type !== 'memory').map(sentOf))), 0);
 
 /**
  * A saved reply as the chat is shown it: your words, and Claude's words and
@@ -192,7 +214,7 @@ const sizeOf = (said: readonly SaidMessage[]): number =>
 export function shownReply(reply: SavedReply, said: readonly SaidMessage[]): AssistantReply {
   const own = said.filter((message) => message.replyPosition === reply.position);
   const results = new Map(
-    own.flatMap((message) => message.content.flatMap((part) => (part.type === 'tool_result' ? [[part.toolUseId, part.failed] as const] : []))),
+    own.flatMap((message) => message.content.flatMap((part) => (part.type === 'tool_result' ? [[part.toolUseId, part] as const] : []))),
   );
   const parts: AssistantPart[] = [];
   let asked = '';
@@ -202,7 +224,9 @@ export function shownReply(reply: SavedReply, said: readonly SaidMessage[]): Ass
       if (part.type === 'text' && message.role === 'assistant') parts.push({ kind: 'words', id: `${parts.length}-${at}`, text: part.text });
       if (part.type === 'tool_use') {
         // One with no answer saved was cut off while it was being made.
-        parts.push({ kind: 'lookup', id: part.id, tool: part.name, state: results.get(part.id) === false ? 'done' : 'failed' });
+        const answer = results.get(part.id);
+        if (answer?.shows && !answer.failed) parts.push({ ...answer.shows, id: part.id });
+        else parts.push({ kind: 'lookup', id: part.id, tool: part.name, state: answer && !answer.failed ? 'done' : 'failed' });
       }
     }
   }

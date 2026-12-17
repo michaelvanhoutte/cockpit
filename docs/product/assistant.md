@@ -1,6 +1,6 @@
 # Assistant
 
-**A chat beside the Dashboard that answers questions about your Items.** It knows where you are, so you can say "this" and "here". It changes nothing yet, and says so when you ask it to.
+**A chat beside the Dashboard that answers questions about your Items, shows them, and takes you to them.** It knows where you are, so you can say "this" and "here". It changes none of your Items, and says so when you ask it to.
 
 ## Opening it
 
@@ -13,6 +13,15 @@
 - **With each message goes where you are**: the names of the Workspace and Dashboard, the ids of the open Item and the picked rows, and the day.
 - **The rest it looks up itself**, in your own Account only. The chat shows each time it does. It can read a Dashboard, search all your Items, and read an Item whole.
 - **It remembers the recent part of a long conversation**, about 30,000 tokens. A line marks where its memory starts; you can still read what is above it.
+
+## What it shows and where it takes you
+
+- **Items it names come as cards**, drawn from the Item as it is now: a rename or a tick-off made after the answer shows on the card. A card says where the Item is, opens it on a click, and ticks it off as its row does. A dismissed Item says so and opens nothing.
+- **Counts come as a bar chart**, one bar for each name. A zero has no bar but still a number.
+- **It takes you only to what exists**: a Dashboard, the Inbox, All items, an Item, an Item's Panel, a filter set on a Dashboard, or rows picked on it. It does so when you ask to go there, not when you only ask about it.
+- **Only the tab you asked in moves**, once. A second tab, a tab that rejoins and a reload stay where they are.
+- **An Item opens beside the chat, not over it.** The Dashboard gives way on a screen narrower than 1920 pixels until the Item is closed. With the chat closed, an Item opens as the account chose.
+- **On a phone the chat closes when it takes you somewhere**, and when you tap a card.
 
 ## The conversation
 

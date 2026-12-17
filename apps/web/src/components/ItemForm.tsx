@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useContext,
   useLayoutEffect,
   useRef,
   useState,
@@ -77,6 +78,7 @@ import {
   type WaitPutBack,
 } from '../itemFieldCommands';
 import {
+  AssistantTakes,
   useDockedItem,
   useItemForm,
   useOpenItem,
@@ -95,9 +97,11 @@ import { browserStore } from '../lastVisited';
 import { rememberItemFormSize, rememberedItemFormSize, type Size } from '../itemFormSize';
 import {
   clampItemFormDockedWidth,
+  clampItemFormDockedWidthBesideChat,
   readItemFormDockedWidth,
   writeItemFormDockedWidth,
 } from '../itemFormDockedWidth';
+import { DASHBOARD_BESIDE_CHAT_PX } from '../assistant/open';
 import { useScreenWidth } from '../panels/useScreenWidth';
 import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { WhateverTheQuestionDoes } from './WhateverTheQuestionDoes';
@@ -500,6 +504,8 @@ function TheForm({
   }, [data, fixedPresentation, setFixedPresentation, openedQuietly]);
   const presentation = fixedPresentation ?? (openedQuietly ? 'docked' : data?.itemFormPresentation ?? DEFAULT_ITEM_FORM_PRESENTATION);
   const chosenDocked = presentation === 'docked';
+  /** The assistant's column is open: the form docks beside it, whatever the account chose, and leaves it its room. */
+  const besideTheChat = useContext(AssistantTakes);
   const screenWidth = useScreenWidth();
   /**
    * Whether the form is a page of its own rather than a window: below the
@@ -519,7 +525,7 @@ function TheForm({
    * "not drawn", not "renders anyway" at the docked width's own 320px floor,
    * non-modal, with the page behind it still interactive (found in review).
    */
-  const docked = chosenDocked && !onAPage;
+  const docked = (chosenDocked || besideTheChat > 0) && !onAPage;
 
   /**
    * Flips the account's own choice, and this open form along with it.
@@ -1113,10 +1119,12 @@ function TheForm({
   }, [draggingDock, docked, commitDockHandle, clearDockDrag]);
 
   /** What the docked presentation is drawn at: the drag's own number while one is running, the stored preference otherwise, both brought inside the window's current bounds. */
-  const dockedWidthPx = clampItemFormDockedWidth(
-    dockDragPreview ?? dockedWidth ?? DEFAULT_SIZE.width,
-    screenWidth,
-  );
+  const preferredDockedWidth = dockDragPreview ?? dockedWidth ?? DEFAULT_SIZE.width;
+  // The Dashboard has given way (`pages/Layout.tsx`), so the form keeps what the chat's own width leaves rather than half of it.
+  const dashboardGivesWay = besideTheChat > 0 && screenWidth < DASHBOARD_BESIDE_CHAT_PX;
+  const dockedWidthPx = dashboardGivesWay
+    ? clampItemFormDockedWidthBesideChat(preferredDockedWidth, screenWidth, besideTheChat)
+    : clampItemFormDockedWidth(preferredDockedWidth, screenWidth - besideTheChat);
 
   /**
    * Says how much of the right edge the docked form covers, so the bar that
@@ -2141,14 +2149,16 @@ function TheForm({
                   Copy link
                 </button>
               )}
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void togglePresentation()}
-                className={headerButtonClass}
-              >
-                {chosenDocked ? 'Center' : 'Dock'}
-              </button>
+              {besideTheChat === 0 && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void togglePresentation()}
+                  className={headerButtonClass}
+                >
+                  {chosenDocked ? 'Center' : 'Dock'}
+                </button>
+              )}
               {docked && (
                 // Nothing to save and nothing to discard: each field was written
                 // as it was left (`commitFields`), and closing keeps whatever is
