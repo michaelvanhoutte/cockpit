@@ -30,7 +30,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { readAlerts } from './lib/dependency-alerts.mjs';
-import { onActions, pushEnvironment, redact, renderOutcome } from './lib/dependency-log.mjs';
+import { publishBranch } from './lib/dependency-git.mjs';
+import { logText, onActions, renderOutcome, secretsOf } from './lib/dependency-log.mjs';
 import { BRANCH_PREFIX, ISSUE_LABEL, ISSUE_TITLE, NightError, failedStep, isOwn, isOwnPull, setupProblem } from './lib/dependency-issue.mjs';
 import { reportFailure, runNight } from './lib/dependency-night.mjs';
 import { resolveIn } from './lib/dependency-resolve.mjs';
@@ -113,12 +114,6 @@ function pnpm(dir) {
   if (result.status !== 0) throw new Error(`pnpm could not resolve the set: ${(result.stderr || result.stdout || `exit ${result.status}`).trim().split('\n').slice(0, 6).join(' | ')}`);
 }
 
-function git(dir, args, { token } = {}) {
-  const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: token ? pushEnvironment(process.env, token) : process.env });
-  if (result.status !== 0) throw new Error(redact(`git ${args[0]} failed: ${(result.stderr || '').trim()}`, [token]));
-  return result.stdout;
-}
-
 function githubPorts({ repo, dir, token, appToken, today }) {
   return {
     async openPulls() {
@@ -133,11 +128,7 @@ function githubPorts({ repo, dir, token, appToken, today }) {
     },
     async publish({ files, body }) {
       const branch = `${BRANCH_PREFIX}${today}`;
-      git(dir, ['switch', '-C', branch]);
-      for (const file of files) writeFileSync(join(dir, file.path), file.text);
-      git(dir, ['add', '--', ...files.map((file) => file.path)]);
-      git(dir, ['-c', 'user.name=Cockpit dependency fixes', '-c', 'user.email=dependency-fixes@users.noreply.github.com', 'commit', '--no-verify', '-m', `Security fixes for dependencies, ${today}`]);
-      git(dir, ['push', 'origin', `HEAD:refs/heads/${branch}`], { token: appToken });
+      publishBranch({ dir, branch, files, message: `Security fixes for dependencies, ${today}`, token: appToken });
       const pull = await call(appToken, 'POST', `/repos/${repo}/pulls`, { title: `Security fixes for dependencies, ${today}`, head: branch, base: 'main', body });
       return { url: pull.html_url };
     },
@@ -220,7 +211,7 @@ export async function main(argv) {
     return 0;
   } catch (error) {
     // The detail stays in the run log, where the App's token is masked and taken out here as well; only the step goes in the file the issue is written from.
-    process.stderr.write(`The night failed: ${redact(error.message, [token, appToken])}\n`);
+    process.stderr.write(`The night failed: ${logText(error, { quiet, secrets: [...secretsOf(token), ...secretsOf(appToken)] })}\n`);
     if (process.env.DEPENDENCY_FIXES_ERROR_FILE) writeFileSync(process.env.DEPENDENCY_FIXES_ERROR_FILE, error instanceof NightError ? error.step : 'other');
     return 1;
   } finally {

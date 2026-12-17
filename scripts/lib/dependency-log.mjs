@@ -35,16 +35,30 @@ export function redact(text, secrets) {
   return result;
 }
 
+/** The forms a token can take in output: as given, and as the header git is handed it. */
+export const secretsOf = (token) => (token ? [token, Buffer.from(`x-access-token:${token}`).toString('base64')] : []);
+
+/**
+ * What a failed night writes to the run log. On Actions the log is public and pnpm's own message
+ * can name a package and a version that waits for its age, so a failed resolve is said by its step only.
+ */
+export function logText(error, { quiet, secrets = [] }) {
+  if (quiet && error?.step === 'resolve') return 'pnpm could not resolve the set. Its output is kept out of this public log: run `node scripts/dependency-fixes.mjs --dry-run` to read it.';
+  return redact(error?.message, secrets);
+}
+
 /**
  * The environment `git push` gets to act as the App: the token goes in a header, as `actions/checkout` does,
- * and never into the remote's address, which git prints when a push fails.
+ * and never into the remote's address, which git prints when a push fails. Any config already given by
+ * the environment stays, and this entry goes after it.
  */
 export function pushEnvironment(base, token) {
+  const count = Number.parseInt(base.GIT_CONFIG_COUNT ?? '0', 10) || 0;
   return {
     ...base,
     GIT_TERMINAL_PROMPT: '0',
-    GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
-    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
+    GIT_CONFIG_COUNT: String(count + 1),
+    [`GIT_CONFIG_KEY_${count}`]: 'http.https://github.com/.extraheader',
+    [`GIT_CONFIG_VALUE_${count}`]: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
   };
 }

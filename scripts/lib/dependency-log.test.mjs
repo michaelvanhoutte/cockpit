@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { onActions, pushEnvironment, redact, renderOutcome } from './dependency-log.mjs';
+import { logText, onActions, pushEnvironment, redact, renderOutcome, secretsOf } from './dependency-log.mjs';
 import { runNight } from './dependency-night.mjs';
 
 const OUTCOME = {
@@ -61,6 +61,26 @@ describe('Harness Monitor', () => {
   describe('the dependency fixes keep the App’s token out of their log', () => {
     it('takes a secret out of an error text wherever it appears', () => {
       assert.equal(redact('failed for https://x-access-token:ghs_abcd1234@github.com/o/r and ghs_abcd1234', ['ghs_abcd1234']), 'failed for https://x-access-token:***@github.com/o/r and ***');
+    });
+
+    it('takes the token out in the form git is handed it too', () => {
+      const [raw, header] = secretsOf('ghs_abcd1234');
+      assert.equal(redact(`AUTHORIZATION: basic ${header} and ${raw}`, secretsOf('ghs_abcd1234')), 'AUTHORIZATION: basic *** and ***');
+      assert.deepEqual(secretsOf(undefined), []);
+    });
+
+    it('on Actions a failed resolve is said by its step only, and any other error with the token taken out', () => {
+      const resolving = Object.assign(new Error('pnpm could not resolve the set: no matching version for hono@4.13.16 (minimumReleaseAge)'), { step: 'resolve' });
+      assert.doesNotMatch(logText(resolving, { quiet: true }), /hono|4\.13|minimumReleaseAge/);
+      assert.match(logText(resolving, { quiet: false }), /hono@4\.13\.16/);
+      assert.equal(logText(new Error('failed with ghs_abcd1234'), { quiet: true, secrets: ['ghs_abcd1234'] }), 'failed with ***');
+    });
+
+    it('adds its git config after any the environment already holds', () => {
+      const env = pushEnvironment({ GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a', GIT_CONFIG_VALUE_0: 'b', GIT_CONFIG_KEY_1: 'c', GIT_CONFIG_VALUE_1: 'd' }, 'ghs_abcd1234');
+      assert.equal(env.GIT_CONFIG_COUNT, '3');
+      assert.equal(env.GIT_CONFIG_KEY_2, 'http.https://github.com/.extraheader');
+      assert.equal(env.GIT_CONFIG_KEY_0, 'a');
     });
 
     it('hands the token to git as a header, never in the address of the remote', () => {

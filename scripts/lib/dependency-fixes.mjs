@@ -293,8 +293,8 @@ export async function decideFixes({ alerts, lockfile, registry, patched = [], no
   }
   // An edit whose package was dropped meanwhile is no edit.
   const kept = [...edits.values()].filter((edit) => {
-    const entry = [...entries.values()].find((each) => each.name === edit.name && each.line === lineOf(edit.to));
-    return entry !== undefined && satisfiesRange(entry.version, edit.to);
+    // By what the raised range allows, not by its text: `~1.3.0` has no line of its own, and another line of the package must not decide this one.
+    return [...entries.values()].some((each) => each.name === edit.name && satisfiesRange(each.version, edit.to));
   });
 
   return {
