@@ -27,7 +27,7 @@
 
 | What happened | What it says |
 |---|---|
-| Claude does not answer, or there is no key | Claude can't be reached, with *Try again*; an answer that went on from an interrupted one has none, so ask again |
+| Claude does not answer, or there is no key | Claude can't be reached, with *Try again*; under an answer that went on from an interrupted one, it goes on from the same saved words |
 | A deploy cut the answer off | Interrupted, with *Continue* under the last answer only, which goes on in a new answer from the words already saved; two tabs pressing it get one answer, and with the day's money spent it says so and stays |
 | You have used about $1 that day, counted in UTC | it is done for today, and from when it answers again |
 | There is no connection | it needs one; nothing is sent, and your text stays in the box |

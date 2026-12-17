@@ -1,5 +1,5 @@
 import { uuidv7 } from '@cockpit/shared';
-import { continuationOf, replyAfter, type AssistantConversation, type AssistantEvent, type AssistantReply, type AssistantWhere } from '@cockpit/shared/assistant';
+import { continuationOf, isContinuation, replyAfter, type AssistantConversation, type AssistantEvent, type AssistantReply, type AssistantWhere } from '@cockpit/shared/assistant';
 import { NotSignedIn } from '../api/client';
 import { timeOfDayLabel } from '../dateFormat';
 import { BUSY, continueReply, deleteConversation, followReply, readConversation, sendMessage, stopReply } from './client';
@@ -166,7 +166,7 @@ export class Chat {
    * pressed it too is followed, not answered twice.
    */
   async continue(from: ShownReply, where: AssistantWhere): Promise<void> {
-    if (this.running() || from.status !== 'interrupted' || this.#shown.replies.at(-1)?.id !== from.id) return;
+    if (this.running() || (from.status !== 'interrupted' && !(from.status === 'failed' && isContinuation(from.id))) || this.#shown.replies.at(-1)?.id !== from.id) return;
     const reply: ShownReply = {
       id: continuationOf(from.id),
       position: from.position + 1,

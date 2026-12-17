@@ -491,11 +491,24 @@ describe('Assistant', () => {
       expect(log().queryByRole('button', { name: 'Continue' })).toBeNull();
     });
 
-    it('has no Try again under the reply that went on from it where Claude could not be reached, since it has no words to ask again', async () => {
-      answers = () => json(holding(cutOff, reply({ id: 'r1.continued', position: 2, asked: '', status: 'failed', reason: 'unreachable' })));
+    it('has Try again under the reply that went on from it where Claude could not be reached, which goes on from the same words', async () => {
+      const stream = aStream();
+      answers = ({ method }) => (method === 'POST' ? stream.response : json(holding(cutOff, reply({ id: 'r1.continued', position: 2, asked: '', status: 'failed', reason: 'unreachable' }))));
+      const user = openTheChat();
+      expect(await log().findByText(/Claude can't be reached/)).toBeVisible();
+
+      await user.click(log().getByRole('button', { name: 'Try again' }));
+
+      expect(sent().map((request) => request.path)).toEqual(['/v1/assistant/replies/r1.continued/continue']);
+      await stream.sends({ type: 'reply', reply: reply({ id: 'r1.continued2', position: 3, asked: '', status: 'running', settledAt: null }), remembersFrom: null });
+      expect(log().getAllByRole('article')).toHaveLength(3);
+    });
+
+    it('has no Try again under a failed continuation that another reply has followed', async () => {
+      answers = () => json(holding(cutOff, reply({ id: 'r1.continued', position: 2, asked: '', status: 'failed', reason: 'unreachable' }), reply({ id: 'r3', position: 3, asked: 'Then this' })));
       openTheChat();
 
-      expect(await log().findByText(/Claude can't be reached/)).toBeVisible();
+      await log().findByText('Then this');
       expect(log().queryByRole('button', { name: 'Try again' })).toBeNull();
     });
 

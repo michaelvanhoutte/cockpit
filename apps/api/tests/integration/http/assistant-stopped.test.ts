@@ -251,6 +251,35 @@ describe('Assistant', () => {
         expect(JSON.stringify(sent)).not.toContain('Leave that one');
       });
 
+      it('after Claude could not be reached, goes on from the same words, in a reply of its own that two tabs begin once', async () => {
+        errorsSaid();
+        const from = await interrupted();
+        claudeAnswers('unreachable');
+        const failed = await replyIn(await continueFrom(from));
+        expect(failed).toMatchObject({ id: continuationOf(from), status: 'failed', reason: 'unreachable' });
+
+        claudeAnswers({ says: [' And the rest.'] });
+        const [one, other] = await Promise.all([continueFrom(failed.id), continueFrom(failed.id)]);
+        const [first, second] = await Promise.all([replyIn(one), replyIn(other)]);
+
+        expect([first.id, second.id]).toEqual([continuationOf(failed.id), continuationOf(failed.id)]);
+        expect(first.id).toBe(`${from}.continued2`);
+        expect(first).toMatchObject({ status: 'done', position: 3 });
+        expect(askedOfClaude).toHaveLength(1);
+        expect(JSON.stringify(askedOfClaude[0])).not.toContain('Leave that one');
+        // The first question is still what Claude reads, and the failed attempt stays in the conversation.
+        expect(withoutWhere(lastSent())[0]).toBe('user: <where> | Tell me everything');
+        expect((await conversation()).replies.map((reply) => reply.status)).toEqual(['interrupted', 'failed', 'done']);
+      });
+
+      it('is refused after a failed reply that did not go on from another', async () => {
+        errorsSaid();
+        claudeAnswers('unreachable');
+        const { id } = await answerTo('Anyone there?');
+        expect((await conversation()).replies.at(-1)).toMatchObject({ id, status: 'failed' });
+        expect((await continueFrom(id)).status).toBe(409);
+      });
+
       it('pressed in two tabs begins one reply, and the second tab gets that one', async () => {
         const from = await interrupted();
         const wait = aWait();

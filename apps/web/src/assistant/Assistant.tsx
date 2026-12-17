@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ASSISTANT_MESSAGE_LIMIT,
+  isContinuation,
   type AssistantFailure,
   type AssistantPart,
   type AssistantWhere,
@@ -131,17 +132,14 @@ export function Assistant({
               onAgain={
                 offline || running
                   ? undefined
-                  : reply.status === 'interrupted'
-                    ? // Only the last one can be gone on from.
+                  : !reply.trouble && (reply.status === 'interrupted' || (reply.status === 'failed' && isContinuation(reply.id)))
+                    ? // Goes on from the saved words, and only from the last reply.
                       reply.id === shown.replies.at(-1)?.id
                       ? () => void chat.continue(reply, { ...where, ...now() })
                       : undefined
                     : reply.trouble
                       ? () => void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked))
-                      : // A reply that went on from another has no words of its own to ask again.
-                        reply.asked === ''
-                        ? undefined
-                        : () => void send(reply.asked)
+                      : () => void send(reply.asked)
               }
             />
           </Fragment>

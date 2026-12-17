@@ -50,12 +50,22 @@ export type AssistantMessage = z.infer<typeof assistantMessageSchema>;
 /** What *Continue* sends: where you are now. Which reply it goes on from is in the address. */
 export const assistantContinueSchema = z.object({ where: assistantWhereSchema });
 
+const CONTINUATION = /^(.+)\.continued(\d*)$/;
+
+/** Whether a reply is one that went on from another, which is all its id says. */
+export const isContinuation = (id: string): boolean => CONTINUATION.test(id);
+
 /**
- * The id of the reply that goes on from the interrupted reply `from`. **Worked
- * out, not made up by a tab**, so two tabs pressing *Continue* name the same
- * reply, and the second finds the first's.
+ * The id of the reply that goes on from `from`, an interrupted reply or a
+ * continuation that failed. **Worked out, not made up by a tab**, so two tabs
+ * pressing *Continue* name the same reply, and the second finds the first's.
+ * It counts instead of appending, so a chain's ids stay the first one's length
+ * and a counter: `id.continued`, `id.continued2`, `id.continued3`.
  */
-export const continuationOf = (from: string): string => `${from}.continued`;
+export function continuationOf(from: string): string {
+  const of = CONTINUATION.exec(from);
+  return of ? `${of[1]}.continued${Number(of[2] || 1) + 1}` : `${from}.continued`;
+}
 
 /** `waiting` is a reply whose card waits for Yes or No; nothing here makes one yet. */
 export const ASSISTANT_REPLY_STATUSES = ['running', 'waiting', 'done', 'stopped', 'failed', 'interrupted'] as const;

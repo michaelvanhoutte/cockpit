@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
-import { ASSISTANT_REPLIES_PAGE, continuationOf, type AssistantFailure, type AssistantReply, type AssistantReplyStatus, type AssistantWhere } from '@cockpit/shared/assistant';
+import { ASSISTANT_REPLIES_PAGE, continuationOf, isContinuation, type AssistantFailure, type AssistantReply, type AssistantReplyStatus, type AssistantWhere } from '@cockpit/shared/assistant';
 import {
   MESSAGES_PER_REPLY,
   memoryIn,
@@ -161,14 +161,16 @@ export function beginReply(
 
 /**
  * Saves *Continue* and the reply it begins, running. **Only the last reply,
- * and only while it is interrupted, is gone on from**, and the new reply's id
+ * and only while it is interrupted, or failed having itself gone on from
+ * another, is gone on from**, and the new reply's id
  * is worked out from it, so a second press, in this tab or another, begins
  * nothing and gets the reply the first made. **No reply is begun with the
  * day's money spent**, so there is nothing for *Continue* to be replaced by.
  */
 export function continueReply(db: AccountDb, accountName: string, from: string, where: AssistantWhere, moneyLeft: boolean, at: string): ContinueBegun {
   return begin(db, accountName, continuationOf(from), at, (latest) => {
-    if (latest?.id !== from || latest.status !== 'interrupted') return 'cannot';
+    const goesOn = latest?.status === 'interrupted' || (latest?.status === 'failed' && isContinuation(latest.id));
+    if (latest?.id !== from || !goesOn) return 'cannot';
     return moneyLeft ? [{ type: 'where', where }, { type: 'continue' }] : 'spent';
   });
 }
