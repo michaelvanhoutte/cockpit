@@ -95,6 +95,7 @@ import { drawnWidthOf } from '../panelColumns';
 import { publishPanelList, withdrawPanelList } from '../panelList';
 import type { PanelListRow } from '../panelList';
 import { rowOf, settleLanding, useLanding, useLandingStep } from '../landOnItem';
+import { aimGoing } from '../panels/goingTo';
 import { settleTheShowRequest, useShowRequest } from '../showItem';
 
 /** How long a Panel stays outlined after the list jumps to it, in milliseconds. */
@@ -791,8 +792,10 @@ export function PanelBoard({
     const cell = rowsRef.current?.querySelector<HTMLElement>(`[data-panel-cell="${panelId}"]`);
     if (!cell) return;
     const scroller = dashboardScroller();
-    const top = headerTop(panelId);
-    if (scroller && top !== null) {
+    /** Where the scroller is to be for the header to be at its top, as the page is drawn now. */
+    const wanted = (): number | null => {
+      const top = headerTop(panelId);
+      if (!scroller || top === null) return null;
       // The Dashboard filter bar sticks to the top of the scroller, so the
       // header lands just below it rather than under it.
       // Panels have sticky headers of their own inside the rows; those are not it.
@@ -800,9 +803,17 @@ export function PanelBoard({
         (one) => !rowsRef.current?.contains(one),
       );
       const barHeight = bar ? bar.getBoundingClientRect().height : 0;
-      scroller.scrollTo({
-        top: scroller.scrollTop + top - scroller.getBoundingClientRect().top - barHeight,
-        behavior: 'smooth',
+      return scroller.scrollTop + top - scroller.getBoundingClientRect().top - barHeight;
+    };
+    const top = wanted();
+    if (scroller && top !== null) {
+      scroller.scrollTo({ top, behavior: 'smooth' });
+      // Where going ends: the Dashboard's width changing under it aims again until the Panels have dealt their rows.
+      aimGoing(() => {
+        const was = scroller.scrollTop;
+        const at = wanted();
+        if (at !== null) scroller.scrollTo({ top: at, behavior: 'instant' });
+        return Math.abs(scroller.scrollTop - was) >= 0.5;
       });
     }
     if (outlined.current) {

@@ -1,4 +1,5 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
+import { aimGoing } from './panels/goingTo';
 
 /**
  * Land on an Item ("Find an open Item with F and Shift+F, and land on its row",
@@ -92,6 +93,12 @@ let unoutline: (() => void) | null = null;
 export function landOn(row: HTMLElement, focus: boolean): void {
   unoutline?.();
   row.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  // Where going ends: the Dashboard's width changing under it aims again until the Panels have dealt their rows.
+  aimGoing(() => {
+    const was = row.getBoundingClientRect().top;
+    row.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+    return Math.abs(row.getBoundingClientRect().top - was) >= 0.5;
+  });
   row.setAttribute('data-shown', '');
   const timer = focus ? 0 : window.setTimeout(() => unoutline?.(), LANDED_ROW_MS);
   const off = () => {
