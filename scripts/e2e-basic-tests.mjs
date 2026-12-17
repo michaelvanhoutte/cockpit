@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-#!/usr/bin/env node
 //
 // Holds each product area to its basic browser test, run before the tier itself
 // (the `E2E (F3)` job in .github/workflows/ci.yml): asks Playwright what it
