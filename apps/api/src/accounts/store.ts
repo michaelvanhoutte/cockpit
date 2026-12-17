@@ -1310,11 +1310,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /** A change begun, made or refused. */
-  assistantChangeSettled(accountName: string, replyId: string, change: SavedChange): Answer<null> {
-    return this.#answer(accountName, (db) => {
-      settleChange(db, accountName, replyId, change, new Date().toISOString());
-      return null;
-    });
+  assistantChangeSettled(accountName: string, replyId: string, change: SavedChange): Answer<'settled' | 'gone'> {
+    return this.#answer(accountName, (db) => settleChange(db, accountName, replyId, change, new Date().toISOString()));
   }
 
   /** Yes or No on a card (`assistant.ts`). */

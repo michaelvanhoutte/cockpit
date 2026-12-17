@@ -238,7 +238,10 @@ export class Chat {
     this.#change(reply.id, (was) => (yes ? { ...was, status: 'running', parts: was.parts.map((part) => (part.kind === 'card' ? { ...part, answer: 'yes' } : part)) } : declined(was)));
     const { signal } = this.#requests;
     try {
-      const events = await answerCard(reply.id, yes, signal);
+      const answering = answerCard(reply.id, yes, signal);
+      // Stop pressed meanwhile waits for the Worker to take the Yes, or it would find nothing running and the changes would be made after.
+      if (yes) this.#posted.set(reply.id, answering.then(() => this.#posted.delete(reply.id), () => this.#posted.delete(reply.id)));
+      const events = await answering;
       if (events !== null && events !== BUSY) return void this.#take(reply.id, events, signal, true);
       await this.read();
       if (events === BUSY) this.#show({ notice: 'Another answer is being written.' });

@@ -292,15 +292,17 @@ export function shownReply(reply: SavedReply, said: readonly SaidMessage[], chan
 
 /**
  * The card of a reply, from the changes it holds: waiting while the reply does,
- * No where its changes were declined, otherwise Yes. A change of a card
- * answered Yes that a deploy cut off before it was begun was not made.
+ * Yes while it runs or once one of its changes was begun, otherwise No. A
+ * change of a card answered Yes that a deploy cut off before it was begun was
+ * not made.
  */
 export function cardOf(reply: Pick<SavedReply, 'id' | 'status'>, changes: readonly SavedChange[]): Extract<AssistantPart, { kind: 'card' }> {
   const held = changes.filter((change) => change.card);
   return {
     kind: 'card',
     id: reply.id,
-    answer: reply.status === 'waiting' ? 'waiting' : held.some((change) => change.status === 'declined') ? 'no' : 'yes',
+    // Only Yes runs a reply on from its card; one that ended before its card was answered, stopped or cut off, made none of it.
+    answer: reply.status === 'waiting' ? 'waiting' : reply.status === 'running' || held.some((change) => change.status !== 'waiting' && change.status !== 'declined') ? 'yes' : 'no',
     changes: held.map((change) => ({ id: change.toolUseId, ...change.shown, state: changeStateOf(change.status, reply.status) })),
   };
 }

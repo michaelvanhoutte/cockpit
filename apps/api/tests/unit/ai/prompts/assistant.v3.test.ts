@@ -166,6 +166,18 @@ describe('Assistant', () => {
       expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
       expect((messages[2]!.content as { tool_use_id: string }[]).map((block) => block.tool_use_id)).toEqual(['t1', 'c1']);
     });
+
+    it.each([
+      { after: 'a new message', next: asks(2, 'Two') },
+      { after: 'Continue', next: { replyPosition: 2, role: 'person', content: [{ type: 'where', where: where() }, { type: 'continue' }] } as SpokenMessage },
+    ])('cut off after Yes, with a lookup of the same message answered, still gets its answer before $after', ({ next }) => {
+      const both: SpokenMessage = { ...changes, content: [{ type: 'tool_use', id: 't1', name: 'find_items', input: {} }, ...changes.content] };
+      const lookedUp: SpokenMessage = { replyPosition: 1, role: 'tools', content: [{ type: 'tool_result', toolUseId: 't1', text: 'Found.', failed: false }] };
+      const { messages } = written([asks(1, 'Delete it'), both, lookedUp, next]);
+      const answered = (messages[2]!.content as { tool_use_id?: string; content?: string }[]).filter((block) => block.tool_use_id);
+      expect(answered.map((block) => block.tool_use_id)).toEqual(['t1', 'c1']);
+      expect(answered[1]!.content).toMatch(/may or may not have been made/);
+    });
   });
 
   describe('Continue goes on from the reply before it and does not leave its question', () => {

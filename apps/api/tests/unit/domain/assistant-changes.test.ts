@@ -68,6 +68,9 @@ describe('Assistant', () => {
       places: ['Home ▸ Bills'],
       nextAction: null,
       description: 'Transfer to the landlord',
+      category: null,
+      colour: null,
+      waiting: false,
       files: ['lease.pdf'],
       dismissed: false,
     };
@@ -99,10 +102,25 @@ describe('Assistant', () => {
     });
 
     it('on a card, what was asked, before it is made', () => {
-      expect(fieldsAsked(before, { dueDate: '2026-12-19', files: { remove: ['LEASE.pdf'] } })).toEqual([
+      expect(fieldsAsked(before, { dueDate: '2026-12-19', files: { remove: ['LEASE.pdf'], add: [] } })).toEqual([
         { field: 'dueDate', from: '2026-12-17', to: '2026-12-19' },
         { field: 'files', from: 'lease.pdf', to: null },
       ]);
+    });
+
+    it('on a card, a category, a colour, a wait and a file added too', () => {
+      expect(fieldsAsked(before, { category: 'Home', colour: 'red', wait: 3, files: { remove: [], add: [{ name: 'receipt.png' }] } })).toEqual([
+        { field: 'category', from: null, to: 'Home' },
+        { field: 'colour', from: null, to: 'red' },
+        { field: 'waiting', from: null, to: '3 days' },
+        { field: 'files', from: 'lease.pdf', to: 'lease.pdf, receipt.png' },
+      ]);
+      expect(fieldsAsked({ ...before, waiting: true }, { stopWaiting: true })).toEqual([{ field: 'waiting', from: 'yes', to: null }]);
+    });
+
+    it('on a card, a Panel taken off by its name alone leaves a Panel whose name only ends the same', () => {
+      const filed = { ...before, places: ['Home ▸ Homework', 'Office ▸ Work'] };
+      expect(fieldsAsked(filed, { panels: { add: [], remove: ['work'] } })).toEqual([{ field: 'panels', from: 'Home ▸ Homework, Office ▸ Work', to: 'Home ▸ Homework' }]);
     });
   });
 });

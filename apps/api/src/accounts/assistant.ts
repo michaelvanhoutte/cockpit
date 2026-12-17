@@ -184,12 +184,19 @@ export function saveChanges(db: AccountDb, accountName: string, replyId: string,
   });
 }
 
-/** A change begun, made or refused, with what the chat now says of it. */
-export function settleChange(db: Db, accountName: string, replyId: string, change: SavedChange, at: string): void {
+/** A change begun, made or refused, with what the chat now says of it. `gone` where its row is not there, its conversation deleted. */
+export function settleChange(db: Db, accountName: string, replyId: string, change: SavedChange, at: string): 'settled' | 'gone' {
+  const there = db
+    .select({ id: assistantChanges.id })
+    .from(assistantChanges)
+    .where(and(eq(assistantChanges.tenantId, accountName), eq(assistantChanges.id, changeId(replyId, change.toolUseId))))
+    .get();
+  if (!there) return 'gone';
   db.update(assistantChanges)
     .set({ status: change.status, shown: JSON.stringify({ card: change.card, ...change.shown }), settledAt: change.status === 'started' ? null : at })
     .where(and(eq(assistantChanges.tenantId, accountName), eq(assistantChanges.id, changeId(replyId, change.toolUseId))))
     .run();
+  return 'settled';
 }
 
 /**
@@ -249,11 +256,6 @@ export function answerCard(db: AccountDb, accountName: string, replyId: string, 
       remembersFrom: memory.fromReply === 0 ? null : memory.fromReply,
     };
   });
-}
-
-/** The changes saved for one reply, for the reply runner to draw it from. */
-export function changesOfReply(db: Db, accountName: string, replyId: string): ChangeAsked[] {
-  return changesOf(db, accountName, [replyId]).get(replyId) ?? [];
 }
 
 /** The conversation's first reply. */

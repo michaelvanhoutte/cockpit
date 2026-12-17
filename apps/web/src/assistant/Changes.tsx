@@ -17,13 +17,16 @@ const FIELD_NAMES: Record<string, string> = {
   panels: 'Panel',
   nextAction: 'Next action',
   description: 'Description',
+  category: 'Category',
+  colour: 'Colour',
+  waiting: 'Waiting for a reply',
   files: 'Files',
 };
 
 const valueOf = (field: string, value: string | null): string => {
-  if (value === null) return 'none';
+  if (value === null) return field === 'waiting' ? 'no' : 'none';
   if (field === 'dueDate') return weekdayDayLabel(value);
-  if (field === 'priority') return value.charAt(0).toUpperCase() + value.slice(1);
+  if (field === 'priority' || field === 'colour') return value.charAt(0).toUpperCase() + value.slice(1);
   return value;
 };
 
@@ -49,7 +52,7 @@ export function ChangeLine({ change }: { change: Omit<AssistantChange, 'id'> }) 
         {VERBS[what][state]} <span className="font-medium text-ink">{title || 'an Item'}</span>
         {state === 'unknown' && <span>: it may have been made</span>}
       </p>
-      {fields.length > 0 && state !== 'refused' && (
+      {fields.length > 0 && (
         <ul className="mt-0.5 space-y-0.5 pl-4 text-ink-soft">
           {fields.map(({ field, from, to }) => (
             <li key={field} className="wrap-anywhere">

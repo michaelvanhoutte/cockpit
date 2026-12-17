@@ -516,11 +516,11 @@ describe('MCP connections', () => {
       });
     });
 
-    it('names each field that changed, what it is now, and the link', () => {
+    it('names each field that changed, what it is now, and the link; renamed, the item by what it was called', () => {
       const args = { title: 'Send the revised quote', priority: 'high', wait: 7 };
 
       expect(describeUpdate('Send the quote', fieldsOf(args), plan(args), ran(3), link)).toEqual({
-        reply: `Changed title, priority high and waiting for a reply, due 2026-10-26 on "Send the quote". Open it: ${link}`,
+        reply: `Changed title to "Send the revised quote", priority high and waiting for a reply, due 2026-10-26 on the item that was called "Send the quote". Open it: ${link}`,
       });
     });
 
@@ -548,7 +548,7 @@ describe('MCP connections', () => {
 
       expect(told).toEqual({
         refusal:
-          'Changed title and priority high on "Send the quote". Not changed: status (refused: the item was finished or dismissed while this ran); due date (not attempted).',
+          'Changed title to "Send the revised quote" and priority high on the item that was called "Send the quote". Not changed: status (refused: the item was finished or dismissed while this ran); due date (not attempted).',
       });
     });
 

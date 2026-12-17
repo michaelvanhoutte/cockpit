@@ -234,6 +234,31 @@ describe('Assistant', () => {
       expect(await logged('set_dismissed')).toBe(1);
     });
 
+    it('a call in the answer after Yes is never made, since that call may only answer', async () => {
+      const [itemId, other] = await items(2);
+      claudeAnswers(calling({ name: 'delete_item', input: { id: itemId } }), calling({ name: 'delete_item', input: { id: other } }), { says: ['Deleted.'] });
+      const asked = await replyIn(await sendMessage('Delete it'));
+
+      const made = await replyIn(await answerCard(asked.id, true));
+
+      expect(await logged('set_dismissed')).toBe(1);
+      expect(await read(other!)).toBeDefined();
+      expect(made.status).toBe('done');
+      expect(changesIn(made)).toHaveLength(1);
+    });
+
+    it('a change refused by Cockpit still counts towards the five, so the next Item asks first', async () => {
+      const ids = await items(6);
+      // The fifth names a stage the Item has not got: it reached Cockpit, which refused it.
+      const calls = ids.map((id, at) => calling(at === 4 ? { name: 'update_item', input: { id, stage: 'Nowhere' } } : dueFriday(id)));
+      claudeAnswers(...calls, { says: ['Done.'] });
+
+      const asked = await replyIn(await sendMessage('Move them one by one'));
+
+      expect(await logged('set_due_date')).toBe(4);
+      expect(cardOf(asked)!.changes).toEqual([expect.objectContaining({ title: 'Task 6', state: 'asked' })]);
+    });
+
     it('the first five changed one at a time are made before the card for the sixth', async () => {
       const ids = await items(6);
       claudeAnswers(...ids.map((id) => calling(dueFriday(id))), { says: ['Done.'] });

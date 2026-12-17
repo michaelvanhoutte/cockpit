@@ -90,7 +90,7 @@ function messagesOf(said: readonly SpokenMessage[]): SentMessage[] {
       if (content.length > 0) messages.push({ role: 'assistant', content });
       continue;
     }
-    const unanswered = message.role !== 'person' ? [] : goesOn(message) ? lookupsCutOff(said[at - 1]) : whatWasCutOff(said[at - 1]);
+    const unanswered = message.role !== 'person' ? [] : goesOn(message) ? lookupsCutOff(said, at) : whatWasCutOff(said, at);
     const content = [...unanswered, ...(message.role === 'person' ? personBlocks(message) : resultBlocks(message))];
     if (content.length === 0) continue;
     // A card's answers follow the answers given before it, in the one message the API takes after the model's.
@@ -152,24 +152,33 @@ function resultBlocks(message: SaidMessage): SentBlock[] {
  * answered; and without the last line it answers the old question along with
  * the new, which is seen asking again about something else after a restart.
  */
-function whatWasCutOff(before: SaidMessage | undefined): SentBlock[] {
+function whatWasCutOff(said: readonly SaidMessage[], at: number): SentBlock[] {
+  const before = said[at - 1];
   if (before === undefined) return [];
   if (before.role === 'assistant' && !before.content.some((part) => part.type === 'tool_use')) return [];
   // A card answered No, or left for this message, ended its reply: the answers to its changes say so.
   if (before.role === 'tools' && before.content.some((part) => part.type === 'tool_result' && (Object.values(NOT_MADE) as string[]).includes(part.text))) return [];
   return [
-    ...lookupsCutOff(before),
+    ...lookupsCutOff(said, at),
     { type: 'text', text: 'Your answer to the message before this one was cut off. Leave that one; answer only what follows.' },
   ];
 }
 
 /**
- * The answers every lookup of the message before needs, which a reply that
- * stopped or was cut off never got. **All that *Continue* sends of this**: it
- * goes on with the question, so the line that has Claude leave it is not sent.
+ * The answers every lookup of the model's last message needs, which a reply
+ * that stopped or was cut off never got: all of them, or those a card's Yes cut
+ * off after other lookups of that message were answered. **All that *Continue*
+ * sends of this**: it goes on with the question, so the line that has Claude
+ * leave it is not sent.
  */
-function lookupsCutOff(before: SaidMessage | undefined): SentBlock[] {
-  const lookups = before?.role === 'assistant' ? before.content.filter((part) => part.type === 'tool_use') : [];
+function lookupsCutOff(said: readonly SaidMessage[], at: number): SentBlock[] {
+  const answered = new Set<string>();
+  let from = at - 1;
+  for (; said[from]?.role === 'tools'; from -= 1) {
+    for (const part of said[from]!.content) if (part.type === 'tool_result') answered.add(part.toolUseId);
+  }
+  const before = said[from];
+  const lookups = before?.role === 'assistant' ? before.content.flatMap((part) => (part.type === 'tool_use' && !answered.has(part.id) ? [part] : [])) : [];
   return lookups.map((part): SentBlock => ({
     type: 'tool_result',
     tool_use_id: part.id,

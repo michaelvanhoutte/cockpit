@@ -127,8 +127,8 @@ describe('Assistant', () => {
         expect(withoutWhere(lastSent())).toEqual([
           'user: <where> | What is here?',
           'assistant: Looking. | [tool_use]',
-          'user: [result]',
-          'user: Your answer to the message before this one was cut off. Leave that one; answer only what follows. | <where> | Something else',
+          // One message after the model's, as the API takes it: the lookup's answer, then the new question.
+          'user: [result] | Your answer to the message before this one was cut off. Leave that one; answer only what follows. | <where> | Something else',
         ]);
       });
 
@@ -226,8 +226,7 @@ describe('Assistant', () => {
         expect(withoutWhere(lastSent())).toEqual([
           'user: <where> | Tell me everything',
           'assistant: Half | [tool_use]',
-          'user: [result]',
-          'user: <where> | Your last answer was cut off. Go on from where it stopped, and do not repeat what you already wrote. If it had not answered yet, answer the question.',
+          'user: [result] | <where> | Your last answer was cut off. Go on from where it stopped, and do not repeat what you already wrote. If it had not answered yet, answer the question.',
         ]);
         expect((await conversation()).replies).toMatchObject([{ id: from, status: 'interrupted' }, { id: continuationOf(from), status: 'done' }]);
       });

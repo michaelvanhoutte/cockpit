@@ -258,8 +258,9 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
   async #make(account: Account, cockpit: CockpitTools, running: Running, change: { id: string; name: string; input: unknown; read: Extract<ChangeRead, { ok: true }> }, card: boolean): Promise<ChangeMade> {
     const replyId = running.reply.id;
     const begun = { toolUseId: change.id, status: 'started' as const, card, shown: change.read.shown };
-    if (card) await account.assistant.changeSettled(replyId, begun);
-    else if ((await account.assistant.changesSaved(replyId, [{ ...begun, tool: change.name, input: change.input }])) === 'gone') {
+    const saved = card ? await account.assistant.changeSettled(replyId, begun) : await account.assistant.changesSaved(replyId, [{ ...begun, tool: change.name, input: change.input }]);
+    // Its conversation was deleted meanwhile: nothing is made that could not be saved first.
+    if (saved === 'gone') {
       running.abort.abort();
       running.abort.signal.throwIfAborted();
     }
@@ -302,16 +303,17 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       } else {
         // Not made: it could not be read again, or its Item was deleted after the card was shown.
         made = read.ok
-          ? { status: 'refused', shown: { ...change.shown, why: DELETED_SINCE }, told: 'This Item was deleted after the card was shown, so it was left as it is.' }
-          : { status: 'refused', shown: { ...change.shown, why: read.refusal }, told: read.refusal };
+          ? { status: 'refused', shown: { ...change.shown, fields: [], why: DELETED_SINCE }, told: 'This Item was deleted after the card was shown, so it was left as it is.' }
+          : { status: 'refused', shown: { ...change.shown, fields: [], why: read.refusal }, told: read.refusal };
         await account.assistant.changeSettled(running.reply.id, { toolUseId: change.toolUseId, status: made.status, card: true, shown: made.shown });
         this.#showChange(running, change.toolUseId, made.shown, made.status, true);
       }
       results.push({ type: 'tool_result', toolUseId: change.toolUseId, text: `${MADE_ON_YES} ${made.told}`, failed: made.status === 'refused' });
     }
     await this.#saver(account, running)('tools', results);
+    // Only this reply's own message goes back as sent: thinking is left out of the replies before.
     const asSent = said.map((message): SpokenMessage => {
-      const sent = message.content.find((part) => part.type === 'sent');
+      const sent = message.replyPosition === running.reply.position ? message.content.find((part) => part.type === 'sent') : undefined;
       return sent?.type === 'sent' ? { ...message, asSent: sent.blocks } : message;
     });
     return this.#answer(ai, account, accountName, running, [...asSent, { replyPosition: running.reply.position, role: 'tools', content: results }], CALLS_PER_REPLY);
@@ -355,7 +357,8 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
         });
 
       const ends = { 'too-long': 'too-long', declined: 'declined' } as const;
-      const lookups = answer.ended === 'lookups' ? answer.content.filter((part) => part.type === 'tool_use') : [];
+      // The last call was offered no tool, so a call it asks for anyway, as after Yes on a card, is never made.
+      const lookups = answer.ended === 'lookups' && call < CALLS_PER_REPLY ? answer.content.filter((part) => part.type === 'tool_use') : [];
       if (answer.ended === 'too-long' || answer.ended === 'declined') {
         await save('assistant', answer.content.filter((part) => part.type === 'text'));
         throw new EndedShort(ends[answer.ended]);
@@ -367,8 +370,14 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
 
       // Every change asked for is read before any is made, so the ones asked together wait on one card together.
       const reads = new Map<string, ChangeRead>();
-      for (const { id, name, input } of lookups) {
-        if (isChange(name)) reads.set(id, await readChange(account, tools.find((tool) => tool.name === name), name, input));
+      try {
+        for (const { id, name, input } of lookups) {
+          if (isChange(name)) reads.set(id, await readChange(account, tools.find((tool) => tool.name === name), name, input));
+        }
+      } catch (error) {
+        // The words that came are on the screen already, so they are kept.
+        await save('assistant', answer.content.filter((part) => part.type === 'text'));
+        throw error;
       }
       const asked = [...reads.values()].flatMap((read) => (read.ok ? [read.asked] : []));
       const card = asked.length > 0 && asksFirst(asked, touched);
@@ -410,7 +419,8 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
         }
         if (read) {
           const made = await this.#make(account, cockpit, running, { id, name, input, read }, false);
-          if (made.status === 'done' && made.shown.itemId) touched.add(made.shown.itemId);
+          // Counted whatever its outcome: a change refused partway, or an Item added without its file, was written.
+          if (made.shown.itemId) touched.add(made.shown.itemId);
           results.push({ type: 'tool_result', toolUseId: id, text: made.told, failed: made.status === 'refused' });
           continue;
         }

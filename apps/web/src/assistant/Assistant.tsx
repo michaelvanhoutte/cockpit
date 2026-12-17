@@ -309,8 +309,14 @@ function troubleWith(reply: ShownReply): { says: string | null; again: boolean; 
   if (reply.status === 'interrupted') return { says: 'Interrupted.', again: true, label: 'Continue' };
   if (reply.status === 'stopped') return { says: 'Stopped.', again: false };
   if (reply.status !== 'failed') return { says: null, again: false };
-  return WHY[reply.reason ?? 'error'](reply);
+  const why = WHY[reply.reason ?? 'error'](reply);
+  // Asking the same again could make its changes twice, an Item added among them.
+  return madeChanges(reply) ? { ...why, again: false } : why;
 }
+
+/** Whether any change of the reply was, or may have been, made: a refused one that lists fields went partway. */
+const madeChanges = (reply: ShownReply): boolean =>
+  reply.parts.some((part) => (part.kind === 'card' ? part.changes : part.kind === 'change' ? [part] : []).some(({ state, fields }) => state === 'done' || state === 'making' || state === 'unknown' || (state === 'refused' && fields.length > 0)));
 
 const WHY: Record<AssistantFailure, (reply: ShownReply) => { says: string; again: boolean }> = {
   unreachable: () => ({ says: "Claude can't be reached.", again: true }),

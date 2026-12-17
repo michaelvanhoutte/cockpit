@@ -1,4 +1,4 @@
-import { UNTITLED, cutTo } from '@cockpit/shared';
+import { UNTITLED, cutTo, isWaiting } from '@cockpit/shared';
 import type { AssistantChange } from '@cockpit/shared/assistant';
 import type { Account } from '../accounts/index.js';
 import type { AssistantTool } from '../ai/prompts/assistant.v3.js';
@@ -52,8 +52,13 @@ export function argumentsNotTaken(tool: AssistantTool | undefined, input: unknow
   return Object.keys(input && typeof input === 'object' ? input : {}).filter((name) => !taken.includes(name));
 }
 
+/** A name that says a change was agreed to, which only the user's press on a card can. */
+const AGREED = /approv|confirm|agree|consent|answer|yes|card/i;
+
 export const notTaken = (names: readonly string[]): string =>
-  `This tool takes no ${names.join(', ')}. Only the user answers a card, by pressing Yes or No, so nothing was changed.`;
+  `${names.join(', ')} ${names.length === 1 ? 'is not an argument' : 'are not arguments'} of this tool, so nothing was changed.${names.some((name) => AGREED.test(name)) ? ' Only the user answers a card, by pressing Yes or No.' : ''}`;
+
+const STATUS_WORDS: Record<string, string> = { to_do: 'To do', in_progress: 'In progress', done: 'Done' };
 
 /** What the chat says of a change, apart from how it stands. */
 export type ChangeShown = Omit<AssistantChange, 'id' | 'state'>;
@@ -74,6 +79,9 @@ export async function factsOf(account: Account, itemId: string): Promise<ItemFac
       places: found.places,
       nextAction: found.nextAction,
       description: found.description,
+      category: found.category,
+      colour: found.colour,
+      waiting: found.waitingSince !== null,
       files: found.attachments.map((file) => file.filename),
       dismissed: false,
     };
@@ -89,6 +97,9 @@ export async function factsOf(account: Account, itemId: string): Promise<ItemFac
     places: [],
     nextAction: item.nextAction,
     description: item.description,
+    category: item.category,
+    colour: item.colour,
+    waiting: isWaiting(item),
     files: [],
     dismissed: true,
   };
@@ -111,13 +122,23 @@ export async function readChange(account: Account, tool: AssistantTool | undefin
   if (extra.length > 0) return { ok: false, refusal: notTaken(extra) };
   if (name === CREATE_ITEM) {
     const given = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
-    const panels = Array.isArray(given.panels) ? given.panels.filter((one): one is string => typeof one === 'string') : [];
+    const names = (value: unknown) => (Array.isArray(value) ? value.flatMap((one) => (typeof one === 'string' ? [one] : text((one as { name?: unknown } | null)?.name) ?? [])) : []);
+    const panels = names(given.panels);
+    const files = names(given.add_files);
+    const status = typeof given.status === 'string' ? STATUS_WORDS[given.status] : undefined;
+    const wait = typeof given.wait === 'number' ? `${given.wait} ${given.wait === 1 ? 'day' : 'days'}` : null;
+    // Every field the Item is added with, as the card lists them once it is made.
     const fields = [
-      ...(text(given.due_date) ? [{ field: 'dueDate', from: null, to: text(given.due_date) }] : []),
-      ...(text(given.priority) ? [{ field: 'priority', from: null, to: text(given.priority) }] : []),
-      ...(panels.length > 0 ? [{ field: 'panels', from: null, to: panels.join(', ') }] : []),
-      ...(text(given.next_action) ? [{ field: 'nextAction', from: null, to: text(given.next_action) }] : []),
-    ];
+      ['dueDate', text(given.due_date)],
+      ['status', status ?? null],
+      ['priority', text(given.priority)],
+      ['panels', panels.length > 0 ? panels.join(', ') : null],
+      ['nextAction', text(given.next_action)],
+      ['category', text(given.category)],
+      ['colour', text(given.colour)],
+      ['waiting', wait],
+      ['files', files.length > 0 ? files.join(', ') : null],
+    ].flatMap(([field, to]) => (to ? [{ field: field!, from: null, to }] : []));
     return { ok: true, asked: { kind: 'add' }, shown: { what: 'add', itemId: null, workspaceId: null, title: titleAsked(given), fields, why: null }, before: null };
   }
   const update = name === UPDATE_ITEM ? readUpdate(input) : null;
@@ -157,16 +178,13 @@ export async function makeChange(tools: CockpitTools, account: Account, name: st
   const said = await tools.call(name, input);
   const itemId = read.shown.itemId ?? said.itemId ?? null;
   const after = itemId === null ? null : await factsOf(account, itemId);
+  // What it did to the Item, read from Cockpit: a refused change can have gone partway, an Item added without its file.
+  const fields = !after ? [] : read.asked.kind === 'add' ? fieldsAdded(after) : read.asked.kind === 'change' && read.before && !after.dismissed ? fieldsChanged(read.before, after) : [];  const title = after && read.asked.kind === 'add' ? after.title : read.shown.title;
   if ('refusal' in said) {
     // A change to an Item dismissed since it was asked for, as on a card answered later, is told in Cockpit's words.
-    const why = after?.dismissed && read.asked.kind === 'change' ? DELETED_SINCE : said.refusal;
-    return { status: 'refused', shown: { ...read.shown, ...(after ? { itemId, workspaceId: after.workspaceId } : {}), why }, told: said.refusal };
+    const why = after?.dismissed && read.before && !read.before.dismissed && read.asked.kind === 'change' ? DELETED_SINCE : said.refusal;
+    return { status: 'refused', shown: { ...read.shown, ...(after ? { itemId, workspaceId: after.workspaceId, title } : {}), fields, why }, told: said.refusal };
   }
   if (!after) return { status: 'done', shown: read.shown, told: said.reply };
-  const fields = read.asked.kind === 'add' ? fieldsAdded(after) : read.asked.kind === 'change' && read.before ? fieldsChanged(read.before, after) : [];
-  return {
-    status: 'done',
-    shown: { ...read.shown, itemId, workspaceId: after.workspaceId, title: read.asked.kind === 'change' ? read.shown.title : after.title, fields },
-    told: said.reply,
-  };
+  return { status: 'done', shown: { ...read.shown, itemId, workspaceId: after.workspaceId, title, fields }, told: said.reply };
 }

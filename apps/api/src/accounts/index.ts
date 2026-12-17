@@ -398,7 +398,7 @@ export interface Account {
     replySettled(replyId: string, status: AssistantReplyStatus, reason: AssistantFailure | null): Promise<{ settledAt: string }>;
     /** The assistant's changes (issue 2409): saved before any is made, then each with how it went, and Yes or No on a card. */
     changesSaved(replyId: string, changes: readonly ChangeAsked[]): Promise<'added' | 'gone'>;
-    changeSettled(replyId: string, change: SavedChange): Promise<void>;
+    changeSettled(replyId: string, change: SavedChange): Promise<'settled' | 'gone'>;
     cardAnswered(replyId: string, yes: boolean): Promise<CardAnswered>;
     conversationDeleted(conversation: string): Promise<'deleted' | 'nothing'>;
     moneyLeft(at: string): Promise<boolean>;
@@ -625,9 +625,7 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       said: async (replyId, messages) => unwrap(await store.assistantSaid(accountName, replyId, messages)),
       replySettled: async (replyId, status, reason) => unwrap(await store.assistantReplySettled(accountName, replyId, status, reason)),
       changesSaved: async (replyId, changes) => unwrap(await store.assistantChangesSaved(accountName, replyId, changes)),
-      changeSettled: async (replyId, change) => {
-        unwrap(await store.assistantChangeSettled(accountName, replyId, change));
-      },
+      changeSettled: async (replyId, change) => unwrap(await store.assistantChangeSettled(accountName, replyId, change)),
       cardAnswered: async (replyId, yes) => unwrap(await store.assistantCardAnswered(accountName, replyId, yes)),
       conversationDeleted: async (conversation) => unwrap(await store.assistantConversationDeleted(accountName, conversation)),
       moneyLeft: async (at) => store.assistantMoneyLeft(at),

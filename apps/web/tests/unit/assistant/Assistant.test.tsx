@@ -821,13 +821,38 @@ describe('Assistant', () => {
     });
 
     it('a change Cockpit refused says why, and is not listed as made', async () => {
-      answers = () => json(holding(reply({ parts: [aChange({ state: 'refused', why: 'priority must be low, normal or high.', fields: [{ field: 'priority', from: null, to: 'urgent' }] })] })));
+      answers = () => json(holding(reply({ parts: [aChange({ state: 'refused', why: 'priority must be low, normal or high.' })] })));
       openTheChat();
 
       const line = (await lineAbout('Pay rent')).closest('div')!;
       expect(line).toHaveTextContent("Couldn't change Pay rent");
       expect(line).toHaveTextContent('priority must be low, normal or high.');
       expect(line.querySelectorAll('li')).toHaveLength(0);
+    });
+
+    it('a change refused partway lists what it changed before, and a failed reply holding it offers no Try again', async () => {
+      const partway = aChange({ state: 'refused', why: 'Not changed: stage.', fields: [{ field: 'title', from: 'Pay rent', to: 'Pay the rent' }] });
+      answers = () => json(holding(reply({ status: 'failed', reason: 'unreachable', parts: [partway] })));
+      openTheChat();
+
+      const line = (await lineAbout('Pay rent')).closest('div')!;
+      expect([...line.querySelectorAll('li')].map((item) => item.textContent)).toEqual(['Title: Pay rent → Pay the rent']);
+      expect(log().getByText(/Claude can't be reached/)).toBeVisible();
+      // Asked again, the same change could be made twice.
+      expect(log().queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
+
+    it('a category, a colour and a wait, each old and new', async () => {
+      const fields = [
+        { field: 'category', from: null, to: 'Home' },
+        { field: 'colour', from: null, to: 'red' },
+        { field: 'waiting', from: null, to: '3 days' },
+      ];
+      answers = () => json(holding(reply({ parts: [aChange({ fields })] })));
+      openTheChat();
+
+      const line = (await lineAbout('Pay rent')).closest('div')!;
+      expect([...line.querySelectorAll('li')].map((item) => item.textContent)).toEqual(['Category: none → Home', 'Colour: none → Red', 'Waiting for a reply: no → 3 days']);
     });
 
     it('cut off between making it and saving how it went, it may have been made', async () => {
@@ -861,6 +886,24 @@ describe('Assistant', () => {
       await stream.sends({ type: 'reply', reply: reply({ status: 'running', settledAt: null, parts: [card('yes', 'done')] }), remembersFrom: null });
       expect(log().getAllByText(/Deleted/)).toHaveLength(2);
       expect(log().getByText('You said yes')).toBeVisible();
+    });
+
+    it('Stop pressed right after Yes waits for the Worker to take the Yes, so it stops the changes being made', async () => {
+      let taken = () => {};
+      const yesTaken = new Promise<void>((resolve) => (taken = resolve));
+      answers = ({ method, path }) => {
+        if (path.endsWith('/stop')) return json({ result: 'stopped' });
+        if (method === 'POST') return yesTaken.then(() => aStream().response);
+        return json(holding(reply({ status: 'waiting', parts: [card('waiting')] })));
+      };
+      const user = openTheChat();
+
+      await user.click(await log().findByRole('button', { name: 'Delete 2 Items' }));
+      await user.click(screen.getByRole('button', { name: 'Stop' }));
+
+      expect(sent().map((request) => request.path)).toEqual(['/v1/assistant/replies/r1/answer']);
+      await act(async () => taken());
+      expect(sent().map((request) => request.path)).toEqual(['/v1/assistant/replies/r1/answer', '/v1/assistant/replies/r1/stop']);
     });
 
     it('Cancel answers No, and the card shows nothing was made', async () => {

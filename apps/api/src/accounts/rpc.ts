@@ -392,7 +392,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   /** Changes saved before any is made; `gone` where the reply no longer runs (issue 2409). */
   assistantChangesSaved(accountName: string, replyId: string, changes: readonly ChangeAsked[]): Awaitable<Answer<'added' | 'gone'>>;
   /** A change begun, made or refused (issue 2409). */
-  assistantChangeSettled(accountName: string, replyId: string, change: SavedChange): Awaitable<Answer<null>>;
+  assistantChangeSettled(accountName: string, replyId: string, change: SavedChange): Awaitable<Answer<'settled' | 'gone'>>;
   /** Yes or No on a card (issue 2409). */
   assistantCardAnswered(accountName: string, replyId: string, yes: boolean): Awaitable<Answer<CardAnswered>>;
   /** *New conversation*: the conversation of this first reply goes whole, or nothing does. */

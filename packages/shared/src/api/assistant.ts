@@ -273,7 +273,14 @@ export function replyAfter(reply: AssistantReply, event: AssistantEvent): Assist
             : part.kind === 'change' && part.state === 'making'
               ? { ...part, state: 'unknown' as const }
               : part.kind === 'card'
-                ? { ...part, changes: part.changes.map((change) => (change.state === 'making' ? { ...change, state: 'unknown' as const } : change)) }
+                ? {
+                    ...part,
+                    answer: part.answer === 'waiting' && event.status !== 'waiting' ? ('no' as const) : part.answer,
+                    // One still asked when its reply ended anywhere but at the card was never made, as the Worker reads it back.
+                    changes: part.changes.map((change) =>
+                      change.state === 'making' ? { ...change, state: 'unknown' as const } : change.state === 'asked' && event.status !== 'waiting' ? { ...change, state: 'declined' as const } : change,
+                    ),
+                  }
                 : part,
         ),
         status: event.status,

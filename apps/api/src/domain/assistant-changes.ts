@@ -50,6 +50,10 @@ export interface ItemFacts {
   places: string[];
   nextAction: string | null;
   description: string | null;
+  category: string | null;
+  colour: string | null;
+  /** Whether it waits for a reply, a flag beside its status. */
+  waiting: boolean;
   files: string[];
   dismissed: boolean;
 }
@@ -75,9 +79,15 @@ function shownOf(facts: ItemFacts): Record<string, string | null> {
     panels: listed(facts.places, 'Inbox'),
     nextAction: described(facts.nextAction),
     description: described(facts.description),
+    category: facts.category,
+    colour: facts.colour,
+    waiting: facts.waiting ? WAITING : null,
     files: listed(facts.files, null),
   };
 }
+
+/** What the chat shows for an Item that waits for a reply. */
+const WAITING = 'yes';
 
 /** The fields a made change moved, each with its value before and after. */
 export function fieldsChanged(before: ItemFacts, after: ItemFacts): Field[] {
@@ -101,9 +111,19 @@ export interface AskedFields {
   dueDate?: string | null;
   status?: { to: 'to_do' | 'in_progress' | 'done' };
   stage?: string;
+  category?: string | null;
+  colour?: string | null;
+  wait?: number;
+  stopWaiting?: true;
   panels?: { add: string[]; remove: string[]; moveTo?: string };
-  files?: { remove: string[] };
+  files?: { remove: string[]; add: readonly { name: string }[] };
 }
+
+/** Whether a place, "Dashboard ▸ Panel", is the Panel named, as a name alone or with its Dashboard. */
+const isPlace = (place: string, name: string): boolean => {
+  const [one, other] = [place.toLowerCase(), name.trim().toLowerCase()];
+  return one === other || one.endsWith(` ▸ ${other}`);
+};
 
 const STATUS_WORDS = { to_do: 'To do', in_progress: 'In progress', done: 'Done' } as const;
 
@@ -122,14 +142,19 @@ export function fieldsAsked(before: ItemFacts, asked: AskedFields): Field[] {
   if (asked.priority !== undefined) to.priority = asked.priority;
   if (asked.panels) {
     const { add, remove, moveTo } = asked.panels;
-    const kept = before.places.filter((place) => !remove.some((name) => place.toLowerCase().endsWith(name.toLowerCase())));
+    const kept = before.places.filter((place) => !remove.some((name) => isPlace(place, name)));
     to.panels = moveTo !== undefined ? moveTo : listed([...kept, ...add], 'Inbox');
   }
   if (asked.nextAction !== undefined) to.nextAction = described(asked.nextAction);
   if (asked.description !== undefined) to.description = described(asked.description);
-  if (asked.files && asked.files.remove.length > 0) {
+  if (asked.category !== undefined) to.category = asked.category;
+  if (asked.colour !== undefined) to.colour = asked.colour;
+  // The due date a wait gives is worked out as it is made, so the card says the wait.
+  if (asked.wait !== undefined) to.waiting = `${asked.wait} ${asked.wait === 1 ? 'day' : 'days'}`;
+  if (asked.stopWaiting) to.waiting = null;
+  if (asked.files && (asked.files.remove.length > 0 || asked.files.add.length > 0)) {
     const gone = new Set(asked.files.remove.map((name) => name.toLowerCase()));
-    to.files = listed(before.files.filter((name) => !gone.has(name.toLowerCase())), null);
+    to.files = listed([...before.files.filter((name) => !gone.has(name.toLowerCase())), ...asked.files.add.map((file) => file.name)], null);
   }
   return Object.keys(was).flatMap((field) => (field in to && to[field] !== was[field] ? [{ field, from: was[field] ?? null, to: to[field] ?? null }] : []));
 }
