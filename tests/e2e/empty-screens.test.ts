@@ -29,11 +29,11 @@ test.describe('Onboarding', () => {
     await expect(page.getByText('This Dashboard has no Panels yet')).toBeVisible();
     const says = page.locator('[data-concept-says]');
     await expect(says).toContainText('Panels are how the work inside one Dashboard is sorted');
-    // A click on another level of the drawing lights it and swaps the sentence, in a box that keeps its height.
-    const height = (await says.boundingBox())!.height;
+    // A click on another level of the drawing lights it and swaps the sentence, in a box of a fixed 80 px: the
+    // sentences wrap to as many lines at this width, so comparing two of them would prove nothing.
     await press(page.getByRole('button', { name: 'Workspace: Work' }), isMobile);
     await expect(says).toContainText('Workspaces are');
-    expect((await says.boundingBox())!.height).toBe(height);
+    expect((await says.boundingBox())!.height).toBe(80);
 
     // Capture, above the Inbox, opens Capture; once the note is in, the Dashboard asks for a Panel for it and the Inbox ends in the connect line.
     await press(captureControl(page), isMobile);
