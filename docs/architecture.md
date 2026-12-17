@@ -723,7 +723,7 @@ These hold for every row:
 | Text for merged Items | title, the originals' words (at most 50, 1,000 characters each), 2,000 characters of the present description | after a merge into a new Item; not if an original is longer | files |
 | Tidying after a split | title and description, up to 6,000 characters | for each Item of the split, when ticked | Items over that length |
 | *Rewrite* | title and description, up to 20,000 characters | when pressed, or ticked while merging into an Item | Items over that length |
-| The assistant | your message and about the last 30,000 tokens of the conversation; the names of every Workspace and of the open Dashboard; the ids of the open and picked Items; what Claude looks up: a Dashboard's Items without descriptions, search results, up to 20 Items whole | when you send a message, until the day's dollar is spent, never for the guest | what Claude does not look up; what is in files |
+| The assistant | your message and about the last 30,000 tokens of the conversation; the day and your time zone; the names of every Workspace and of the open Dashboard, and of every Dashboard or Panel when Claude gives a name that matches none; the ids of the open and picked Items; what Claude looks up: a Dashboard's Items without descriptions, search results, up to 20 Items whole | when you send a message, until the day's dollar is spent, never for the guest | what Claude does not look up; what is in files |
 
 **Some rows reach further than they seem:**
 
