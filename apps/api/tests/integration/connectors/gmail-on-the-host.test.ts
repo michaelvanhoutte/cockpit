@@ -249,7 +249,7 @@ describe('Connector management', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           commandId: crypto.randomUUID(),
-          issuedAt: new Date().toISOString(),
+          issuedAt: '2026-03-01T09:00:00.000Z',
           workspaceId: WORKSPACE_ID,
           dashboardId: DASHBOARD_ID,
           panelId,
