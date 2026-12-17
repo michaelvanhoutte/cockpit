@@ -19,7 +19,7 @@ then the switch that shows them. An open pull request's latest model goes there 
 `--pull-request` by `.github/workflows/pr-tests.yml` from its run's `test-explorer-model` artifact. Both
 come from the `Test Explorer` job in `.github/workflows/ci.yml`.
 `GET /tests?format=json` on the Monitor answers the tree it shows, and `&pr=<number>` a pull request's
-("The Harness Monitor" in [docs/architecture.md](../../docs/architecture.md)).
+([the Monitor's README](../../apps/harness-monitor/README.md), "The answers as JSON").
 
 ## Running it
 

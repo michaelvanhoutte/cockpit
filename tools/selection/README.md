@@ -43,9 +43,9 @@ requests will exhaust before it finishes.
 ## Where the rows go
 
 The same nightly `Selection` job also **sends each merged pull request to the Harness Monitor**
-(`--send`), which keeps them so a period can reach past the 14 days the model shows. What is sent, how
-it is stored and what the page at `<monitor>/selection` and its JSON (`?format=json&period=14d&job=both`) answer are in
-[the architecture](../../docs/architecture.md), "The Harness Monitor". The bars' thresholds (`BAR_DEFS`
+(`--send`), which keeps them so a period can reach past the 14 days the model shows. Its page is
+`<monitor>/selection`, and the JSON it answers (`?format=json&period=14d&job=both`) is described in
+[the Monitor's README](../../apps/harness-monitor/README.md), "The answers as JSON". The bars' thresholds (`BAR_DEFS`
 in `src/model.js`) travel with the rows, so the Monitor's verdicts are judged against the numbers this
 tool owns. Its figures are counted from the stored rows over any period, so they can differ from
 `model.json`'s (a test that did not exist yet counts as skippable there).
