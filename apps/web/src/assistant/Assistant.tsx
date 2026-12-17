@@ -5,6 +5,7 @@ import {
   type AssistantPart,
   type AssistantWhere,
 } from '@cockpit/shared/assistant';
+import { timeOfDayLabel } from '../dateFormat';
 import { useIsOffline } from '../offline';
 import { COARSE_POINTER } from '../selection';
 import { Chat, type ShownReply } from './chat';
@@ -251,5 +252,5 @@ const WHY: Record<AssistantFailure, (reply: ShownReply) => { says: string; again
 function nextDayOf(reply: ShownReply): string {
   const day = new Date(reply.settledAt ?? reply.startedAt);
   day.setUTCHours(24, 0, 0, 0);
-  return day.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return timeOfDayLabel(day);
 }

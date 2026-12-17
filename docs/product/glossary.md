@@ -92,6 +92,7 @@
 
 ## Claude and other apps
 
+- **Assistant**: the chat beside the Dashboard in which Claude answers questions about your Items ([assistant.md](assistant.md)). A **conversation** there is yours with Claude, not one an Item follows.
 - **Connected app**: an app somebody signed in with Google has allowed into their Cockpit, as Claude is: either to work in it, or only to read its Panels. The **consent page** says which. It belongs to that person, not to a Workspace.
 - **Send to Claude**: handing one Item to Claude, in Cowork or Claude Code, with its prompt shown to you first.
 - **Run**: one Item handed to Claude, from the sending until it ends. An Item has at most one open Run. It is Cockpit's record of the work, not the session in Claude, which Cockpit can neither see nor close.

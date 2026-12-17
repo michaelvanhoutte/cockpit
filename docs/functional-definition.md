@@ -80,6 +80,7 @@ The numbers are cited elsewhere, so they never change.
 - [Dashboards](product/dashboards.md)
 - [Across the app](product/across-the-app.md)
 - [Offline](product/offline.md)
+- [Assistant](product/assistant.md)
 - [Home-screen widget](product/home-screen-widget.md)
 - [Glossary](product/glossary.md)
 

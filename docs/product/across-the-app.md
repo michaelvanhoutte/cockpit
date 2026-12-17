@@ -32,7 +32,7 @@ What holds on every screen. A feature's own file says only where it differs.
 - **Escape and Cancel are the two ways to say no.** Pressing outside is deliberately not one: the question expects an answer.
 - **A Workspace's question waits for the count it is asking about.** A count that cannot be read lets the delete through rather than trapping you.
 - **Focus returns to where it was asked from**, or to the tab you are now on where that has gone.
-- **Two things are deleted without asking**: a Section, since only a title is lost, and what is selected on a whiteboard when you press Delete, which one Undo brings back.
+- **Three things are deleted without asking**: a Section, since only a title is lost; what is selected on a whiteboard when you press Delete, which one Undo brings back; and the assistant's conversation, with *New conversation*.
 
 ## Forms
 

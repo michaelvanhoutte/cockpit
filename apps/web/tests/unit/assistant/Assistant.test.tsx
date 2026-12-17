@@ -195,14 +195,15 @@ describe('Assistant', () => {
     });
 
     it('offline it says it needs a connection, keeps what you typed and sends nothing', async () => {
-      stand({ found: true });
       const user = openTheChat();
+      await screen.findByText(/What can I do for you/);
+      act(() => stand({ found: true }));
 
       await user.type(box(), 'What is overdue?{Enter}');
 
       expect(screen.getByText('You are offline. The assistant needs a connection.')).toBeVisible();
       expect(box()).toHaveValue('What is overdue?');
-      expect(asked).toHaveLength(0);
+      expect(sent()).toHaveLength(0);
     });
   });
 

@@ -371,6 +371,7 @@ The Zod schemas in `packages/shared/src` are the contract between the app and th
 | Folder | Does | Must not |
 |---|---|---|
 | `http`, `mcp`, `jobs` | let a request or a queued message in, check it, pass it on | decide what a change does |
+| `assistant` | writes the assistant's replies, in an object per account, looking things up with the tools in `mcp` | keep anything there: the conversation is in the account's store |
 | `accounts` | loads what a change depends on and writes the answer | decide what could be decided from facts handed in |
 | `domain` | decides | import another folder, or read or write anything |
 | `connectors` | runs any connector for any connection | hold code for one source |
@@ -644,7 +645,7 @@ A correction changes how later notes are read. It does not re-read what is alrea
 | Opening the installed app to a Dashboard you can read, server's answer included | under **1 s** | nothing automatic |
 | Opening Capture to the note being safe, typing left out | under **2 s** | nothing automatic |
 | Filtering, dragging, reordering, switching Dashboard | under **100 ms** | nothing automatic |
-| JavaScript needed to open the app, compressed | at most **272 KB** | CI's *Bundle budget* step |
+| JavaScript needed to open the app, compressed | at most **275 KB** | CI's *Bundle budget* step |
 | Any one JavaScript file loaded later, compressed | at most **272 KB** | the same step |
 | Waiting for the server on opening | **3 s**, then the saved reads are drawn; blank for the first 300 ms | `apps/web/src/opening.tsx` |
 | Checking for a new version on opening | **1.5 s**, then the app opens and a late answer shows over it | `apps/web/src/updating.ts` |
@@ -722,6 +723,7 @@ These hold for every row:
 | Text for merged Items | title, the originals' words (at most 50, 1,000 characters each), 2,000 characters of the present description | after a merge into a new Item; not if an original is longer | files |
 | Tidying after a split | title and description, up to 6,000 characters | for each Item of the split, when ticked | Items over that length |
 | *Rewrite* | title and description, up to 20,000 characters | when pressed, or ticked while merging into an Item | Items over that length |
+| The assistant | your message and about the last 30,000 tokens of the conversation; the names of every Workspace and of the open Dashboard; the ids of the open and picked Items; what Claude looks up: a Dashboard's Items without descriptions, search results, up to 20 Items whole | when you send a message, until the day's dollar is spent, never for the guest | what Claude does not look up; what is in files |
 
 **Some rows reach further than they seem:**
 

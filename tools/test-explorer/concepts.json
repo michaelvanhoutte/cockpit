@@ -734,6 +734,32 @@
       ]
     },
     {
+      "key": "Assistant",
+      "label": "Assistant",
+      "basicBrowserTest": "assistant.test.ts › Assistant › you ask beside the Dashboard and the answer is still there after a reload › a column at a desk and the whole screen on a phone, with the answer streamed in and kept",
+      "sourcePatterns": [
+        "packages/shared/src/api/assistant.ts",
+        "apps/api/src/domain/assistant.ts",
+        "apps/api/src/domain/dashboard-items.ts",
+        "apps/api/src/accounts/assistant.ts",
+        "apps/api/src/assistant/reply-runner.ts",
+        "apps/api/src/assistant/tools.ts",
+        "apps/api/src/assistant/read-items.ts",
+        "apps/api/src/http/assistant.ts",
+        "apps/api/src/ai/assistant-ai.ts",
+        "apps/api/src/ai/assistant-stand-in.ts",
+        "apps/api/src/ai/prompts/assistant.v1.ts",
+        "apps/web/src/assistant/open.ts",
+        "apps/web/src/assistant/chat.ts",
+        "apps/web/src/assistant/client.ts",
+        "apps/web/src/assistant/Assistant.tsx",
+        "apps/web/src/assistant/AssistantHere.tsx",
+        "apps/web/src/assistant/Column.tsx",
+        "apps/web/src/assistant/Unreachable.tsx",
+        "apps/web/src/assistant/Words.tsx"
+      ]
+    },
+    {
       "key": "Harness Monitor",
       "label": "Harness Monitor",
       "basicBrowserTest": "harness-monitor.test.ts › Harness Monitor › CI stability opens from the top bar, its sentence and the Workflow filter narrow it, choosing each workflow lists every workflow in its own order and a Workflow filter opens that workflow, Open in Actions follows the filter on a desk, and a phone scrolls the wide tables inside their panels",

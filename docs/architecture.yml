@@ -85,7 +85,7 @@ cockpit:
       parts:
         http: { name: Application API, what: 'REST /v1, live updates', code: apps/api/src/http }
         auth: { name: 'Sign-in & gate', what: 'sessions, the gate', code: apps/api/src/auth }
-        assistant: { name: Assistant, what: where its replies will run, code: apps/api/src/assistant }
+        assistant: { name: Assistant, what: 'its replies, one object each account', code: apps/api/src/assistant }
         mcp: { name: 'OAuth, MCP, apps API', what: '/oauth, /mcp, /apps/v1', code: apps/api/src/mcp }
         jobs: { name: Jobs, what: 'queue consumer, cron', code: apps/api/src/jobs }
       calls:
