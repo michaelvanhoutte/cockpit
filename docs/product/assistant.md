@@ -1,6 +1,6 @@
 # Assistant
 
-**A chat beside the Dashboard that answers questions about your Items, shows them, and takes you to them.** It knows where you are, so you can say "this" and "here". It changes none of your Items, and says so when you ask it to.
+**A chat beside the Dashboard that answers questions about your Items, shows them, takes you to them, and adds, changes and deletes them.** It knows where you are, so you can say "this" and "here".
 
 ## Opening it
 
@@ -22,6 +22,15 @@
 - **Only the tab you asked in moves**, once. A second tab, a tab that rejoins and a reload stay where they are.
 - **An Item opens beside the chat, not over it.** The Dashboard gives way on a screen narrower than 1920 pixels until the Item is closed. With the chat closed, an Item opens as the account chose.
 - **On a phone the chat closes when it takes you somewhere**, and when you tap a card.
+
+## What it changes
+
+- **It adds, changes, deletes and puts back Items** with the same changes a connected app makes, so a finished Gmail Item loses its label as from its row.
+- **The chat lists each change with its old and new value**: title, due date, status, priority, Panel, next action, description (shortened) and files. A refused change says why and is not listed as made. One cut off by a deploy says it may have been made.
+- **It asks first, on a card**, before deleting an Item, removing a file, and from the sixth Item it adds or changes in one answer. Asked for together, they wait together; asked one at a time, the first five are made.
+- **The card's words are Cockpit's**, naming each Item from its own data. *Yes* makes exactly the changes on it, once, however late or in however many tabs it is pressed; one on an Item deleted since is skipped and named. *Cancel*, or a new message, makes none.
+- **There is no Undo button.** Ask it to put something back. A removed file cannot be.
+- **An open Item follows its changes** in every box you have not typed in. What you typed stays.
 
 ## The conversation
 
