@@ -29,8 +29,11 @@ const PASSING = new Set(['success', 'skipped', 'neutral']);
  *
  * A failure beside a cancelled check is red, since the failure is real whatever else was cancelled.
  *
+ * `solid` is for a merge: green and every job of every required name concluded `success`. GitHub lets a skipped
+ * job satisfy a required check; a merge made by nobody looking does not.
+ *
  * @param {{ name: string, status?: string, conclusion: string | null }[]} jobs
- * @returns {{ answer: 'green' | 'red' | 'none', detail: string }}
+ * @returns {{ answer: 'green' | 'red' | 'none', detail: string, solid: boolean }}
  */
 export function answerOf(jobs) {
   const failed = [];
@@ -46,9 +49,10 @@ export function answerOf(jobs) {
     else if (named.some((job) => job.conclusion === 'cancelled')) other.push('cancelled');
     else if (!named.every((job) => PASSING.has(job.conclusion))) other.push('not finished');
   }
-  if (failed.length > 0) return { answer: 'red', detail: `${failed.join(', ')} failed` };
-  if (other.length > 0) return { answer: 'none', detail: other[0] };
-  return { answer: 'green', detail: 'passed' };
+  if (failed.length > 0) return { answer: 'red', detail: `${failed.join(', ')} failed`, solid: false };
+  if (other.length > 0) return { answer: 'none', detail: other[0], solid: false };
+  const solid = REQUIRED.every((name) => (jobs ?? []).filter((job) => job.name === name).every((job) => job.conclusion === 'success'));
+  return { answer: 'green', detail: 'passed', solid };
 }
 
 /**
@@ -69,10 +73,16 @@ export function mainState(runs) {
   return { red: latest.conclusion !== 'success', run: { id: latest.id, number: latest.run_number } };
 }
 
-/** The run of CI for a commit that a wait is about: the newest, and past `after` attempts. */
-export function pickRun(runs, { after = 0 } = {}) {
+/**
+ * The run of CI for a commit that a wait is about: the newest, past `after` attempts, and only the pull request's own.
+ * A commit is public, so somebody can push the same one to a fork and open a pull request from it, which makes a newer
+ * run of CI for that commit. Only a run of this repository (`repo`), for a pull request, on the branch the night
+ * pushed (`branch`) answers; without either, none does.
+ */
+export function pickRun(runs, { after = 0, repo, branch } = {}) {
+  if (!repo || !branch) return null;
   return (runs ?? [])
-    .filter((run) => run.name === CI_WORKFLOW && (run.run_attempt ?? 1) > after)
+    .filter((run) => run.name === CI_WORKFLOW && run.event === 'pull_request' && run.head_branch === branch && run.head_repository?.full_name?.toLowerCase() === repo.toLowerCase() && (run.run_attempt ?? 1) > after)
     .sort((a, b) => Date.parse(b.created_at ?? 0) - Date.parse(a.created_at ?? 0) || (b.run_attempt ?? 1) - (a.run_attempt ?? 1))[0] ?? null;
 }
 
@@ -85,19 +95,21 @@ const MOST_UNREADABLE = 5;
  * @param {{
  *   io: { runs: (sha: string) => Promise<object[]>, jobs: (runId: number) => Promise<object[]>, sleep: (ms: number) => Promise<void>, now: () => number },
  *   sha: string,
+ *   repo: string,
+ *   branch: string,
  *   after?: number,
  *   limitMs: number,
  *   pollMs: number,
  * }} input `after` is the attempt a re-run starts from: only a later one answers
- * @returns {Promise<{ answer: 'green' | 'red' | 'none', detail: string, runId?: number, attempt?: number }>}
+ * @returns {Promise<{ answer: 'green' | 'red' | 'none', detail: string, solid: boolean, runId?: number, attempt?: number }>}
  */
-export async function waitForAnswer({ io, sha, after = 0, limitMs, pollMs }) {
+export async function waitForAnswer({ io, sha, repo, branch, after = 0, limitMs, pollMs }) {
   const start = io.now();
   let unreadable = 0;
   let seen = null;
   for (;;) {
     try {
-      const run = pickRun(await io.runs(sha), { after });
+      const run = pickRun(await io.runs(sha), { after, repo, branch });
       unreadable = 0;
       seen = run;
       if (run && run.status === 'completed') {
@@ -105,13 +117,13 @@ export async function waitForAnswer({ io, sha, after = 0, limitMs, pollMs }) {
         const result = answerOf(jobs);
         const onlyCancelled = jobs.length === 0 && run.conclusion === 'cancelled';
         const detail = onlyCancelled ? 'cancelled' : result.detail;
-        return { answer: onlyCancelled ? 'none' : result.answer, detail, runId: run.id, attempt: run.run_attempt ?? 1 };
+        return { answer: onlyCancelled ? 'none' : result.answer, solid: !onlyCancelled && result.solid, detail, runId: run.id, attempt: run.run_attempt ?? 1 };
       }
     } catch (error) {
       unreadable += 1;
       if (unreadable >= MOST_UNREADABLE) throw error;
     }
-    if (io.now() - start >= limitMs) return { answer: 'none', detail: seen ? 'never ended' : 'missing', runId: seen?.id, attempt: seen?.run_attempt ?? 1 };
+    if (io.now() - start >= limitMs) return { answer: 'none', detail: seen ? 'never ended' : 'missing', solid: false, runId: seen?.id, attempt: seen?.run_attempt ?? 1 };
     await io.sleep(pollMs);
   }
 }

@@ -14,6 +14,7 @@ import { describe, it } from 'node:test';
 import { parse } from 'yaml';
 
 import { APP_PERMISSIONS } from '../../scripts/lib/dependency-app.mjs';
+import { MERGE_METHOD } from '../../scripts/lib/dependency-merge.mjs';
 import { MOST_ROUNDS } from '../../scripts/lib/dependency-search.mjs';
 
 const workflow = parse(readFileSync(new URL('../../.github/workflows/dependency-fixes.yml', import.meta.url), 'utf8'));
@@ -29,6 +30,21 @@ describe('Harness Monitor', () => {
     it('lets pnpm only resolve, with no scripts run', () => {
       const script = readFileSync(new URL('../../scripts/dependency-fixes.mjs', import.meta.url), 'utf8');
       assert.match(script, /'--lockfile-only', '--ignore-scripts'/);
+    });
+  });
+
+  describe('the nightly dependency fixes merge as the App, and the test time limit does not hold them', () => {
+    it('never asks for the limit on test time, since an upgrade adds no tests', () => {
+      for (const file of ['../../scripts/dependency-fixes.mjs', '../../scripts/lib/dependency-night.mjs', '../../scripts/lib/dependency-merge.mjs']) {
+        assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /merge-recheck|test-time-limit/, file);
+      }
+    });
+
+    it('merges with a token that holds contents and pull requests: write and no more, and squashes at the commit CI passed', () => {
+      const script = readFileSync(new URL('../../scripts/dependency-fixes.mjs', import.meta.url), 'utf8');
+      assert.deepEqual(APP_PERMISSIONS, { contents: 'write', pull_requests: 'write' });
+      assert.match(script, /`\/repos\/\$\{repo\}\/pulls\/\$\{number\}\/merge`, \{ sha, merge_method: method \}/);
+      assert.equal(MERGE_METHOD, 'squash');
     });
   });
 

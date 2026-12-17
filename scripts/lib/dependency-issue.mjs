@@ -58,6 +58,8 @@ export const NOTES = {
   'clean-red': (url) => `The pull request without the packages at fault is still red, so it was not made ready.${url ? ` Run: ${url}` : ''}`,
   'not-ready': (url) => `The pull request without the packages at fault is green, but GitHub would not make it ready.${url ? ` Pull request: ${url}` : ''} Mark it ready by hand; tomorrow's run closes it.`,
   'no-answer': () => 'CI gave no answer in time on one round, so no package was blamed for it.',
+  // Said once the merge was tried and GitHub would not have it; every other reason for leaving the pull request is visible on the pull request itself.
+  'merge-refused': (url) => `GitHub would not merge tonight's pull request, which is green, so it stays open.${url ? ` Pull request: ${url}` : ''} Merge it by hand; tomorrow's run closes it and starts over.`,
 };
 
 /** The body for a night that worked. The same list and notes give the same text, which is how an unchanged night writes nothing. */
@@ -135,6 +137,7 @@ export const FAILED_STEPS = {
   resolve: 'the versions could not be resolved into the lockfile.',
   publish: 'the branch could not be pushed or the pull request opened.',
   ci: 'the result of CI could not be read.',
+  merge: 'the pull request could not be read or brought up to date with main, so it was not merged.',
   issue: 'this issue could not be written.',
   token: "the GitHub App's token could not be created.",
   setup: 'the GitHub App is not set up. See docs/deployment.md, "Security fixes for dependencies".',
@@ -180,7 +183,9 @@ export function decideIssue(existing, night) {
     if (!existing) return { kind: 'create', title: ISSUE_TITLE, body };
     return { kind: 'edit', number: existing.number, body, reopen: existing.state === 'closed' };
   }
-  if (night.stuck.length === 0) {
+  // Nothing stuck closes the issue, unless it has to say that GitHub would not merge: then it stays, with that and an empty list.
+  const refused = (night.notes ?? []).some((note) => note.kind === 'merge-refused');
+  if (night.stuck.length === 0 && !refused) {
     if (!existing || existing.state === 'closed') return { kind: 'none' };
     return { kind: 'close', number: existing.number, body: renderIssue([]) };
   }
