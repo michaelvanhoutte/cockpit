@@ -1,14 +1,13 @@
 import { captureBox, captureControl, expect, openFirstWorkspace, press, test } from './support/app';
 
 /**
- * F3, because the tip belongs to a mouse and to a 1280px screen, and the phone
- * is the one place it must not appear: neither a pointer nor a viewport exists
- * below a real browser. Which control earns which tip, and how a tip comes and
- * goes, is apps/web/tests/unit/shortcutTip.test.tsx; this proves the shell
- * shows it and Capture still opens.
+ * F3, because the tip is drawn over the Capture window a real mouse click
+ * opens. Which control earns which tip, and how a tip comes and goes, is
+ * apps/web/tests/unit/shortcutTip.test.tsx, and that a phone's shows none is
+ * pages/Layout.test.tsx; this proves the shell shows it and Capture still opens.
  */
 test.describe('Shortcuts', () => {
-  test.describe('a mouse click on Capture names its key, and a tap on a phone does not', () => {
+  test.describe('a mouse click on Capture names its key', () => {
     test('shows the tip, still opens Capture, and goes on ✕', async ({ page, isMobile }) => {
       test.skip(isMobile, 'a phone has no keys to name, which Layout.test.tsx checks');
       await openFirstWorkspace(page, isMobile);

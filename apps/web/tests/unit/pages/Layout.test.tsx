@@ -595,10 +595,10 @@ describe('Dashboards', () => {
       shell();
 
       await userEvent.setup().click((await screen.findAllByTitle(/^Capture/))[0]!);
-      // The tip is loaded on its first use, so give it the turn it needs to be drawn.
+      // The tip is loaded on its first use, so a desk waits for it and a phone gives it the turn it would need.
+      if (desk) return void (await screen.findByText(TIPS.capture));
       await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-
-      expect(screen.queryByText(TIPS.capture) !== null).toBe(desk);
+      expect(screen.queryByText(TIPS.capture)).toBeNull();
     });
 
     it('is shown on G, hidden on G, and still shown when the page is loaded again', async () => {

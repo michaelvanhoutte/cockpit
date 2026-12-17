@@ -590,7 +590,7 @@
       "key": "Shortcuts",
       "label": "Shortcuts",
       "browserWalks": 2,
-      "basicBrowserTest": "shortcut-tip.test.ts › Shortcuts › a mouse click on Capture names its key, and a tap on a phone does not › shows the tip, still opens Capture, and goes on ✕",
+      "basicBrowserTest": "shortcut-tip.test.ts › Shortcuts › a mouse click on Capture names its key › shows the tip, still opens Capture, and goes on ✕",
       "parent": "Across the app",
       "sourcePatterns": [
         "apps/web/src/shortcutTip.ts",

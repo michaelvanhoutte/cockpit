@@ -40,8 +40,8 @@ function asRgb(hex: string): string {
  * real database, nor what the tab's menu and its form send, which
  * apps/web/tests/unit/components/WorkspaceTabs.test.tsx owns, nor where the
  * router sends you when a workspace is gone, which
- * apps/web/tests/unit/router.test.tsx owns. One walk per capability - making
- * one, changing one, moving one, deleting one - saying it works for a person.
+ * apps/web/tests/unit/router.test.tsx owns. One walk for making one, one for
+ * changing and then deleting one, and one for moving one.
  *
  * None of them touches the workspace an account starts with. Every spec in a
  * run, under both projects, shares one database (support/app.ts), so deleting
