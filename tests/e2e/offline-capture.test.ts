@@ -4,6 +4,7 @@ import {
   capturedLine,
   closeCapture,
   expect,
+  inbox,
   itemRow,
   openCapture,
   openInbox,
@@ -72,6 +73,10 @@ test.describe('Offline', () => {
       // The server out of reach, and the browser told nothing.
       await page.route('**/v1/**', (route) => route.abort('internetdisconnected'));
       await page.reload();
+      // The Workspace opened while the server answered is drawn from what this device saved, with no failure said.
+      await expect(inbox(page)).toBeVisible();
+      if (!isMobile) await expect(page.getByRole('navigation', { name: 'Dashboards' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: "Cockpit can't be reached" })).toHaveCount(0);
       await openCapture(page, isMobile);
 
       const note = uniqueTitle('Captured on the train');

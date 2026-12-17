@@ -217,7 +217,7 @@ describe('planE2eRun', () => {
       ['scripts/ci-e2e.mjs', STACK_RULE],
       ['scripts/e2e-stack.mjs', STACK_RULE],
       ['scripts/lib/stack.mjs', STACK_RULE],
-      ['apps/api/tests/e2e-worker.ts', STACK_RULE],
+      ['apps/harness-monitor/tests/e2e-worker.ts', STACK_RULE],
       ['apps/api/migrations/0017_new.sql', STACK_RULE],
       ['apps/harness-monitor/migrations/0011_new.sql', STACK_RULE],
       ['apps/api/seed.sql', STACK_RULE],

@@ -29,7 +29,7 @@
     {
       "key": "Sign-in",
       "label": "Sign-in",
-      "browserWalks": 4,
+      "browserWalks": 3,
       "basicBrowserTest": "sign-in.test.ts › Sign-in › you sign in with your Google account, and Cockpit remembers who you are › leaves for Google, comes back in your own workspaces, and is still you after a reload",
       "parent": "Accounts",
       "sourcePatterns": [
@@ -47,7 +47,7 @@
     {
       "key": "MCP connections",
       "label": "MCP connections",
-      "browserWalks": 7,
+      "browserWalks": 3,
       "basicBrowserTest": "connected-apps.test.ts › MCP connections › an app somebody allows captures into their Inbox, and the item says which app it was › connects Claude through sign-in and the consent page, and its capture shows in the Inbox as from Claude",
       "parent": "Accounts",
       "sourcePatterns": [
@@ -74,7 +74,7 @@
     {
       "key": "User management",
       "label": "User management",
-      "browserWalks": 5,
+      "browserWalks": 2,
       "basicBrowserTest": "user-management.test.ts › User management › Platform settings is offered to an admin and to nobody else › takes an admin from the menu to the list of everyone who can sign in",
       "parent": "Accounts",
       "sourcePatterns": [
@@ -235,7 +235,7 @@
     {
       "key": "Dashboards",
       "label": "Dashboards",
-      "browserWalks": 10,
+      "browserWalks": 7,
       "basicBrowserTest": "dashboards.test.ts › Dashboards › a dashboard you add is one you can switch to and come back to › puts it in the bar, opens it empty, and is reachable by its address",
       "parent": "Workspaces",
       "sourcePatterns": [
@@ -425,7 +425,7 @@
     {
       "key": "Workspace management",
       "label": "Workspace management",
-      "browserWalks": 8,
+      "browserWalks": 3,
       "basicBrowserTest": "workspace-management.test.ts › Workspace management › a workspace you make is one you can switch to › makes one from the tab strip, on a question that says when to make a workspace, and opens it before the server has answered",
       "parent": "Workspaces",
       "sourcePatterns": [
@@ -497,7 +497,7 @@
     {
       "key": "Connector management",
       "label": "Connector management",
-      "browserWalks": 11,
+      "browserWalks": 4,
       "basicBrowserTest": "connections.test.ts › Connector management › a source account connected to a workspace is listed there until it is disconnected › connects one, lists it once however often it is connected, and disconnects it",
       "parent": "Workspaces",
       "sourcePatterns": [
@@ -528,8 +528,8 @@
     {
       "key": "Agents",
       "label": "Agents",
-      "browserWalks": 6,
-      "basicBrowserTest": "agents.test.ts › Agents › an item is sent to Claude from its row, and the row says it went › offers Send to Claude… at a desk, opens the window, sends the edited prompt, and shows Sent to Cowork; a phone has no entry",
+      "browserWalks": 2,
+      "basicBrowserTest": "agents.test.ts › Agents › an item is sent to Claude from its row, and the row says it went › offers Send to Claude… at a desk, opens the window, sends the edited prompt, and shows Sent to Cowork",
       "parent": "Workspaces",
       "sourcePatterns": [
         "packages/shared/src/domain/claude-start.ts",
@@ -575,7 +575,7 @@
     {
       "key": "Onboarding",
       "label": "Onboarding",
-      "browserWalks": 3,
+      "browserWalks": 1,
       "basicBrowserTest": "empty-screens.test.ts › Onboarding › a new account is told the next step by each empty screen, and Filed shows once after the first filing",
       "parent": "Across the app",
       "sourcePatterns": [
@@ -629,7 +629,7 @@
     {
       "key": "Selection",
       "label": "Selection",
-      "browserWalks": 15,
+      "browserWalks": 7,
       "basicBrowserTest": "selecting.test.ts › Selection › rows picked out of the Inbox are filed together, and can be put back together › picks three out and files them onto a panel, then takes it back",
       "parent": "Across the app",
       "sourcePatterns": [
@@ -683,14 +683,14 @@
       "key": "Updating",
       "label": "Updating",
       "parent": "Across the app",
-      "browserWalks": 9,
+      "browserWalks": 7,
       "basicBrowserTest": "updating.test.ts › Updating › opening with nothing new shows no message › opens the app when no deploy has landed since the last visit",
       "sourcePatterns": ["apps/web/src/updating.ts", "apps/web/src/components/Updating.tsx"]
     },
     {
       "key": "Phone shell",
       "label": "Phone shell",
-      "browserWalks": 12,
+      "browserWalks": 8,
       "basicBrowserTest": "phone-shell.test.ts › Phone shell › every phone screen has the bar, and a desk has none › reads Capture, Inbox, Dashboard, Find in the same place on the Dashboard, the Inbox and Capture; a desk has Workspace tabs instead",
       "parent": "Across the app",
       "sourcePatterns": [
@@ -710,7 +710,7 @@
     {
       "key": "Screen edges",
       "label": "Screen edges",
-      "browserWalks": 6,
+      "browserWalks": 3,
       "basicBrowserTest": "screen-edges.test.ts › Screen edges › the top bar still runs to the edge of the screen › paints the strip the status bar sits over in the header's own colour",
       "parent": "Across the app",
       "sourcePatterns": [
@@ -736,7 +736,7 @@
     {
       "key": "Offline",
       "label": "Offline",
-      "browserWalks": 5,
+      "browserWalks": 4,
       "basicBrowserTest": "offline-capture.test.ts › Offline › a capture made with no connection reaches the Inbox once one returns › waits, then lands with its file and shows its time",
       "sourcePatterns": [
         "apps/api/src/domain/items.ts",
@@ -760,7 +760,7 @@
     {
       "key": "Harness Monitor",
       "label": "Harness Monitor",
-      "browserWalks": 24,
+      "browserWalks": 22,
       "basicBrowserTest": "harness-monitor.test.ts › Harness Monitor › CI stability opens from the top bar, its sentence and the Workflow filter narrow it, choosing each workflow lists every workflow in its own order and a Workflow filter opens that workflow, Open in Actions follows the filter on a desk, and a phone scrolls the wide tables inside their panels",
       "sourcePatterns": [
         "apps/harness-monitor/src/worker.ts",

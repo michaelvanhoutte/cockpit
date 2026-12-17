@@ -73,8 +73,7 @@ export const STACK = [
   'scripts/lib/playwright-session-reporter.mjs',
   'scripts/lib/playwright-set-aside-reporter.mjs',
   'scripts/lib/playwright-set-aside.mjs',
-  // The Worker entries the stack hands Wrangler.
-  'apps/api/tests/e2e-worker.ts',
+  // The Worker entry the stack hands Wrangler.
   'apps/harness-monitor/tests/e2e-worker.ts',
   // What the stack starts from that no import names.
   'apps/api/migrations/',

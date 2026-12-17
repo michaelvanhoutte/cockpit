@@ -85,12 +85,8 @@ export const THE_CAPTURING_AREA = 'Capture';
  * cannot leave its file exempt. A test not named here has none to make.
  */
 export const STILL_CAPTURING_BY_HAND = {
-  'agents.test.ts': { calls: 2, rewrittenWhen: 'next touched' },
-  'dashboards.test.ts': { calls: 1, rewrittenWhen: 'next touched' },
   'duplicates.test.ts': { calls: 3, rewrittenWhen: 'next touched' },
   'inbox.test.ts': { calls: 1, rewrittenWhen: 'next touched' },
-  'screen-edges.test.ts': { calls: 5, rewrittenWhen: 'next touched' },
-  'sign-in.test.ts': { calls: 1, rewrittenWhen: 'next touched' },
   'triage.test.ts': { calls: 5, rewrittenWhen: 'next touched' },
 };
 

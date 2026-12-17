@@ -10,16 +10,12 @@ import { captureBox, captureControl, expect, openFirstWorkspace, press, test } f
 test.describe('Shortcuts', () => {
   test.describe('a mouse click on Capture names its key, and a tap on a phone does not', () => {
     test('shows the tip, still opens Capture, and goes on ✕', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'a phone has no keys to name, which Layout.test.tsx checks');
       await openFirstWorkspace(page, isMobile);
       const tip = page.getByText('Tip: press C to capture from anywhere');
 
       await press(captureControl(page), isMobile);
       await expect(captureBox(page)).toBeVisible();
-
-      if (isMobile) {
-        await expect(tip).toHaveCount(0);
-        return;
-      }
       // By text: the open Capture window hides the rest of the page from the
       // accessibility tree, the tip included.
       await expect(tip).toBeVisible();

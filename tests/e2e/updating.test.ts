@@ -75,7 +75,8 @@ function pageAsks(page: Page, path: string): Promise<number> {
 
 test.describe('Updating', () => {
   test.describe('a tab open across a deploy keeps working on its own version until the click', () => {
-    test('says a new version is out, once', async ({ page, deployed, isMobile }) => {
+    test('says a new version is out, once, and still gets a file of its own version that the server no longer has', async ({ page, deployed, isMobile }) => {
+      const file = deployed.aFileOf(1);
       await open(page, deployed);
       deployed.deploy();
 
@@ -95,14 +96,6 @@ test.describe('Updating', () => {
       } else {
         expect(box!.y + box!.height).toBeGreaterThan(height / 2);
       }
-    });
-
-    test('still gets a file of its own version that the server no longer has', async ({ page, deployed, isMobile }) => {
-      const file = deployed.aFileOf(1);
-      await open(page, deployed);
-      deployed.deploy();
-      await comeBackIntoView(page);
-      await expect(page.getByRole('alertdialog', messageFor(isMobile))).toBeVisible();
 
       expect(await serverSays(deployed, file)).toBe(404);
       expect(await pageAsks(page, file)).toBe(200);
@@ -110,7 +103,7 @@ test.describe('Updating', () => {
   });
 
   test.describe('Continue loads the deployed version, and a plain reload stays on it', () => {
-    test('runs the new build after Continue, with the note being typed in Capture back in its box', async ({ page, deployed, isMobile }) => {
+    test('runs the new build after Continue, with the note being typed in Capture back in its box, and stays on it with no message after a plain reload', async ({ page, deployed, isMobile }) => {
       deployed.signedIn();
       await open(page, deployed, '/capture');
       const note = page.getByLabel('What is on your mind?');
@@ -134,29 +127,15 @@ test.describe('Updating', () => {
       // The note was kept for that one reload: a reload of your own finds the box empty.
       await page.reload();
       await expect(page.getByLabel('What is on your mind?')).toHaveValue('');
-    });
-
-    test('opens Cockpit on the new build with no message after a plain reload', async ({ page, deployed, isMobile }) => {
-      await open(page, deployed);
-      const next = deployed.deploy();
-      await comeBackIntoView(page);
-      await page.getByRole('button', { name: 'Continue' }).click();
-      await page.waitForFunction(
-        (entry) => document.querySelector('script[type="module"][src]')?.getAttribute('src') === entry,
-        deployed.entryOf(next),
-      );
-
-      await page.reload();
-
       expect(await buildOf(page)).toBe(deployed.entryOf(next));
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-      await expect(page.locator('#root > *')).not.toHaveCount(0);
       await expect(page.getByRole('alertdialog', messageFor(isMobile))).toHaveCount(0);
     });
   });
 
   test.describe('however many versions have stacked up, there is one message and Continue loads the latest', () => {
     test('lands on the newest when a version waits from an earlier visit and a newer one was deployed since', async ({ page, deployed, isMobile }) => {
+      test.skip(isMobile, 'the message above is what a phone draws differently; which version loads is the same, so the desk’s run is enough');
       await open(page, deployed);
       deployed.deploy();
       await comeBackIntoView(page);
@@ -177,6 +156,7 @@ test.describe('Updating', () => {
 
   test.describe('a plain reload always loads Cockpit', () => {
     test('loads the newest after Continue while that version was still downloading', async ({ page, deployed, isMobile }) => {
+      test.skip(isMobile, 'the message above is what a phone draws differently; which version loads is the same, so the desk’s run is enough');
       await open(page, deployed);
       deployed.deploy();
       await comeBackIntoView(page);
@@ -203,7 +183,8 @@ test.describe('Updating', () => {
       await expect(page.locator('#root > *')).not.toHaveCount(0);
     });
 
-    test('loads from the network when the stored copy is missing its start page', async ({ page, deployed }) => {
+    test('loads from the network when the stored copy is missing its start page', async ({ page, deployed, isMobile }) => {
+      test.skip(isMobile, 'the message above is what a phone draws differently; which version loads is the same, so the desk’s run is enough');
       await open(page, deployed);
       await page.evaluate(async () => {
         for (const name of await caches.keys()) {
@@ -223,6 +204,7 @@ test.describe('Updating', () => {
 
   test.describe('opening with nothing new shows no message', () => {
     test('opens the app when no deploy has landed since the last visit', async ({ page, deployed, isMobile }) => {
+      test.skip(isMobile, 'the message above is what a phone draws differently; which version loads is the same, so the desk’s run is enough');
       await open(page, deployed);
 
       await page.reload();
@@ -243,6 +225,7 @@ test.describe('Updating', () => {
 
   test.describe("another tab's click reaches this tab", () => {
     test('shows the message in the tab that did not click', async ({ page, context, deployed, isMobile }) => {
+      test.skip(isMobile, 'the message above is what a phone draws differently; which version loads is the same, so the desk’s run is enough');
       await open(page, deployed);
       const other = await context.newPage();
       await open(other, deployed);

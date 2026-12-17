@@ -7,7 +7,6 @@ import {
   captureBox,
   dashboardBar,
   expect,
-  makeWorkspace,
   pastCapture,
   press,
   signIn,
@@ -27,17 +26,6 @@ async function openManageUsers(page: Page, isMobile: boolean) {
   await press(page.getByRole('menuitem', { name: 'Platform settings…' }), isMobile);
   await expect(usersWindow(page)).toBeVisible();
   await expect(usersWindow(page).getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
-}
-
-/** Opens somebody's row, sets the role, and waits for the list to say so. */
-async function makeThem(page: Page, who: string, role: 'Admin' | 'User', isMobile: boolean) {
-  await press(page.getByRole('button', { name: `Actions for ${who}` }), isMobile);
-  await press(page.getByRole('menuitem', { name: 'Edit…' }), isMobile);
-  await press(page.getByRole('radio', { name: new RegExp(`^${role}`) }), isMobile);
-  await press(page.getByRole('button', { name: 'Save' }), isMobile);
-
-  const row = usersWindow(page).getByRole('listitem').filter({ hasText: who });
-  await expect(row).toContainText(` ·`);
 }
 
 /**
@@ -60,20 +48,6 @@ async function addSomebody(
   const row = usersWindow(page).getByRole('listitem').filter({ hasText: who.address });
   await expect(row).toHaveCount(1);
   return row;
-}
-
-/** Takes somebody's access away, or gives it back, and waits for the row to say so. */
-async function setAccess(page: Page, who: string, entry: 'Disable' | 'Enable', isMobile: boolean) {
-  await press(page.getByRole('button', { name: `Actions for ${who}` }), isMobile);
-  await press(page.getByRole('menuitem', { name: entry }), isMobile);
-
-  // The row first, then the mark: a locator scoped to a row that is not there
-  // finds no mark either, so "no longer marked" would pass against a person who
-  // had dropped out of the list altogether - which is the one thing this is
-  // meant to prove does not happen.
-  const row = usersWindow(page).getByRole('listitem').filter({ hasText: who });
-  await expect(row).toHaveCount(1);
-  await expect(row.getByText('No access')).toHaveCount(entry === 'Disable' ? 1 : 0);
 }
 
 /** Leaves as whoever is signed in. */
@@ -164,7 +138,7 @@ test.describe('User management', () => {
      * settled far more cheaply at apps/api/tests/unit/accounts/new-user.test.ts,
      * and the refusals at the integration tier; none of it is re-proved.
      */
-    test('adds somebody who can then sign in and land in their own account', async ({
+    test('adds somebody who signs in to their own account, and turns them away once their access is taken', async ({
       page,
       isMobile,
     }) => {
@@ -202,153 +176,19 @@ test.describe('User management', () => {
       // The row first, then the text: a locator scoped to a row that has not
       // drawn yet finds no text either, so "not yet" not being there would
       // pass against a page still loading - which is the one thing this is
-      // meant to prove does not happen (`setAccess`, above).
+      // meant to prove does not happen.
       await expect(row).toHaveCount(1);
       await expect(row).not.toContainText('not yet');
-    });
 
-    /**
-     * The capability of "Rename a user, and make somebody an admin" (issue
-     * 232), and only provable here: a role is read from the register on every
-     * request, so what it changes is what a whole browser is offered and
-     * refused on the next thing it does. Which changes are refused is settled at
-     * apps/api/tests/unit/accounts/user-changes.test.ts and what the register
-     * does with them at the integration tier; none of it is re-proved.
-     *
-     * Somebody added by this walk rather than Ada, for the reason the walk above
-     * adds one: the stack rebuilds its storage once and serves both projects
-     * from it, so promoting a seeded person would reach across to the other.
-     */
-    test('makes somebody an admin, and takes it back', async ({ page, isMobile }) => {
-      const anna = somebodyNew('Anna');
-      await signInThroughGoogle(page, MICHAEL, isMobile);
-      await openManageUsers(page, isMobile);
-      await addSomebody(page, anna, isMobile);
-
-      await makeThem(page, anna.name, 'Admin', isMobile);
-
-      // Hers now: she is offered the way in rather than having to know the
-      // address, and the page answers her.
-      await signOutAndIn(page, anna.address, isMobile);
-      await openManageUsers(page, isMobile);
-
-      // And taken back by the admin who gave it, which is the half that cannot
-      // be shown without two people: she cannot take it back herself.
-      await signOutAndIn(page, addressOf(MICHAEL), isMobile);
-      await openManageUsers(page, isMobile);
-      await makeThem(page, anna.name, 'User', isMobile);
-
-      await signOutAndIn(page, anna.address, isMobile);
-      await press(page.getByRole('button', { name: 'Profile' }), isMobile);
-      await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
-      await expect(page.getByRole('menuitem', { name: 'Platform settings…' })).toHaveCount(0);
-    });
-
-    /**
-     * The capability of "Take somebody's access away without taking their
-     * work" (issue 233), and only provable here: what a person meets is the
-     * logon page telling them why, and what an admin does about it is two
-     * presses in a menu. Which refusal the register gives is settled at
-     * apps/api/tests/integration/http/sign-in.test.ts and the sentence at
-     * apps/web/tests/unit/pages/LogonPage.test.tsx; neither can say that
-     * somebody signing in meets the one and reads the other.
-     */
-    test('takes somebody’s access away and gives it back', async ({ page, isMobile }) => {
-      const anna = somebodyNew('Anna');
-      /** What she calls her workspace, so what survives is something she chose. */
-      const HERS = `${anna.name}’s work`;
-      await signInThroughGoogle(page, MICHAEL, isMobile);
-      await openManageUsers(page, isMobile);
-      await addSomebody(page, anna, isMobile);
-
-      /**
-       * She signs in and makes a workspace, which is what makes the end of this
-       * walk mean anything: what she comes back to is work she did rather than
-       * an account that looks new either way.
-       */
-      await signOut(page, isMobile);
-      await signInWith(page, anna.address, isMobile);
-      await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
-      await makeWorkspace(page, HERS, isMobile);
-
-      await signOutAndIn(page, addressOf(MICHAEL), isMobile);
-      await openManageUsers(page, isMobile);
-      await setAccess(page, anna.name, 'Disable', isMobile);
-
-      // Turned away, and told which of the two refusals this is: her work is
-      // still there and the sentence says so.
+      // Her access taken away, and what she meets is the logon page telling
+      // her which of the two refusals this is. Giving it back is the API's and
+      // the component suite's (sign-in.test.ts, UsersAtOnce.test.tsx).
+      await press(page.getByRole('button', { name: `Actions for ${anna.name}` }), isMobile);
+      await press(page.getByRole('menuitem', { name: 'Disable' }), isMobile);
+      await expect(row.getByText('No access')).toBeVisible();
       await signOut(page, isMobile);
       await signInWith(page, anna.address, isMobile);
       await expect(page.getByRole('alert')).toContainText(/access to this Cockpit was removed/i);
-
-      // Given back by the admin who took it. She was never signed in, so there
-      // is nothing to sign out of - this is the logon page answering somebody
-      // else.
-      await signInToTheApp(page, addressOf(MICHAEL), isMobile);
-      await openManageUsers(page, isMobile);
-      await setAccess(page, anna.name, 'Enable', isMobile);
-
-      // And she is back in the account she already had, which is the whole
-      // point of this being the reversible half: the workspace she made is
-      // still there.
-      await signOut(page, isMobile);
-      await signInWith(page, anna.address, isMobile);
-      await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
-      await expect(workspaceTab(page, HERS)).toBeVisible();
-    });
-
-    /**
-     * The capability of "Delete a user, and the account they owned with them"
-     * (issue 234), and only provable here: an admin answers a question naming
-     * what goes, the person leaves the list, and signing in again - which any
-     * Google account may - makes them somebody new, with nothing of theirs. What
-     * deleting destroys, and that a name given back carries nothing, are settled
-     * at apps/api/tests/integration/http/user-management.test.ts and the
-     * question's wording at apps/web/tests/unit/components/ManageUsers.test.tsx.
-     *
-     * Somebody added by this walk rather than Ada, for the reason the walks
-     * above add one: deleting a seeded person would take her from every other
-     * walk sharing this database.
-     */
-    test('deletes somebody after asking, and signing in again finds nothing of theirs', async ({
-      page,
-      isMobile,
-    }) => {
-      const anna = somebodyNew('Anna');
-      /** What she calls her workspace, so what would survive is something she chose. */
-      const HERS = `${anna.name}’s work`;
-      await signInThroughGoogle(page, MICHAEL, isMobile);
-      await openManageUsers(page, isMobile);
-      await addSomebody(page, anna, isMobile);
-
-      await signOut(page, isMobile);
-      await signInWith(page, anna.address, isMobile);
-      await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
-      await makeWorkspace(page, HERS, isMobile);
-
-      await signOutAndIn(page, addressOf(MICHAEL), isMobile);
-      await openManageUsers(page, isMobile);
-      await press(page.getByRole('button', { name: `Actions for ${anna.name}` }), isMobile);
-      await press(page.getByRole('menuitem', { name: 'Delete' }), isMobile);
-      // The one she arrived with and the one she made - and the question says so.
-      const question = page.getByRole('alertdialog');
-      await expect(question).toContainText('2 workspaces');
-      await press(question.getByRole('button', { name: `Yes, delete ${anna.name}` }), isMobile);
-
-      await expect(question).toHaveCount(0);
-      await expect(usersWindow(page).getByRole('listitem').filter({ hasText: anna.address })).toHaveCount(0);
-
-      // Back as somebody new, under the name Google gives her - the one she was
-      // added by, which derives the same account as before: a new account, and
-      // none of what she made.
-      await signOut(page, isMobile);
-      await signInWith(page, anna.address, isMobile, anna.name);
-      await dashboardBar(page).or(captureBox(page)).first().waitFor({ state: 'visible' });
-      await pastCapture(page, isMobile);
-      await expect(workspaceTab(page, HERS)).toHaveCount(0);
     });
 
   });

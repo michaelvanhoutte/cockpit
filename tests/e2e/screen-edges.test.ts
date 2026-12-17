@@ -1,15 +1,13 @@
 import { type Locator, type Page } from '@playwright/test';
 import {
-  capture,
   chooseTabAction,
-  dashboardBar,
   dashboardTab,
   expect,
   holdRow,
+  inbox,
   itemRow,
   openDashboard,
   openFirstWorkspace,
-  openInbox,
   phoneBar,
   press,
   test,
@@ -17,6 +15,7 @@ import {
   addPanelButton,
   showTheCards,
 } from './support/app';
+import { giveToTheInbox } from './support/arrange';
 
 /**
  * F3, the walk that says the app allows for the screen it is on: the page runs
@@ -152,7 +151,12 @@ test.describe('Screen edges', () => {
       page,
       isMobile,
     }) => {
-      await openInbox(page, isMobile);
+      await openFirstWorkspace(page, isMobile);
+      const thought = uniqueTitle('Under the home indicator');
+      await giveToTheInbox(page, [thought]);
+      await page.reload();
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
+      await expect(inbox(page)).toBeVisible();
       await screenWithEdges(page, UPRIGHT);
 
       // The tabs, which are what the header is for and the first thing a
@@ -164,8 +168,6 @@ test.describe('Screen edges', () => {
       // The way back, laid over the window at the bottom of the screen, which
       // is exactly where a home indicator is. Pressed rather than left
       // standing, so this walk puts back what it dismissed.
-      const thought = uniqueTitle('Under the home indicator');
-      await capture(page, thought, isMobile);
       await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Dismiss' }), isMobile);
       const offer = page.getByRole('status');
@@ -217,11 +219,14 @@ test.describe('Screen edges', () => {
       await expectClearOfTheEdges(page, heading, 'the Inbox heading', SIDEWAYS);
     });
 
-    test('puts the end of a list clear of the home indicator', async ({ page, isMobile }) => {
-      await openInbox(page, isMobile);
+    test('keeps the end of a list, the bar for what is picked out of it and a form that fills the screen clear of them', async ({ page, isMobile }) => {
+      await openFirstWorkspace(page, isMobile);
+      const first = uniqueTitle('Aaa the start of the list');
       const last = uniqueTitle('The end of the list');
-      const titles = [...Array.from({ length: 5 }, () => uniqueTitle('Down the bottom')), last];
-      for (const title of titles) await capture(page, title, isMobile);
+      await giveToTheInbox(page, [first, ...Array.from({ length: 7 }, () => uniqueTitle('Down the bottom')), last]);
+      await page.reload();
+      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
+      await expect(inbox(page)).toBeVisible();
 
       // Short, so the list this walk made is long enough to have an end. The
       // width is left alone: it is what decides whether the Inbox is a column
@@ -231,24 +236,28 @@ test.describe('Screen edges', () => {
       await page.setViewportSize({ width: screen.width, height: 400 });
       await screenWithEdges(page, UPRIGHT);
 
+      // A phone's bar, because a bar stuck to the foot of a list is there also
+      // at the foot of the screen. The first row is held, so the list stays at
+      // its top with plenty still below: the bar is stuck to the foot of the
+      // list rather than merely sitting after the last row, which is the only
+      // state it can be behind anything in.
+      if (isMobile) {
+        await holdRow(page, first);
+        const bar = page.getByRole('button', { name: 'Move to…' });
+        await expect(bar).toBeVisible();
+        await expectClearOfTheEdges(page, bar, 'Move to… on the bar for what is picked', UPRIGHT);
+        await page.getByRole('button', { name: 'Clear' }).tap();
+        await expect(bar).toHaveCount(0);
+      }
+
       await scrollToTheEndOfTheListHolding(page, last);
       await expectClearOfTheEdges(page, itemRow(page, last), 'the last row of the Inbox', UPRIGHT);
-    });
 
-    test('keeps a form that fills the screen inside it', async ({ page, isMobile }) => {
-      await openInbox(page, isMobile);
-      const thought = uniqueTitle('Open on a short screen');
-      await capture(page, thought, isMobile);
-
-      // Short enough that the form's own ceiling is what decides its height
-      // rather than the room it needs: a dialog centred on a screen it fills
-      // hangs off both ends, which is a different way of being behind the
-      // status bar from the two questions pinned near the top.
-      const screen = page.viewportSize()!;
-      await page.setViewportSize({ width: screen.width, height: 400 });
-      await screenWithEdges(page, UPRIGHT);
-
-      await press(itemRow(page, thought).getByRole('button', { name: 'Item actions' }), isMobile);
+      // The screen is short enough that the form's own ceiling is what decides
+      // its height rather than the room it needs: a dialog centred on a screen
+      // it fills hangs off both ends, which is a different way of being behind
+      // the status bar from the two questions pinned near the top.
+      await press(itemRow(page, last).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       const form = page.getByRole('dialog');
       await expect(form).toBeVisible();
@@ -260,34 +269,6 @@ test.describe('Screen edges', () => {
       await screenWithEdges(page, CUTOUT);
       await expectClearOfTheEdges(page, form, "the form for an item's title", CUTOUT);
     });
-
-    test('keeps the bar for what is picked out of a list clear of them', async ({
-      page,
-      isMobile,
-    }) => {
-      // The phone, because that is where a bar stuck to the foot of a list is
-      // also at the foot of the screen: the way in on a desktop is a hover, and
-      // the walk for that lives with the selection itself.
-      test.skip(!isMobile, 'a selection starts with a hold on a phone and a hover on a desktop');
-
-      await openInbox(page, isMobile);
-      const picked = uniqueTitle('Aaa picked out');
-      await capture(page, picked, isMobile);
-      for (let more = 0; more < 8; more += 1) await capture(page, uniqueTitle('Below it'), isMobile);
-
-      const screen = page.viewportSize()!;
-      await page.setViewportSize({ width: screen.width, height: 400 });
-      await screenWithEdges(page, UPRIGHT);
-
-      // The first row, so the list stays at its top with plenty still below:
-      // the bar is stuck to the foot of the list rather than merely sitting
-      // after the last row, which is the only state it can be behind anything
-      // in.
-      await holdRow(page, picked);
-      const bar = page.getByRole('button', { name: 'Move to…' });
-      await expect(bar).toBeVisible();
-      await expectClearOfTheEdges(page, bar, 'Move to… on the bar for what is picked', UPRIGHT);
-    });
   });
 
   test.describe('the top bar still runs to the edge of the screen', () => {
@@ -296,7 +277,16 @@ test.describe('Screen edges', () => {
       isMobile,
     }) => {
       await openFirstWorkspace(page, isMobile);
+      // Before anything is declared, which is every desktop and every phone
+      // Chromium can be told to be: `env()` is zero, so this is the layout the
+      // app has always had.
+      const before = await workspaceTabs(page, isMobile).boundingBox();
       await screenWithEdges(page, UPRIGHT);
+      // Exactly the inset: less leaves something under the status bar, more
+      // pads a screen that has nothing to allow for.
+      const after = await workspaceTabs(page, isMobile).boundingBox();
+      expect(before, 'there are no workspace tabs to measure').not.toBeNull();
+      expect(after!.y - before!.y).toBe(UPRIGHT.top);
 
       // Read as a colour at a pixel rather than off a named element: what is
       // asserted is what a person sees at the top of the screen, and which box
@@ -334,26 +324,6 @@ test.describe('Screen edges', () => {
       expect(painted.atTheTop, "the top of the screen is not the header's colour").toBe(
         painted.itsColour,
       );
-    });
-  });
-
-  test.describe('a screen with nothing taken out of it is drawn exactly as it was', () => {
-    test('moves the tabs down by what the screen declares, and by nothing when it declares none', async ({
-      page,
-      isMobile,
-    }) => {
-      await openFirstWorkspace(page, isMobile);
-      // Before anything is declared, which is every desktop and every phone
-      // Chromium can be told to be: `env()` is zero, so this is the layout the
-      // app has always had.
-      const before = await workspaceTabs(page, isMobile).boundingBox();
-      await screenWithEdges(page, UPRIGHT);
-      const after = await workspaceTabs(page, isMobile).boundingBox();
-
-      expect(before, 'there are no workspace tabs to measure').not.toBeNull();
-      // Exactly the inset: less leaves something under the status bar, more
-      // pads a screen that has nothing to allow for.
-      expect(after!.y - before!.y).toBe(UPRIGHT.top);
     });
   });
 });

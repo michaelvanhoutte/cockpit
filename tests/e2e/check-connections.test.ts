@@ -2,7 +2,6 @@ import { resolve } from "node:path";
 import { isLinkedWorktree, portsFor } from "../../scripts/lib/ports.mjs";
 import {
   closeSettings,
-  dashboardBar,
   expect,
   itemRow,
   openFirstWorkspace,
@@ -10,7 +9,6 @@ import {
   switchTo,
   test,
   uniqueTitle,
-  phoneBar,
 } from "./support/app";
 import { giveAWorkspace } from "./support/arrange";
 
@@ -30,17 +28,18 @@ const MAILBOX = "michael@example.com";
 test.describe("Connector management", () => {
   test.describe("Pressing ↻ in the Inbox heading checks the Workspace's connections and brings in what was starred", () => {
     test("shows the starred conversation as an Item and says 1 new", async ({ page, isMobile }) => {
+      test.skip(isMobile, "the heading and its ↻ are the same on a phone, so the desk's run is enough");
       await openFirstWorkspace(page, isMobile);
       const workspace = uniqueTitle("Every connection at once");
       await giveAWorkspace(page, workspace);
       await page.reload();
       await switchTo(page, workspace, isMobile);
 
-      // Connected by the address its button goes to, by navigation, which a phone can do as well as a desk.
+      // Connected by the address its button goes to.
       const workspaceId = new URL(page.url()).pathname.split("/")[2]!;
       await page.goto(`/v1/workspaces/${workspaceId}/connections/gmail/connect?choice=star`);
       await page.getByRole("link", { name: MAILBOX, exact: true }).click();
-      if (!isMobile) await closeSettings(page, isMobile);
+      await closeSettings(page, isMobile);
       // The first check has ended, so what is starred next is for the press to bring in.
       await expect
         .poll(async () => {
@@ -63,8 +62,6 @@ test.describe("Connector management", () => {
         { method: "POST" },
       );
 
-      // A phone's Inbox is a screen of its own, which the bar's tab opens.
-      if (isMobile) await press(phoneBar(page).getByRole('link', { name: /Inbox/ }), isMobile);
       await press(page.getByRole("button", { name: "Check connections now" }), isMobile);
 
       await expect(itemRow(page, subject)).toBeVisible();
