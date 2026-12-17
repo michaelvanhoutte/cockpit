@@ -15,7 +15,8 @@
 // 4. Wait for CI. Red: run the failed part once more. Still red: halve the set
 //    on one draft pull request that never merges (dependency-search.mjs), then
 //    open a clean pull request with what was kept and wait for CI on it. Green:
-//    made ready. Red, or no answer: left a draft and said in the issue.
+//    made ready, or left a draft and said in the issue where GitHub will not. Red,
+//    or no answer: left a draft and said in the issue.
 // 5. Write the issue.
 //
 // A night uses at most MOST_ROUNDS rounds of CI, every wait counting as one, the
@@ -39,9 +40,9 @@ import { MOST_ROUNDS, searchAtFault, worstTrials } from './dependency-search.mjs
  * @property {(name: string) => Promise<import('./dependency-fixes.mjs').Manifest>} registry throws where the registry does not answer
  * @property {(plan: { forced: object[], edits: object[], exempt: string[] }) => Promise<{ lockfile: string, files: { path: string, text: string }[] }>} resolve always from the original lockfile and settings
  * @property {() => number} now
- * @property {() => Promise<{ red: boolean, runUrl?: string }>} [mainIsRed] a read, so a dry run has it too
+ * @property {() => Promise<{ red: boolean, runUrl?: string }>} [mainIsRed] a read, so a dry run has it too; a real night has it among the `github` ports
  * @property {() => Promise<{ number: number, state: 'open'|'closed', body: string } | null>} [findIssue] a read, so a dry run has it too
- * @property {{ openPulls: () => Promise<{ number: number, trial?: boolean }[]>, closePull: (number: number, note: string) => Promise<void>, publish: (pull: { kind: 'pull'|'trial'|'clean', date: string, files: { path: string, text: string }[], body: string, draft?: boolean, existing?: number }) => Promise<{ url: string, number?: number, sha?: string }>, markReady?: (number: number) => Promise<void>, findIssue: () => Promise<{ number: number, state: 'open'|'closed', body: string } | null>, writeIssue: (action: object) => Promise<void>, ci?: { wait: (input: { sha: string, after?: number }) => Promise<{ answer: 'green'|'red'|'none', detail: string, runId?: number, attempt?: number }>, rerun: (input: { sha: string }) => Promise<void> } }} [github] left out in a dry run, where nothing is written to GitHub; without `ci` the night does not wait for it
+ * @property {{ openPulls: () => Promise<{ number: number, trial?: boolean }[]>, closePull: (number: number, note: string) => Promise<void>, publish: (pull: { kind: 'pull'|'trial'|'clean', date: string, files: { path: string, text: string }[], body: string, draft?: boolean, existing?: number }) => Promise<{ url: string, number?: number, sha?: string }>, markReady?: (number: number) => Promise<void>, findIssue: () => Promise<{ number: number, state: 'open'|'closed', body: string } | null>, writeIssue: (action: object) => Promise<void>, ci?: { wait: (input: { sha: string, after?: number }) => Promise<{ answer: 'green'|'red'|'none', detail: string, runId?: number, attempt?: number }>, rerun: (input: { sha: string }) => Promise<void> } }} [github] (with `mainIsRed` too) left out in a dry run, where nothing is written to GitHub; without `ci` the night does not wait for it
  */
 
 /** Runs one step of the night; a failure leaves it as a `NightError` that says which step, so the public issue can say so in a fixed sentence. */
@@ -223,8 +224,11 @@ async function prove({ github, ports, decided, outcome, date, repo, lockfile, fi
     try {
       await github.markReady(clean.number);
       outcome.pull.ready = true;
-    } catch {
-      outcome.notes.push({ kind: 'not-ready' });
+    } catch (error) {
+      // A token that cannot be made is a setup problem and fails the night; anything else GitHub refuses is said in the issue.
+      if (error instanceof NightError && error.step === 'token') throw error;
+      log(`the pull request could not be made ready: ${error?.message ?? error}`);
+      outcome.notes.push({ kind: 'not-ready', url: clean.url });
     }
   } else outcome.notes.push(result.answer === 'red' ? { kind: 'clean-red', url: link(result) } : { kind: 'no-answer' });
   return { after: parseLockfile(resolved.lockfile) };

@@ -56,7 +56,7 @@ function listBlock(stuck) {
 export const NOTES = {
   rounds: (url) => `The night stopped after ${MOST_ROUNDS} rounds of CI. What it had not settled is listed below, and is tried again tomorrow.${url ? ` Last run: ${url}` : ''}`,
   'clean-red': (url) => `The pull request without the packages at fault is still red, so it was not made ready.${url ? ` Run: ${url}` : ''}`,
-  'not-ready': () => 'The pull request without the packages at fault is green, but GitHub would not make it ready. Mark it ready by hand.',
+  'not-ready': (url) => `The pull request without the packages at fault is green, but GitHub would not make it ready.${url ? ` Pull request: ${url}` : ''} Mark it ready by hand; tomorrow's run closes it.`,
   'no-answer': () => 'CI gave no answer in time on one round, so no package was blamed for it.',
 };
 

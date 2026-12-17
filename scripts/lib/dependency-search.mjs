@@ -1,9 +1,10 @@
 //
 // The search for the packages that break CI in the nightly dependency fixes
 // ("Find the package that breaks CI, leave it out and list it", issue 2421; the
-// design is the parent issue's decision to split the set on a draft). Pure: the units to try and a CI
-// function that answers for a set go in, what to keep and what to leave out
-// comes out; nothing here reads the network or the clock.
+// design is in the parent issue "Security fixes for dependencies wait for a
+// manual merge...", under Decisions: split on a draft). Pure: the units to try
+// and a CI function that answers for a set go in, what to keep and what to
+// leave out comes out; nothing here reads the network or the clock.
 //
 // A unit is the packages that must move together (a fix, its companions, a
 // raised parent). The set is halved: with `good` the units already shown green

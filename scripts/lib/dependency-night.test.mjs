@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { reportFailure, runNight } from './dependency-night.mjs';
-import { readMemory, runLink } from './dependency-issue.mjs';
+import { NightError, readMemory, runLink } from './dependency-issue.mjs';
 import { MOST_ROUNDS } from './dependency-search.mjs';
 
 const LOCK = `lockfileVersion: '9.0'
@@ -165,7 +165,7 @@ ${names.map((name) => `  ${name}@${fixed.has(name) ? '1.0.1' : '1.0.0'}: {}`).jo
 const fixedOf = (text) => new Set([...text.matchAll(/^ {2}([\w-]+)@1\.0\.1:/gm)].map((match) => match[1]));
 
 /** Everything a night reaches, over plain data; `calls` is the order GitHub was written to in. */
-function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], faulty = (fixed) => fixed.has('zod'), open = [], issue = null, main = { red: false }, answer, failTrial = false, failReady = false, resolves } = {}) {
+function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], faulty = (fixed) => fixed.has('zod'), open = [], issue = null, main = { red: false }, answer, failTrial = false, failReady = false, readyError, resolves } = {}) {
   const calls = [];
   const published = new Map();
   const state = { next: 0, waits: 0, resolves: [], marked: [] };
@@ -183,7 +183,7 @@ function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], 
       return { url: `https://github.com/${REPO}/pull/${number}`, number, sha };
     },
     markReady: async (number) => {
-      if (failReady) throw new Error('GitHub would not mark the pull request ready');
+      if (failReady) throw readyError ?? new Error('GitHub would not mark the pull request ready');
       state.marked.push(number);
       calls.push(`ready ${number}`);
     },
@@ -285,8 +285,13 @@ describe('Harness Monitor', () => {
       assert.equal(outcome.pull.ready, false);
       assert.ok(w.calls.includes('close 100'));
       assert.deepEqual(w.calls.filter((call) => call.startsWith('issue')), ['issue create']);
-      assert.match(outcome.issue.body, /is green, but GitHub would not make it ready\. Mark it ready by hand\./);
+      assert.match(outcome.issue.body, /is green, but GitHub would not make it ready\. Pull request: https:\/\/github\.com\/o\/r\/pull\/200 Mark it ready by hand; tomorrow's run closes it\./);
       assert.match(outcome.issue.body, /- `zod` 1: CI failed with/);
+    });
+
+    it('the App’s token cannot be made when the pull request is to be made ready: the night fails on that, as a setup problem, and does not say it is GitHub', async () => {
+      const w = world({ failReady: true, readyError: new NightError('token', 'GitHub answered 401') });
+      await assert.rejects(tonight(w), (error) => error.step === 'token');
     });
 
     it('every package at fault: no clean pull request, the red one is closed and all are listed', async () => {
