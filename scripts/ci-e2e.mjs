@@ -206,9 +206,11 @@ function timesOfRun() {
     return [];
   }
 }
+/** Text as a workflow command takes it, which ends at a line break. */
+const commandText = (text) => text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 const warnTimes = (message) => {
   console.error(paint('33', `\n${message}`));
-  if (process.env.GITHUB_ACTIONS) console.log(`::warning::${message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
+  if (process.env.GITHUB_ACTIONS) console.log(`::warning::${commandText(message)}`);
 };
 // On `main` the times are kept for the merge check to compare; on a pull request the tests the change adds or edits are held to their limit.
 if (event === 'push') keepTimes(join(root, 'e2e-times', 'times.json'), timesOfRun(), warnTimes);
@@ -216,6 +218,7 @@ else if (event === 'pull_request') {
   const tooSlow = judgeChange({ root, records: timesOfRun(), mergeBase, warn: warnTimes });
   if (tooSlow) {
     console.error(paint('31', `\n${tooSlow}`));
+    if (process.env.GITHUB_ACTIONS) console.log(`::error::${commandText(tooSlow)}`);
     if (code === 0) code = 1;
   }
 }

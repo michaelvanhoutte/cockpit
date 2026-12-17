@@ -184,7 +184,7 @@ const result = await recheck({
   testTimeLimit: () =>
     checkTestTime({
       body: () => gh('pr', 'view', number, '--json', 'body', '--jq', '.body'),
-      changedPaths: () => git('diff', '--name-only', '--no-renames', `${tip}...${head}`).split('\n').filter(Boolean),
+      changedPaths: () => git('diff', '--name-only', '-z', '--no-renames', `${tip}...${head}`).split('\0').filter(Boolean),
       limitAt: (where) => textAt(where === 'head' ? head : tip),
       answer: () => testTimeFromMonitor(monitorUrl()),
       closedPulls: () => JSON.parse(gh('api', 'repos/{owner}/{repo}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100', '--jq', '[.[] | {number, title, merged_at, body}]')),

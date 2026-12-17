@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { judgeTests, limitsOf, overText } from './test-times.mjs';
+import { judgeTests, limitsOf, overText, patchesIn } from './test-times.mjs';
 
 export const LIMIT_FILE = 'apps/harness-monitor/src/test-time-limit.json';
 
@@ -43,15 +43,16 @@ export function judgeChange({ root, records, mergeBase, warn }) {
         return null;
       }
     };
-    const diff = (file) => {
-      try {
-        return execFileSync('git', ['diff', '-U0', '--no-renames', mergeBase, '--', file], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-      } catch {
-        return null;
-      }
-    };
-    const { over, skipped } = judgeTests({ records, limits, source: read, diff });
-    if (skipped.length > 0) warn(`Could not judge the tests of ${skipped.join(', ')}: the file or its diff could not be read.`);
+    // One diff for every test file, with renames followed, so a moved file's untouched tests are not read as added.
+    const patches = patchesIn(
+      execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '-U0', '-M', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--', '*.test.*', '*.setup.*'], {
+        cwd: root,
+        encoding: 'utf8',
+        maxBuffer: 256 * 1024 * 1024,
+      }),
+    );
+    const { over, skipped } = judgeTests({ records, limits, source: read, diff: (file) => patches.get(file) ?? '' });
+    if (skipped.length > 0) warn(`Could not judge the tests of ${skipped.join(', ')}: the file could not be read.`);
     return over.length === 0 ? null : overText(over);
   } catch (error) {
     warn(`The tests this change adds or edits were not judged for their time (${error.message}); this run's result is unchanged.`);

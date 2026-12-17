@@ -76,6 +76,19 @@ describe('the tests a change adds or edits are judged from git’s own diff', ()
     });
   });
 
+  it('judges only the edited test of a file that was also renamed', () => {
+    repository((root, git, base) => {
+      git('mv', 'a.test.ts', 'moved é.test.ts');
+      const moved = (name, line) => ({ ...slow(name, line), file: 'moved é.test.ts' });
+      const records = [moved('Triage > first', 2), moved('Triage > adds 1', 9)];
+      assert.equal(judgeChange({ root, mergeBase: base, warn: () => {}, records }), null);
+      writeFileSync(join(root, 'moved é.test.ts'), TEST.replace('expect(1).toBe(1);', 'expect(2).toBe(2);'));
+      const text = judgeChange({ root, mergeBase: base, warn: () => {}, records });
+      assert.match(text, /Triage > first/);
+      assert.doesNotMatch(text, /adds 1/);
+    });
+  });
+
   it('warns, and does not fail, where it cannot judge', () => {
     const warnings = [];
     assert.equal(judgeChange({ root: tmpdir(), mergeBase: null, warn: (m) => warnings.push(m), records: [] }), null);

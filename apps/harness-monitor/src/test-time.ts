@@ -108,6 +108,3 @@ export function testTimeOf(rounds: TestRound[], limit = LIMIT): TestTime {
   }
   return answer;
 }
-
-/** Whether either figure is over its limit. */
-export const isOver = (t: TestTime) => t.middleOver || t.slowestButOneOver;

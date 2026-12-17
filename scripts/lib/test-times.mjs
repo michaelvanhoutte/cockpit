@@ -73,6 +73,17 @@ export function touchedLines(diff) {
   return found;
 }
 
+/** A whole `git diff` as each file's own part, by the path it has now. */
+export function patchesIn(diff) {
+  const found = new Map();
+  for (const part of String(diff ?? '').split(/^(?=diff --git )/m)) {
+    // Git ends the line with a tab where the path holds a space.
+    const path = /^\+\+\+ b\/(.*?)\t?\r?$/m.exec(part)?.[1];
+    if (path) found.set(path, part);
+  }
+  return found;
+}
+
 const indentOf = (line) => /^\s*/.exec(line)[0].length;
 const opens = (line) => (line.match(/\(/g) ?? []).length - (line.match(/\)/g) ?? []).length;
 
@@ -122,7 +133,7 @@ export const limitsOf = (limit) => ({ vitest: limit.backendOrScreenTestSeconds *
  * @param {ReturnType<typeof recordOf>[]} input.records every test the run timed
  * @param {{ vitest: number, browser: number }} input.limits milliseconds, from `limitsOf`
  * @param {(file: string) => string | null} input.source the file's text now, null where it cannot be read
- * @param {(file: string) => string | null} input.diff `git diff -U0` of the file against the merge-base, null where it cannot be read
+ * @param {(file: string) => string} input.diff the file's part of `git diff -U0` against the merge-base, empty where it did not change
  * @returns {{ over: { file: string, name: string, ms: number, limit: number }[], judged: number, skipped: string[] }} `skipped` names a file that could not be read
  */
 export function judgeTests({ records, limits, source, diff }) {
@@ -137,12 +148,7 @@ export function judgeTests({ records, limits, source, diff }) {
   const skipped = [];
   let judged = 0;
   for (const [file, tests] of byFile) {
-    const patch = diff(file);
-    if (patch === null) {
-      skipped.push(file);
-      continue;
-    }
-    const touched = touchedLines(patch);
+    const touched = touchedLines(diff(file));
     if (touched.length === 0) continue;
     const text = source(file);
     if (text === null) {

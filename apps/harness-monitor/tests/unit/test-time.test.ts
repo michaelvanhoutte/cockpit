@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOver, testTimeOf, type TestRound } from '../../src/test-time';
+import { testTimeOf, type TestRound } from '../../src/test-time';
 
 const LIMIT = { typicalMinutes: 10, maximumMinutes: 10, rounds: 10, countFrom: '2026-12-17T08:28:37Z' };
 const MIN = 60_000;
@@ -29,7 +29,7 @@ describe('Harness Monitor', () => {
 
       expect(t.middleMs).toBe(6 * MIN);
       expect(t.slowestButOneMs).toBe(10 * MIN);
-      expect(isOver(t)).toBe(false);
+      expect(t).toMatchObject({ middleOver: false, slowestButOneOver: false });
       expect(t.oldestPushedAt).toBe(new Date(START).toISOString());
     });
 
@@ -37,14 +37,13 @@ describe('Harness Monitor', () => {
       const t = testTimeOf(rounds([5, 5, 5, 5, 5, 5, 5, 5, 5, 14]), LIMIT);
 
       expect(t.slowestButOneMs).toBe(5 * MIN);
-      expect(isOver(t)).toBe(false);
+      expect(t).toMatchObject({ middleOver: false, slowestButOneOver: false });
     });
 
     it('is over its maximum when two rounds are over it', () => {
       const t = testTimeOf(rounds([5, 5, 5, 5, 5, 5, 5, 5, 11, 14]), LIMIT);
 
       expect(t).toMatchObject({ middleOver: false, slowestButOneOver: true });
-      expect(isOver(t)).toBe(true);
     });
 
     it('is over its typical when the middle value is', () => {
