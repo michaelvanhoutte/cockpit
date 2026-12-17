@@ -377,14 +377,19 @@ describe('Capture', () => {
 
     it('shows a tick and vibrates once the note is kept, then goes back to Tap to speak', async () => {
       const vibrate = vi.fn();
-      const { user, transcriber } = await drivingWith({ vibrate });
+      const { user, transcriber } = await drivingWith({ vibrate, capturedFor: 2000 });
+      await recording(user);
+      await user.click(theButton());
+      // Captured lasts until the test moves the clock, so the status and the button are read in the same state however slow the machine.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-      await says(user, transcriber, 'call the dentist');
+      await transcriber.answers('call the dentist');
 
-      await waitFor(() => expect(theStatus()).toHaveTextContent('Captured'));
+      expect(theStatus()).toHaveTextContent('Captured');
       expect(theButton()).toHaveAccessibleName('Captured');
       expect(vibrate).toHaveBeenCalledTimes(1);
-      await waitFor(() => expect(theStatus()).toHaveTextContent('Tap to speak'));
+      act(() => void vi.advanceTimersByTime(2000));
+      expect(theStatus()).toHaveTextContent('Tap to speak');
       expect(theButton()).toHaveAccessibleName('Speak a note');
     });
 

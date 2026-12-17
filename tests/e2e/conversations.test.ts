@@ -534,18 +534,19 @@ test.describe("Triage", () => {
       const workspace = uniqueTitle("Mailbox menu");
       await makeWorkspace(page, workspace, isMobile);
       await switchTo(page, workspace, isMobile);
+
+      const purpose = uniqueTitle("Plan a dinner with Steven Noels");
+      // Into this Workspace by name: one captured to no Workspace may be routed to another before the row is looked for.
+      // Before connecting, which ends on a reload: the row is then read with the page rather than waited for from live updates.
+      await giveToTheInbox(page, [purpose], {
+        id: new URL(page.url()).pathname.split("/")[2]!,
+        name: workspace,
+      });
       const sourceAccountIds = await gmailAndOutlookConnected(
         page,
         isMobile,
         address,
       );
-
-      const purpose = uniqueTitle("Plan a dinner with Steven Noels");
-      // Into this Workspace by name: one captured to no Workspace may be routed to another before the row is looked for.
-      await giveToTheInbox(page, [purpose], {
-        id: new URL(page.url()).pathname.split("/")[2]!,
-        name: workspace,
-      });
       if (isMobile)
         await press(
           phoneBar(page).getByRole('link', { name: /Inbox/ }),

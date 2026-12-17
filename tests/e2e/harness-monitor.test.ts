@@ -227,7 +227,9 @@ test.describe('Harness Monitor', () => {
     await page.goto(`${monitor}/?period=7d&split=model`);
 
     // A strip is a full-height target, not a dot: tall, and as wide as its day's share of the chart, which a phone can still hit.
-    const strip = page.getByRole('img', { name: /^Cost per day/ }).locator('.day-strips a').last();
+    const strip = page.getByRole('img', { name: /^Cost per day/ }).locator('.day-strips a').filter({ hasText: 'Total $9.00' });
+    // The day of the spike, read off the chart and never taken to be its last: a run that crosses midnight in Brussels leaves the seeded requests on the day before.
+    const spentOn = new URL((await strip.getAttribute('href'))!, monitor).searchParams.get('day')!;
     await strip.scrollIntoViewIfNeeded();
     const box = (await strip.boundingBox())!;
     expect(box.height).toBeGreaterThan(100);
@@ -237,7 +239,7 @@ test.describe('Harness Monitor', () => {
 
     // The day beside the period it was opened from, the rows each pull request dearest first, the colouring kept.
     await expect(page).toHaveURL(/[?&]period=7d(&|$)/);
-    await expect(page).toHaveURL(/[?&]day=\d{4}-\d{2}-\d{2}(&|$)/);
+    await expect(page).toHaveURL(new RegExp(`[?&]day=${spentOn}(&|$)`));
     await expect(page).toHaveURL(/[?&]group=pr(&|$)/);
     await expect(page).toHaveURL(/[?&]split=model(&|$)/);
     const table = page.getByRole('region', { name: 'Cost by pull request' });
@@ -267,16 +269,17 @@ test.describe('Harness Monitor', () => {
     const pick = async (day: string) => page.locator('.day-pick').fill(day);
 
     await page.goto(`${monitor}/?group=issue`);
-    // The picker stops at the Belgian today, which is the day the seeded requests were made.
+    // The picker stops at the Belgian today, which is no earlier than the day the seeded requests were made.
     const today = (await page.locator('.day-pick').getAttribute('max'))!;
     expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(today >= spentOn).toBe(true);
 
     // From each issue: that day, by issue.
-    await pick(today);
-    await expect(page).toHaveURL(new RegExp(`[?&]day=${today}(&|$)`));
+    await pick(spentOn);
+    await expect(page).toHaveURL(new RegExp(`[?&]day=${spentOn}(&|$)`));
     await expect(choice(page, 'Rows')).toHaveValue('issue');
     await expect(page.getByRole('region', { name: 'Cost by issue' }).getByRole('row', { name: /#9000/ })).toContainText('$6.00');
-    await expect(choice(page, 'Period').locator('option').first()).toHaveAttribute('value', today);
+    await expect(choice(page, 'Period').locator('option').first()).toHaveAttribute('value', spentOn);
 
     // From a period's other rows the day keeps them; a period chosen leaves the day.
     await choose(page, 'Period', 'the last 7 days', /[?&]period=7d(&|$)/);
@@ -285,8 +288,8 @@ test.describe('Harness Monitor', () => {
 
     // From each day, which has no day to show: the picked day by pull request.
     await choose(page, 'Rows', 'each day', /[?&]group=day(&|$)/);
-    await pick(today);
-    await expect(page).toHaveURL(new RegExp(`[?&]day=${today}(&|$)`));
+    await pick(spentOn);
+    await expect(page).toHaveURL(new RegExp(`[?&]day=${spentOn}(&|$)`));
     await expect(page).toHaveURL(/[?&]group=pr(&|$)/);
     await expect(choice(page, 'Rows')).toHaveValue('pr');
     await expect(page.getByRole('region', { name: 'Cost by pull request' }).getByRole('row').nth(1)).toContainText('#9001');
@@ -2136,7 +2139,7 @@ test.describe('Harness Monitor', () => {
 
     // On a desk the line itself picks too, by its point on the day it cost something (every line sits on the baseline the days before).
     if (!onAPhone) {
-      await line('local-code-review').locator('circle').last().hover();
+      await line('local-code-review').locator('a').filter({ hasText: /\$[1-9]/ }).locator('circle').hover();
       await expect.poll(opacities).toEqual([FADED, '1', FADED, '1']);
       await moveOff();
       await expect.poll(opacities).toEqual(['1', '1', '1', '1']);

@@ -926,8 +926,13 @@ export async function makeWorkspace(page: Page, name: string, isMobile: boolean)
   }
   await openAddWorkspace(page, isMobile);
   await page.getByLabel('Name of the new workspace').fill(name);
+  // The tab is drawn before the server has the workspace, and what a test does next may ask the server about it.
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/commands/create_workspace',
+  );
   await page.getByLabel('Name of the new workspace').press('Enter');
   await expect(workspaceTab(page, name)).toBeVisible();
+  expect((await answered).ok(), `the server did not take the workspace ${name}`).toBe(true);
   // By id, read off the tab's address, so a rename is still put back and another workspace of the same name is not.
   const href = await workspaceTab(page, name).first().getAttribute('href');
   const id = href?.match(/^\/w\/([^/?#]+)/)?.[1];
