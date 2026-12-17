@@ -182,7 +182,7 @@ function blocks(lines) {
  * Every issue or pull request number cited with no title named for it, as
  * `{ line, number, text }`.
  *
- * CLAUDE.md: "name an issue before giving its number". A number is a locator,
+ * CLAUDE.md asks for an issue by its title before its number. A number is a locator,
  * and on its own it says nothing to a reader who has not got the tab open.
  *
  * **Named once per file is enough.** `statement-lists.md` names issue 36 with
@@ -195,8 +195,8 @@ function blocks(lines) {
  * page, so a second person no longer needs SQL" (issue 231)` is one line above
  * the number - which a line-at-a-time read calls a violation eleven times in
  * `deployment.md` alone. The block is also the unit that reads right: one names
- * one piece of work, and CLAUDE.md's own account of issue 77 goes on to give
- * the number of the pull request that merged it, which needs no second title.
+ * one piece of work, and one that goes on to give the number of the pull
+ * request that merged it needs no second title.
  * A bullet is its own block, so one item's title does not cover the next -
  * which is how `(issue 8, §2)` survived a rename of every other citation like
  * it in the functional definition.
@@ -333,11 +333,11 @@ function paragraphs(source) {
  *
  * `documents` is `[{ file, source }, ...]`, because this is the one rule that
  * cannot be decided from a single file: the same stale paragraph on two pull
- * requests in a row is what put it here, and CLAUDE.md's "say it once, in one
+ * requests in a row is what put it here, and CLAUDE.md's "Say it in one
  * place" is a claim about the repository rather than about a document.
  *
- * The exception it grants is honoured through the mechanism it names - "a
- * restatement claiming that exception says so where it stands". A document that
+ * The exception it grants is honoured through the mechanism it names: a
+ * restatement that claims the exception says so where it stands. A document that
  * names another as its version of record may repeat it, which is how the
  * testing skill is allowed to be complete on its own.
  */

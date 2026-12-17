@@ -132,7 +132,7 @@ describe('a backup refuses what it cannot write down faithfully', () => {
   //
   // The awkward characters are written as escapes rather than as themselves, so
   // that this file stays text - a raw one makes `grep` call the source binary
-  // and skip it, which is the mangling CLAUDE.md records having cost two files.
+  // and skip it, a mangling that has cost two files.
   for (const { situation, account } of [
     { situation: 'a separator in it', account: 'a/b' },
     { situation: 'a walk upwards', account: '../escaped' },

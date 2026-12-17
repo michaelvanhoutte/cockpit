@@ -31,7 +31,7 @@
 // `changeClass`, below, answers a second, related question this same
 // allowlist already had half the answer to: not just "does the mechanical
 // suite need to run", but which of the three classes CLAUDE.md's Tests section
-// and Review findings' table scale a session's own checks to. `scripts/local-changes.mjs` asks it of a
+// and the pull-request skill's Review findings table scale a session's own checks to. `scripts/local-changes.mjs` asks it of a
 // working tree the same way `scripts/what-changed.mjs` asks `classify` of a
 // CI diff, so a session reads the answer instead of judging it by eye
 // ("Scale a session's own checks to what the change touches, as CI already
@@ -344,7 +344,7 @@ export function widgetChanged(paths) {
 }
 
 /**
- * The class of a change - what CLAUDE.md's Tests section and Review findings' table name, in code: `'docs'` (only
+ * The class of a change - what CLAUDE.md's Tests section and the pull-request skill's Review findings table name, in code: `'docs'` (only
  * `docs/`, `.claude/` or root Markdown), `'tests'` (every product path is a
  * package's own test, `packages` naming which), or `'product'` (anything
  * else, including nothing this could classify at all), carrying `security`
@@ -407,12 +407,12 @@ const ARCHITECTURE_DOC = 'docs/architecture.md';
 /**
  * The second line of the answer where `docs/architecture.md` changed - added,
  * modified, deleted or renamed, since the diff is taken without rename
- * detection. The first line stays one of the review table's rows, so CLAUDE.md
+ * detection. The first line stays one of the review table's rows, so that table
  * still maps it; this line is what `/build` stops on.
  */
 const ARCHITECTURE_NOTE = `${ARCHITECTURE_DOC} changed: the issue's Technical design must have decided it, or the engineer agrees it before the push.`;
 
-/** The first line: the row of CLAUDE.md's Review findings table this change maps to. */
+/** The first line: the row of the pull-request skill's Review findings table this change maps to. */
 function changeAnswer(paths, packages) {
   const files = normalize(paths);
   if (files.length > 0 && productPaths(files).length === 0) return 'documentation only';

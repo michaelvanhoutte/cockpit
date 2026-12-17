@@ -70,13 +70,13 @@ git worktree add .claude/worktrees/session-review-<branch> -b session-review/<br
 
 `<branch>` is the session's own branch name with its slashes as dashes, so two sessions finishing the same day never collide.
 
-In that worktree: write step 5's edits, commit, run the writing rules, the command `node scripts/local-changes.mjs` prints, and fix what it reports before going on, run `/code-review` at the level Review findings' own table gives a `documentation only` diff (`low`, no `/security-review`), then push and open it **ready, not draft**, since the person approved the content in chat. The body has one line per edit saying what changes for the agent, and nothing about the corrections declined.
+In that worktree: write step 5's edits, commit, run the writing rules, the command `node scripts/local-changes.mjs` prints, and fix what it reports before going on, run `/code-review` at the level the [pull-request](../pull-request/SKILL.md) skill gives a `documentation only` diff (`low`, no `/security-review`), then push and open it **ready, not draft**, since the person approved the content in chat. The body has one line per edit saying what changes for the agent, and nothing about the corrections declined.
 
 ```bash
 gh api repos/{owner}/{repo}/pulls -f title="..." -f head=<branch> -f base=main -F body=@<file>
 ```
 
-**Wait for its checks with the waiter in CLAUDE.md, as `node scripts/ci-wait.mjs <number> --no-record`**: the record times an issue, and a rules branch has none. A failing check is fixed and rechecked as for a product pull request, never merged red.
+**Wait for its checks with `node scripts/ci-wait.mjs <number> --no-record`**: the record times an issue, and a rules branch has none. A failing check is fixed and rechecked as for a product pull request, never merged red.
 
 **Merge it whatever merge answer the session's own pull request got, but only when both hold just before the merge**:
 
