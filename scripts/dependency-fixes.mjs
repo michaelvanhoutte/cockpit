@@ -8,7 +8,9 @@
 // request with the result. What cannot be applied is kept in one issue. The
 // rules are in scripts/lib/dependency-fixes.mjs, the order of a night in
 // scripts/lib/dependency-night.mjs; this reaches GitHub, the npm registry, git
-// and pnpm.
+// and pnpm. Where CI is red it finds the packages at fault ("Find the package
+// that breaks CI, leave it out and list it", issue 2421; the search is
+// scripts/lib/dependency-search.mjs).
 //
 // **It never runs package code**: pnpm only resolves (`--lockfile-only
 // --ignore-scripts`), and nothing is installed. The workflow does not use
@@ -16,7 +18,7 @@
 //
 // Usage, from the repository root:
 //   node scripts/dependency-fixes.mjs --dry-run   read the live alerts and the registry, resolve in a temporary copy, print the plan; writes nothing to GitHub or here
-//   node scripts/dependency-fixes.mjs             a real night: GITHUB_TOKEN reads alerts and writes the issue, APP_TOKEN opens the pull request
+//   node scripts/dependency-fixes.mjs             a real night: GITHUB_TOKEN reads alerts and CI, runs the failed part again and writes the issue; APP_ID and APP_KEY make the App's token, new as it nears its hour, that opens the pull requests
 //   node scripts/dependency-fixes.mjs --failed    the issue says the night failed (the workflow's last step, `if: failure()`)
 //   node scripts/dependency-fixes.mjs --check-setup   says what to set up where the App's id or key is missing
 //
@@ -30,15 +32,20 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { readAlerts } from './lib/dependency-alerts.mjs';
-import { publishBranch } from './lib/dependency-git.mjs';
+import { tokenSource } from './lib/dependency-app.mjs';
+import { mainState, pickRun, waitForAnswer } from './lib/dependency-ci.mjs';
+import { git, publishBranch } from './lib/dependency-git.mjs';
 import { logText, onActions, renderOutcome, secretsOf, withoutSecrets } from './lib/dependency-log.mjs';
-import { BRANCH_PREFIX, ISSUE_LABEL, ISSUE_TITLE, NightError, failedStep, isOwn, isOwnPull, setupProblem } from './lib/dependency-issue.mjs';
+import { BRANCH_PREFIX, ISSUE_LABEL, ISSUE_TITLE, NightError, TRIAL_BRANCH, failedStep, isOwn, isOwnPull, isTrialPull, runLink, setupProblem } from './lib/dependency-issue.mjs';
 import { reportFailure, runNight } from './lib/dependency-night.mjs';
 import { resolveIn } from './lib/dependency-resolve.mjs';
 
 const API = 'https://api.github.com';
 /** Three days, in the minutes pnpm's own age check counts in. */
 const MINIMUM_RELEASE_AGE_MINUTES = 3 * 24 * 60;
+/** The longest one round of CI is waited for. A normal run takes about 12 minutes; a round past this is no answer, so one that never ends costs the night 25 minutes and no more. */
+const ROUND_LIMIT_MS = 25 * 60_000;
+const POLL_MS = 30_000;
 
 export function parseArgs(argv) {
   const args = {};
@@ -114,28 +121,85 @@ function pnpm(dir) {
   if (result.status !== 0) throw new Error(`pnpm could not resolve the set: ${(result.stderr || result.stdout || `exit ${result.status}`).trim().split('\n').slice(0, 6).join(' | ')}`);
 }
 
-function githubPorts({ repo, dir, token, appToken, today }) {
+/** What reading needs and a dry run may do: the newest finished run of CI on `main`, and the stuck issue. The workflow's own token is enough. */
+function githubReaders({ repo, token }) {
   return {
-    async openPulls() {
-      const pulls = await call(appToken, 'GET', `/repos/${repo}/pulls?state=open&per_page=100`);
-      return pulls.filter((pull) => isOwnPull(pull, repo)).map((pull) => ({ number: pull.number, branch: pull.head.ref }));
-    },
-    async closePull(number, note) {
-      const pull = await call(appToken, 'GET', `/repos/${repo}/pulls/${number}`);
-      await call(appToken, 'POST', `/repos/${repo}/issues/${number}/comments`, { body: note });
-      await call(appToken, 'PATCH', `/repos/${repo}/pulls/${number}`, { state: 'closed' });
-      await call(appToken, 'DELETE', `/repos/${repo}/git/refs/heads/${pull.head.ref}`);
-    },
-    async publish({ files, body }) {
-      const branch = `${BRANCH_PREFIX}${today}`;
-      publishBranch({ dir, branch, files, message: `Security fixes for dependencies, ${today}`, token: appToken });
-      const pull = await call(appToken, 'POST', `/repos/${repo}/pulls`, { title: `Security fixes for dependencies, ${today}`, head: branch, base: 'main', body });
-      return { url: pull.html_url };
+    async mainIsRed() {
+      const answer = await call(token, 'GET', `/repos/${repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=20`);
+      const state = mainState(answer.workflow_runs ?? []);
+      return { red: state.red, ...(state.run?.id ? { runUrl: runLink(repo, state.run.id) } : {}) };
     },
     async findIssue() {
       const rows = await call(token, 'GET', `/repos/${repo}/issues?labels=${ISSUE_LABEL}&state=all&per_page=100`);
       const own = rows.filter((row) => !row.pull_request && isOwn(row)).sort((a, b) => b.number - a.number);
       return own[0] ? { number: own[0].number, state: own[0].state, body: own[0].body ?? '' } : null;
+    },
+  };
+}
+
+/** The workflow token reads CI's runs and jobs and runs the failed part again: `actions: write`, which GitHub lists for these three endpoints. */
+function ciPorts({ repo, token }) {
+  const io = {
+    async runs(sha) {
+      return (await call(token, 'GET', `/repos/${repo}/actions/runs?head_sha=${sha}&per_page=30`)).workflow_runs ?? [];
+    },
+    async jobs(runId) {
+      const jobs = [];
+      for (let page = 1; page <= 5; page += 1) {
+        const answer = await call(token, 'GET', `/repos/${repo}/actions/runs/${runId}/jobs?per_page=100&page=${page}`);
+        jobs.push(...(answer.jobs ?? []));
+        if (jobs.length >= (answer.total_count ?? 0)) break;
+      }
+      return jobs;
+    },
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => Date.now(),
+  };
+  return {
+    async wait({ sha, after }) {
+      const result = await waitForAnswer({ io, sha, after, limitMs: ROUND_LIMIT_MS, pollMs: POLL_MS });
+      return result;
+    },
+    async rerun({ sha }) {
+      const run = pickRun(await io.runs(sha));
+      if (!run) throw new Error('no run of CI to run again');
+      await call(token, 'POST', `/repos/${repo}/actions/runs/${run.id}/rerun-failed-jobs`);
+    },
+  };
+}
+
+function githubPorts({ repo, dir, token, app, today }) {
+  // The commit the night starts on: every set is built on it, and the checkout goes back to it.
+  let base;
+  return {
+    ...githubReaders({ repo, token }),
+    ci: ciPorts({ repo, token }),
+    async openPulls() {
+      const pulls = await call(await app(), 'GET', `/repos/${repo}/pulls?state=open&per_page=100`);
+      return pulls.filter((pull) => isOwnPull(pull, repo)).map((pull) => ({ number: pull.number, branch: pull.head.ref, trial: isTrialPull(pull) }));
+    },
+    async closePull(number, note) {
+      const key = await app();
+      const pull = await call(key, 'GET', `/repos/${repo}/pulls/${number}`);
+      await call(key, 'POST', `/repos/${repo}/issues/${number}/comments`, { body: note });
+      await call(key, 'PATCH', `/repos/${repo}/pulls/${number}`, { state: 'closed' });
+      await call(key, 'DELETE', `/repos/${repo}/git/refs/heads/${pull.head.ref}`);
+    },
+    async publish({ kind, files, body, draft, existing }) {
+      const branch = kind === 'trial' ? TRIAL_BRANCH : `${BRANCH_PREFIX}${today}`;
+      const title = kind === 'trial' ? `Trial sets of the security fixes for dependencies, ${today}` : `Security fixes for dependencies, ${today}`;
+      const key = await app();
+      base ??= git(dir, ['rev-parse', 'HEAD']).trim();
+      const sha = publishBranch({ dir, branch, files, message: title, token: key, base });
+      if (existing) return { url: `https://github.com/${repo}/pull/${existing}`, number: existing, sha };
+      const pull = await call(key, 'POST', `/repos/${repo}/pulls`, { title, head: branch, base: 'main', body, draft: Boolean(draft) });
+      return { url: pull.html_url, number: pull.number, sha };
+    },
+    async markReady(number) {
+      const key = await app();
+      const pull = await call(key, 'GET', `/repos/${repo}/pulls/${number}`);
+      const answer = await call(key, 'POST', '/graphql', { query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }', variables: { id: pull.node_id } });
+      if (answer?.errors?.length) throw new Error('GitHub would not mark the pull request ready');
     },
     async writeIssue(action) {
       if (action.kind === 'create') {
@@ -177,41 +241,58 @@ export async function main(argv) {
     const runUrl = process.env.GITHUB_RUN_ID ? `${server}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}` : undefined;
     // The issue is public: it gets which step failed from a fixed list, never the error's own text.
     const recorded = process.env.DEPENDENCY_FIXES_ERROR_FILE && existsSync(process.env.DEPENDENCY_FIXES_ERROR_FILE) ? readFileSync(process.env.DEPENDENCY_FIXES_ERROR_FILE, 'utf8') : undefined;
-    const step = failedStep({ recorded, setup: process.env.SETUP_OUTCOME, token: process.env.TOKEN_OUTCOME });
-    await reportFailure({ github: githubPorts({ repo, dir: source, token, appToken: token, today }), failed: { step, runUrl } });
+    const step = failedStep({ recorded, setup: process.env.SETUP_OUTCOME });
+    await reportFailure({ github: githubPorts({ repo, dir: source, token, app: async () => token, today }), failed: { step, runUrl } });
     return 0;
   }
 
   const dryRun = Boolean(args.dryRun);
-  const appToken = process.env.APP_TOKEN;
-  if (!dryRun && !appToken) {
-    process.stderr.write('A real night needs APP_TOKEN, the GitHub App token that opens the pull request. Use --dry-run to read and plan only.\n');
+  // The App's key stays in this process: taken out of the environment at once, so no child process can inherit it (withoutSecrets is the second lock).
+  const appId = process.env.APP_ID;
+  const appKey = process.env.APP_KEY;
+  delete process.env.APP_KEY;
+  if (!dryRun && (!appId || !appKey)) {
+    process.stderr.write('A real night needs APP_ID and APP_KEY, the GitHub App that opens the pull request. Use --dry-run to read and plan only.\n');
     return 2;
   }
   // A dry run resolves in a copy, so nothing here changes.
   const quiet = onActions();
+  const appTokens = dryRun
+    ? null
+    : tokenSource({
+        appId,
+        key: appKey,
+        repo,
+        now: () => Date.now(),
+        // GitHub masks a secret it knows; the App's token is made here, so it is told.
+        onToken: (made) => {
+          if (quiet) process.stdout.write(`::add-mask::${made}\n`);
+        },
+      });
   const work = dryRun ? mkdtempSync(join(tmpdir(), 'dependency-fixes-')) : source;
   try {
     if (dryRun) copyWorkspace(source, work);
     const readRegistry = registryReader();
     const outcome = await runNight({
       date: today,
+      repo,
       log: (line) => process.stderr.write(`${line}\n`),
       quiet,
       ports: {
+        ...(dryRun ? githubReaders({ repo, token }) : {}),
         readAlerts: () => readAlerts({ repo, token }),
         readWorkspace: async () => ({ lockfile: readFileSync(join(work, 'pnpm-lock.yaml'), 'utf8'), workspace: readFileSync(join(work, 'pnpm-workspace.yaml'), 'utf8') }),
         registry: readRegistry,
         resolve: async (plan) => resolveIn(work, plan, { run: pnpm, minimumReleaseAgeMinutes: MINIMUM_RELEASE_AGE_MINUTES }),
         now: () => Date.now(),
-        ...(dryRun ? {} : { github: githubPorts({ repo, dir: work, token, appToken, today }) }),
+        ...(dryRun ? {} : { github: githubPorts({ repo, dir: work, token, app: () => appTokens.get(), today }) }),
       },
     });
     process.stdout.write(renderOutcome(outcome, { dryRun, quiet }));
     return 0;
   } catch (error) {
     // The detail stays in the run log, where the App's token is masked and taken out here as well; only the step goes in the file the issue is written from.
-    process.stderr.write(`The night failed: ${logText(error, { quiet, secrets: [...secretsOf(token), ...secretsOf(appToken)] })}\n`);
+    process.stderr.write(`The night failed: ${logText(error, { quiet, secrets: [...secretsOf(token), ...(appTokens?.minted ?? []).flatMap(secretsOf), ...(appKey ? [appKey] : [])] })}\n`);
     if (process.env.DEPENDENCY_FIXES_ERROR_FILE) writeFileSync(process.env.DEPENDENCY_FIXES_ERROR_FILE, error instanceof NightError ? error.step : 'other');
     return 1;
   } finally {

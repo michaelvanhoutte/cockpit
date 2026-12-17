@@ -411,13 +411,15 @@ Set them on the repository, with `gh secret set <NAME>` and `gh variable set <NA
 - **A fix goes in** at the lowest version that clears the package's alerts, with the same first number (for 0.x, the same second number too), released at least 3 days ago unless one of its alerts is critical. Packages that must share a version (`vitest` and its coverage packages) move together, and so does the direct dependency whose newer version is the only way a parent lets the fix in.
 - **A fix stays out** when only a new major version has it, its parent does not allow it, or Cockpit patches the package at one exact version (`wrangler`). A fix that is only too new waits, and is not listed.
 - **The job runs no package code.** It resolves versions into the lockfile (`pnpm install --lockfile-only --ignore-scripts`) and installs nothing. CI is where package code first runs, so a night's pull request is red whenever an upgrade breaks something.
+- **When `Test`, `E2E (F3)` or `Checks` is red,** the job runs the failed part once more. Still red, it halves the set on a draft that never merges, then opens what held up as a draft, ready once its own CI is green. A package at fault is listed with its version, the day and the failed run, and tried again after 7 days or with a newer fix. No answer (cancelled, timed out, missing) blames nobody.
+- **The job does not start while `main` is red,** and a night stops after 8 rounds of CI, each waited for at most 25 minutes. What it has not settled is listed and tried the next night.
 - **To see a night without writing anything**, run `node scripts/dependency-fixes.mjs --dry-run`, or the workflow with `dry_run`. It reads the live alerts and the registry, resolves in a copy and prints the plan.
 
 **Set up once, by hand,** before the first real run:
 
 1. Create a GitHub App (Settings, Developer settings, GitHub Apps) with repository permissions *Contents* and *Pull requests*: read and write, and no webhook. Install it on this repository only. The workflow's own token cannot open the pull request, since GitHub starts no CI on what that token pushes.
 2. Create the environment `dependency-fixes` (Settings, Environments) and limit its deployment branches to `main`, so a run from another branch cannot read the key.
-3. In that environment, set the variable `DEPENDENCY_FIXES_APP_ID` to the App's id and the secret `DEPENDENCY_FIXES_APP_KEY` to a private key generated for it.
+3. In that environment, set the variable `DEPENDENCY_FIXES_APP_ID` to the App's id and the secret `DEPENDENCY_FIXES_APP_KEY` to a private key generated for it. The job makes its own token from them as it goes, since one lasts an hour.
 4. Run the workflow once with `dry_run`, then once without. Check that CI starts on the pull request without a click, that the job's log shows no install, and that the issue reads right.
 
 Until the id and key are set, a run says what is missing and stops.
