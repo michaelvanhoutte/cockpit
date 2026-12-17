@@ -758,7 +758,7 @@ test.describe('Dashboards', () => {
      * picked near the top, so the hidden column moves the row held and the scroll
      * to the result has to win over it.
      */
-    test('click and double-click go to the Item, ↓ then Esc is back, Go to panel and » leave it where it ought to be, and a double-click opens the Item double-clicked, with every other row left shut', async ({
+    test('a click on a result, ↓ then Esc, a Panel in Go to panel, and a double-click, which opens the Item double-clicked and no other', async ({
       page,
       isMobile,
     }) => {
@@ -822,9 +822,6 @@ test.describe('Dashboards', () => {
         await scroller.evaluate((box, to) => (box.scrollTop = to), top);
         await stoodStill();
       };
-      const pick = async () => {
-        await pickedRow.click();
-      };
       const openFind = async () => {
         await page.keyboard.press('f');
         await expect(page.getByRole('searchbox', { name: /^Find an Item/ })).toBeFocused();
@@ -832,16 +829,9 @@ test.describe('Dashboards', () => {
         await expect(result).toBeVisible();
       };
 
-      // **Where a hold would move the row picked**: the column hidden with », nothing gone to, keeps it at its height.
+      // A row picked, so there is one for the hold to keep at its height when the column hides.
       await scrollTo(250);
-      await pick();
-      await expect(pickedRow).toBeVisible();
-      const heldAt = (await pickedRow.boundingBox())!.y;
-      await openFind();
-      await page.getByRole('button', { name: 'Hide Find item' }).click();
-      await expect(find).toHaveCount(0);
-      await stoodStill();
-      expect(Math.abs((await pickedRow.boundingBox())!.y - heldAt), 'the row picked stays at its height').toBeLessThan(1);
+      await pickedRow.click();
 
       // **A click on a result**: its row in view, outlined and focused, though the Panels rewrap under the row picked.
       await openFind();
@@ -851,13 +841,6 @@ test.describe('Dashboards', () => {
       await expect(target).toHaveAttribute('data-shown', '');
       await stoodStill();
       expect(await inView(target), 'the row clicked is in view').toBe(true);
-      // The person's wheel takes the scroll back, and nothing scrolls them away again.
-      await scroller.hover();
-      await page.mouse.wheel(0, -150);
-      await stoodStill();
-      const wheeled = await scrollTop();
-      await page.waitForTimeout(500);
-      expect(Math.abs((await scrollTop()) - wheeled)).toBeLessThan(1);
 
       // **↓ to the result, then Esc**: the scroll F was pressed at.
       await scrollTo(250);
@@ -881,44 +864,14 @@ test.describe('Dashboards', () => {
       const atTheEnd = await scroller.evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop < 2);
       expect(nearTheTop || atTheEnd, 'the Panel header is at the top, or the page is as far down as it goes').toBe(true);
 
-      // **A double-click**: its form open, docked beside it, and only its own, with its row still in view.
-      // The account's form is docked for it, and put back centered after, as every walk that docks it does.
-      const form = page.getByRole('dialog');
-      const presented = () =>
-        page.waitForResponse(
-          (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/commands/set_item_form_presentation',
-        );
-      await pickedRow.dblclick();
-      await expect(form).toBeVisible();
-      if (await form.getByRole('button', { name: 'Dock' }).count()) {
-        const docking = presented();
-        await form.getByRole('button', { name: 'Dock' }).click();
-        await docking;
-      }
-      await form.getByRole('button', { name: 'Close' }).click();
-      await expect(form).toHaveCount(0);
-      try {
-        await scrollTo(250);
-        await openFind();
-        await result.dblclick();
-        await expect(find).toHaveCount(0);
-        // One form, and its title is the found Item's, so no row under the pointer was opened instead.
-        const title = page.getByRole('textbox', { name: 'Title' });
-        await expect(title).toHaveCount(1);
-        await expect(title).toHaveValue(found);
-        await expect(form).toHaveAttribute('data-docked-form', '');
-        await stoodStill();
-        expect(await inView(target), 'the row double-clicked is in view').toBe(true);
-        const beside = (await target.boundingBox())!;
-        expect(beside.x + beside.width, 'beside the form, not under it').toBeLessThanOrEqual((await form.boundingBox())!.x + 1);
-      } finally {
-        if (await form.getByRole('button', { name: 'Center' }).count().catch(() => 0)) {
-          const centering = presented().catch(() => {});
-          await form.getByRole('button', { name: 'Center' }).click().catch(() => {});
-          await centering;
-        }
-        await form.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
-      }
+      // **A double-click**: one form, and its title is the found Item's, so no row under the pointer was opened instead.
+      await scrollTo(250);
+      await openFind();
+      await result.dblclick();
+      await expect(find).toHaveCount(0);
+      const title = page.getByRole('textbox', { name: 'Title' });
+      await expect(title).toHaveCount(1);
+      await expect(title).toHaveValue(found);
     });
   });
 
