@@ -11,7 +11,7 @@ import {
 } from '@cockpit/shared/assistant';
 import { NotSignedIn } from '../api/client';
 import { timeOfDayLabel } from '../dateFormat';
-import { BUSY, continueReply, deleteConversation, followReply, readConversation, sendMessage, stopReply } from './client';
+import { BUSY, answerCard, continueReply, deleteConversation, followReply, readConversation, sendMessage, stopReply } from './client';
 
 /**
  * The conversation as one tab holds it: what it has read, the reply it is
@@ -227,9 +227,33 @@ export class Chat {
     }
   }
 
-  /** Sends a message, or says it was not taken, so its text can go back in the box. */
+  /**
+   * Yes or No on the card a reply waits at, drawn at once: Yes as its changes
+   * being made, No as none made. What the Worker says then is what stands, so a
+   * card another tab answered first shows as that tab left it.
+   */
+  async answer(reply: ShownReply, yes: boolean): Promise<void> {
+    if (this.running() || reply.status !== 'waiting') return;
+    this.#acted += 1;
+    this.#change(reply.id, (was) => (yes ? { ...was, status: 'running', parts: was.parts.map((part) => (part.kind === 'card' ? { ...part, answer: 'yes' } : part)) } : declined(was)));
+    const { signal } = this.#requests;
+    try {
+      const events = await answerCard(reply.id, yes, signal);
+      if (events !== null && events !== BUSY) return void this.#take(reply.id, events, signal, true);
+      await this.read();
+      if (events === BUSY) this.#show({ notice: 'Another answer is being written.' });
+    } catch (error) {
+      if (signal.aborted) return;
+      this.#ifSignedOut(error);
+      await this.read();
+      this.#show({ notice: 'Your answer did not reach Cockpit. You can answer again.' });
+    }
+  }
+
+  /** Sends a message, or says it was not taken, so its text can go back in the box. A card left waiting is declined by it. */
   async send(text: string, where: AssistantWhere): Promise<'taken' | 'busy'> {
     if (this.running()) return 'busy';
+    this.#show({ replies: this.#shown.replies.map((one) => (one.status === 'waiting' ? declined(one) : one)) });
     const reply: ShownReply = {
       id: uuidv7(),
       position: (this.#shown.replies.findLast((one) => one.trouble !== 'unsent')?.position ?? 0) + 1,
@@ -397,6 +421,17 @@ export class Chat {
   #ifSignedOut(error: unknown) {
     if (error instanceof NotSignedIn) this.#signedOut();
   }
+}
+
+/** A reply whose card was answered No, or left for a new message: none of its changes is made. */
+function declined(reply: ShownReply): ShownReply {
+  return {
+    ...reply,
+    status: 'done',
+    parts: reply.parts.map((part) =>
+      part.kind === 'card' ? { ...part, answer: 'no', changes: part.changes.map((change) => (change.state === 'asked' ? { ...change, state: 'declined' } : change)) } : part,
+    ),
+  };
 }
 
 /** What a person sees of a reply, so the words a tab streamed and the same words read back, which are numbered differently, are the same. */

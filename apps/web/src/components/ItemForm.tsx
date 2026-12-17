@@ -168,6 +168,10 @@ const draftOf = (from: Item): Draft => ({
   repeat: from.repeatFrequency ? { frequency: from.repeatFrequency, anchorOn: from.repeatAnchorOn ?? null } : null,
 });
 
+/** The boxes that follow a change made elsewhere together, since one is written with the others: a due date with its wait and schedule, a status with its stage. */
+const FOLLOWS: (keyof Draft)[][] = [['title'], ['nextAction'], ['description'], ['priority'], ['category'], ['colour'], ['dueDate', 'wait', 'repeat'], ['status', 'started', 'waiting', 'stage', 'ending']];
+const same = (one: unknown, other: unknown) => JSON.stringify(one ?? null) === JSON.stringify(other ?? null);
+
 /** The boxes once the Repeats box has chosen a schedule, or stopped it: the due date it gives moves with it, and a stopped one keeps its date. */
 const repeatChosen = (
   draft: Draft,
@@ -1222,11 +1226,9 @@ function TheForm({
 
   /**
    * The boxes start from the Item and are then the person's own, and what they
-   * started from is kept beside them. Filled once and never refilled, so a
-   * change arriving over the live updates stream while the form is open does
-   * not overwrite what is being typed - the last write wins on Save, not on
-   * every push - and `was` is what Save compares against, so that same arriving
-   * change is not mistaken for something typed here.
+   * started from is kept beside them. `was` is what Save compares against, so a
+   * change arriving over the live updates stream is not mistaken for something
+   * typed here.
    */
   useEffect(() => {
     if (item && editing === null) {
@@ -1237,6 +1239,36 @@ function TheForm({
 
   /** The person chose what the description box holds: typed in it (the old words typed back too), took a reading, or put a rewrite back. A finished rewrite is then not put over it. */
   const descriptionIsTheirs = useRef(false);
+
+  /**
+   * A change arriving while the form is open, from the assistant or another
+   * tab, shows in each box the person has not typed in, with its baseline
+   * ("Assistant: it can talk about your Items but not change them", issue
+   * 2409). **A box they typed in keeps their words**, and the last write wins on Save.
+   */
+  useEffect(() => {
+    const held = editingRef.current;
+    if (!item || !held) return;
+    const from = draftOf(item);
+    let { was, now } = held;
+    let description = false;
+    for (const group of FOLLOWS) {
+      if (group.every((key) => same(was[key], from[key])) || group.some((key) => !same(now[key], was[key]))) continue;
+      if (group[0] === 'description') {
+        if (descriptionIsTheirs.current) continue;
+        description = true;
+      }
+      const taken = Object.fromEntries(group.map((key) => [key, from[key]]));
+      was = { ...was, ...taken };
+      now = { ...now, ...taken };
+    }
+    if (was === held.was) return;
+    changeEditing(() => ({ was, now }));
+    // The description's editor keeps the document it was typed into, so it is rebuilt from the words that came.
+    if (description) setReadingPicked((count) => count + 1);
+    // Only an Item that changed is followed; the boxes are read through editingRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item]);
 
   /** Cancel on the page: every field back to what the Item holds now, which a change made elsewhere while editing may have moved. */
   const stopEditing = () => {
