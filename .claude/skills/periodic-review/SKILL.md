@@ -1,6 +1,6 @@
 ---
 name: periodic-review
-description: Cockpit's process for learning from the last four weeks and keeping the guidance small - reads what had to be corrected after a build and which review findings were declined, checks whether the fixes from earlier runs held, looks for rules that can go, and gives the person at most three proposals with their impact, in under 250 words. Use every few weeks, or when asked to review recent pull requests for process gaps or to clean up CLAUDE.md and the skills. Changes nothing before the person picks.
+description: Cockpit's process for learning from the last four weeks and keeping the guidance small - reads what was corrected after a build and which review findings were declined, checks whether earlier fixes held, looks for rules that can go, and shows at most three proposals with their impact. Use every few weeks, or when asked to find process gaps in recent pull requests or to clean up CLAUDE.md and the skills. Changes nothing before the person picks.
 ---
 
 # Learning from the last four weeks
@@ -38,7 +38,7 @@ A fault in one feature is not a lesson, however bad. Where it is still broken an
 Find what earlier runs filed, and compare each with your groups:
 
 ```bash
-gh api --paginate 'search/issues?q=repo:{owner}/{repo}+is:issue+"periodic-review"+in:body&per_page=100' --jq '.items[] | {number, title, state, closed_at}'
+gh api --paginate 'search/issues?q=repo:{owner}/{repo}+"periodic-review"+in:body&per_page=100' --jq '.items[] | {number, title, state, closed_at}'
 ```
 
 **Where a problem came back, find out why before proposing anything**: the fix was never followed, it covers too little, or it cannot work. The proposal then replaces the earlier fix, and never adds a second rule beside it.
@@ -90,4 +90,6 @@ Give more only when asked. Keep the instances in the scratchpad for that.
 Change nothing before they answer. Then:
 
 - **Guidance**: one draft pull request for every text change and removal, each on its own line in the body, so a single one can be refused.
-- **Code, a test or a check**: an `unsliced` ticket through [scoping](../scoping/SKILL.md), [engineering-plan](../engineering-plan/SKILL.md) and [github-issue](../github-issue/SKILL.md), with the instances in **Problem** and the line `Found by periodic-review`, which the next look back searches for.
+- **Code, a test or a check**: an `unsliced` ticket through [scoping](../scoping/SKILL.md), [engineering-plan](../engineering-plan/SKILL.md) and [github-issue](../github-issue/SKILL.md), with the instances in **Problem**.
+
+Both carry the line `Found by periodic-review`, which the next look back searches for.
