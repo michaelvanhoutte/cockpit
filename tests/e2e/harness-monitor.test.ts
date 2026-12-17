@@ -1016,9 +1016,12 @@ test.describe('Harness Monitor', () => {
     await expect(page.getByText('Show cycle time for')).toBeVisible();
     await expect(choice(page, 'Rows')).toHaveValue('day');
     await expect(choice(page, 'Merged')).toHaveValue('all');
-    await expect(page.locator('.tile')).toHaveCount(5);
+    // The test time against its limit stands apart from the filters, with fewer than ten rounds counted so far.
+    await expect(page.getByRole('region', { name: 'Test time against the limit' })).toContainText('the limit is not checked yet');
+    const overview = page.locator('.tiles').last();
+    await expect(overview.locator('.tile')).toHaveCount(5);
     // The five tiles share one row on a desk and stack on a phone.
-    const tileTops = await page.locator('.tile').evaluateAll((all) => all.map((t) => Math.round(t.getBoundingClientRect().top)));
+    const tileTops = await overview.locator('.tile').evaluateAll((all) => all.map((t) => Math.round(t.getBoundingClientRect().top)));
     if (onAPhone) expect(new Set(tileTops).size).toBeGreaterThan(1);
     else expect(new Set(tileTops).size).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
@@ -1602,7 +1605,7 @@ test.describe('Harness Monitor', () => {
     await seedCycleTime(api);
 
     await page.goto(`${monitor}/cycle-time`);
-    const tiles = page.locator('.tile');
+    const tiles = page.locator('.tiles').last().locator('.tile');
     await expect(tiles).toHaveCount(5);
 
     // For each tile: the lines its label's words are set on, and where its (i) sits against the last of them.
