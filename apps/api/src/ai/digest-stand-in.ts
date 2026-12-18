@@ -13,8 +13,8 @@ import { RECORDED_NEWSLETTERS, type RecordedStory } from './digest-stand-in-reco
  *
  * **Split**, one call for each newsletter: its stories, each with the number of the
  * article's link as the caller numbered them. **Choose**, one call for each digest:
- * for every new story, the earlier story it repeats, its topic, and whether it is
- * picked.
+ * for every new story, the earlier story it repeats, its category, and whether it is
+ * picked (it fits, it is a little outside, or no).
  */
 
 /** What a newsletter's split is given: its name and subject find the answer, its links number the article. */
@@ -81,8 +81,12 @@ export interface StoryToChoose {
 }
 
 export interface StoriesToChoose {
-  /** The person's topics, in their own spelling. */
-  readonly topics: readonly string[];
+  /** The most stories a digest picks. */
+  readonly atMost: number;
+  /** The most of those that may lie a little outside what the person wants to read. */
+  readonly outsideAtMost: number;
+  /** The person's categories, in their own spelling. */
+  readonly categories: readonly string[];
   /** Every story in one list, earlier days' first, then the new ones. Story 1 is the first. */
   readonly stories: readonly StoryToChoose[];
   /** How many of the first stories are earlier days'; the choice answers for the rest. */
@@ -94,57 +98,39 @@ export interface StoryChosen {
   readonly story: number;
   /** The lowest-numbered story it repeats, or null. */
   readonly sameAs: number | null;
-  /** One of the person's topics, in their spelling, or null for a story outside them. */
-  readonly topic: string | null;
-  readonly pick: boolean;
+  /** One of the person's categories, in their spelling, or null. It never changes what is picked. */
+  readonly category: string | null;
+  readonly pick: 'fits' | 'outside' | 'no';
 }
 
 export interface StoriesChosen {
   readonly stories: readonly StoryChosen[];
 }
 
-/** The most stories picked on the person's topics, and the most from outside them. */
-export const PICKS_ON_TOPICS = 8;
-export const PICKS_OUTSIDE_TOPICS = 2;
-/** The most picked where the person has given no topics, so every story is outside them. */
-export const PICKS_WITHOUT_TOPICS = 10;
-
 const recordedStories = new Map<string, RecordedStory>(RECORDED_NEWSLETTERS.flatMap((one) => one.stories.map((story) => [story.title, story] as const)));
 
 /**
  * The choice for every new story. Stories are known by their recorded title and
  * are the same story when the recording says so, or, where a title is not
- * recorded, when it is the same title. A repeat is never picked, nor an
- * advertisement; of the rest, in list order, up to eight on the person's topics and
- * two outside them, or ten where the person has no topics.
+ * recorded, when it is the same title. A story that is not recorded fits and has no
+ * category. A repeat, an advertisement and a story the recording rules out are never
+ * picked. Of the rest, in list order, the first `outsideAtMost` outside stories
+ * hold their places, and fitting stories fill what is left of `atMost`, so the
+ * total never goes over it.
  */
-export function standInChoice({ topics, stories, earlier }: StoriesToChoose): StoriesChosen {
+export function standInChoice({ atMost, outsideAtMost, categories, stories, earlier }: StoriesToChoose): StoriesChosen {
   const sameStory = (title: string) => recordedStories.get(title)?.same ?? `title:${title}`;
-  let onTopics = 0;
-  let outside = 0;
-  const chosen: StoryChosen[] = [];
-  stories.forEach((story, at) => {
-    if (at < earlier) return;
+  const answers = stories.flatMap((story, at) => {
+    if (at < earlier) return [];
     const known = recordedStories.get(story.title);
     const repeated = stories.findIndex((other) => sameStory(other.title) === sameStory(story.title));
     const sameAs = repeated < at ? repeated + 1 : null;
-    const topic = known?.topic ? (topics.find((one) => one.toLowerCase() === known.topic?.toLowerCase()) ?? null) : null;
-    let pick = false;
-    if (sameAs === null && !known?.advertisement) {
-      if (topics.length === 0) {
-        if (outside < PICKS_WITHOUT_TOPICS) {
-          pick = true;
-          outside += 1;
-        }
-      } else if (topic !== null && onTopics < PICKS_ON_TOPICS) {
-        pick = true;
-        onTopics += 1;
-      } else if (topic === null && outside < PICKS_OUTSIDE_TOPICS) {
-        pick = true;
-        outside += 1;
-      }
-    }
-    chosen.push({ story: at + 1, sameAs, topic, pick });
+    const category = known?.category ? (categories.find((one) => one.toLowerCase() === known.category?.toLowerCase()) ?? null) : null;
+    const open = sameAs === null && !known?.advertisement ? (known?.fit ?? 'fits') : 'no';
+    return [{ story: at + 1, sameAs, category, open }];
   });
-  return { stories: chosen };
+  const outside = answers.filter((one) => one.open === 'outside').slice(0, Math.max(0, Math.min(outsideAtMost, atMost)));
+  const fitting = answers.filter((one) => one.open === 'fits').slice(0, Math.max(0, atMost - outside.length));
+  const picked = new Map<number, 'fits' | 'outside'>([...outside.map((one) => [one.story, 'outside'] as const), ...fitting.map((one) => [one.story, 'fits'] as const)]);
+  return { stories: answers.map(({ story, sameAs, category }) => ({ story, sameAs, category, pick: picked.get(story) ?? 'no' })) };
 }

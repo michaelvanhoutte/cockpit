@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PREPARED_NEWSLETTER_KEYS, newsletterThreads, preparedNewsletter, type StubMessage } from '../../../../../scripts/lib/stub-newsletters.mjs';
-import { PICKS_ON_TOPICS, PICKS_OUTSIDE_TOPICS, PICKS_WITHOUT_TOPICS, standInChoice, standInSplit, type StoryToChoose } from '../../../src/ai/digest-stand-in.js';
+import { standInChoice, standInSplit, type StoriesChosen, type StoriesToChoose, type StoryToChoose } from '../../../src/ai/digest-stand-in.js';
 
 /**
  * L1: the digest's two Claude calls, answered by hand for the made-up newsletters
@@ -33,7 +33,11 @@ const prepared = PREPARED_NEWSLETTER_KEYS.map((key) => readNewsletter(preparedNe
 const inReadingOrder = [...standing].reverse();
 
 const split = (one: ReturnType<typeof readNewsletter>) => standInSplit(one);
-const TOPICS = ['AI agents', 'Claude Code', 'Security'];
+const CATEGORIES = ['AI agents', 'Claude Code', 'Security'];
+/** The usual two numbers: 10 a day, of which up to 2 a little outside. */
+const choose = (over: Partial<StoriesToChoose> & Pick<StoriesToChoose, 'stories'>): StoriesChosen =>
+  standInChoice({ atMost: 10, outsideAtMost: 2, categories: CATEGORIES, earlier: 0, ...over });
+const pickedFrom = (chosen: StoriesChosen, kind: 'fits' | 'outside') => chosen.stories.filter((one) => one.pick === kind);
 const allStories = (letters: typeof standing) => letters.flatMap((one) => split(one).stories.map((story) => ({ ...story, newsletter: one.subject })));
 
 describe('Connector management', () => {
@@ -68,7 +72,7 @@ describe('Connector management', () => {
     });
 
     it('is told the same story twice in one morning, and again on a later day, and says so', () => {
-      const chosen = standInChoice({ topics: TOPICS, stories: allStories(inReadingOrder), earlier: 0 }).stories;
+      const chosen = choose({ stories: allStories(inReadingOrder), earlier: 0 }).stories;
       const stories = allStories(inReadingOrder);
       const titleOf = (number: number) => stories[number - 1]!.title;
       const repeats = chosen.filter((one) => one.sameAs !== null).map((one) => [titleOf(one.sameAs!), titleOf(one.story)].sort());
@@ -79,27 +83,50 @@ describe('Connector management', () => {
       expect(repeats).toContainEqual(['Hidden text in a pull request fooled a review bot', 'Review bot maker ships a fix for the hidden-text trick'].sort());
       // A prepared one that repeats an earlier day's story.
       const withPrepared = [...stories, ...prepared.flatMap((one) => split(one).stories)];
-      const later = standInChoice({ topics: TOPICS, stories: withPrepared, earlier: stories.length }).stories;
+      const later = choose({ stories: withPrepared, earlier: stories.length }).stories;
       expect(later.some((one) => one.sameAs !== null && one.sameAs <= stories.length)).toBe(true);
     });
 
     it('splits and chooses over all nine at once, each repeat naming a lower number and none picked', () => {
       const stories = allStories(inReadingOrder);
-      const { stories: chosen } = standInChoice({ topics: TOPICS, stories, earlier: 0 });
+      const { stories: chosen } = choose({ stories, earlier: 0 });
       expect(chosen.map((one) => one.story)).toEqual(stories.map((_, at) => at + 1));
       for (const one of chosen) if (one.sameAs !== null) expect(one.sameAs).toBeLessThan(one.story);
-      expect(chosen.filter((one) => one.sameAs !== null).every((one) => !one.pick)).toBe(true);
-      expect(chosen.filter((one) => stories[one.story - 1]!.advertisement).some((one) => one.pick)).toBe(false);
+      expect(chosen.filter((one) => one.sameAs !== null).every((one) => one.pick === 'no')).toBe(true);
+      expect(chosen.filter((one) => stories[one.story - 1]!.advertisement).some((one) => one.pick !== 'no')).toBe(false);
     });
 
-    it('has more on-topic stories and more outside them than a digest picks, so the limits are met', () => {
+    it('has more that fit and more outside than a digest picks, and some ruled out that are not advertisements', () => {
       const stories = allStories(inReadingOrder);
-      const free = standInChoice({ topics: TOPICS, stories, earlier: 0 }).stories.filter((one) => one.sameAs === null && !stories[one.story - 1]!.advertisement);
-      expect(free.filter((one) => one.topic !== null).length).toBeGreaterThan(PICKS_ON_TOPICS);
-      expect(free.filter((one) => one.topic === null).length).toBeGreaterThan(PICKS_OUTSIDE_TOPICS);
-      const picked = standInChoice({ topics: TOPICS, stories, earlier: 0 }).stories.filter((one) => one.pick);
-      expect(picked.filter((one) => one.topic !== null)).toHaveLength(PICKS_ON_TOPICS);
-      expect(picked.filter((one) => one.topic === null)).toHaveLength(PICKS_OUTSIDE_TOPICS);
+      const all = choose({ atMost: 100, outsideAtMost: 100, stories });
+      const free = (kind: string) => all.stories.filter((one) => one.pick === kind);
+      expect(free('fits').length).toBeGreaterThan(10);
+      expect(free('outside').length).toBeGreaterThan(2);
+      const ruledOut = free('no').filter((one) => one.sameAs === null && !stories[one.story - 1]!.advertisement);
+      expect(ruledOut.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('has one of each kind after an ordinary morning, the newest three newsletters alone', () => {
+      const all = choose({ atMost: 100, outsideAtMost: 100, stories: allStories(standing.slice(0, 3)) });
+      expect(new Set(all.stories.map((one) => one.pick))).toEqual(new Set(['fits', 'outside', 'no']));
+    });
+
+    it.each([
+      { situation: '10 and 2 give 8 and 2 where there are plenty', atMost: 10, outsideAtMost: 2, fits: 8, outside: 2 },
+      { situation: '1 and 0 give one that fits', atMost: 1, outsideAtMost: 0, fits: 1, outside: 0 },
+      { situation: '1 and 1 give the one place to an outside story', atMost: 1, outsideAtMost: 1, fits: 0, outside: 1 },
+      { situation: '30 and 30 give everything that fits or is outside', atMost: 30, outsideAtMost: 30, fits: 12, outside: 8 },
+    ])('picks for all nine newsletters at once: $situation', ({ atMost, outsideAtMost, fits, outside }) => {
+      const chosen = choose({ atMost, outsideAtMost, stories: allStories(inReadingOrder) });
+      expect(pickedFrom(chosen, 'fits')).toHaveLength(fits);
+      expect(pickedFrom(chosen, 'outside')).toHaveLength(outside);
+    });
+
+    it('picks the same stories whatever the categories are', () => {
+      const stories = allStories(inReadingOrder);
+      const picks = (categories: string[]) => choose({ categories, stories }).stories.map((one) => one.pick);
+      expect(picks([])).toEqual(picks(CATEGORIES));
+      expect(picks(['Cooking'])).toEqual(picks(CATEGORIES));
     });
   });
 
@@ -142,56 +169,56 @@ describe('Connector management', () => {
     };
 
     it('answers once for every new story and for no earlier one', () => {
-      const { stories } = standInChoice({ topics: TOPICS, stories: [story(known.shellA), story(known.leak), story(known.book)], earlier: 1 });
+      const { stories } = choose({ stories: [story(known.shellA), story(known.leak), story(known.book)], earlier: 1 });
       expect(stories.map((one) => one.story)).toEqual([2, 3]);
     });
 
     it.each([
-      { situation: 'in one morning', list: [known.shellA, known.shellB], earlier: 0, answer: [{ story: 2, sameAs: 1, pick: false }] },
-      { situation: 'across days', list: [known.shellA, known.shellB], earlier: 1, answer: [{ story: 2, sameAs: 1, pick: false }] },
-      { situation: 'by an equal title that is not recorded', list: ['Something new', 'Something new'], earlier: 0, answer: [{ story: 2, sameAs: 1, pick: false }] },
+      { situation: 'in one morning', list: [known.shellA, known.shellB], earlier: 0, answer: [{ story: 2, sameAs: 1, pick: 'no' }] },
+      { situation: 'across days', list: [known.shellA, known.shellB], earlier: 1, answer: [{ story: 2, sameAs: 1, pick: 'no' }] },
+      { situation: 'by an equal title that is not recorded', list: ['Something new', 'Something new'], earlier: 0, answer: [{ story: 2, sameAs: 1, pick: 'no' }] },
     ])('names the earlier story a repeat is, and does not pick it, $situation', ({ list, earlier, answer }) => {
-      const { stories } = standInChoice({ topics: TOPICS, stories: list.map(story), earlier });
+      const { stories } = choose({ stories: list.map(story), earlier });
       expect(stories.filter((one) => one.story === 2)).toEqual([expect.objectContaining(answer[0])]);
     });
 
     it('names the lowest-numbered story of those it repeats', () => {
-      const { stories } = standInChoice({ topics: TOPICS, stories: [story(known.shellA), story(known.shellB), story(known.shellB)], earlier: 0 });
+      const { stories } = choose({ stories: [story(known.shellA), story(known.shellB), story(known.shellB)], earlier: 0 });
       expect(stories.map((one) => one.sameAs)).toEqual([null, 1, 1]);
     });
 
-    it('answers a topic in the person’s own spelling, or none for a story outside their topics', () => {
-      const { stories } = standInChoice({ topics: ['security'], stories: [story(known.leak), story(known.book), story('Never heard of')], earlier: 0 });
-      expect(stories.map((one) => one.topic)).toEqual(['security', null, null]);
+    it('answers a category in the person’s own spelling, or none for one they do not have', () => {
+      const { stories } = choose({ categories: ['security'], stories: [story(known.leak), story(known.book), story('Never heard of')] });
+      expect(stories.map((one) => one.category)).toEqual(['security', null, null]);
     });
 
-    it('does not pick an advertisement, which is outside every topic', () => {
-      const { stories } = standInChoice({ topics: TOPICS, stories: [story(known.ad)], earlier: 0 });
-      expect(stories[0]).toEqual({ story: 1, sameAs: null, topic: null, pick: false });
+    it('does not pick an advertisement, or a story the recording rules out, with room to spare', () => {
+      const { stories } = choose({ stories: [story(known.ad), story(known.book), story(known.leak)] });
+      expect(stories.map((one) => one.pick)).toEqual(['no', 'no', 'fits']);
     });
 
-    it('picks at most 2 from outside the topics, the first two in list order', () => {
-      const { stories: chosen } = standInChoice({ topics: TOPICS, stories: [known.book, 'Never heard of', 'Another unknown', known.leak].map(story), earlier: 0 });
-      expect(chosen.filter((one) => one.pick).map((one) => one.story)).toEqual([1, 2, 4]);
+    it('lets a story that is not recorded fit, with no category', () => {
+      expect(choose({ stories: [story('Never heard of')] }).stories).toEqual([{ story: 1, sameAs: null, category: null, pick: 'fits' }]);
     });
 
-    it('picks at most 10, all without a topic, where the person has no topics', () => {
-      const stories = Array.from({ length: PICKS_WITHOUT_TOPICS + 3 }, (_, n) => ({ title: `Plain story ${n}` }));
-      const { stories: chosen } = standInChoice({ topics: [], stories, earlier: 0 });
-      expect(chosen.every((one) => one.topic === null)).toBe(true);
-      expect(chosen.filter((one) => one.pick).map((one) => one.story)).toEqual(Array.from({ length: PICKS_WITHOUT_TOPICS }, (_, n) => n + 1));
+    it('holds a place for outside stories first, and fills the rest with those that fit, in list order', () => {
+      const outside = ['Why a log scale hid the real outage', 'Sampling a billion rows without lying', 'Tallyline 2.0 makes big joins twice as fast'];
+      const { stories } = choose({ atMost: 3, outsideAtMost: 1, stories: [known.leak, ...outside, known.shellA, known.shellB].map(story) });
+      expect(stories.map((one) => one.pick)).toEqual(['fits', 'outside', 'no', 'no', 'fits', 'no']);
     });
 
-    it('picks 10 stories of the made-up newsletters where the person has no topics, leaving out repeats and advertisements', () => {
-      const stories = allStories(inReadingOrder);
-      const { stories: chosen } = standInChoice({ topics: [], stories, earlier: 0 });
-      expect(chosen.filter((one) => one.pick)).toHaveLength(PICKS_WITHOUT_TOPICS);
-      expect(chosen.filter((one) => one.pick).every((one) => one.sameAs === null && !stories[one.story - 1]!.advertisement)).toBe(true);
+    it('picks every one that qualifies where there are fewer stories than the numbers', () => {
+      const { stories } = choose({ atMost: 30, outsideAtMost: 30, stories: [story(known.leak), story(known.shellA)] });
+      expect(stories.map((one) => one.pick)).toEqual(['fits', 'fits']);
     });
 
-    it('gives an answer for no stories at all, and for no topics', () => {
-      expect(standInChoice({ topics: TOPICS, stories: [], earlier: 0 })).toEqual({ stories: [] });
-      expect(standInChoice({ topics: [], stories: [], earlier: 0 })).toEqual({ stories: [] });
+    it('picks nothing where the most is 0', () => {
+      expect(choose({ atMost: 0, outsideAtMost: 5, stories: [story(known.leak), story('Why a log scale hid the real outage')] }).stories.map((one) => one.pick)).toEqual(['no', 'no']);
+    });
+
+    it('gives an answer for no stories at all, and for no categories', () => {
+      expect(choose({ stories: [] })).toEqual({ stories: [] });
+      expect(choose({ categories: [], stories: [] })).toEqual({ stories: [] });
     });
   });
 });

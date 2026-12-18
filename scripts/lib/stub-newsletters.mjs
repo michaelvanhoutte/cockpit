@@ -5,8 +5,7 @@
 //
 // **Every name, person, company, product and site here is made up**, on
 // `.example` domains: the repository is public and the mail must not read as
-// anybody's real mailbox. The one real word is the topic name "Claude Code",
-// which the digest's drawings use, and no story names that product.
+// anybody's real mailbox.
 //
 // Only a mailbox whose address starts `newsletters` holds them (stub-issuer.mjs
 // `holdsNewsletters`), as one starting `no-label` has no Cockpit label, so the
