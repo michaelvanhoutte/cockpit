@@ -53,7 +53,7 @@ describe('Assistant', () => {
       { situation: 'a row the list never held', sent: [kept('a~99')], why: /holds no such Item/ },
       { situation: 'an empty title', sent: [kept('a~1', { title: '' })], why: /needs a title/ },
       { situation: 'a title of blanks', sent: [kept('a~1', { title: '   ' })], why: /needs a title/ },
-      { situation: 'a title of two lines', sent: [kept('a~1', { title: 'One\nTwo' })], why: /needs a title/ },
+      { situation: 'a title of two lines', sent: [kept('a~1', { title: 'One\nTwo' })], why: /one line of at most/ },
       { situation: 'a priority there is none of', sent: [kept('a~1', { priority: 'urgent' as never })], why: /priority/ },
       { situation: 'a date that is not one', sent: [kept('a~1', { dueDate: '2026-02-30' })], why: /not a date/ },
       { situation: 'a next action of two lines', sent: [kept('a~1', { nextAction: 'One\nTwo' })], why: /one short line/ },

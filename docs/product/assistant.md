@@ -37,7 +37,7 @@
 - **Pasted notes, a mail, or an open Item to break into steps, come back as a list to edit**, titled *New Items to add*. Nothing is added until you press *Add*. *Turn text into Items* and, with an Item open, *Break it into steps* start one.
 - **Each row can be unticked and its title, due date, priority and Panel changed.** The Panels offered are those that take Items. A date, priority or Panel is filled only where the text gave it. *Add* says how many, and is off while a kept row has no title.
 - **Cockpit adds what you kept, as you left it**, then Claude says so once. A title you typed stays as typed. The five-Item limit does not apply to a list.
-- **Each row says what became of it.** *Add* pressed twice, in two tabs, or after a Stop adds only what is not yet added. A row whose Panel was deleted meanwhile goes to the Inbox and says so. *Cancel*, or a new message, adds none.
+- **Each row says what became of it.** *Add* pressed twice, in two tabs, or after a Stop adds only what is not yet added. A row whose Panel was deleted meanwhile goes to the Inbox and says so. *Cancel*, a new message, or *Continue* on a reply a deploy cut off adds none of the rest.
 
 ## The conversation
 

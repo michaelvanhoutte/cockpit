@@ -4,6 +4,7 @@ import { readKept, listResult, type ListedItem } from '../domain/assistant-list.
 import {
   MESSAGES_PER_REPLY,
   NOT_ADDED,
+  NOT_ADDED_REST,
   NOT_MADE,
   isListItem,
   listOwnerOf,
@@ -213,13 +214,13 @@ function declineCard(db: Db, accountName: string, reply: SavedReply, because: ke
   const all = changesOf(db, accountName, [reply.id]).get(reply.id) ?? [];
   const held = all.filter((change) => change.card && change.status === 'waiting');
   for (const change of held) settleChange(db, accountName, reply.id, { ...change, status: 'declined' }, at);
-  const results: SaidPart[] = held.filter((change) => !isListItem(change)).map((change) => ({ type: 'tool_result' as const, toolUseId: change.toolUseId, text: NOT_MADE[because === 'none' ? 'no' : because], failed: true }));
+  const results: SaidPart[] = held.filter((change) => !isListItem(change)).map((change) => ({ type: 'tool_result' as const, toolUseId: change.toolUseId, text: NOT_MADE[because === 'none' ? 'no' : because === 'continued' ? 'new message' : because], failed: true }));
   const listed = held.find(isListItem);
   if (listed) {
     // One answer for the whole list, saying too what was added before, where it was stopped halfway.
     const rows = all.filter(isListItem).map((change) => ({ ...change, status: change.status === 'waiting' ? ('declined' as const) : change.status }));
     const before = rows.some((row) => row.status !== 'declined');
-    results.push({ type: 'tool_result', toolUseId: listOwnerOf(listed.toolUseId)!, text: before ? listResult(rows, `${NOT_ADDED[because]} What became of each Item:`) : NOT_ADDED[because], failed: true });
+    results.push({ type: 'tool_result', toolUseId: listOwnerOf(listed.toolUseId)!, text: before ? listResult(rows, `${NOT_ADDED_REST[because]} What became of each Item:`) : NOT_ADDED[because], failed: true });
   }
   if (results.length > 0) addMessages(db, accountName, reply, [{ role: 'tools', content: results }], at);
   if (reply.status === 'waiting') db.update(assistantReplies).set({ status: 'done', settledAt: at }).where(and(ofAccount(accountName), eq(assistantReplies.id, reply.id))).run();
@@ -350,7 +351,7 @@ export function beginReply(
       { type: 'where', where: message.where },
       { type: 'text', text: message.text },
     ],
-    true,
+    'new message',
   ) as ReplyBegun;
 }
 
@@ -367,7 +368,7 @@ export function continueReply(db: AccountDb, accountName: string, from: string, 
     const goesOn = latest?.status === 'interrupted' || (latest?.status === 'failed' && isContinuation(latest.id));
     if (latest?.id !== from || !goesOn) return 'cannot';
     return moneyLeft ? [{ type: 'where', where }, { type: 'continue' }] : 'spent';
-  });
+  }, 'continued');
 }
 
 function begin(
@@ -377,8 +378,8 @@ function begin(
   at: string,
   /** What the new message holds, or why none is begun. Asked only of an id not begun before. */
   question: (latest: SavedReply | undefined) => SaidMessage['content'] | 'spent' | 'cannot',
-  /** A new message, which declines a card the last reply waits at: typing one counts as No. */
-  declines = false,
+  /** Why the card or list the last reply ends at is declined by this one: a new message counts as No, and so does going on from a list's reply. */
+  declines: 'new message' | 'continued' | null = null,
 ): ContinueBegun {
   return db.transaction((tx) => {
     interruptAllBut(tx, accountName, null, at);
@@ -395,7 +396,7 @@ function begin(
     if (content === 'spent' || content === 'cannot') return { begun: false as const, reply: null, why: content };
     // A card, or a list stopped halfway with Items still waiting, is declined by a new message.
     if (declines && latest && (latest.status === 'waiting' || (changesOf(tx, accountName, [latest.id]).get(latest.id) ?? []).some((change) => isListItem(change) && change.status === 'waiting'))) {
-      declineCard(tx, accountName, latest, 'new message', at);
+      declineCard(tx, accountName, latest, declines, at);
     }
     const position = (latest?.position ?? 0) + 1;
     const before = latest ? memoryIn(questionOf(tx, accountName, latest.position)) : null;

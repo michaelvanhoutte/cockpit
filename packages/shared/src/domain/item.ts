@@ -370,8 +370,7 @@ export function textsOfNewCapture(note: { message: string; title?: string | unde
   if (note.message === '' && (note.files?.length ?? 0) > 0) {
     return { title: note.title ?? titleFromFileName(note.files?.[0]?.name ?? ''), description: null, capturedMessage: null };
   }
-  // A title that is the whole message leaves no description, as the one a note's own words make does.
-  const texts = note.title ? { title: note.title, description: note.message === note.title ? null : note.message } : textsFromCapture(note.message);
+  const texts = note.title ? { title: note.title, description: note.message } : textsFromCapture(note.message);
   return { ...texts, capturedMessage: note.message };
 }
 

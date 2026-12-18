@@ -96,11 +96,15 @@ describe('Assistant', () => {
     });
 
     it('with no Panel it is the Inbox of its Workspace, and with no description the title is the message', () => {
-      expect(addedWith('Call Ada', proposal, catalogue)).toEqual({ ok: true, note: null, args: { message: 'Call Ada', title: 'Call Ada', workspace: 'Home' } });
+      expect(addedWith('Call Ada', proposal, catalogue)).toEqual({ ok: true, note: null, args: { message: 'Call Ada', workspace: 'Home' } });
+    });
+
+    it('a title capture would change (Markdown in it) is still given, so it is kept as given', () => {
+      expect(addedWith('**Call** Ada', proposal, catalogue)).toMatchObject({ ok: true, args: { message: '**Call** Ada', title: '**Call** Ada' } });
     });
 
     it('with no Workspace at all it names none, so the capture lands as one with none does', () => {
-      expect(addedWith('Call Ada', { ...proposal, workspaceId: null }, catalogue)).toEqual({ ok: true, note: null, args: { message: 'Call Ada', title: 'Call Ada' } });
+      expect(addedWith('Call Ada', { ...proposal, workspaceId: null }, catalogue)).toEqual({ ok: true, note: null, args: { message: 'Call Ada' } });
     });
 
     it('a Panel deleted since goes to the Inbox, and says so', () => {

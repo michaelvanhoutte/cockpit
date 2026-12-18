@@ -7,6 +7,7 @@ import {
   panelPlace,
   panelTakesFilings,
   panelsInBoardOrder,
+  textsFromCapture,
   type ReadableWorkspace,
 } from '@cockpit/shared';
 import { ASSISTANT_LIST_LIMIT, type AssistantProposal } from '@cockpit/shared/assistant';
@@ -180,9 +181,10 @@ export function addedWith(title: string, proposal: AssistantProposal, catalogue:
     ok: true,
     note,
     args: {
-      // Given a title, the message becomes the description: the title itself where there is none.
       message: proposal.description ?? title,
-      title,
+      // With no description, the title alone is the message where capture would name the Item by it unchanged, so it has no
+      // description of its own. Otherwise (Markdown or runs of spaces in it) it is given, and kept as given, with itself as description.
+      ...(proposal.description === null && textsFromCapture(title).title === title ? {} : { title }),
       ...(workspace ? { workspace } : {}),
       ...(panel ? { panels: [panel.place] } : {}),
       ...(proposal.nextAction ? { next_action: proposal.nextAction } : {}),

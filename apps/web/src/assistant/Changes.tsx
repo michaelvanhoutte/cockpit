@@ -128,11 +128,12 @@ interface PanelChoice {
 }
 
 /** The Panels that take Items in the Workspaces a list's Items may go to, as this tab has them, each named as it is told apart. */
-function usePanelChoices(): PanelChoice[] {
-  const workspaces = useWorkspaces().data?.workspaces ?? [];
+function usePanelChoices(): { choices: PanelChoice[]; ready: boolean } {
+  const known = useWorkspaces().data?.workspaces;
+  const workspaces = known ?? [];
   const reads = useQueries({ queries: workspaces.map((workspace) => snapshotQuery(workspace.id)) });
   const several = workspaces.length > 1;
-  return reads.flatMap(({ data }, at) => {
+  const choices = reads.flatMap(({ data }, at) => {
     if (!data) return [];
     const panels = panelsInBoardOrder(data).filter(panelTakesFilings);
     const dashboards = new Map(data.dashboards.map((dashboard) => [dashboard.id, dashboard.name]));
@@ -143,9 +144,12 @@ function usePanelChoices(): PanelChoice[] {
       label: [several ? workspaces[at]!.name : null, shared(panel.name) ? panelPlace(dashboards.get(panel.dashboardId) ?? '', panel.name) : panel.name].filter(Boolean).join(' ▸ '),
     }));
   });
+  // A Panel is called gone only once every Workspace's Panels are here.
+  return { choices, ready: known !== undefined && reads.every((read) => read.data !== undefined) };
 }
 
-const field = 'rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-shade/15 focus:border-accent focus:outline-none';
+/** A text box a thumb can hit and iOS does not zoom into (`text-base` is the design system's rule for one that takes focus). */
+const field = 'rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-shade/15 focus:border-accent focus:outline-none max-md:min-h-9 max-md:text-base';
 const primary = `${button} bg-accent text-on-accent hover:bg-accent-hover`;
 
 type Edit = Partial<Pick<AssistantKeptItem, 'title' | 'dueDate' | 'priority' | 'panelId'>>;
@@ -158,10 +162,12 @@ type Edit = Partial<Pick<AssistantKeptItem, 'title' | 'dueDate' | 'priority' | '
  * many, and **sends the Items as they were left**, which the Worker adds itself.
  * Once added, each row says what became of it.
  */
-export function ListCard({ list, answer }: { list: AssistantListPart; answer: ListAnswer | undefined }) {
+export function ListCard({ list: held, answer, adding }: { list: AssistantListPart; answer: ListAnswer | undefined; adding: boolean }) {
+  // While its reply adds, an Item not yet reached is on its way, not one still to be edited.
+  const list = adding ? { ...held, items: held.items.map((item) => (item.state === 'asked' ? { ...item, state: 'making' as const } : item)) } : held;
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
-  const panels = usePanelChoices();
+  const { choices: panels, ready } = usePanelChoices();
   const waiting = list.items.filter((item) => item.state === 'asked');
   const rows = waiting.map((item) => ({ item, ...edits[item.id] }));
   const keeping = rows.filter(({ item }) => !left.has(item.id));
@@ -200,29 +206,34 @@ export function ListCard({ list, answer }: { list: AssistantListPart; answer: Li
           const choices = panels.filter((panel) => proposal?.workspaceId == null || panel.workspaceId === proposal.workspaceId);
           return (
             <li key={item.id} className={`flex gap-2 border-b border-shade/5 px-3 py-2 last:border-0 ${dropped ? 'opacity-40' : ''}`}>
-              <input
-                type="checkbox"
-                aria-label={`Keep ${title}`}
-                className="mt-1.5 accent-[var(--color-accent)]"
-                disabled={!answer}
-                checked={!dropped}
-                onChange={() =>
-                  setLeft((was) => {
-                    const next = new Set(was);
-                    if (!next.delete(item.id)) next.add(item.id);
-                    return next;
-                  })
-                }
-              />
-              <div className="min-w-0 flex-1">
+              <label className="-mx-1 mt-0.5 flex h-fit shrink-0 p-1 max-md:-mx-2 max-md:mt-0 max-md:p-2">
                 <input
+                  type="checkbox"
+                  aria-label={`Keep ${title}`}
+                  className="accent-[var(--color-accent)] max-md:size-5"
+                  disabled={!answer}
+                  checked={!dropped}
+                  onChange={() =>
+                    setLeft((was) => {
+                      const next = new Set(was);
+                      if (!next.delete(item.id)) next.add(item.id);
+                      return next;
+                    })
+                  }
+                />
+              </label>
+              <div className="min-w-0 flex-1">
+                {/* A textarea so a long title wraps and the row grows, instead of running off a phone's edge; it is still one line, so Enter adds none. */}
+                <textarea
                   aria-label="Title"
                   aria-invalid={!dropped && title.trim() === ''}
-                  className={`${field} w-full text-ink-strong`}
+                  rows={1}
+                  className={`${field} field-sizing-content block w-full resize-none text-ink-strong`}
                   maxLength={TITLE_LENGTH}
                   disabled={!answer}
                   value={title}
-                  onChange={(event) => edit(item.id, { title: event.target.value })}
+                  onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}
+                  onChange={(event) => edit(item.id, { title: event.target.value.replace(/\s+/g, ' ') })}
                 />
                 <div className="flex flex-wrap items-center gap-1 text-xs text-ink-soft">
                   <input
@@ -249,7 +260,7 @@ export function ListCard({ list, answer }: { list: AssistantListPart; answer: Li
                     <option value="">Inbox</option>
                     {panelId !== null && !panels.some((panel) => panel.id === panelId) && (
                       <option value={panelId} disabled>
-                        A Panel that was deleted
+                        {ready ? 'A Panel that is not there any more' : 'Loading…'}
                       </option>
                     )}
                     {choices.map((panel) => (

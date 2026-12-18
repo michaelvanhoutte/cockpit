@@ -125,7 +125,8 @@ describe('Assistant', () => {
       const rows = (await log().findAllByRole('listitem')).map((one) => within(one));
 
       await user.clear(rows[0]!.getByRole('textbox', { name: 'Title' }));
-      await user.type(rows[0]!.getByRole('textbox', { name: 'Title' }), 'Pay the rent today');
+      // The title wraps on a phone, but is one line: Enter adds none and a tab becomes a space.
+      await user.type(rows[0]!.getByRole('textbox', { name: 'Title' }), 'Pay the rent {Enter}today');
       await user.selectOptions(rows[0]!.getByRole('combobox', { name: 'Panel' }), 'Today');
       await user.clear(rows[0]!.getByLabelText('Due date'));
       await user.type(rows[0]!.getByLabelText('Due date'), '2026-12-21');

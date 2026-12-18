@@ -86,10 +86,19 @@ export const NOT_ADDED = {
   no: 'The user cancelled the list, so none of it was added.',
   'new message': 'The user wrote a new message instead of answering the list, so none of it was added.',
   none: 'The user kept none of the Items on the list, so none was added.',
+  continued: 'The reply was gone on from before the user answered the list, so none of it was added.',
+} as const;
+
+/** The same, for a list stopped halfway, where some Items were added before: each Item's own line follows it. */
+export const NOT_ADDED_REST = {
+  no: 'The user cancelled the list, so the rest of it was not added.',
+  'new message': 'The user wrote a new message instead of answering the list, so the rest of it was not added.',
+  none: 'The user kept none of the Items still waiting on the list, so the rest of it was not added.',
+  continued: 'The reply was gone on from before the user answered the list, so the rest of it was not added.',
 } as const;
 
 /** Whether what a call was answered with says a card or a list was declined, so the reply ended there and its question is not one that was cut off. */
-export const wasDeclined = (text: string): boolean => (Object.values(NOT_MADE) as string[]).includes(text) || (Object.values(NOT_ADDED) as string[]).some((words) => text.startsWith(words));
+export const wasDeclined = (text: string): boolean => (Object.values(NOT_MADE) as string[]).includes(text) || [...Object.values(NOT_ADDED), ...Object.values(NOT_ADDED_REST)].some((words) => text.startsWith(words));
 
 /**
  * A list's Items are saved as changes of their own, each with its own outcome,

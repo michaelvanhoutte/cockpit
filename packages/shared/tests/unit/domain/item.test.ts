@@ -396,11 +396,6 @@ describe('Capture', () => {
       });
     });
 
-    it('a title that is the whole message is no description of its own, and a title beside other words keeps them as one (issue 2410)', () => {
-      expect(textsOfNewCapture({ message: 'Call Ada', title: 'Call Ada' })).toEqual({ title: 'Call Ada', description: null, capturedMessage: 'Call Ada' });
-      expect(textsOfNewCapture({ message: 'About the lease', title: 'Call Ada' })).toEqual({ title: 'Call Ada', description: 'About the lease', capturedMessage: 'About the lease' });
-    });
-
     it('takes the first of several files, and leaves a capture with words named by them', () => {
       expect(textsOfNewCapture({ message: '', files: [{ name: 'contract.pdf' }, { name: 'photo.png' }] }).title).toBe('contract.pdf');
       expect(textsOfNewCapture({ message: 'Ring the plumber', files: [{ name: 'photo.png' }] })).toEqual({

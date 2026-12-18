@@ -303,7 +303,7 @@ function Part({ part, running, onAnswer, onList }: { part: AssistantPart; runnin
   if (part.kind === 'chart') return <Chart title={part.title} unit={part.unit} data={part.data} />;
   if (part.kind === 'change') return <ChangeLine change={part} />;
   if (part.kind === 'card') return <ChangeCard card={part} onAnswer={onAnswer} />;
-  if (part.kind === 'list') return <ListCard list={part} answer={onList} />;
+  if (part.kind === 'list') return <ListCard list={part} answer={onList} adding={running} />;
   const looking = part.state === 'running' && running;
   const [doing, did, couldNot] = TOOL_WORDS[part.tool] ?? LOOKING;
   return (

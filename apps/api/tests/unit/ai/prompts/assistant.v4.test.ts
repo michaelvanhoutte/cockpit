@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AssistantWhere } from '@cockpit/shared/assistant';
 import { buildAssistant, type SpokenMessage } from '../../../../src/ai/prompts/assistant.v4.js';
-import { NOT_ADDED, NOT_MADE } from '../../../../src/domain/assistant.js';
+import { NOT_ADDED, NOT_ADDED_REST, NOT_MADE } from '../../../../src/domain/assistant.js';
 
 /**
  * L1: how a conversation is written for Claude ("Assistant: Claude's own app
@@ -171,7 +171,7 @@ describe('Assistant', () => {
       { why: 'cancelled', text: NOT_ADDED.no },
       { why: 'a new message', text: NOT_ADDED['new message'] },
       { why: 'none kept', text: NOT_ADDED.none },
-      { why: 'stopped halfway, with what was added', text: `${NOT_ADDED['new message']} What became of each Item:\n- "Pay the rent": added to the Inbox` },
+      { why: 'stopped halfway, with what was added', text: `${NOT_ADDED_REST['new message']} What became of each Item:\n- "Pay the rent": added to the Inbox` },
     ])('a list declined ($why) is answered as not added, and the old question is not called cut off', ({ text }) => {
       const list: SpokenMessage = { replyPosition: 1, role: 'assistant', content: [{ type: 'tool_use', id: 'l1', name: 'review_new_items', input: { items: [{ title: 'x' }] } }, { type: 'sent', blocks: [] }] };
       const declined: SpokenMessage = { replyPosition: 1, role: 'tools', content: [{ type: 'tool_result', toolUseId: 'l1', text, failed: true }] };

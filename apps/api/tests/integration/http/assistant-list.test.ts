@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
-import { applyD1Migrations, env } from 'cloudflare:test';
+import { abortAllDurableObjects, applyD1Migrations, env } from 'cloudflare:test';
 import type { AssistantKeptItem, AssistantListPart, AssistantPart, AssistantReply } from '@cockpit/shared/assistant';
 import type { Item } from '@cockpit/shared';
-import { NOT_ADDED } from '../../../src/domain/assistant.js';
+import { NOT_ADDED, NOT_ADDED_REST } from '../../../src/domain/assistant.js';
 import {
   ACCOUNT_NAME,
   DASHBOARD_ID,
@@ -24,6 +24,7 @@ import {
   answerList,
   askedOfClaude,
   claudeAnswers,
+  continueFrom,
   conversation,
   holdingTheStore,
   putBackTheStore,
@@ -308,7 +309,26 @@ describe('Assistant', () => {
       const [read] = (await conversation()).replies;
       expect(read).toMatchObject({ status: 'stopped' });
       expect(states(read!)).toEqual(['done', 'declined']);
-      expect(toldToClaude().some((text) => text.startsWith(NOT_ADDED['new message']) && text.includes('"Pay the rent": added to'))).toBe(true);
+      expect(toldToClaude().some((text) => text.startsWith(NOT_ADDED_REST['new message']) && text.includes('"Pay the rent": added to'))).toBe(true);
+    });
+
+    it('Continue on a list a deploy cut off halfway declines what is left, so it is not left waiting for good', async () => {
+      const { reply, list } = await waitingAt({ title: 'Pay the rent' }, { title: 'Call Ada' });
+      const held = aWait();
+      const { reached } = await holdingTheStore('itemsInFull', 1, held.until);
+      await answerList(reply.id, keptAsProposed(list));
+      await reached;
+      await abortAllDurableObjects();
+      putBackTheStore();
+      expect((await conversation()).replies[0]).toMatchObject({ status: 'interrupted' });
+
+      claudeAnswers({ says: ['Gone on.'] });
+      await replyIn(await continueFrom(reply.id));
+
+      const [first] = (await conversation()).replies;
+      expect(listOf(first!)).toMatchObject({ answer: 'yes', items: [{ state: 'unknown' }, { state: 'declined' }] });
+      held.letGo();
+      expect(toldToClaude().some((text) => text.startsWith(NOT_ADDED_REST.continued) && text.includes('"Call Ada": not added: the user left it out'))).toBe(true);
     });
 
     it("another account's list is not found, and still waits", async () => {
