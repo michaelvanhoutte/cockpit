@@ -6,7 +6,7 @@ import {
   type AssistantWhere,
 } from '@cockpit/shared/assistant';
 import type { Account } from '../accounts/index.js';
-import type { AssistantTool } from '../ai/prompts/assistant.v3.js';
+import type { AssistantTool } from '../ai/prompts/assistant.v4.js';
 import type { Shown } from '../domain/assistant.js';
 import { ITEMS_BY_ID_LIMIT } from '../domain/dashboard-items.js';
 import type { FoundItem } from '../domain/item-search.js';

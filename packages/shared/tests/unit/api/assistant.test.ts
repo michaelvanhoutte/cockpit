@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   ASSISTANT_BARS_LIMIT,
   ASSISTANT_CARDS_LIMIT,
+  ASSISTANT_LIST_LIMIT,
   assistantActSchema,
+  assistantCardAnswerSchema,
   assistantPartSchema,
   continuationOf,
   isContinuation,
@@ -118,6 +120,35 @@ describe('Assistant', () => {
       const shown = replyAfter(reply, { type: 'part', part: { kind: 'items', id: 't1', title: 'Late', ids: ['a'] } });
       expect(shown.parts).toEqual([{ kind: 'items', id: 't1', title: 'Late', ids: ['a'] }]);
       expect(replyAfter(shown, { type: 'act', id: 't3', act: { kind: 'open_item', itemId: null, workspaceId: null } })).toBe(shown);
+    });
+  });
+
+  describe('a list of new Items is a part with each Item\'s own state (issue 2410)', () => {
+    const proposal = { description: null, nextAction: null, priority: null, dueDate: null, workspaceId: 'w1', panelId: null };
+    const item = (id: string, state: 'asked' | 'making' | 'done') => ({ id, what: 'add' as const, itemId: null, workspaceId: null, title: id, fields: [], why: null, state, proposal });
+    const list = { kind: 'list' as const, id: 't1', answer: 'waiting' as const, items: [item('t1~1', 'asked'), item('t1~2', 'making'), item('t1~3', 'done')] };
+
+    it('holds at most what a list holds, and an Item carries what a person may edit', () => {
+      expect(assistantPartSchema.safeParse(list).success).toBe(true);
+      expect(assistantPartSchema.safeParse({ ...list, items: Array(ASSISTANT_LIST_LIMIT + 1).fill(item('x', 'asked')) }).success).toBe(false);
+      expect(assistantPartSchema.safeParse({ ...list, items: [{ ...item('x', 'asked'), proposal: { ...proposal, priority: 'urgent' } }] }).success).toBe(false);
+    });
+
+    it('ended while one is being added, that one may have been added, and the Items still waiting stay so', () => {
+      const reply: AssistantReply = { id: FIRST, position: 1, asked: 'Q', parts: [list], status: 'running', reason: null, startedAt: 'x', settledAt: null };
+
+      const [ended] = replyAfter(reply, { type: 'settled', status: 'stopped', reason: null, settledAt: 'y' }).parts;
+
+      expect(ended).toMatchObject({ kind: 'list', items: [{ state: 'asked' }, { state: 'unknown' }, { state: 'done' }] });
+    });
+
+    it('is answered with the Items kept, each by its id and only the fields a person edits', () => {
+      const kept = { id: 't1~1', title: 'Pay the rent', description: null, nextAction: null, priority: 'high', dueDate: '2026-12-20', panelId: null };
+
+      expect(assistantCardAnswerSchema.safeParse({ yes: true, items: [kept] }).success).toBe(true);
+      expect(assistantCardAnswerSchema.safeParse({ yes: false }).success).toBe(true);
+      expect(assistantCardAnswerSchema.safeParse({ yes: true, items: [{ ...kept, priority: 'urgent' }] }).success).toBe(false);
+      expect(assistantCardAnswerSchema.safeParse({ yes: true, items: Array(ASSISTANT_LIST_LIMIT + 1).fill(kept) }).success).toBe(false);
     });
   });
 

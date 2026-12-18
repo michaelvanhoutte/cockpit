@@ -1,4 +1,9 @@
-import type { AssistantCardPart, AssistantChange } from '@cockpit/shared/assistant';
+import { useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { TITLE_LENGTH, panelPlace, panelTakesFilings, panelsInBoardOrder } from '@cockpit/shared';
+import type { AssistantCardPart, AssistantChange, AssistantKeptItem, AssistantListPart } from '@cockpit/shared/assistant';
+import { snapshotQuery } from '../api/queries';
+import { useWorkspaces } from '../api/useWorkspaces';
 import { weekdayDayLabel } from '../dateFormat';
 
 /**
@@ -106,6 +111,174 @@ export function ChangeCard({ card, onAnswer }: { card: AssistantCardPart; onAnsw
           <span className="text-xs text-ink-faint">{card.answer === 'yes' ? 'You said yes' : 'You cancelled this'}</span>
         )}
       </div>
+    </div>
+  );
+}
+
+/** What a person may do with a list of new Items: add what is kept, or cancel it. `undefined` where the list cannot be answered now. */
+export interface ListAnswer {
+  add: (items: AssistantKeptItem[]) => void;
+  cancel: () => void;
+}
+
+interface PanelChoice {
+  id: string;
+  label: string;
+  workspaceId: string;
+}
+
+/** The Panels that take Items in the Workspaces a list's Items may go to, as this tab has them, each named as it is told apart. */
+function usePanelChoices(): PanelChoice[] {
+  const workspaces = useWorkspaces().data?.workspaces ?? [];
+  const reads = useQueries({ queries: workspaces.map((workspace) => snapshotQuery(workspace.id)) });
+  const several = workspaces.length > 1;
+  return reads.flatMap(({ data }, at) => {
+    if (!data) return [];
+    const panels = panelsInBoardOrder(data).filter(panelTakesFilings);
+    const dashboards = new Map(data.dashboards.map((dashboard) => [dashboard.id, dashboard.name]));
+    const shared = (name: string) => panels.filter((panel) => panel.name.trim().toLowerCase() === name.trim().toLowerCase()).length > 1;
+    return panels.map((panel) => ({
+      id: panel.id,
+      workspaceId: workspaces[at]!.id,
+      label: [several ? workspaces[at]!.name : null, shared(panel.name) ? panelPlace(dashboards.get(panel.dashboardId) ?? '', panel.name) : panel.name].filter(Boolean).join(' ▸ '),
+    }));
+  });
+}
+
+const field = 'rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-shade/15 focus:border-accent focus:outline-none';
+const primary = `${button} bg-accent text-on-accent hover:bg-accent-hover`;
+
+type Edit = Partial<Pick<AssistantKeptItem, 'title' | 'dueDate' | 'priority' | 'panelId'>>;
+
+/**
+ * New Items the assistant proposes ("Assistant: turning a page of pasted notes
+ * into Items means adding them one by one: propose a list you edit before any is
+ * added", issue 2410), in the proof of concept's own words and layout. Each row
+ * can be unticked and its title, date, priority and Panel changed; Add says how
+ * many, and **sends the Items as they were left**, which the Worker adds itself.
+ * Once added, each row says what became of it.
+ */
+export function ListCard({ list, answer }: { list: AssistantListPart; answer: ListAnswer | undefined }) {
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
+  const panels = usePanelChoices();
+  const waiting = list.items.filter((item) => item.state === 'asked');
+  const rows = waiting.map((item) => ({ item, ...edits[item.id] }));
+  const keeping = rows.filter(({ item }) => !left.has(item.id));
+  const titled = keeping.every((row) => (row.title ?? row.item.title).trim() !== '');
+  const edit = (id: string, change: Edit) => setEdits((was) => ({ ...was, [id]: { ...was[id], ...change } }));
+  const added = list.items.filter((item) => item.state === 'done').length;
+  const kept = list.items.filter((item) => item.state !== 'declined').length;
+
+  const keptOf = (row: (typeof rows)[number]): AssistantKeptItem => ({
+    id: row.item.id,
+    title: (row.title ?? row.item.title).trim(),
+    description: row.item.proposal?.description ?? null,
+    nextAction: row.item.proposal?.nextAction ?? null,
+    priority: row.priority === undefined ? (row.item.proposal?.priority ?? null) : row.priority,
+    dueDate: row.dueDate === undefined ? (row.item.proposal?.dueDate ?? null) : row.dueDate,
+    panelId: row.panelId === undefined ? (row.item.proposal?.panelId ?? null) : row.panelId,
+  });
+
+  return (
+    <div className="my-2 overflow-hidden rounded-xl border border-shade/10 bg-card text-sm text-ink">
+      <div className="border-b border-shade/10 px-3 py-2 font-medium text-ink-strong">New Items to add</div>
+      <ul>
+        {list.items.map((item) => {
+          const row = rows.find((one) => one.item.id === item.id);
+          if (!row) {
+            return (
+              <li key={item.id} className="border-b border-shade/5 px-3 py-2 last:border-0">
+                <ChangeLine change={item} />
+              </li>
+            );
+          }
+          const dropped = left.has(item.id);
+          const proposal = item.proposal;
+          const title = row.title ?? item.title;
+          const panelId = row.panelId === undefined ? (proposal?.panelId ?? null) : row.panelId;
+          const choices = panels.filter((panel) => proposal?.workspaceId == null || panel.workspaceId === proposal.workspaceId);
+          return (
+            <li key={item.id} className={`flex gap-2 border-b border-shade/5 px-3 py-2 last:border-0 ${dropped ? 'opacity-40' : ''}`}>
+              <input
+                type="checkbox"
+                aria-label={`Keep ${title}`}
+                className="mt-1.5 accent-[var(--color-accent)]"
+                disabled={!answer}
+                checked={!dropped}
+                onChange={() =>
+                  setLeft((was) => {
+                    const next = new Set(was);
+                    if (!next.delete(item.id)) next.add(item.id);
+                    return next;
+                  })
+                }
+              />
+              <div className="min-w-0 flex-1">
+                <input
+                  aria-label="Title"
+                  aria-invalid={!dropped && title.trim() === ''}
+                  className={`${field} w-full text-ink-strong`}
+                  maxLength={TITLE_LENGTH}
+                  disabled={!answer}
+                  value={title}
+                  onChange={(event) => edit(item.id, { title: event.target.value })}
+                />
+                <div className="flex flex-wrap items-center gap-1 text-xs text-ink-soft">
+                  <input
+                    aria-label="Due date"
+                    type="date"
+                    className={field}
+                    disabled={!answer}
+                    value={row.dueDate === undefined ? (proposal?.dueDate ?? '') : (row.dueDate ?? '')}
+                    onChange={(event) => edit(item.id, { dueDate: event.target.value || null })}
+                  />
+                  <select
+                    aria-label="Priority"
+                    className={field}
+                    disabled={!answer}
+                    value={row.priority === undefined ? (proposal?.priority ?? '') : (row.priority ?? '')}
+                    onChange={(event) => edit(item.id, { priority: (event.target.value || null) as AssistantKeptItem['priority'] })}
+                  >
+                    <option value="">No priority</option>
+                    <option value="high">High</option>
+                    <option value="normal">Normal</option>
+                    <option value="low">Low</option>
+                  </select>
+                  <select aria-label="Panel" className={`${field} max-w-full`} disabled={!answer} value={panelId ?? ''} onChange={(event) => edit(item.id, { panelId: event.target.value || null })}>
+                    <option value="">Inbox</option>
+                    {panelId !== null && !panels.some((panel) => panel.id === panelId) && (
+                      <option value={panelId} disabled>
+                        A Panel that was deleted
+                      </option>
+                    )}
+                    {choices.map((panel) => (
+                      <option key={panel.id} value={panel.id}>
+                        {panel.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {waiting.length > 0 ? (
+        <>
+          {!titled && <p className="px-3 pt-2 text-xs text-over-ink">Give each Item you keep a title, or untick it.</p>}
+          <div className="flex justify-end gap-2 p-3">
+            <button type="button" className={quiet} disabled={!answer} onClick={() => answer?.cancel()}>
+              Cancel
+            </button>
+            <button type="button" className={primary} disabled={!answer || keeping.length === 0 || !titled} onClick={() => answer?.add(keeping.map(keptOf))}>
+              Add {keeping.length}
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="px-3 py-2 text-right text-xs text-ink-faint">{list.items.some((item) => item.state === 'making') ? 'Adding…' : kept === 0 ? 'None added' : `Added ${added} of ${kept}`}</p>
+      )}
     </div>
   );
 }

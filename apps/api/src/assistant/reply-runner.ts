@@ -6,6 +6,8 @@ import {
   type AssistantConversation,
   type AssistantEvent,
   type AssistantFailure,
+  type AssistantKeptItem,
+  type AssistantListPart,
   type AssistantMessage,
   type AssistantReply,
   type AssistantReplyStatus,
@@ -16,11 +18,14 @@ import type { ChangeAsked, ReplyBegun } from '../accounts/assistant.js';
 import { openAccount, type Account } from '../accounts/index.js';
 import { AssistantBrokeOff, type AssistantAi } from '../ai/assistant-ai.js';
 import { assistantAiFor } from '../ai/index.js';
-import type { SpokenMessage } from '../ai/prompts/assistant.v3.js';
+import type { SpokenMessage } from '../ai/prompts/assistant.v4.js';
 import { asksFirst } from '../domain/assistant-changes.js';
-import { LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, fitted, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
+import { LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, fitted, isListItem, listOf, listOwnerOf, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
+import { addedOpening, listResult, type ListRow } from '../domain/assistant-list.js';
 import type { Env } from '../env.js';
+import { CREATE_ITEM } from '../mcp/create-item.js';
 import { cockpitTools } from '../mcp/server.js';
+import { REVIEW_NEW_ITEMS, addedWith, readProposal, type ProposalRead } from './new-items.js';
 import {
   CHANGE_WHAT,
   DELETED_SINCE,
@@ -36,6 +41,9 @@ import {
 } from './changes.js';
 import type { ReplyRunnerRpc } from './rpc.js';
 import { assistantTools, lookUp } from './tools.js';
+
+/** What Claude is told of a change asked for beside a list of new Items. */
+const LIST_FIRST = 'Not made: the list of new Items for the user to review comes first. Ask again after it is answered.';
 
 /** The most calls to Claude one reply may make. The last is offered no lookup, so it has to answer. */
 export const CALLS_PER_REPLY = 25;
@@ -115,19 +123,27 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     return stream;
   }
 
-  async answerCard(accountName: string, replyId: string, yes: boolean): Promise<{ refused: 'none' | 'busy'; stream?: undefined } | { refused?: undefined; stream: ReadableStream<Uint8Array> }> {
+  async answerCard(
+    accountName: string,
+    replyId: string,
+    yes: boolean,
+    items?: readonly AssistantKeptItem[],
+  ): Promise<{ refused: 'none' | 'busy'; why?: undefined; stream?: undefined } | { refused: 'invalid'; why: string; stream?: undefined } | { refused?: undefined; why?: undefined; stream: ReadableStream<Uint8Array> }> {
     return this.#inTurn(async () => {
       const held = this.#running;
       // Yes pressed again while its changes are made, in this tab or another: it follows them, and makes none twice.
       if (held) return held.reply.id === replyId ? { stream: this.#listen(held) } : { refused: 'busy' as const };
       const account = await openAccount(this.env, accountName);
-      const answered = await account.assistant.cardAnswered(replyId, yes);
+      const answered = await account.assistant.cardAnswered(replyId, yes, items);
       if (answered.outcome === 'none') return { refused: 'none' as const };
+      if (answered.outcome === 'invalid') return { refused: 'invalid' as const, why: answered.why };
       if (answered.outcome === 'answered') return { stream: justThis({ type: 'reply', reply: answered.reply, remembersFrom: answered.remembersFrom }) };
       const { reply, said, changes } = answered;
       return {
         stream: this.#begin(shownReply(reply, said, answered.all), answered.remembersFrom, (running) =>
-          this.#run(account, accountName, running, (ai) => this.#makeCard(ai, account, accountName, running, said, changes)),
+          this.#run(account, accountName, running, (ai) =>
+            changes.some(isListItem) ? this.#addList(ai, account, accountName, running, said, changes, answered.all) : this.#makeCard(ai, account, accountName, running, said, changes),
+          ),
         ),
       };
     });
@@ -280,9 +296,20 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     }
   }
 
+  /** The Items of a list that its reply ended before it could wait for Add: not added, as the card's changes are not made. */
+  async #declineList(account: Account, running: Running, items: readonly ChangeAsked[]): Promise<void> {
+    for (const { toolUseId, shown } of items) await account.assistant.changeSettled(running.reply.id, { toolUseId, status: 'declined', card: true, shown });
+  }
+
   /** A change as the tabs show it: its own line, or a line of the card. */
   #showChange(running: Running, id: string, shown: ChangeShown, state: AssistantChangeState, card: boolean): void {
     const change = { id, ...shown, state };
+    // An Item of a list of proposed Items is drawn on its list.
+    const listed = running.reply.parts.find((part): part is AssistantListPart => part.kind === 'list' && part.items.some((one) => one.id === id));
+    if (listed) {
+      this.#tell(running, { type: 'part', part: { ...listed, answer: 'yes', items: listed.items.map((one) => (one.id === id ? change : one)) } });
+      return;
+    }
     if (!card) {
       this.#tell(running, { type: 'part', part: { kind: 'change', ...change } });
       return;
@@ -325,6 +352,11 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       await this.#saver(account, running)('tools', results).catch(() => {});
       throw error;
     }
+    return this.#reportOn(ai, account, accountName, running, said, results);
+  }
+
+  /** Saves what Claude is told of what the user answered, and lets it say what happened in one call that may not look anything up. */
+  async #reportOn(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], results: SaidPart[]): Promise<'done' | 'waiting'> {
     await this.#saver(account, running)('tools', results);
     // Only this reply's own message goes back as sent: thinking is left out of the replies before.
     const asSent = said.map((message): SpokenMessage => {
@@ -332,6 +364,37 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       return sent?.type === 'sent' ? { ...message, asSent: sent.blocks } : message;
     });
     return this.#answer(ai, account, accountName, running, [...asSent, { replyPosition: running.reply.position, role: 'tools', content: results }], CALLS_PER_REPLY);
+  }
+
+  /**
+   * Add on a list of proposed Items: **the Worker adds each Item kept, as the
+   * person left it, through `create_item`**, and Claude is not asked to. Each
+   * has its own outcome, saved before it is made and after, so Add pressed again
+   * after a stop adds only the Items still waiting. One call to Claude, offered
+   * no tool, then says what happened. Stopped or broken partway, nothing is told
+   * to Claude yet: the Items still waiting can be added, or declined by the next message.
+   */
+  async #addList(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], changes: readonly ChangeAsked[], all: readonly ChangeAsked[]): Promise<'done' | 'waiting'> {
+    const cockpit = this.#cockpit(account, accountName);
+    const made = new Map<string, ListRow>();
+    for (const change of changes.filter(isListItem)) {
+      running.abort.signal.throwIfAborted();
+      // Read again for each Item, so a Panel deleted while the list is added goes to the Inbox, and says so.
+      const added = addedWith(change.shown.title, change.shown.proposal!, await account.panelCatalogue());
+      if (!added.ok) {
+        const shown = { ...change.shown, why: added.refusal };
+        await account.assistant.changeSettled(running.reply.id, { toolUseId: change.toolUseId, status: 'refused', card: true, shown });
+        this.#showChange(running, change.toolUseId, shown, 'refused', true);
+        made.set(change.toolUseId, { status: 'refused', shown });
+        continue;
+      }
+      const read = { ok: true as const, asked: { kind: 'add' as const }, shown: { ...change.shown, why: added.note }, before: null };
+      const one = await this.#make(account, cockpit, running, { id: change.toolUseId, name: CREATE_ITEM, input: added.args, read }, true);
+      made.set(change.toolUseId, { status: one.status, shown: one.shown });
+    }
+    const rows: ListRow[] = all.filter(isListItem).map((change) => made.get(change.toolUseId) ?? { status: change.status, shown: change.shown });
+    const owner = listOwnerOf(changes.find(isListItem)!.toolUseId)!;
+    return this.#reportOn(ai, account, accountName, running, said, [{ type: 'tool_result', toolUseId: owner, text: listResult(rows, addedOpening(rows)), failed: false }]);
   }
 
   /** Asks Claude, looks up what it asks for and asks again, until it has answered or a card waits. Each message is saved as it ends. */
@@ -384,11 +447,26 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
         return 'done';
       }
 
-      // Every change asked for is read before any is made, so the ones asked together wait on one card together.
+      // A list of new Items is read against the account as it is now. Only the first that can be held waits: it is the one asking.
+      const proposals = new Map<string, ProposalRead>();
+      let list: string | null = null;
+      try {
+        const catalogue = lookups.some(({ name }) => name === REVIEW_NEW_ITEMS) ? await account.panelCatalogue() : [];
+        for (const { id, name, input } of lookups) {
+          if (name !== REVIEW_NEW_ITEMS) continue;
+          const proposal = readProposal(id, input, catalogue, where?.workspace ?? null);
+          proposals.set(id, proposal);
+          if (proposal.ok && list === null) list = id;
+        }
+      } catch (error) {
+        await save('assistant', answer.content.filter((part) => part.type === 'text'));
+        throw error;
+      }
+      // Every change asked for is read before any is made, so the ones asked together wait on one card together. None is, beside a list: that asks first.
       const reads = new Map<string, ChangeRead>();
       try {
         for (const { id, name, input } of lookups) {
-          if (isChange(name)) reads.set(id, await readChange(account, tools.find((tool) => tool.name === name), name, input));
+          if (isChange(name) && list === null) reads.set(id, await readChange(account, tools.find((tool) => tool.name === name), name, input));
         }
       } catch (error) {
         // The words that came are on the screen already, so they are kept.
@@ -398,7 +476,14 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       const asked = [...reads.values()].flatMap((read) => (read.ok ? [read.asked] : []));
       const card = asked.length > 0 && asksFirst(asked, touched);
       // What the model sent is kept with a card, so it goes back to it, thinking and all, once the card is answered.
-      await save('assistant', card ? [...answer.content, { type: 'sent', blocks: [...answer.asSent] }] : answer.content);
+      await save('assistant', card || list !== null ? [...answer.content, { type: 'sent', blocks: [...answer.asSent] }] : answer.content);
+      if (list !== null) {
+        const held = proposals.get(list);
+        if (held?.ok && (await account.assistant.changesSaved(running.reply.id, held.items)) === 'gone') {
+          running.abort.abort();
+          signal.throwIfAborted();
+        }
+      }
       if (card) {
         const held: ChangeAsked[] = lookups.flatMap(({ id, name, input }) => {
           const read = reads.get(id);
@@ -417,6 +502,25 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
         for (const { id, name, input } of lookups) {
           // Stopped between two lookups: no more are made, and the ones asked for stay unanswered, which what Claude is next sent says.
           signal.throwIfAborted();
+          const proposal = proposals.get(id);
+          if (proposal) {
+            if (proposal.ok && id === list) {
+              this.#tell(running, { type: 'part', part: listOf({ status: 'waiting' }, id, proposal.items) });
+            } else {
+              const why = proposal.ok ? 'Only one list can wait at a time. Propose this one after the user answers the first.' : proposal.refusal;
+              this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: 'failed' } });
+              results.push({ type: 'tool_result', toolUseId: id, text: why, failed: true });
+            }
+            continue;
+          }
+          if (list !== null && isChange(name)) {
+            // Not made: the list asks first, and a card in the same answer would be a second question.
+            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: '', fields: [], why: LIST_FIRST };
+            await account.assistant.changesSaved(running.reply.id, [{ toolUseId: id, status: 'refused', card: false, shown, tool: name, input }]);
+            this.#showChange(running, id, shown, 'refused', false);
+            results.push({ type: 'tool_result', toolUseId: id, text: LIST_FIRST, failed: true });
+            continue;
+          }
           const read = reads.get(id);
           if (read && !read.ok) {
             // Refused before anything was made: it says why, and is not listed as made.
@@ -463,10 +567,12 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       } catch (error) {
         // Stopped or broken before the reply could wait at its card: nobody answered it, so none of it is made.
         if (card) await this.#declineHeld(account, running, reads).catch(() => {});
+        const held = list === null ? undefined : proposals.get(list);
+        if (held?.ok) await this.#declineList(account, running, held.items).catch(() => {});
         throw error;
       }
-      // The reply ends at its card; Yes or No goes on with it.
-      if (card) return 'waiting';
+      // The reply ends at its card or its list; Yes or No, or Add, goes on with it.
+      if (card || list !== null) return 'waiting';
       said = [
         ...said,
         { replyPosition, role: 'assistant', content: answer.content, asSent: answer.asSent },

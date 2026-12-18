@@ -23,7 +23,7 @@ import type { AttachmentForDownload } from '../domain/attachments.js';
 import type { NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
-import type { AssistantFailure, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
+import type { AssistantFailure, AssistantKeptItem, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
 import type { SaidMessage, SavedChange } from '../domain/assistant.js';
 import type { DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import type { ChangeCursor, FindAnswer, FoundItem, ItemSearch } from '../domain/item-search.js';
@@ -394,7 +394,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   /** A change begun, made or refused (issue 2409). */
   assistantChangeSettled(accountName: string, replyId: string, change: SavedChange): Awaitable<Answer<'settled' | 'gone'>>;
   /** Yes or No on a card (issue 2409). */
-  assistantCardAnswered(accountName: string, replyId: string, yes: boolean): Awaitable<Answer<CardAnswered>>;
+  assistantCardAnswered(accountName: string, replyId: string, yes: boolean, kept?: readonly AssistantKeptItem[]): Awaitable<Answer<CardAnswered>>;
   /** *New conversation*: the conversation of this first reply goes whole, or nothing does. */
   assistantConversationDeleted(accountName: string, conversation: string): Awaitable<Answer<'deleted' | 'nothing'>>;
   /** Whether the account may spend more on the assistant in the UTC day `at` falls in. */

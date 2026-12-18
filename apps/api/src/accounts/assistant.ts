@@ -1,14 +1,19 @@
 import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
-import { ASSISTANT_REPLIES_PAGE, continuationOf, isContinuation, type AssistantFailure, type AssistantReply, type AssistantReplyStatus, type AssistantWhere } from '@cockpit/shared/assistant';
+import { ASSISTANT_REPLIES_PAGE, continuationOf, isContinuation, type AssistantFailure, type AssistantKeptItem, type AssistantReply, type AssistantReplyStatus, type AssistantWhere } from '@cockpit/shared/assistant';
+import { readKept, listResult, type ListedItem } from '../domain/assistant-list.js';
 import {
   MESSAGES_PER_REPLY,
+  NOT_ADDED,
   NOT_MADE,
+  isListItem,
+  listOwnerOf,
   memoryIn,
   rememberedFor,
   shownReply,
   within,
   type ChangeStatus,
   type SaidMessage,
+  type SaidPart,
   type SavedChange,
   type SavedReply,
 } from '../domain/assistant.js';
@@ -200,22 +205,32 @@ export function settleChange(db: Db, accountName: string, replyId: string, chang
 }
 
 /**
- * Declines the card a waiting reply ends at: each change it holds is not made,
- * Claude is told why in the answers to its calls, and the reply is done.
+ * Declines the card or the list a reply ends at: each change it holds is not
+ * made, Claude is told why in the answers to its calls, and a waiting reply is
+ * done. A reply stopped halfway through adding a list is left as it is.
  */
-function declineCard(db: Db, accountName: string, reply: SavedReply, because: keyof typeof NOT_MADE, at: string): void {
-  const held = (changesOf(db, accountName, [reply.id]).get(reply.id) ?? []).filter((change) => change.card && change.status === 'waiting');
+function declineCard(db: Db, accountName: string, reply: SavedReply, because: keyof typeof NOT_ADDED, at: string): void {
+  const all = changesOf(db, accountName, [reply.id]).get(reply.id) ?? [];
+  const held = all.filter((change) => change.card && change.status === 'waiting');
   for (const change of held) settleChange(db, accountName, reply.id, { ...change, status: 'declined' }, at);
-  if (held.length > 0) {
-    addMessages(db, accountName, reply, [{ role: 'tools', content: held.map((change) => ({ type: 'tool_result', toolUseId: change.toolUseId, text: NOT_MADE[because], failed: true })) }], at);
+  const results: SaidPart[] = held.filter((change) => !isListItem(change)).map((change) => ({ type: 'tool_result' as const, toolUseId: change.toolUseId, text: NOT_MADE[because === 'none' ? 'no' : because], failed: true }));
+  const listed = held.find(isListItem);
+  if (listed) {
+    // One answer for the whole list, saying too what was added before, where it was stopped halfway.
+    const rows = all.filter(isListItem).map((change) => ({ ...change, status: change.status === 'waiting' ? ('declined' as const) : change.status }));
+    const before = rows.some((row) => row.status !== 'declined');
+    results.push({ type: 'tool_result', toolUseId: listOwnerOf(listed.toolUseId)!, text: before ? listResult(rows, `${NOT_ADDED[because]} What became of each Item:`) : NOT_ADDED[because], failed: true });
   }
-  db.update(assistantReplies).set({ status: 'done', settledAt: at }).where(and(ofAccount(accountName), eq(assistantReplies.id, reply.id))).run();
+  if (results.length > 0) addMessages(db, accountName, reply, [{ role: 'tools', content: results }], at);
+  if (reply.status === 'waiting') db.update(assistantReplies).set({ status: 'done', settledAt: at }).where(and(ofAccount(accountName), eq(assistantReplies.id, reply.id))).run();
 }
 
 /** What Yes or No on a card comes to. */
 export type CardAnswered =
   /** No reply of this account has that id. */
   | { outcome: 'none' }
+  /** What was kept of a list is not what it proposed, or has an Item with no title: nothing was changed, and why. */
+  | { outcome: 'invalid'; why: string }
   /** The reply is not waiting at a card (it was answered already, in this tab or another), or No was just pressed: the reply as it stands. */
   | { outcome: 'answered'; reply: AssistantReply; remembersFrom: number | null }
   /** Yes: the reply runs again, to make the changes saved on its card and then say what happened. */
@@ -227,8 +242,10 @@ export type CardAnswered =
  * finds it answered and makes nothing twice. Yes sets it running and hands back
  * exactly the changes saved on the card; Claude is not asked again what they were.
  */
-export function answerCard(db: AccountDb, accountName: string, replyId: string, yes: boolean, at: string): CardAnswered {
+export function answerCard(db: AccountDb, accountName: string, replyId: string, yes: boolean, kept: readonly AssistantKeptItem[] | undefined, at: string): CardAnswered {
   return db.transaction((tx) => {
+    // Nothing is running here, or the runner would have followed it: a reply saved as running was cut off.
+    interruptAllBut(tx, accountName, null, at);
     const reply = tx.select(replyColumns).from(assistantReplies).where(and(ofAccount(accountName), eq(assistantReplies.id, replyId))).get();
     if (!reply) return { outcome: 'none' as const };
     const asItStands = (): CardAnswered => {
@@ -239,23 +256,51 @@ export function answerCard(db: AccountDb, accountName: string, replyId: string, 
         remembersFrom: startOf(tx, accountName, now.position),
       };
     };
-    if (reply.status !== 'waiting') return asItStands();
+    const listed = (changesOf(tx, accountName, [reply.id]).get(reply.id) ?? []).filter(isListItem);
+    const waitingOn = listed.filter((change) => change.status === 'waiting');
+    // A list stopped halfway is still answered, but only while it is the last reply: the next message declines it.
+    const open = waitingOn.length > 0 && (reply.status === 'waiting' || (reply.id === newestReply(tx, accountName)?.id && ['stopped', 'interrupted', 'failed'].includes(reply.status)));
+    if (!open && reply.status !== 'waiting') return asItStands();
     if (!yes) {
       declineCard(tx, accountName, reply, 'no', at);
       return asItStands();
     }
-    tx.update(assistantReplies).set({ status: 'running', settledAt: null }).where(and(ofAccount(accountName), eq(assistantReplies.id, replyId))).run();
+    if (open) {
+      const read = readKept(
+        waitingOn.map((change): ListedItem => ({ id: change.toolUseId, title: change.shown.title, proposal: change.shown.proposal! })),
+        new Set(listed.map((change) => change.toolUseId)),
+        kept ?? [],
+      );
+      if (!read.ok) return { outcome: 'invalid', why: read.why };
+      // Nothing kept: nothing is added, and Claude is told with its next message.
+      if (read.kept.length === 0) {
+        declineCard(tx, accountName, reply, 'none', at);
+        return asItStands();
+      }
+      for (const change of waitingOn) {
+        const edited = read.kept.find((one) => one.id === change.toolUseId);
+        // Unticked, or edited as the person left it: only what a person may edit changes.
+        if (!edited) settleChange(tx, accountName, reply.id, { ...change, status: 'declined' }, at);
+        else tx.update(assistantChanges).set({ shown: JSON.stringify({ card: true, ...change.shown, title: edited.title, proposal: edited.proposal }) }).where(and(eq(assistantChanges.tenantId, accountName), eq(assistantChanges.id, changeId(reply.id, change.toolUseId)))).run();
+      }
+    }
+    tx.update(assistantReplies).set({ status: 'running', settledAt: null, reason: null }).where(and(ofAccount(accountName), eq(assistantReplies.id, replyId))).run();
     const memory = memoryIn(questionOf(tx, accountName, reply.position)) ?? { fromReply: 0, lookupsFromReply: 0 };
     const all = changesOf(tx, accountName, [reply.id]).get(reply.id) ?? [];
     return {
       outcome: 'yes' as const,
-      reply: { ...reply, status: 'running' as const, settledAt: null },
+      reply: { ...reply, status: 'running' as const, reason: null, settledAt: null },
       said: within(memory, saidBetween(tx, accountName, memory.fromReply, reply.position)),
       changes: all.filter((change) => change.card && change.status === 'waiting'),
       all,
       remembersFrom: memory.fromReply === 0 ? null : memory.fromReply,
     };
   });
+}
+
+/** The latest reply of the account. */
+function newestReply(db: Db, accountName: string): SavedReply | undefined {
+  return db.select(replyColumns).from(assistantReplies).where(ofAccount(accountName)).orderBy(desc(assistantReplies.position)).limit(1).get();
 }
 
 /** The conversation's first reply. */
@@ -348,7 +393,10 @@ function begin(
     const latest = tx.select(replyColumns).from(assistantReplies).where(ofAccount(accountName)).orderBy(desc(assistantReplies.position)).limit(1).get();
     const content = question(latest);
     if (content === 'spent' || content === 'cannot') return { begun: false as const, reply: null, why: content };
-    if (declines && latest?.status === 'waiting') declineCard(tx, accountName, latest, 'new message', at);
+    // A card, or a list stopped halfway with Items still waiting, is declined by a new message.
+    if (declines && latest && (latest.status === 'waiting' || (changesOf(tx, accountName, [latest.id]).get(latest.id) ?? []).some((change) => isListItem(change) && change.status === 'waiting'))) {
+      declineCard(tx, accountName, latest, 'new message', at);
+    }
     const position = (latest?.position ?? 0) + 1;
     const before = latest ? memoryIn(questionOf(tx, accountName, latest.position)) : null;
     const asked: SaidMessage = { replyPosition: position, role: 'person', content };

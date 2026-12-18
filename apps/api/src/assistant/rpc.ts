@@ -1,5 +1,5 @@
 import type { Rpc } from '@cloudflare/workers-types';
-import type { AssistantConversation, AssistantMessage, AssistantWhere } from '@cockpit/shared/assistant';
+import type { AssistantConversation, AssistantKeptItem, AssistantMessage, AssistantWhere } from '@cockpit/shared/assistant';
 
 /**
  * What the Worker asks of an account's reply runner (`reply-runner.ts`). Apart
@@ -25,9 +25,17 @@ export interface ReplyRunnerRpc extends Rpc.DurableObjectBranded {
    * Yes or No on the card the reply `replyId` waits at. Yes: the stream of the
    * reply making the card's changes. No, or a card answered already: the reply
    * as it stands. A second Yes while its changes are made follows them. `none`
-   * where this account has no such reply; `busy` where another runs.
+   * where this account has no such reply; `busy` where another runs. On a list
+   * of proposed Items, Yes is Add, with the Items kept as they were left
+   * (issue 2410): `invalid`, with why, where what was kept is not what the list
+   * proposed, and nothing was added.
    */
-  answerCard(accountName: string, replyId: string, yes: boolean): Promise<{ refused: 'none' | 'busy'; stream?: undefined } | { refused?: undefined; stream: ReadableStream<Uint8Array> }>;
+  answerCard(
+    accountName: string,
+    replyId: string,
+    yes: boolean,
+    items?: readonly AssistantKeptItem[],
+  ): Promise<{ refused: 'none' | 'busy'; why?: undefined; stream?: undefined } | { refused: 'invalid'; why: string; stream?: undefined } | { refused?: undefined; why?: undefined; stream: ReadableStream<Uint8Array> }>;
   /** Ends the reply `replyId` if it is the one running, keeping its words, and returns once it writes nothing more. Any other id, or none running, changes nothing. */
   stopReply(replyId: string): Promise<'stopped' | 'nothing'>;
   /** The stream of the reply now running, or null where it is not this one. */

@@ -271,7 +271,7 @@ import { BoxInsideItselfError, BoxNotFoundError, CardNotFoundError, cardsOfTheBo
 import { WhiteboardMovedError } from './whiteboard-panels.js';
 import { FixedLineKindError, HeldEndNotOnTheBoardError, LineKindNameTakenError, LineKindNotFoundError, LineNotFoundError, LinkEndRefusedError, LinkNotFoundError, LinkNotOnTheBoardError } from './links.js';
 import type { StageList } from '@cockpit/shared/stages';
-import type { AssistantFailure, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
+import type { AssistantFailure, AssistantKeptItem, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
 import { StagesRefusedError, listStageLists, stageNameForApp } from './stages.js';
 import { bringUpToDate, type Change } from './up-to-date.js';
 import { retireAgents, whyItFailed } from './retire-agents.js';
@@ -1315,8 +1315,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /** Yes or No on a card (`assistant.ts`). */
-  assistantCardAnswered(accountName: string, replyId: string, yes: boolean): Answer<CardAnswered> {
-    return this.#answer(accountName, (db) => answerCard(db, accountName, replyId, yes, new Date().toISOString()));
+  assistantCardAnswered(accountName: string, replyId: string, yes: boolean, kept?: readonly AssistantKeptItem[]): Answer<CardAnswered> {
+    return this.#answer(accountName, (db) => answerCard(db, accountName, replyId, yes, kept, new Date().toISOString()));
   }
 
   /** *New conversation*: the whole conversation named goes, or nothing (`assistant.ts`). */

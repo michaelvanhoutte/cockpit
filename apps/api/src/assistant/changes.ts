@@ -1,7 +1,7 @@
 import { UNTITLED, cutTo, isWaiting } from '@cockpit/shared';
 import type { AssistantChange } from '@cockpit/shared/assistant';
 import type { Account } from '../accounts/index.js';
-import type { AssistantTool } from '../ai/prompts/assistant.v3.js';
+import type { AssistantTool } from '../ai/prompts/assistant.v4.js';
 import { fieldsAdded, fieldsAsked, fieldsChanged, textsReplaced, type AskedChange, type ItemFacts } from '../domain/assistant-changes.js';
 import { CREATE_ITEM } from '../mcp/create-item.js';
 import { DELETE_ITEM, NO_SUCH_ITEM, RESTORE_ITEM, readItemId } from '../mcp/delete-item.js';

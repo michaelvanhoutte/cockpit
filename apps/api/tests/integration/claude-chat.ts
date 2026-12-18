@@ -156,6 +156,10 @@ export const continueFrom = (from: string, where: object = {}): Promise<Response
 export const answerCard = (replyId: string, yes: boolean, as?: string): Promise<Response> =>
   asUser(`${CHAT}/replies/${replyId}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ yes }) }, as);
 
+/** Add pressed on the list the reply `replyId` waits at, with the Items kept as they were left. */
+export const answerList = (replyId: string, items: readonly object[], as?: string): Promise<Response> =>
+  asUser(`${CHAT}/replies/${replyId}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ yes: true, items }) }, as);
+
 /** A tab that joins a reply being written. */
 export const follow = (replyId: string): Promise<Response> => asUser(`${CHAT}/replies/${replyId}/stream`);
 

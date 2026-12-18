@@ -6,6 +6,7 @@ import {
   assistantSettledSchema,
   type AssistantConversation,
   type AssistantEvent,
+  type AssistantKeptItem,
   type AssistantMessage,
   type AssistantReply,
   type AssistantWhere,
@@ -75,17 +76,20 @@ export async function continueReply(from: string, where: AssistantWhere, signal:
 /**
  * Yes or No on the card the reply waits at: Yes, the stream of its changes
  * being made; No, or a card answered already, the reply as it stands. `null`
- * where there is no such card, `busy` where another reply is running.
+ * where there is no such card, `busy` where another reply is running. On a list
+ * of new Items, Yes is Add with `items`, the Items kept as they were left;
+ * `invalid` says why the Worker added nothing.
  */
-export async function answerCard(replyId: string, yes: boolean, signal: AbortSignal): Promise<AsyncIterable<AssistantEvent> | typeof BUSY | null> {
+export async function answerCard(replyId: string, yes: boolean, signal: AbortSignal, items?: readonly AssistantKeptItem[]): Promise<AsyncIterable<AssistantEvent> | typeof BUSY | null | { invalid: string }> {
   const res = await fetch(`${ADDRESS}/replies/${encodeURIComponent(replyId)}/answer`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ yes }),
+    body: JSON.stringify(items ? { yes, items } : { yes }),
     signal,
   });
   if (res.status === 404) return null;
   if (res.status === 409) return BUSY;
+  if (res.status === 422) return { invalid: ((await res.json()) as { error: string }).error };
   if (!res.ok || !res.body) throw refusal('the assistant', res.status);
   return eventsIn(res.body);
 }

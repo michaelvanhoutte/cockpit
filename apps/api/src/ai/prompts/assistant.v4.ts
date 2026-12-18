@@ -1,5 +1,5 @@
 import type { AssistantWhere } from '@cockpit/shared/assistant';
-import { NOT_MADE, type SaidMessage } from '../../domain/assistant.js';
+import { wasDeclined, type SaidMessage } from '../../domain/assistant.js';
 
 /**
  * What the assistant's chat asks Claude ("Assistant: Claude's own app can't see
@@ -31,6 +31,8 @@ Each message of the user's comes with where they are: the open Workspace and Das
 
 You can add, change, delete and restore Items with create_item, update_item, delete_item and restore_item. Do what is asked with the tools, then say in a sentence or two what changed. Never claim a change a tool did not confirm. If a tool refuses, say why in plain words. Cockpit lists each change in the chat, so do not repeat every field. Before a delete, a file removed or a sixth Item changed in one answer, Cockpit shows the user a card and the tools answer once they press Yes or No; ask for all the changes one request needs at once, so they see one card. Only the user answers a card. You cannot set a reminder or send anything.
 
+When the user pastes notes, a mail or other text that holds things to do, asks you to turn text into Items, or asks you to break an Item into steps (read it first with read_items), call review_new_items with your draft instead of create_item, and stop there: Cockpit shows the user the list, they edit and untick it, and Cockpit adds what they keep itself, so there is nothing to wait for or confirm first. Draft one Item for each thing somebody is asked or says they will do, in the language of the text: not the meeting itself, a heading or what was only discussed. Give a due date, priority or next action only where the text gives it for that thing, and never invent one: a date the text does not give for it stays empty, and a day named for the meeting is not one for its actions. Put an Item on a Panel only where the text says where it belongs. When they ask to turn text into Items but have not pasted any, ask them to paste it. Once they press Add you are told which Items were added: say so in a sentence, and do not list them again. A list is not counted among the five Items: pressing Add is the asking.
+
 What you can do on their screen changes nothing in their Cockpit:
 - Whenever your answer is a set of Items, call show_items with their ids, so they get cards they can open and tick off, and keep the words around the cards short. Do not repeat the cards as a list, and do not name each Item in your words. When there are more than show_items takes, show the first ones and say how many more there are.
 - For counts, breakdowns and comparisons, call show_chart with the numbers, and do not repeat them as a list.
@@ -61,7 +63,7 @@ export interface SentMessage {
 }
 
 export function buildAssistant(said: readonly SpokenMessage[], tools: readonly AssistantTool[], last: boolean): {
-  version: 'v3';
+  version: 'v4';
   model: string;
   effort: 'low';
   system: string;
@@ -71,7 +73,7 @@ export function buildAssistant(said: readonly SpokenMessage[], tools: readonly A
   messages: SentMessage[];
 } {
   return {
-    version: 'v3',
+    version: 'v4',
     // Sonnet: the model the trial the engineer approved ran on, and what the day's dollar was worked out for.
     model: 'claude-sonnet-5-5',
     effort: 'low',
@@ -157,7 +159,7 @@ function whatWasCutOff(said: readonly SaidMessage[], at: number): SentBlock[] {
   if (before === undefined) return [];
   if (before.role === 'assistant' && !before.content.some((part) => part.type === 'tool_use')) return [];
   // A card answered No, or left for this message, ended its reply: the answers to its changes say so.
-  if (before.role === 'tools' && before.content.some((part) => part.type === 'tool_result' && (Object.values(NOT_MADE) as string[]).includes(part.text))) return [];
+  if (before.role === 'tools' && before.content.some((part) => part.type === 'tool_result' && wasDeclined(part.text))) return [];
   return [
     ...lookupsCutOff(said, at),
     { type: 'text', text: 'Your answer to the message before this one was cut off. Leave that one; answer only what follows.' },
@@ -189,8 +191,8 @@ function lookupsCutOff(said: readonly SaidMessage[], at: number): SentBlock[] {
   }));
 }
 
-/** The tools that change Items, whose call cut off may have been made (`assistant/changes.ts` offers them). */
-const CHANGES = ['create_item', 'update_item', 'delete_item', 'restore_item'];
+/** The tools that change Items, and the one whose list is added by Cockpit, whose call cut off may have been made (`assistant/changes.ts` offers them). */
+const CHANGES = ['create_item', 'update_item', 'delete_item', 'restore_item', 'review_new_items'];
 
 const onOneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 

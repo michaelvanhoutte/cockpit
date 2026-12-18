@@ -1,10 +1,11 @@
 import { cutTo } from '@cockpit/shared';
 import type { AssistantAct, AssistantWhere } from '@cockpit/shared/assistant';
 import type { Account } from '../accounts/index.js';
-import type { AssistantTool } from '../ai/prompts/assistant.v3.js';
+import type { AssistantTool } from '../ai/prompts/assistant.v4.js';
 import { FIND_ITEMS, describeFound, findItemsTool } from '../mcp/find-items.js';
 import { searchItems } from '../mcp/search-items.js';
 import { LOOKUP_CHARACTERS, type Shown } from '../domain/assistant.js';
+import { reviewNewItemsTool } from './new-items.js';
 import { READ_ITEMS, describeDashboard, readItemsTool, readReadItems } from './read-items.js';
 import { isShowOrGo, showAndGoTools, takeOrShow } from './show-and-go.js';
 
@@ -19,7 +20,7 @@ import { isShowOrGo, showAndGoTools, takeOrShow } from './show-and-go.js';
  * file to anyone holding it.
  */
 export async function assistantTools(account: Account, changes: readonly AssistantTool[]): Promise<AssistantTool[]> {
-  return [readItemsTool, findItemsTool(await account.workspaces()), ...showAndGoTools, ...changes];
+  return [readItemsTool, findItemsTool(await account.workspaces()), ...showAndGoTools, ...changes, reviewNewItemsTool(await account.panelCatalogue())];
 }
 
 /** What a description is cut to on a page of found Items too long to give whole, so every Item of it and its cursor still fit. */
