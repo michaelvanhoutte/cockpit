@@ -174,9 +174,11 @@ export const PICTURE_TOKENS = 4_784;
 
 /**
  * What one page of a PDF costs, in tokens, **on the high side**: Claude reads each
- * page as text, up to about 3,000 tokens, and as a picture.
+ * page as text, up to about 3,000 tokens, and as a picture of the page, which
+ * Anthropic counted at about 1,600 for an A4 page. Counted as a whole picture
+ * instead, a PDF of four pages would fill the conversation's memory by itself.
  */
-export const PDF_PAGE_TOKENS = 3_000 + PICTURE_TOKENS;
+export const PDF_PAGE_TOKENS = 3_000 + 1_600;
 
 /**
  * About how many tokens a file sent with a message is, **on the high side**, as

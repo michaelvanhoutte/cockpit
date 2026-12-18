@@ -767,7 +767,8 @@ export type Deleted =
  * | Stopped | What is left |
  * |---|---|
  * | before the sign-ins end | nothing has happened |
- * | after the sign-ins, before the data | they are signed out of an account that is still whole |
+ * | after the sign-ins, before the files | they are signed out of an account that is still whole |
+ * | after the files, before the data | the same, but the assistant's conversation names files that are gone, and Claude is told so |
  * | after the data, before the register | they can sign in, to an empty account - visible, and finished by deleting again |
  *
  * The other order leaves an account nobody can see, holding data, under a name

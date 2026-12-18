@@ -55,7 +55,7 @@ export async function sendMessage(message: AssistantMessage, files: readonly Fil
       : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(message), signal },
   );
   if (res.status === 409) return BUSY;
-  if (files.length > 0 && [400, 413, 415].includes(res.status)) {
+  if (files.length > 0 && [400, 411, 413, 415].includes(res.status)) {
     const said = (await res.json().catch(() => ({}))) as { error?: string; refused?: true };
     if (said.refused && said.error) return { refused: said.error };
   }

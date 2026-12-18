@@ -88,8 +88,8 @@ function oneCharacterPerByte(bytes: Uint8Array): string {
   return binary;
 }
 
-/** The most bytes the object streams of one PDF are unpacked to while its pages are counted, so a small file cannot unpack to fill the Worker. */
-const PDF_UNPACKED_BYTES = 40 * 1024 * 1024;
+/** The most bytes the object streams of one PDF are unpacked to while its pages are counted, so a small file cannot unpack to fill the Worker's memory. */
+const PDF_UNPACKED_BYTES = 10 * 1024 * 1024;
 
 /**
  * About how many pages a PDF has, **never fewer than it has**, or null where that
@@ -99,43 +99,68 @@ const PDF_UNPACKED_BYTES = 40 * 1024 * 1024;
  * count, looked for in the file and in the object streams most writers pack them
  * in. A file saved over several times can count a page more than once. One whose
  * object streams cannot be unpacked (encrypted, another filter, too large) is null.
+ * Every look through the file is one pass, so a file made to be slow to read is not.
  */
 export async function pdfPages(bytes: Uint8Array): Promise<number | null> {
-  const text = oneCharacterPerByte(bytes);
-  const found = [pagesIn(text)];
-  let unpacked = 0;
-  let streams = 0;
-  for (const packed of objectStreamsIn(text)) {
-    streams += 1;
-    if (packed === null) return null;
-    const inside = await inflated(bytes.subarray(packed.from, packed.to), PDF_UNPACKED_BYTES - unpacked);
-    if (inside === null) return null;
-    unpacked += inside.length;
-    found.push(pagesIn(oneCharacterPerByte(inside)));
+  try {
+    const text = oneCharacterPerByte(bytes);
+    const found = [pagesIn(text)];
+    let unpacked = 0;
+    for (const packed of objectStreamsIn(text)) {
+      // An object stream this cannot read could hold pages not counted.
+      if (packed === null) return null;
+      const inside = await inflated(bytes.subarray(packed.from, packed.to), PDF_UNPACKED_BYTES - unpacked);
+      if (inside === null) return null;
+      unpacked += inside.length;
+      found.push(pagesIn(oneCharacterPerByte(inside)));
+    }
+    const pages = Math.max(found.reduce((sum, one) => sum + one.leaves, 0), ...found.map((one) => one.counted));
+    return pages > 0 ? pages : null;
+  } catch {
+    return null;
   }
-  // An object stream not found where it is named could hold pages not counted.
-  if (streams !== (text.match(/\/Type\s*\/ObjStm(?![A-Za-z])/g)?.length ?? 0)) return null;
-  const pages = Math.max(found.reduce((sum, one) => sum + one.leaves, 0), ...found.map((one) => one.counted));
-  return pages > 0 ? pages : null;
 }
 
-/** The page objects in some of a PDF, and the largest count a page tree there gives. */
+/** The page objects in some of a PDF, and the largest count a page tree there gives: the first `/Count` in its dictionary. */
 function pagesIn(text: string): { leaves: number; counted: number } {
   const leaves = text.match(/\/Type\s*\/Page(?![A-Za-z])/g)?.length ?? 0;
-  const counted = [...text.matchAll(/\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)|\/Count\s+(\d+)[^>]*?\/Type\s*\/Pages\b/g)].map((match) => Number(match[1] ?? match[2]));
-  return { leaves, counted: Math.max(0, ...counted) };
+  const dictionaryAt = dictionaries(text);
+  const count = /\/Count\s+(\d+)/g;
+  // The first count at or after where the last tree's dictionary began; those only move on through the file.
+  let next: { at: number; value: number } | null = { at: -1, value: 0 };
+  let counted = 0;
+  for (const tree of text.matchAll(/\/Type\s*\/Pages(?![A-Za-z])/g)) {
+    const dictionary = dictionaryAt(tree.index);
+    if (dictionary === null) continue;
+    if (next !== null && next.at < dictionary.from) {
+      count.lastIndex = dictionary.from;
+      const match = count.exec(text);
+      next = match && { at: match.index, value: Number(match[1]) };
+    }
+    if (next !== null && next.at < dictionary.to) counted = Math.max(counted, next.value);
+  }
+  return { leaves, counted };
 }
 
-/** Where each object stream's bytes are, or null for one packed in a way this does not unpack. */
+/** Where each object stream's bytes are, or null for one packed or placed in a way this does not unpack. */
 function* objectStreamsIn(text: string): Generator<{ from: number; to: number } | null> {
-  for (const match of text.matchAll(/<<((?:(?!<<|>>)[\s\S])*?\/Type\s*\/ObjStm[\s\S]*?)>>\s*stream\r?\n/g)) {
-    const dictionary = match[1]!;
-    if (!/\/Filter\s*\/FlateDecode(?![A-Za-z])/.test(dictionary) || /\/DecodeParms/.test(dictionary)) {
+  const dictionaryAt = dictionaries(text);
+  const stream = /\s*stream\r?\n/y;
+  let after = 0;
+  for (const mark of text.matchAll(/\/Type\s*\/ObjStm(?![A-Za-z])/g)) {
+    const dictionary = dictionaryAt(mark.index);
+    // One inside another dictionary, or inside the bytes of the stream before it, is not read.
+    if (dictionary === null || dictionary.holdsAnother || dictionary.from < after) {
       yield null;
       continue;
     }
-    const from = match.index + match[0].length;
-    const end = text.indexOf('endstream', from);
+    const named = text.slice(dictionary.from, dictionary.to);
+    if (!/\/Filter\s*\/FlateDecode(?![A-Za-z])/.test(named) || /\/DecodeParms/.test(named)) {
+      yield null;
+      continue;
+    }
+    stream.lastIndex = dictionary.to + 2;
+    const end = stream.test(text) ? text.indexOf('endstream', stream.lastIndex) : -1;
     if (end === -1) {
       yield null;
       continue;
@@ -144,8 +169,40 @@ function* objectStreamsIn(text: string): Generator<{ from: number; to: number } 
     let to = end;
     if (text[to - 1] === '\n') to -= 1;
     if (text[to - 1] === '\r') to -= 1;
-    yield { from, to };
+    after = end;
+    yield { from: stream.lastIndex, to };
   }
+}
+
+/**
+ * Finds the dictionary, `<<` to `>>`, a mark in a PDF stands in, for marks asked
+ * about in the order they come in the file: one pass over it in all. Null where
+ * the mark is in none.
+ */
+function dictionaries(text: string): (at: number) => { from: number; to: number; holdsAnother: boolean } | null {
+  let read = 0;
+  let open = -1;
+  let closed = -1;
+  let nextOpen = -1;
+  let nextClose = -1;
+  const firstFrom = (mark: string, at: number): number => {
+    const found = text.indexOf(mark, at);
+    return found === -1 ? Number.POSITIVE_INFINITY : found;
+  };
+  return (at) => {
+    for (; read < at; read += 1) {
+      const code = text.charCodeAt(read);
+      if ((code === 60 || code === 62) && text.charCodeAt(read + 1) === code) {
+        if (code === 60) open = read;
+        else closed = read;
+        read += 1;
+      }
+    }
+    if (open === -1 || closed > open) return null;
+    if (nextClose < at) nextClose = firstFrom('>>', at);
+    if (nextOpen < at) nextOpen = firstFrom('<<', at);
+    return nextClose === Number.POSITIVE_INFINITY ? null : { from: open, to: nextClose, holdsAnother: nextOpen < nextClose };
+  };
 }
 
 /** Deflated bytes unpacked, or null where they cannot be or would pass `most` bytes. */

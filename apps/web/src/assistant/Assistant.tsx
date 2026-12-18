@@ -53,6 +53,7 @@ export function Assistant({
   /** Why the files last pasted, dropped or picked were not added. */
   const [refusal, setRefusal] = useState<string | null>(null);
   const [filesOver, setFilesOver] = useState(false);
+  const [gettingBack, setGettingBack] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -159,7 +160,7 @@ export function Assistant({
             <Reply
               reply={reply}
               onAgain={
-                offline || running
+                offline || running || gettingBack
                   ? undefined
                   : !reply.trouble && (reply.status === 'interrupted' || (reply.status === 'failed' && isContinuation(reply.id)))
                     ? // Goes on from the saved words, and only from the last reply.
@@ -168,7 +169,13 @@ export function Assistant({
                       : undefined
                     : reply.trouble
                       ? () => void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked, reply.attached))
-                      : () => void filesBack(reply).then((back) => send(reply.asked, back))
+                      : () => {
+                          // A second press while the files come back would send the message twice.
+                          setGettingBack(true);
+                          void filesBack(reply)
+                            .then((back) => send(reply.asked, back))
+                            .finally(() => setGettingBack(false));
+                        }
               }
               onAnswer={reply.status === 'waiting' && !offline && !running ? (yes) => void chat.answer(reply, yes) : undefined}
               onList={

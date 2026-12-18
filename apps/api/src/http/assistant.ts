@@ -134,7 +134,8 @@ async function messageWithFiles(request: Request): Promise<{ message: ReturnType
   const files: FileSent[] = [];
   for (const file of sent) {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const name = attachmentFilenameSchema.safeParse(file.name).success ? file.name : 'file';
+    const named = attachmentFilenameSchema.safeParse(file.name);
+    const name = named.success ? named.data : 'file';
     const type = kindOfFile(bytes);
     if (type === null) return { refused: `“${name}” is not a picture or a PDF, so it can't be sent.`, status: 415 };
     files.push({ name, type, bytes });

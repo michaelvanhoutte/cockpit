@@ -738,9 +738,14 @@ describe('Assistant', () => {
     const chips = () => within(screen.getByRole('group', { name: 'Files to send' }));
     const form = () => screen.getByRole('form', { name: 'Message' });
 
+    // jsdom has neither, so each is put on for these and taken off after.
     beforeEach(() => {
       URL.createObjectURL = vi.fn(() => 'blob:here');
       URL.revokeObjectURL = vi.fn();
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(URL, 'createObjectURL');
+      Reflect.deleteProperty(URL, 'revokeObjectURL');
     });
 
     it('pasted, dropped and picked, one taken off, the rest go with the words', async () => {
@@ -829,6 +834,8 @@ describe('Assistant', () => {
 
       await user.click(await log().findByRole('button', { name: 'Try again' }));
 
+      // Not to be pressed twice while the files come back.
+      expect(log().queryByRole('button', { name: 'Try again' })).toBeNull();
       await vi.waitFor(() => expect(sent()).toHaveLength(1));
       expect(sent()[0]!.files.map((file) => [file.name, file.type])).toEqual([['board.png', 'image/png']]);
     });

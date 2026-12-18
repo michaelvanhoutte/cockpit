@@ -85,8 +85,20 @@ describe('Assistant', () => {
       const inside = await deflated('<< /Type /Page >>');
       expect(await pdfPages(packed('/LZWDecode', inside))).toBeNull();
       expect(await pdfPages(packed('/FlateDecode', new Uint8Array([1, 2, 3, 4])))).toBeNull();
-      expect(await pdfPages(packed('/FlateDecode', await deflated(new Uint8Array(41 * 1024 * 1024))))).toBeNull();
+      expect(await pdfPages(packed('/FlateDecode', await deflated(new Uint8Array(11 * 1024 * 1024))))).toBeNull();
       expect(await pdfPages(bytes('%PDF-1.4\nnothing that names a page'))).toBeNull();
+    });
+
+    // Read the way it was before, each of these took minutes: every mark was looked for to the end of the file.
+    it('reads a 10 MB file made of marks with nothing to close them in one pass', async () => {
+      const made = (mark: string) => bytes(`%PDF-1.7\n${mark.repeat(Math.floor((10 * 1024 * 1024) / mark.length))}`);
+      const started = performance.now();
+
+      expect(await pdfPages(made('/Type/Pages '))).toBeNull();
+      expect(await pdfPages(made('<</Type/ObjStm '))).toBeNull();
+      expect(await pdfPages(made('<</Type/Pages /Count 1 '))).toBeNull();
+
+      expect(performance.now() - started).toBeLessThan(4_000);
     });
   });
 });

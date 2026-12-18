@@ -523,7 +523,7 @@ describe('Assistant', () => {
 
       const over = await sendWithFiles('', named(filling(1)));
       expect(over.status).toBe(413);
-      expect(((await over.json()) as { error: string }).error).toBe('These files are over 10 MB together, the most one message takes.');
+      expect(await over.json()).toMatchObject({ refused: true });
       expect(askedOfClaude).toHaveLength(1);
     });
 
@@ -531,19 +531,15 @@ describe('Assistant', () => {
       claudeAnswers({ says: ['Seen.'] });
       const refusal = async (file: FileToSend) => {
         const answered = await sendWithFiles('Read this', [file]);
-        return [answered.status, ((await answered.json()) as { error: string }).error];
+        const said = (await answered.json()) as { error: string; refused?: true };
+        // The words are the shared refusals', proved where those are; here only that it names this file.
+        return [answered.status, said.refused === true && said.error.includes(file.name)];
       };
 
-      expect(await refusal({ name: 'notes.txt', type: 'text/plain', bytes: new TextEncoder().encode('Call Anna') })).toEqual([415, '“notes.txt” is not a picture or a PDF, so it can\'t be sent.']);
-      expect(await refusal({ name: 'list.png', type: 'image/png', bytes: new TextEncoder().encode('Call Anna') })).toEqual([415, '“list.png” is not a picture or a PDF, so it can\'t be sent.']);
-      expect(await refusal({ name: 'huge.png', type: 'image/png', bytes: aPicture(9_000, 100, 500) })).toEqual([
-        413,
-        '“huge.png” is 9,000 × 100 pixels. Claude takes a picture of at most 8,000 pixels a side.',
-      ]);
-      expect(await refusal({ name: 'heavy.png', type: 'image/png', bytes: aPicture(100, 100, CLAUDE_PICTURE_BYTES + 1) })).toEqual([
-        413,
-        '“heavy.png” is over 3.75 MB, the most Claude takes for one picture.',
-      ]);
+      expect(await refusal({ name: 'notes.txt', type: 'text/plain', bytes: new TextEncoder().encode('Call Anna') })).toEqual([415, true]);
+      expect(await refusal({ name: 'list.png', type: 'image/png', bytes: new TextEncoder().encode('Call Anna') })).toEqual([415, true]);
+      expect(await refusal({ name: 'huge.png', type: 'image/png', bytes: aPicture(9_000, 100, 500) })).toEqual([413, true]);
+      expect(await refusal({ name: 'heavy.png', type: 'image/png', bytes: aPicture(100, 100, CLAUDE_PICTURE_BYTES + 1) })).toEqual([413, true]);
       expect(askedOfClaude).toEqual([]);
       expect(await filesKept(ACCOUNT_NAME)).toEqual([]);
     });

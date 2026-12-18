@@ -11,7 +11,12 @@ import type { AssistantTool, SpokenMessage } from './prompts/assistant.v5.js';
  */
 export interface AssistantAi {
   answer(ask: AssistantAsk): Promise<AssistantAnswer>;
-  /** What reading the call `ask` would make costs, in dollars, **on the high side**, before it is made: what the day's dollar is checked against. */
+  /**
+   * About what reading the call `ask` would make costs, in dollars, before it is
+   * made: what the day's dollar is checked against. Its tokens are counted high,
+   * but priced at the plain input rate, though writing them to the cache costs a
+   * quarter more, so a call can still take the day a little over.
+   */
   inputDollars(ask: Pick<AssistantAsk, 'said' | 'tools' | 'last'>): number;
 }
 
