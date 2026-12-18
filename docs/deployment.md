@@ -264,7 +264,7 @@ A folder ending in `.partial` or `.replaced` is left by a run that did not finis
 
 | Missing | After a restore |
 |---|---|
-| attached files (in R2); only their names are in it | files still in that environment's bucket open; in another environment they are missing |
+| attached files (in R2); only their names are in it | files still in that bucket open; another environment's or a deleted user's are missing |
 | sign-ins | everybody signs in again where the register was lost |
 | the list that says where a saved Teams message goes | if it was lost, connect each Teams account again |
 | connected apps | if they were lost, connect each app again |

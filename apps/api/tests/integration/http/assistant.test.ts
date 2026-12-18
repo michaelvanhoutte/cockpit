@@ -22,7 +22,7 @@ import {
 } from '../seed.js';
 import { ASSISTANT_FILES_BYTES, CLAUDE_PICTURE_BYTES } from '@cockpit/shared/assistant';
 import { attachmentR2Key, base64Of, conversationFilesPrefix } from '../../../src/domain/attachments.js';
-import { deleteAllConversationFiles } from '../../../src/accounts/index.js';
+import { deleteAllFiles } from '../../../src/accounts/index.js';
 import {
   aReplyId,
   aWait,
@@ -58,8 +58,8 @@ beforeEach(async () => {
   await startFromEmpty();
   await seedRegister();
   await withoutTheGuide();
-  // The bucket outlives the stores, so each case starts with no conversation's files in it.
-  for (const accountName of [ACCOUNT_NAME, OTHER_ACCOUNT_NAME]) await deleteAllConversationFiles(env, accountName);
+  // The bucket outlives the stores, so each case starts with no files in it.
+  for (const accountName of [ACCOUNT_NAME, OTHER_ACCOUNT_NAME]) await deleteAllFiles(env, accountName);
   // Before Claude is put on the network, since signing in puts Google there.
   for (const userId of [USER_ID, OTHER_USER_ID]) await signInAs(userId);
 });
@@ -649,16 +649,14 @@ describe('Assistant', () => {
       expect(await conversation()).toMatchObject({ conversation: null, replies: [] });
     });
 
-    it('deleting a user takes their files, and leaves an Item’s own attachment where it was', async () => {
+    it('deleting a user takes their files', async () => {
       claudeAnswers({ says: ['Seen.'] });
-      const itemsOwn = await anItemsAttachment(OTHER_ACCOUNT_NAME);
       await replyIn(await sendWithFiles('', [{ name: 'a.png', bytes: aPicture(10, 10, 100) }], { as: OTHER_USER_ID }));
       expect(await filesKept(OTHER_ACCOUNT_NAME)).toHaveLength(1);
 
       expect((await asUser(`http://cockpit.test/v1/admin/users/${OTHER_USER_ID}`, { method: 'DELETE' })).status).toBe(200);
 
       expect(await filesKept(OTHER_ACCOUNT_NAME)).toEqual([]);
-      expect(await env.ATTACHMENTS.head(itemsOwn)).not.toBeNull();
     });
   });
 

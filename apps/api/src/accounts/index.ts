@@ -31,7 +31,7 @@ import { ALLOWANCE_SPENT_MESSAGE } from './allowance.js';
 import type { RestoreReport } from './rpc.js';
 import type { AccountSnapshot, AllOrNoneApplied, AllOrNoneCommand, Answer, ChangeToRun, ChangesApplied, CommandToRun } from './answer.js';
 import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StartExample, StorySources, UnfiledCandidate } from './repo.js';
-import { attachmentR2Key, conversationFileKey, conversationFilesPrefix, inGroupsOf, type AttachmentForDownload } from '../domain/attachments.js';
+import { accountFilesPrefix, attachmentR2Key, conversationFileKey, inGroupsOf, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import { ASSISTANT_FILE_TYPES, type AssistantFailure, type AssistantKeptItem, type AssistantReplyStatus, type AssistantWhere } from '@cockpit/shared/assistant';
 import type { SaidMessage, SavedChange } from '../domain/assistant.js';
@@ -761,14 +761,14 @@ export type Deleted =
  * undo.
  *
  * **The order is the answer to stopping halfway**: sign-ins, then the reply the
- * assistant may be writing, then its conversation's files, then the account's
- * data, then the register.
+ * assistant may be writing, then the account's files, then its data, then the
+ * register.
  *
  * | Stopped | What is left |
  * |---|---|
  * | before the sign-ins end | nothing has happened |
  * | after the sign-ins, before the files | they are signed out of an account that is still whole |
- * | after the files, before the data | the same, but the assistant's conversation names files that are gone, and Claude is told so |
+ * | after the files, before the data | the same, but its Items and the assistant's conversation name files that are gone, and deleting again finishes it |
  * | after the data, before the register | they can sign in, to an empty account - visible, and finished by deleting again |
  *
  * The other order leaves an account nobody can see, holding data, under a name
@@ -796,8 +796,8 @@ export async function deleteUser(env: Env, userId: string, askedBy: string): Pro
   await endSignInsOf(env, userId);
   // Before the data: a reply still being written would save its next message and so begin the store again.
   await env.REPLY_RUNNER?.get(env.REPLY_RUNNER.idFromName(who.accountId)).stop();
-  // The conversation's files, before the rows that name them, as New conversation does (issue 2411). Only the message route writes them, so one put by a request already past the sign-in check can come after.
-  await deleteAllConversationFiles(env, who.accountId);
+  // Before the register, so a deletion that stops here can be run again. A file put by a request already past the sign-in check can come after.
+  await deleteAllFiles(env, who.accountId);
   await env.ACCOUNT.get(env.ACCOUNT.idFromName(who.accountId)).destroy();
   await removeFromRegister(env, { userId, accountId: who.accountId });
   return { deleted: true };
@@ -1031,10 +1031,13 @@ export async function deleteConversationFiles(env: Env, accountName: string, fil
   for (const batch of inGroupsOf(keys, 1000)) await env.ATTACHMENTS.delete(batch);
 }
 
-/** Deletes every file the account's conversation ever kept, those of messages that were refused too: what deleting the user does (issue 2411). */
-export async function deleteAllConversationFiles(env: Env, accountName: string): Promise<void> {
+/**
+ * Deletes every file kept for an account, its Items' and the assistant's ("Deleting a user leaves the files attached to their
+ * Items in storage", issue 2438). Found by name and not from the rows, since an upload that was refused leaves a file no row names.
+ */
+export async function deleteAllFiles(env: Env, accountName: string): Promise<void> {
   for (;;) {
-    const listed = await env.ATTACHMENTS.list({ prefix: conversationFilesPrefix(accountName), limit: 1000 });
+    const listed = await env.ATTACHMENTS.list({ prefix: accountFilesPrefix(accountName), limit: 1000 });
     if (listed.objects.length === 0) return;
     await env.ATTACHMENTS.delete(listed.objects.map((object) => object.key));
     if (!listed.truncated) return;
