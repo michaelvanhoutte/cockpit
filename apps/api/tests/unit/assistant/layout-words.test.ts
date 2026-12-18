@@ -125,9 +125,11 @@ describe('Assistant', () => {
     });
 
     it('a Panel of another Workspace, named as the tool names it, is never told as part of the new one', () => {
-      expect(card([{ kind: 'create_workspace', name: 'Rent' }], [{ kind: 'add_dashboard', workspace: 'Rent', name: 'Plan' }], [{ kind: 'rename_panel', panel: 'Panel 1', workspace: 'Home', name: 'Tasks' }])[2]).toEqual([
-        'Rename the Panel “Panel 1” to “Tasks”',
+      const lines = cardLines([
+        { tool: 'workspaces', changes: changesOf(readWorkspaces, [{ kind: 'create_workspace', name: 'Rent' }]) },
+        { tool: 'panels', changes: changesOf(readPanels, [{ kind: 'rename_panel', panel: 'Panel 1', workspace: 'Home', name: 'Tasks' }]) },
       ]);
+      expect(lines).toEqual([['Make the Workspace “Rent”, with a Dashboard and a Panel'], ['Rename the Panel “Panel 1” to “Tasks”']]);
     });
 
     it('a Filter panel keeps its own line, and a Dashboard renamed by a later list is named as this list leaves it', () => {
