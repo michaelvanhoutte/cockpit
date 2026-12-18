@@ -315,3 +315,48 @@ export function stageLosses(input: StageLossInput): StageLoss[] {
   }
   return losses;
 }
+
+/** *Offsite*, *Offsite and Plan*, *Offsite, Plan and Quiz*, or *4 Items*: who a sentence is about. */
+function whoIs(losses: readonly StageLoss[]): string {
+  const names = losses.map((loss) => loss.label);
+  if (names.length > 3) return `${names.length} Items`;
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/** The stages they hold, each once, in the order they are named. */
+function stagesOf(losses: readonly StageLoss[]): string {
+  return [...new Set(losses.map((loss) => loss.stage))].join(', ');
+}
+
+/**
+ * The line a change that clears these stages says first, or null where it clears none: the app's, and the
+ * assistant's card says the same of a list that would clear them.
+ * - `inside`: *Putting Offsite inside Categorie: Natuur clears its stage Beslist.*
+ * - `leaves`: *Offsite leaves Beslist on Quiz.*
+ * - `panel-gone`: *Offsite loses its stage Beslist.*
+ * - `panel-stages`: what Save asks, naming the count.
+ */
+export function stageLossLine(
+  losses: readonly StageLoss[],
+  how: { kind: 'inside'; parent: string } | { kind: 'leaves' } | { kind: 'panel-gone' } | { kind: 'panel-stages'; panel: string },
+): string | null {
+  const [only, ...rest] = losses;
+  if (!only) return null;
+  const one = rest.length === 0;
+  switch (how.kind) {
+    case 'inside':
+      return one
+        ? `Putting ${only.label} inside ${how.parent} clears its stage ${only.stage}.`
+        : `Putting ${whoIs(losses)} inside ${how.parent} clears their stages (${stagesOf(losses)}).`;
+    case 'leaves':
+      return one
+        ? `${only.label} leaves ${only.stage}${only.panel ? ` on ${only.panel}` : ''}.`
+        : `${whoIs(losses)} leave their stages (${stagesOf(losses)}).`;
+    case 'panel-gone':
+      return one ? `${only.label} loses its stage ${only.stage}.` : `${losses.length} Items lose their stages (${stagesOf(losses)}).`;
+    case 'panel-stages':
+      return one
+        ? `Saving these Stages clears the stage ${only.stage} of ${only.label} on ${how.panel}.`
+        : `Saving these Stages clears the stages of ${losses.length} Items on ${how.panel} (${stagesOf(losses)}).`;
+  }
+}

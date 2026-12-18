@@ -114,8 +114,15 @@ function stagesWords(stages: NonNullable<PanelChange['stagesGiven']>): string {
   return `the steps ${(stages.stages ?? []).map(quoted).join(', ')}${stages.endings?.length ? ` and the endings ${stages.endings.map(quoted).join(', ')}` : ''}`;
 }
 
-/** The words of `edit_panels`'s changes. */
-export function panelLines(changes: readonly PanelChange[]): string[] {
+/**
+ * The words of `edit_panels`'s changes. `cleared` is, by change, what Save would say first of the Items whose stage
+ * it clears (`stageLossLine`), said after that change's line, as the app says it before it saves.
+ */
+export function panelLines(changes: readonly PanelChange[], cleared: readonly (string | null | undefined)[] = []): string[] {
+  return panelSteps(changes).map((line, at) => (cleared[at] ? `${line}. ${cleared[at]}` : line));
+}
+
+function panelSteps(changes: readonly PanelChange[]): string[] {
   const called = calling(changes.map((change) => [change.as, change.kind === 'add_panel' ? change.name : undefined] as const));
   // A Dashboard a list adds comes by name only: `panel` and `dashboard` here are as the person would write them.
   // Two Panels of one name on two Dashboards are told apart by the Dashboard the change names.
@@ -153,7 +160,8 @@ export function panelLines(changes: readonly PanelChange[]): string[] {
 export type CardList =
   | { tool: 'workspaces'; changes: readonly WorkspaceChange[] }
   | { tool: 'dashboards'; changes: readonly DashboardChange[] }
-  | { tool: 'panels'; changes: readonly PanelChange[] }
+  /** `lines`, where given, are the list's own words, one to a change, which a change not told as part of a new Dashboard keeps. */
+  | { tool: 'panels'; changes: readonly PanelChange[]; lines?: readonly string[] }
   | { tool: 'other'; lines: readonly string[] };
 
 /** A Dashboard the card makes, with its Panels' names as the lists so far leave them. */
@@ -258,7 +266,7 @@ export function cardLines(lists: readonly CardList[]): string[][] {
         return lines;
       }
       case 'panels': {
-        const words = panelLines(list.changes);
+        const words = list.lines?.length === list.changes.length ? list.lines : panelLines(list.changes);
         const lines: (() => string)[] = [];
         const summed = new Map<NewDashboard, { called: string; names: string[] }>();
         for (const [at, change] of list.changes.entries()) {

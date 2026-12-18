@@ -1,7 +1,7 @@
-import { UNTITLED, uuidv7 } from '@cockpit/shared';
-import { NotFoundInAccountError, type Account } from '../accounts/index.js';
+import { UNTITLED, stageLossLine, stageLosses, uuidv7 } from '@cockpit/shared';
+import { NotFoundInAccountError, type Account, type AccountSnapshot } from '../accounts/index.js';
 import { EDIT_DASHBOARDS, planEdit as planDashboards, readEdit as readDashboards } from '../mcp/edit-dashboards.js';
-import { EDIT_PANELS, planEdit as planPanels, readEdit as readPanels } from '../mcp/edit-panels.js';
+import { EDIT_PANELS, planEdit as planPanels, readEdit as readPanels, type Step as PanelStep } from '../mcp/edit-panels.js';
 import { EDIT_WHITEBOARD, planEdit as planWhiteboard, readEdit as readWhiteboard } from '../mcp/edit-whiteboard.js';
 import { EDIT_WORKSPACES, planEdit as planWorkspaces, readEdit as readWorkspaces } from '../mcp/edit-workspaces.js';
 import { deletesOfLayout } from '../mcp/layout-deletes.js';
@@ -62,6 +62,36 @@ async function titlesOf(account: Account, values: readonly (string | undefined)[
   return new Map((await account.itemsInFull(ids)).map((item) => [item.id.toLowerCase(), item.title.trim() || UNTITLED]));
 }
 
+/**
+ * What Save would say first of each change to a Panel's stages that clears Items' stages, by change (0-based):
+ * the app's own words ("A change that would clear an Item's stage says so first", docs/product/dashboards.md),
+ * read from the Workspace as it is now. A stage taken out of a Panel's own list is kept, marked deleted, and clears none.
+ */
+async function stagesCleared(account: Account, steps: readonly PanelStep[]): Promise<(string | null)[]> {
+  const said: (string | null)[] = [];
+  const read = new Map<string, Promise<AccountSnapshot>>();
+  for (const { change, command } of steps) {
+    if (command.name !== 'set_panel_stages') continue;
+    const { workspaceId, panelId, stages } = command.payload as { workspaceId: string; panelId: string; stages: { use: 'none' } | { use: 'own'; listId: string } | { use: 'same'; panelId: string } };
+    if (!read.has(workspaceId)) read.set(workspaceId, account.snapshot(workspaceId));
+    const held = await read.get(workspaceId)!;
+    const panel = held.panels.find((one) => one.id === panelId);
+    if (!panel) continue;
+    const stageListId = stages.use === 'none' ? null : stages.use === 'own' ? stages.listId : (held.panels.find((one) => one.id === stages.panelId)?.stageListId ?? null);
+    const losses = stageLosses({
+      itemIds: held.filings.filter((filing) => filing.panelId === panelId).map((filing) => filing.itemId),
+      items: held.items,
+      filings: held.filings,
+      panels: held.panels,
+      stageLists: held.stageLists,
+      children: (held as { children?: { parentId: string; childId: string }[] }).children ?? [],
+      change: { kind: 'panel-stages', panelId, stageListId },
+    });
+    said[change - 1] = stageLossLine(losses, { kind: 'panel-stages', panel: panel.name });
+  }
+  return said;
+}
+
 /** A list read against the arguments, and against the account as it is now unless an earlier list of the answer makes what it names. */
 async function readList(account: Account, name: string, input: unknown, early: boolean): Promise<Read> {
   const catalogue = async () => account.panelCatalogue();
@@ -88,11 +118,10 @@ async function readList(account: Account, name: string, input: unknown, early: b
     case EDIT_PANELS: {
       const read = readPanels(input);
       if (!read.ok) return read;
-      if (!early) {
-        const plan = planPanels(read.changes, await account.panelCatalogueWithStages(), planned());
-        if (!plan.ok) return plan;
-      }
-      return { ok: true, title: 'Panels', lines: panelLines(read.changes) };
+      // Planned even where it is checked only at Yes, so a change to an existing Panel's stages says what it clears.
+      const plan = planPanels(read.changes, await account.panelCatalogueWithStages(), planned());
+      if (!early && !plan.ok) return plan;
+      return { ok: true, title: 'Panels', lines: panelLines(read.changes, plan.ok ? await stagesCleared(account, plan.plan.steps) : []) };
     }
     case CREATE_WHITEBOARD: {
       const read = readCreateWhiteboard(input);
@@ -152,7 +181,7 @@ function cardListOf(name: string, input: unknown, lines: readonly string[]): Car
   if (!read?.ok) return { tool: 'other', lines };
   if (name === EDIT_WORKSPACES) return { tool: 'workspaces', changes: (read as Extract<ReturnType<typeof readWorkspaces>, { ok: true }>).changes };
   if (name === EDIT_DASHBOARDS) return { tool: 'dashboards', changes: (read as Extract<ReturnType<typeof readDashboards>, { ok: true }>).changes };
-  return { tool: 'panels', changes: (read as Extract<ReturnType<typeof readPanels>, { ok: true }>).changes };
+  return { tool: 'panels', changes: (read as Extract<ReturnType<typeof readPanels>, { ok: true }>).changes, lines };
 }
 
 /**

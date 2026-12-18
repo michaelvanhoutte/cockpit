@@ -191,6 +191,37 @@ describe('Assistant', () => {
       await made();
     });
 
+    describe('a list that would clear Items\' stages says so on the card, in the words Save says it in', () => {
+      /** A Panel "Hiring" with the stage Applied, and an Item on it in that stage. */
+      const hiring = async () => {
+        const panelId = nextId();
+        const stageId = nextId();
+        const itemId = nextId();
+        await send('add_panel', { dashboardId: DASHBOARD_ID, panelId, name: 'Hiring', kind: 'items' });
+        await send('set_panel_stages', { panelId, stages: { use: 'own', listId: nextId(), stages: [{ id: stageId, name: 'Applied' }] } });
+        await send('capture_item', { itemId, message: 'Call Ada', panelIds: [panelId] });
+        await send('set_started', { itemId, started: true, stageId });
+      };
+
+      it('stages taken off the Panel: the Item that loses its stage is named', async () => {
+        await hiring();
+        claudeAnswers(calling(edit('edit_panels', [{ kind: 'set_panel_stages', panel: 'Hiring', dashboard: 'Dashboard 1', use: 'none' }])), { says: ['Done.'] });
+
+        const asked = await replyIn(await sendMessage('Take the steps off Hiring'));
+
+        expect(cardOf(asked)!.changes[0]!.lines).toEqual(['Give the Panel “Hiring” on the Dashboard “Dashboard 1” one In progress column. Saving these Stages clears the stage Applied of Call Ada on Hiring.']);
+      });
+
+      it('a stage left out of the Panel\'s own list is deleted the app\'s way and clears nothing, so nothing is said', async () => {
+        await hiring();
+        claudeAnswers(calling(edit('edit_panels', [{ kind: 'set_panel_stages', panel: 'Hiring', dashboard: 'Dashboard 1', use: 'own', stages: ['Interview'] }])), { says: ['Done.'] });
+
+        const asked = await replyIn(await sendMessage('Replace Applied by Interview'));
+
+        expect(cardOf(asked)!.changes[0]!.lines).toEqual(['Give the Panel “Hiring” on the Dashboard “Dashboard 1” the steps “Interview”']);
+      });
+    });
+
     it('adding a box and a card to a whiteboard waits on a card, and Yes draws them', async () => {
       const boardId = nextId();
       await send('add_panel', { dashboardId: DASHBOARD_ID, panelId: boardId, name: 'Ideas board', kind: 'whiteboard' });
