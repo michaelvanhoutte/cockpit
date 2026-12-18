@@ -99,7 +99,7 @@ export function askedOf(changes: readonly Pick<AssistantChange, 'what' | 'lines'
 export function ChangeCard({ card, onAnswer }: { card: AssistantCardPart; onAnswer: ((yes: boolean) => void) | undefined }) {
   const { question, confirm } = askedOf(card.changes);
   return (
-    // A card of many changes keeps its question and its buttons in view and scrolls its list: a fixed height, not one that grows with what it holds.
+    // A card of many changes keeps its question and its buttons in view and scrolls its list: it grows with what it holds only up to a cap.
     <div className="my-2 flex max-h-[min(30rem,65dvh)] flex-col overflow-hidden rounded-xl border border-shade/10 bg-card text-sm text-ink">
       <p className="shrink-0 px-3 pt-3 font-medium text-ink-strong">{question}</p>
       <ul aria-label="The changes" tabIndex={0} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 pt-2 focus-visible:outline-2 focus-visible:outline-accent">

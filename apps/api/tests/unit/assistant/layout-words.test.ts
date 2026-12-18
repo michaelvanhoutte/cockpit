@@ -113,7 +113,7 @@ describe('Assistant', () => {
 
     it('what the card does not rename is named as it will be: Dashboard 1 and Panel 1 stay', () => {
       const lines = card([{ kind: 'create_workspace', name: 'Rent' }], [{ kind: 'add_dashboard', workspace: 'Rent', name: 'Plan' }], [{ kind: 'add_panel', dashboard: 'Plan', name: 'Ideas' }]);
-      expect(lines).toEqual([['Make the Workspace “Rent”'], ['In “Rent”, the Dashboards “Dashboard 1” and “Plan”'], ['On “Plan”, the Panels “Panel 1” and “Ideas”']]);
+      expect(lines).toEqual([['Make the Workspace “Rent”'], ['In “Rent”, the Dashboards “Dashboard 1” and “Plan”, with a Panel on “Dashboard 1”'], ['On “Plan”, the Panels “Panel 1” and “Ideas”']]);
     });
 
     it('a new Dashboard no later list gives Panels says it comes with one', () => {
@@ -122,6 +122,26 @@ describe('Assistant', () => {
         ['In “Rent”, the Dashboard “Plan”, with a Panel'],
         ['Colour the Panel “Today” none'],
       ]);
+    });
+
+    it('a Panel of another Workspace, named as the tool names it, is never told as part of the new one', () => {
+      expect(card([{ kind: 'create_workspace', name: 'Rent' }], [{ kind: 'add_dashboard', workspace: 'Rent', name: 'Plan' }], [{ kind: 'rename_panel', panel: 'Panel 1', workspace: 'Home', name: 'Tasks' }])[2]).toEqual([
+        'Rename the Panel “Panel 1” to “Tasks”',
+      ]);
+    });
+
+    it('a Filter panel keeps its own line, and a Dashboard renamed by a later list is named as this list leaves it', () => {
+      const lines = cardLines([
+        { tool: 'workspaces', changes: changesOf(readWorkspaces, [{ kind: 'create_workspace', name: 'Rent' }]) },
+        { tool: 'panels', changes: changesOf(readPanels, [{ kind: 'add_panel', dashboard: 'Rent ▸ Dashboard 1', name: 'Ideas' }, { kind: 'add_panel', dashboard: 'Rent ▸ Dashboard 1', name: 'Due', type: 'filter' }]) },
+        { tool: 'dashboards', changes: changesOf(readDashboards, [{ kind: 'rename_dashboard', dashboard: 'Dashboard 1', workspace: 'Rent', name: 'Costs' }]) },
+      ]);
+      expect(lines[1]).toEqual(['On “Dashboard 1”, the Panels “Panel 1” and “Ideas”', 'Add the Filter panel “Due” to the Dashboard “Rent ▸ Dashboard 1”, at the end']);
+    });
+
+    it('of new Dashboards, the ones no later list gives Panels are said to come with one', () => {
+      const lines = card([{ kind: 'create_workspace', name: 'Rent' }], [{ kind: 'add_dashboard', workspace: 'Rent', name: 'Plan' }, { kind: 'add_dashboard', workspace: 'Rent', name: 'Costs' }], [{ kind: 'add_panel', dashboard: 'Plan', name: 'Bills' }]);
+      expect(lines[1]).toEqual(['In “Rent”, the Dashboards “Dashboard 1”, “Plan” and “Costs”, with a Panel on each of “Dashboard 1” and “Costs”']);
     });
 
     it('changes to what is there already, and a Panel given a place, keep their own words', () => {

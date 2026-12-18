@@ -118,7 +118,7 @@ describe('Assistant', () => {
       // The card says what the new Workspace ends up holding, in the words of the whole card.
       expect(cardOf(asked)!.changes.map((change) => [change.what, change.title, change.lines])).toEqual([
         ['layout', 'Workspaces', ['Make the Workspace “Rent”']],
-        ['layout', 'Dashboards', ['In “Rent”, the Dashboards “Dashboard 1”, “Plan” and “Costs”']],
+        ['layout', 'Dashboards', ['In “Rent”, the Dashboards “Dashboard 1”, “Plan” and “Costs”, with a Panel on “Dashboard 1”']],
         ['layout', 'Panels', ['On “Plan”, the Panels “Panel 1”, “Ideas”, “Quotes” and “Decide”', 'On “Costs”, the Panels “Panel 1”, “Deposit”, “Monthly” and “Fees”']],
       ]);
       // Nothing is made until Yes.

@@ -1,4 +1,4 @@
-import { WORKSPACE_THEMES } from '@cockpit/shared';
+import { FIRST_DASHBOARD_NAME, FIRST_PANEL_NAME, WORKSPACE_THEMES } from '@cockpit/shared';
 import { foldName } from '../domain/names.js';
 import type { Change as DashboardChange } from '../mcp/edit-dashboards.js';
 import type { Change as PanelChange } from '../mcp/edit-panels.js';
@@ -70,7 +70,7 @@ export function dashboardLines(changes: readonly DashboardChange[]): string[] {
     ...changes.map((change) => [change.as, change.kind === 'add_dashboard' ? change.name : undefined] as const),
   ]);
   const dashboard = (change: DashboardChange) => named(called, 'Dashboard', change.dashboard);
-  const workspace = (change: DashboardChange) => (change.workspace ? ` of the Workspace ${quoted(change.workspace)}` : '');
+  const workspace = (change: DashboardChange) => (change.workspace ? ` of ${named(new Map(), 'Workspace', change.workspace)}` : '');
   return changes.map((change) => {
     switch (change.kind) {
       case 'add_dashboard':
@@ -110,7 +110,7 @@ function settingsWords(settings: NonNullable<PanelChange['settings']>): string {
 
 function stagesWords(stages: NonNullable<PanelChange['stagesGiven']>): string {
   if (stages.use === 'none') return 'one In progress column';
-  if (stages.use === 'same') return `the steps of ${quoted(stages.sameAs ?? '')}`;
+  if (stages.use === 'same') return `the steps of ${named(new Map(), 'Panel', stages.sameAs)}`;
   return `the steps ${(stages.stages ?? []).map(quoted).join(', ')}${stages.endings?.length ? ` and the endings ${stages.endings.map(quoted).join(', ')}` : ''}`;
 }
 
@@ -128,7 +128,7 @@ export function panelLines(changes: readonly PanelChange[]): string[] {
       case 'rename_panel':
         return `Rename ${panel(change)} to ${quoted(change.name!)}`;
       case 'move_panel_to_dashboard':
-        return `Move ${panel(change)} to the Dashboard ${quoted(change.toDashboard!)}, ${whereWords(called, change.place)}`;
+        return `Move ${panel(change)} to ${named(new Map(), 'Dashboard', change.toDashboard)}, ${whereWords(called, change.place)}`;
       case 'place_panel':
         return `Move ${panel(change)} ${whereWords(called, change.place)}`;
       case 'set_panel_colour':
@@ -209,7 +209,7 @@ export function cardLines(lists: readonly CardList[]): string[][] {
         const words = workspaceLines(list.changes);
         return list.changes.map((change, at) => {
           if (change.kind !== 'create_workspace') return () => words[at]!;
-          const workspace: NewWorkspace = { name: change.name!, dashboards: [{ name: 'Dashboard 1', panels: ['Panel 1'], told: false }], told: false };
+          const workspace: NewWorkspace = { name: change.name!, dashboards: [{ name: FIRST_DASHBOARD_NAME, panels: [FIRST_PANEL_NAME], told: false }], told: false };
           made.push(workspace);
           return () => (workspace.told ? `Make the Workspace ${quoted(workspace.name)}` : words[at]!);
         });
@@ -218,13 +218,13 @@ export function cardLines(lists: readonly CardList[]): string[][] {
         const words = dashboardLines(list.changes);
         const aliases = new Map<string, NewDashboard>();
         const lines: (() => string)[] = [];
-        const summed = new Map<NewWorkspace, { at: number; names: string[] }>();
+        const summed = new Map<NewWorkspace, { names: string[]; dashboards: NewDashboard[] }>();
         for (const [at, change] of list.changes.entries()) {
           let into: NewWorkspace | undefined;
           if (change.kind === 'add_dashboard') {
             into = workspaceNamed(change.workspace);
             if (into) {
-              const dashboard: NewDashboard = { name: change.name!, panels: ['Panel 1'], told: false };
+              const dashboard: NewDashboard = { name: change.name!, panels: [FIRST_PANEL_NAME], told: false };
               into.dashboards.push(dashboard);
               if (change.as) aliases.set(foldName(change.as), dashboard);
             }
@@ -239,30 +239,42 @@ export function cardLines(lists: readonly CardList[]): string[][] {
           }
           into.told = true;
           if (!summed.has(into)) {
-            const sum = { at: lines.length, names: [] as string[] };
+            const sum = { names: [] as string[], dashboards: [] as NewDashboard[] };
             summed.set(into, sum);
             const workspace = into;
-            const shown = () => workspace.dashboards.filter((dashboard) => sum.names.includes(dashboard.name));
-            lines.push(() => `In ${quoted(workspace.name)}, ${plural(sum.names.length, 'Dashboard')} ${andList(sum.names)}${shown().some((dashboard) => dashboard.told) ? '' : sum.names.length === 1 ? ', with a Panel' : ', each with a Panel'}`);
+            lines.push(() => {
+              // A Dashboard no later list gives Panels keeps the one it arrives with, which is said.
+              const bare = sum.dashboards.flatMap((dashboard, at) => (dashboard.told ? [] : [sum.names[at]!]));
+              const tail = bare.length === 0 ? '' : bare.length === sum.names.length ? (bare.length === 1 ? ', with a Panel' : ', each with a Panel') : bare.length === 1 ? `, with a Panel on ${andList(bare)}` : `, with a Panel on each of ${andList(bare)}`;
+              return `In ${quoted(workspace.name)}, ${plural(sum.names.length, 'Dashboard')} ${andList(sum.names)}${tail}`;
+            });
           }
         }
         // The names as this list leaves them: a later list that renames one again says so itself.
-        for (const [workspace, sum] of summed) sum.names.push(...workspace.dashboards.map((dashboard) => dashboard.name));
+        for (const [workspace, sum] of summed) {
+          sum.dashboards.push(...workspace.dashboards);
+          sum.names.push(...workspace.dashboards.map((dashboard) => dashboard.name));
+        }
         return lines;
       }
       case 'panels': {
         const words = panelLines(list.changes);
         const lines: (() => string)[] = [];
-        const summed = new Map<NewDashboard, string[]>();
+        const summed = new Map<NewDashboard, { called: string; names: string[] }>();
         for (const [at, change] of list.changes.entries()) {
           let into: NewDashboard | undefined;
-          if (change.kind === 'add_panel' && !change.place) {
+          // A Filter panel, or one given a place, keeps its own line, which says so.
+          if (change.kind === 'add_panel' && !change.place && change.type !== 'filter') {
             into = dashboardNamed(change.dashboard, change.workspace);
             into?.panels.push(change.name!);
           } else if (change.kind === 'rename_panel') {
+            // Looked for where the tool looks: on the Dashboard given, else in the Workspace given, else anywhere.
             const candidates = change.dashboard
               ? [dashboardNamed(change.dashboard, change.workspace)].filter((one) => one !== undefined)
-              : made.flatMap((workspace) => workspace.dashboards).filter((dashboard) => dashboard.panels.some((name) => same(name, change.panel ?? '')));
+              : made
+                  .filter((workspace) => change.workspace === undefined || same(workspace.name, change.workspace))
+                  .flatMap((workspace) => workspace.dashboards)
+                  .filter((dashboard) => dashboard.panels.some((name) => same(name, change.panel ?? '')));
             const found = candidates.length === 1 ? candidates[0]! : undefined;
             const at = found ? found.panels.findIndex((name) => same(name, change.panel ?? '')) : -1;
             if (found && at >= 0 && found.panels.filter((name) => same(name, change.panel ?? '')).length === 1) {
@@ -276,13 +288,16 @@ export function cardLines(lists: readonly CardList[]): string[][] {
           }
           into.told = true;
           if (!summed.has(into)) {
-            const names: string[] = [];
-            summed.set(into, names);
-            const dashboard = into;
-            lines.push(() => `On ${quoted(dashboard.name)}, ${plural(names.length, 'Panel')} ${andList(names)}`);
+            const sum = { called: '', names: [] as string[] };
+            summed.set(into, sum);
+            lines.push(() => `On ${quoted(sum.called)}, ${plural(sum.names.length, 'Panel')} ${andList(sum.names)}`);
           }
         }
-        for (const [dashboard, names] of summed) names.push(...dashboard.panels);
+        // The Dashboard's name and Panels as this list leaves them: a later list that renames it says so itself.
+        for (const [dashboard, sum] of summed) {
+          sum.called = dashboard.name;
+          sum.names.push(...dashboard.panels);
+        }
         return lines;
       }
     }
@@ -292,7 +307,7 @@ export function cardLines(lists: readonly CardList[]): string[][] {
 
 /** The words of `create_whiteboard`'s call. */
 export function newWhiteboardLine(name: string, dashboard: string): string {
-  return `Add the whiteboard ${quoted(name)} to the Dashboard ${quoted(dashboard)}`;
+  return `Add the whiteboard ${quoted(name)} to ${named(new Map(), 'Dashboard', dashboard)}`;
 }
 
 /** The words of `edit_whiteboard`'s changes. `titles` names an Item by its id, where Cockpit knows it. */

@@ -614,7 +614,7 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
           }
           if (list !== null && isChange(name)) {
             // Not made: the list asks first, and a card in the same answer would be a second question.
-            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: '', fields: [], why: LIST_FIRST };
+            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: isLayout(name) ? layoutTitle(name) : '', fields: [], why: LIST_FIRST };
             await account.assistant.changesSaved(running.reply.id, [{ toolUseId: id, status: 'refused', card: false, shown, tool: name, input }]);
             this.#showChange(running, id, shown, 'refused', false);
             results.push({ type: 'tool_result', toolUseId: id, text: LIST_FIRST, failed: true });
