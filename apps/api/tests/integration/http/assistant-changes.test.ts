@@ -296,6 +296,15 @@ describe('Assistant', () => {
       });
     });
 
+    it('two changes to one Item asked together each list only what they moved', async () => {
+      const itemId = await anItem('Pay rent');
+      claudeAnswers(calling({ name: 'update_item', input: { id: itemId, title: 'Pay the rent' } }, { name: 'update_item', input: { id: itemId, priority: 'high' } }), { says: ['Done.'] });
+
+      const reply = await replyIn(await sendMessage('Rename it and make it urgent'));
+
+      expect(changesIn(reply).map((change) => change.fields.map((field) => field.field))).toEqual([['title'], ['priority']]);
+    });
+
     it('a change Cockpit refused says why, and is not listed as made', async () => {
       const itemId = await anItem('Pay rent');
       claudeAnswers(calling({ name: 'update_item', input: { id: itemId, priority: 'urgent' } }), { says: ['It refused.'] });

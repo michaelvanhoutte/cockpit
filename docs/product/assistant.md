@@ -26,8 +26,8 @@
 ## What it changes
 
 - **It adds, changes, deletes and puts back Items** with the same changes a connected app makes, so a finished Gmail Item loses its label as from its row.
-- **The chat lists each change with its old and new value**: title, due date, status, priority, Panel, next action, description (shortened) and files. A refused change says why and is not listed as made. One cut off by a deploy says it may have been made.
-- **It asks first, on a card**, before deleting an Item, removing a file, and from the sixth Item it adds or changes in one answer. Asked for together, they wait together; asked one at a time, the first five are made.
+- **The chat lists each change with its old and new value**: title, due date, status, priority, Panel, next action, description (shortened), category, colour, waiting for a reply and files. A refused change says why, listing only what it changed before the refusal. One cut off by a deploy says it may have been made.
+- **It asks first, on a card**, before deleting an Item, removing a file, and from the sixth Item it adds, changes or puts back in one answer. Asked for together, they wait together; asked one at a time, the first five are made.
 - **The card's words are Cockpit's**, naming each Item from its own data. *Yes* makes exactly the changes on it, once, however late or in however many tabs it is pressed; one on an Item deleted since is skipped and named. *Cancel*, or a new message, makes none.
 - **There is no Undo button.** Ask it to put something back. A removed file cannot be.
 - **An open Item follows its changes** in every box you have not typed in. What you typed stays.

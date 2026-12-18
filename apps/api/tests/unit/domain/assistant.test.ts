@@ -206,7 +206,8 @@ describe('Assistant', () => {
       { situation: 'Yes, its changes being made', reply: 'running' as const, change: held('waiting'), answer: 'yes' },
       { situation: 'Yes, cut off after a change was begun', reply: 'interrupted' as const, change: held('started'), answer: 'yes' },
       { situation: 'No', reply: 'done' as const, change: held('declined'), answer: 'no' },
-      { situation: 'stopped before anyone answered it', reply: 'stopped' as const, change: held('waiting'), answer: 'no' },
+      { situation: 'stopped before anyone answered it, which declines its changes', reply: 'stopped' as const, change: held('declined'), answer: 'no' },
+      { situation: 'Yes, failing before a change was begun', reply: 'failed' as const, change: held('waiting'), answer: 'yes' },
     ])('$situation: $answer', ({ reply, change, answer }) => {
       expect(cardOf({ id: 'r1', status: reply }, [change]).answer).toBe(answer);
     });

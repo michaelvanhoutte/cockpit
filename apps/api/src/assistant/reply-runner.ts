@@ -271,6 +271,13 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     return made;
   }
 
+  /** The changes a card held, saved as not made where its reply ended before it could wait for Yes. */
+  async #declineHeld(account: Account, running: Running, reads: ReadonlyMap<string, ChangeRead>): Promise<void> {
+    for (const [toolUseId, read] of reads) {
+      if (read.ok) await account.assistant.changeSettled(running.reply.id, { toolUseId, status: 'declined', card: true, shown: read.shown });
+    }
+  }
+
   /** A change as the tabs show it: its own line, or a line of the card. */
   #showChange(running: Running, id: string, shown: ChangeShown, state: AssistantChangeState, card: boolean): void {
     const change = { id, ...shown, state };
@@ -293,22 +300,28 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     const cockpit = this.#cockpit(account, accountName);
     const tools = await assistantTools(account, await changeTools(cockpit));
     const results: SaidPart[] = [];
-    for (const change of changes) {
-      signal.throwIfAborted();
-      const tool = tools.find((one) => one.name === change.tool);
-      const read = await readChange(account, tool, change.tool, change.input);
-      let made: ChangeMade;
-      if (read.ok && !(read.before?.dismissed && read.asked.kind !== 'restore')) {
-        made = await this.#make(account, cockpit, running, { id: change.toolUseId, name: change.tool, input: change.input, read }, true);
-      } else {
-        // Not made: it could not be read again, or its Item was deleted after the card was shown.
-        made = read.ok
-          ? { status: 'refused', shown: { ...change.shown, fields: [], why: DELETED_SINCE }, told: 'This Item was deleted after the card was shown, so it was left as it is.' }
-          : { status: 'refused', shown: { ...change.shown, fields: [], why: read.refusal }, told: read.refusal };
-        await account.assistant.changeSettled(running.reply.id, { toolUseId: change.toolUseId, status: made.status, card: true, shown: made.shown });
-        this.#showChange(running, change.toolUseId, made.shown, made.status, true);
+    try {
+      for (const change of changes) {
+        signal.throwIfAborted();
+        const tool = tools.find((one) => one.name === change.tool);
+        const read = await readChange(account, tool, change.tool, change.input);
+        let made: ChangeMade;
+        if (read.ok && !(read.before?.dismissed && read.asked.kind !== 'restore')) {
+          made = await this.#make(account, cockpit, running, { id: change.toolUseId, name: change.tool, input: change.input, read }, true);
+        } else {
+          // Not made: it could not be read again, or its Item was deleted after the card was shown.
+          made = read.ok
+            ? { status: 'refused', shown: { ...change.shown, fields: [], why: DELETED_SINCE }, told: 'This Item was deleted after the card was shown, so it was left as it is.' }
+            : { status: 'refused', shown: { ...change.shown, fields: [], why: read.refusal }, told: read.refusal };
+          await account.assistant.changeSettled(running.reply.id, { toolUseId: change.toolUseId, status: made.status, card: true, shown: made.shown });
+          this.#showChange(running, change.toolUseId, made.shown, made.status, true);
+        }
+        results.push({ type: 'tool_result', toolUseId: change.toolUseId, text: `${MADE_ON_YES} ${made.told}`, failed: made.status === 'refused' });
       }
-      results.push({ type: 'tool_result', toolUseId: change.toolUseId, text: `${MADE_ON_YES} ${made.told}`, failed: made.status === 'refused' });
+    } catch (error) {
+      // Stopped or broken between two changes: Claude is told how each one made went, and the rest are answered as cut off.
+      await this.#saver(account, running)('tools', results).catch(() => {});
+      throw error;
     }
     await this.#saver(account, running)('tools', results);
     // Only this reply's own message goes back as sent: thinking is left out of the replies before.
@@ -346,7 +359,8 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
           signal,
           heard: (block, text) => {
             heard.set(block, (heard.get(block) ?? '') + text);
-            this.#tell(running, { type: 'words', part: `${call}-${block}`, text });
+            // The call after Yes is named apart, since the card's reply already holds parts numbered as these are.
+            this.#tell(running, { type: 'words', part: `${firstCall === CALLS_PER_REPLY ? 'yes' : call}-${block}`, text });
           },
           cost: (dollars) => account.assistant.spent(new Date().toISOString(), dollars),
         })
@@ -395,46 +409,59 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       }
 
       const results: SaidPart[] = [];
-      for (const { id, name, input } of lookups) {
-        // Stopped between two lookups: no more are made, and the ones asked for stay unanswered, which what Claude is next sent says.
-        signal.throwIfAborted();
-        const read = reads.get(id);
-        if (read && !read.ok) {
-          // Refused before anything was made: it says why, and is not listed as made.
-          const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: '', fields: [], why: read.refusal };
-          await account.assistant.changesSaved(running.reply.id, [{ toolUseId: id, status: 'refused', card: false, shown, tool: name, input }]);
-          this.#showChange(running, id, shown, 'refused', false);
-          results.push({ type: 'tool_result', toolUseId: id, text: read.refusal, failed: true });
-          continue;
-        }
-        if (read && card) {
-          if (!running.reply.parts.some((part) => part.kind === 'card')) {
-            const drawn = lookups.flatMap((one) => {
-              const held = reads.get(one.id);
-              return held?.ok ? [{ id: one.id, ...held.shown, state: 'asked' as const }] : [];
-            });
-            this.#tell(running, { type: 'part', part: { kind: 'card', id: running.reply.id, answer: 'waiting', changes: drawn } });
+      /** The Items a change of this message has gone to already, read again before the next change to them. */
+      const madeOn = new Set<string>();
+      try {
+        for (const { id, name, input } of lookups) {
+          // Stopped between two lookups: no more are made, and the ones asked for stay unanswered, which what Claude is next sent says.
+          signal.throwIfAborted();
+          const read = reads.get(id);
+          if (read && !read.ok) {
+            // Refused before anything was made: it says why, and is not listed as made.
+            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: '', fields: [], why: read.refusal };
+            await account.assistant.changesSaved(running.reply.id, [{ toolUseId: id, status: 'refused', card: false, shown, tool: name, input }]);
+            this.#showChange(running, id, shown, 'refused', false);
+            results.push({ type: 'tool_result', toolUseId: id, text: read.refusal, failed: true });
+            continue;
           }
-          continue;
+          if (read && card) {
+            if (!running.reply.parts.some((part) => part.kind === 'card')) {
+              const drawn = lookups.flatMap((one) => {
+                const held = reads.get(one.id);
+                return held?.ok ? [{ id: one.id, ...held.shown, state: 'asked' as const }] : [];
+              });
+              this.#tell(running, { type: 'part', part: { kind: 'card', id: running.reply.id, answer: 'waiting', changes: drawn } });
+            }
+            continue;
+          }
+          if (read) {
+            // A second change to an Item in one message lists what it moved, not what the first did.
+            const again = read.shown.itemId && madeOn.has(read.shown.itemId) ? await readChange(account, tools.find((tool) => tool.name === name), name, input) : read;
+            const made = await this.#make(account, cockpit, running, { id, name, input, read: again.ok ? again : read }, false);
+            // Counted whatever its outcome: a change refused partway, or an Item added without its file, was written.
+            if (made.shown.itemId) {
+              touched.add(made.shown.itemId);
+              madeOn.add(made.shown.itemId);
+            }
+            results.push({ type: 'tool_result', toolUseId: id, text: made.told, failed: made.status === 'refused' });
+            continue;
+          }
+          this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: 'running' } });
+          const found = fitted(await lookUp(account, this.env.APP_ORIGIN, name, input, new Date(), where), left);
+          left -= found.text.length;
+          const shows = found.failed ? undefined : found.shows;
+          const act = found.failed ? undefined : found.act;
+          this.#tell(running, { type: 'part', part: shows ? { ...shows, id } : { kind: 'lookup', id, tool: name, state: found.failed ? 'failed' : 'done' } });
+          // Not kept in the reply and not sent to a tab that only follows: it is done once, by the tab that asked.
+          if (act) this.#tellActing(running, { type: 'act', id, act });
+          results.push({ type: 'tool_result', toolUseId: id, text: found.text, failed: found.failed, ...(shows ? { shows } : {}) });
         }
-        if (read) {
-          const made = await this.#make(account, cockpit, running, { id, name, input, read }, false);
-          // Counted whatever its outcome: a change refused partway, or an Item added without its file, was written.
-          if (made.shown.itemId) touched.add(made.shown.itemId);
-          results.push({ type: 'tool_result', toolUseId: id, text: made.told, failed: made.status === 'refused' });
-          continue;
-        }
-        this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: 'running' } });
-        const found = fitted(await lookUp(account, this.env.APP_ORIGIN, name, input, new Date(), where), left);
-        left -= found.text.length;
-        const shows = found.failed ? undefined : found.shows;
-        const act = found.failed ? undefined : found.act;
-        this.#tell(running, { type: 'part', part: shows ? { ...shows, id } : { kind: 'lookup', id, tool: name, state: found.failed ? 'failed' : 'done' } });
-        // Not kept in the reply and not sent to a tab that only follows: it is done once, by the tab that asked.
-        if (act) this.#tellActing(running, { type: 'act', id, act });
-        results.push({ type: 'tool_result', toolUseId: id, text: found.text, failed: found.failed, ...(shows ? { shows } : {}) });
+        await save('tools', results);
+      } catch (error) {
+        // Stopped or broken before the reply could wait at its card: nobody answered it, so none of it is made.
+        if (card) await this.#declineHeld(account, running, reads).catch(() => {});
+        throw error;
       }
-      await save('tools', results);
       // The reply ends at its card; Yes or No goes on with it.
       if (card) return 'waiting';
       said = [
