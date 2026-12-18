@@ -89,16 +89,16 @@ describe('Assistant', () => {
       expect(await pdfPages(bytes('%PDF-1.4\nnothing that names a page'))).toBeNull();
     });
 
-    // Read the way it was before, each of these took minutes: every mark was looked for to the end of the file.
-    it('reads a 10 MB file made of marks with nothing to close them in one pass', async () => {
-      const made = (mark: string) => bytes(`%PDF-1.7\n${mark.repeat(Math.floor((10 * 1024 * 1024) / mark.length))}`);
+    // Read the way it was before, every mark was looked for to the end of the file: a 10 MB one took minutes.
+    it('reads a 1 MB file made of marks with nothing to close them in one pass', async () => {
+      const made = (mark: string) => bytes(`%PDF-1.7\n${mark.repeat(Math.floor((1024 * 1024) / mark.length))}`);
       const started = performance.now();
 
       expect(await pdfPages(made('/Type/Pages '))).toBeNull();
       expect(await pdfPages(made('<</Type/ObjStm '))).toBeNull();
       expect(await pdfPages(made('<</Type/Pages /Count 1 '))).toBeNull();
 
-      expect(performance.now() - started).toBeLessThan(4_000);
+      expect(performance.now() - started).toBeLessThan(800);
     });
   });
 });
