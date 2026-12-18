@@ -108,7 +108,7 @@ const SET_UP = [
 
 describe('Assistant', () => {
   describe('every change to the layout waits for Yes, and none is a delete', () => {
-    it('a new Workspace with 2 Dashboards and 6 Panels is one card of 3 lists, and Yes makes all of it', async () => {
+    it('a new Workspace with 2 Dashboards and 6 Panels is one card of 3 lists, and nothing is made before Yes', async () => {
       claudeAnswers(calling(...SET_UP), { says: ['Rent is set up.'] });
 
       const asked = await replyIn(await sendMessage('Set up a Workspace called Rent with two Dashboards and six Panels'));
@@ -124,6 +124,11 @@ describe('Assistant', () => {
       // Nothing is made until Yes.
       expect(await logged('create_workspace')).toBe(0);
       expect((await workspaces()).map((one) => one.name)).not.toContain('Rent');
+    });
+
+    it('Yes on that card makes all of it, keeps its words, and tells Claude with the tools it was first offered', async () => {
+      claudeAnswers(calling(...SET_UP), { says: ['Rent is set up.'] });
+      const asked = await replyIn(await sendMessage('Set up a Workspace called Rent with two Dashboards and six Panels'));
 
       const made = await replyIn(await answerCard(asked.id, true));
 
