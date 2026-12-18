@@ -41,22 +41,32 @@ const VERBS: Record<AssistantChange['what'], Record<AssistantChange['state'], st
   change: { asked: 'Change', making: 'Changing', done: 'Changed', refused: "Couldn't change", declined: 'Not changed', unknown: 'May have changed' },
   delete: { asked: 'Delete', making: 'Deleting', done: 'Deleted', refused: "Couldn't delete", declined: 'Not deleted', unknown: 'May have deleted' },
   restore: { asked: 'Put back', making: 'Putting back', done: 'Put back', refused: "Couldn't put back", declined: 'Not put back', unknown: 'May have put back' },
+  layout: { asked: 'Change', making: 'Changing', done: 'Changed', refused: "Couldn't change", declined: 'Not changed', unknown: 'May have changed' },
 };
 
 const MARKS: Record<AssistantChange['state'], string> = { asked: '•', making: '●', done: '✓', refused: '✕', declined: '–', unknown: '?' };
 
 /** One change: what it was, the Item by its title, and each field's old and new value. A refused one says why. */
 export function ChangeLine({ change }: { change: Omit<AssistantChange, 'id'> }) {
-  const { what, state, title, fields, why } = change;
+  const { what, state, title, fields, why, lines } = change;
   return (
     <div className="text-xs">
       <p className={state === 'refused' || state === 'declined' ? 'text-ink-faint' : 'text-ink-soft'}>
         <span aria-hidden="true" className={state === 'making' ? 'motion-safe:animate-pulse' : undefined}>
           {MARKS[state]}
         </span>{' '}
-        {VERBS[what][state]} <span className="font-medium text-ink">{title || 'an Item'}</span>
+        {VERBS[what][state]} <span className="font-medium text-ink">{title || (what === 'layout' ? 'the layout' : 'an Item')}</span>
         {state === 'unknown' && <span>: it may have been made</span>}
       </p>
+      {lines && lines.length > 0 && (
+        <ul className="mt-0.5 list-disc space-y-0.5 pl-8 text-ink-soft marker:text-ink-faint">
+          {lines.map((line, at) => (
+            <li key={at} className="wrap-anywhere">
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
       {fields.length > 0 && (
         <ul className="mt-0.5 space-y-0.5 pl-4 text-ink-soft">
           {fields.map(({ field, from, to }) => (
@@ -77,8 +87,9 @@ const button = 'rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-50';
 const quiet = `${button} text-ink-soft hover:bg-shade/5`;
 
 /** The question and the confirm button's words, from what the card holds. */
-export function askedOf(changes: readonly Pick<AssistantChange, 'what'>[]): { question: string; confirm: string } {
-  const count = changes.length;
+export function askedOf(changes: readonly Pick<AssistantChange, 'what' | 'lines'>[]): { question: string; confirm: string } {
+  // A list of changes to the layout counts each change in it, which is what Yes makes.
+  const count = changes.reduce((sum, change) => sum + (change.lines?.length ?? 1), 0);
   const deletes = changes.every((change) => change.what === 'delete');
   if (deletes) return { question: count === 1 ? 'Delete this Item?' : `Delete these ${count} Items?`, confirm: count === 1 ? 'Delete it' : `Delete ${count} Items` };
   return { question: count === 1 ? 'Make this change?' : `Make these ${count} changes?`, confirm: count === 1 ? 'Yes, make it' : `Yes, make all ${count}` };
@@ -88,16 +99,17 @@ export function askedOf(changes: readonly Pick<AssistantChange, 'what'>[]): { qu
 export function ChangeCard({ card, onAnswer }: { card: AssistantCardPart; onAnswer: ((yes: boolean) => void) | undefined }) {
   const { question, confirm } = askedOf(card.changes);
   return (
-    <div className="my-2 overflow-hidden rounded-xl border border-shade/10 bg-card text-sm text-ink">
-      <p className="px-3 pt-3 font-medium text-ink-strong">{question}</p>
-      <ul className="space-y-1.5 px-3 pt-2">
+    // A card of many changes keeps its question and its buttons in view and scrolls its list: a fixed height, not one that grows with what it holds.
+    <div className="my-2 flex max-h-[min(30rem,65dvh)] flex-col overflow-hidden rounded-xl border border-shade/10 bg-card text-sm text-ink">
+      <p className="shrink-0 px-3 pt-3 font-medium text-ink-strong">{question}</p>
+      <ul aria-label="The changes" tabIndex={0} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 pt-2 focus-visible:outline-2 focus-visible:outline-accent">
         {card.changes.map((change) => (
           <li key={change.id}>
             <ChangeLine change={change} />
           </li>
         ))}
       </ul>
-      <div className="flex justify-end gap-2 p-3">
+      <div className="flex shrink-0 justify-end gap-2 p-3">
         {card.answer === 'waiting' ? (
           <>
             <button type="button" className={quiet} disabled={!onAnswer} onClick={() => onAnswer?.(false)}>

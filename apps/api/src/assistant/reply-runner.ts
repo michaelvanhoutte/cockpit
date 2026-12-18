@@ -19,12 +19,13 @@ import { deleteConversationFiles, openAccount, readConversationFile, type Accoun
 import { base64Of } from '../domain/attachments.js';
 import { AssistantBrokeOff, type AssistantAi } from '../ai/assistant-ai.js';
 import { assistantAiFor } from '../ai/index.js';
-import type { SpokenMessage } from '../ai/prompts/assistant.v5.js';
+import type { SpokenMessage } from '../ai/prompts/assistant.v6.js';
 import { asksFirst } from '../domain/assistant-changes.js';
 import { ASSISTANT_DOLLARS_PER_DAY, LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, filesToSend, fitted, withoutEarlierFiles, isListItem, listOf, listOwnerOf, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
 import { addedOpening, listResult, type ListRow } from '../domain/assistant-list.js';
 import type { Env } from '../env.js';
 import { CREATE_ITEM } from '../mcp/create-item.js';
+import { CHANGED_AFTER_THE_CARD, EARLIER_NOT_MADE, isLayout, layoutTitle, isStructureRead, makesSomething, readStructureFor } from './layout.js';
 import { cockpitTools } from '../mcp/server.js';
 import { REVIEW_NEW_ITEMS, addedWith, readProposal, type ProposalRead } from './new-items.js';
 import {
@@ -41,7 +42,7 @@ import {
   type CockpitTools,
 } from './changes.js';
 import type { ReplyRunnerRpc } from './rpc.js';
-import { assistantTools, lookUp } from './tools.js';
+import { assistantTools, lookUp, type LookedUp } from './tools.js';
 
 /** What Claude is told of a change asked for beside a list of new Items. */
 const LIST_FIRST = 'Not made: the list of new Items for the user to review comes first. Ask again after it is answered.';
@@ -338,11 +339,13 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     const cockpit = this.#cockpit(account, accountName);
     const tools = await assistantTools(account, await changeTools(cockpit));
     const results: SaidPart[] = [];
+    /** A list to the layout that was refused: the ones after it on the card were written to follow it, so they are not made. */
+    let layoutRefused = false;
     try {
       for (const change of changes) {
         signal.throwIfAborted();
         const tool = tools.find((one) => one.name === change.tool);
-        const read = await readChange(account, tool, change.tool, change.input);
+        const read: ChangeRead = layoutRefused && isLayout(change.tool) ? { ok: false, refusal: EARLIER_NOT_MADE } : await readChange(account, tool, change.tool, change.input);
         let made: ChangeMade;
         if (read.ok && !(read.before?.dismissed && read.asked.kind !== 'restore')) {
           made = await this.#make(account, cockpit, running, { id: change.toolUseId, name: change.tool, input: change.input, read }, true);
@@ -350,10 +353,11 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
           // Not made: it could not be read again, or its Item was deleted after the card was shown.
           made = read.ok
             ? { status: 'refused', shown: { ...change.shown, fields: [], why: DELETED_SINCE }, told: 'This Item was deleted after the card was shown, so it was left as it is.' }
-            : { status: 'refused', shown: { ...change.shown, fields: [], why: read.refusal }, told: read.refusal };
+            : { status: 'refused', shown: { ...change.shown, fields: [], why: isLayout(change.tool) && read.refusal !== EARLIER_NOT_MADE ? `${CHANGED_AFTER_THE_CARD} ${read.refusal}` : (read.why ?? read.refusal) }, told: read.refusal };
           await account.assistant.changeSettled(running.reply.id, { toolUseId: change.toolUseId, status: made.status, card: true, shown: made.shown });
           this.#showChange(running, change.toolUseId, made.shown, made.status, true);
         }
+        if (isLayout(change.tool) && made.status === 'refused') layoutRefused = true;
         results.push({ type: 'tool_result', toolUseId: change.toolUseId, text: `${MADE_ON_YES} ${made.told}`, failed: made.status === 'refused' });
       }
     } catch (error) {
@@ -528,8 +532,12 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       // Every change asked for is read before any is made, so the ones asked together wait on one card together. None is, beside a list: that asks first.
       const reads = new Map<string, ChangeRead>();
       try {
+        // A list to the layout after one that makes something may name it, which Cockpit then checks as Yes is pressed.
+        let early = false;
         for (const { id, name, input } of lookups) {
-          if (isChange(name) && list === null) reads.set(id, await readChange(account, tools.find((tool) => tool.name === name), name, input));
+          if (!isChange(name) || list !== null) continue;
+          reads.set(id, await readChange(account, tools.find((tool) => tool.name === name), name, input, early));
+          if (isLayout(name) && makesSomething(name, input)) early = true;
         }
       } catch (error) {
         // The words that came are on the screen already, so they are kept.
@@ -587,7 +595,7 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
           const read = reads.get(id);
           if (read && !read.ok) {
             // Refused before anything was made: it says why, and is not listed as made.
-            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: '', fields: [], why: read.refusal };
+            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: layoutTitle(name), fields: [], why: read.why ?? read.refusal };
             await account.assistant.changesSaved(running.reply.id, [{ toolUseId: id, status: 'refused', card: false, shown, tool: name, input }]);
             this.#showChange(running, id, shown, 'refused', false);
             results.push({ type: 'tool_result', toolUseId: id, text: read.refusal, failed: true });
@@ -617,7 +625,8 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
             continue;
           }
           this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: 'running' } });
-          const found = fitted(await lookUp(account, this.env.APP_ORIGIN, name, input, new Date(), where), left);
+          const looked: LookedUp = isStructureRead(name) ? await readStructureFor(cockpit, name, input) : await lookUp(account, this.env.APP_ORIGIN, name, input, new Date(), where);
+          const found = fitted(looked, left);
           left -= found.text.length;
           const shows = found.failed ? undefined : found.shows;
           const act = found.failed ? undefined : found.act;

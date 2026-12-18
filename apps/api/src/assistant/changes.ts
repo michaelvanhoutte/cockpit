@@ -1,12 +1,13 @@
 import { UNTITLED, cutTo, isWaiting } from '@cockpit/shared';
 import type { AssistantChange } from '@cockpit/shared/assistant';
 import type { Account } from '../accounts/index.js';
-import type { AssistantTool } from '../ai/prompts/assistant.v5.js';
+import type { AssistantTool } from '../ai/prompts/assistant.v6.js';
 import { fieldsAdded, fieldsAsked, fieldsChanged, textsReplaced, type AskedChange, type ItemFacts } from '../domain/assistant-changes.js';
 import { CREATE_ITEM } from '../mcp/create-item.js';
 import { DELETE_ITEM, NO_SUCH_ITEM, RESTORE_ITEM, readItemId } from '../mcp/delete-item.js';
 import type { ToolCaller, cockpitTools } from '../mcp/server.js';
 import { UPDATE_ITEM, readUpdate } from '../mcp/update-item.js';
+import { CHANGED_AFTER_THE_CARD, LAYOUT_TOOLS, isLayout, isStructureRead, readLayout } from './layout.js';
 
 /**
  * What the assistant changes ("Assistant: it can talk about your Items but not
@@ -19,12 +20,12 @@ import { UPDATE_ITEM, readUpdate } from '../mcp/update-item.js';
  */
 
 /** The tools that change Items. Every other tool the assistant has only reads, shows or takes you somewhere. */
-export const CHANGE_TOOLS: readonly string[] = [CREATE_ITEM, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM];
+export const CHANGE_TOOLS: readonly string[] = [CREATE_ITEM, UPDATE_ITEM, DELETE_ITEM, RESTORE_ITEM, ...LAYOUT_TOOLS];
 
 export const isChange = (name: string): boolean => CHANGE_TOOLS.includes(name);
 
 /** What each tool's change is, as the chat names it. */
-export const CHANGE_WHAT: Record<string, AssistantChange['what']> = { [CREATE_ITEM]: 'add', [UPDATE_ITEM]: 'change', [DELETE_ITEM]: 'delete', [RESTORE_ITEM]: 'restore' };
+export const CHANGE_WHAT: Record<string, AssistantChange['what']> = { [CREATE_ITEM]: 'add', [UPDATE_ITEM]: 'change', [DELETE_ITEM]: 'delete', [RESTORE_ITEM]: 'restore', ...Object.fromEntries(LAYOUT_TOOLS.map((name) => [name, 'layout' as const])) };
 
 /** Who the assistant's calls are from: counted apart from any connected app, and never listed among them. An Item it adds names it as its sender. */
 export const THE_ASSISTANT: ToolCaller = {
@@ -33,13 +34,14 @@ export const THE_ASSISTANT: ToolCaller = {
   grantId: 'cockpit-assistant',
   trigger: 'assistant-chat',
   listed: false,
+  deletesLayout: false,
 };
 
 export type CockpitTools = ReturnType<typeof cockpitTools>;
 
-/** The tools that change Items, described as `/mcp` lists them. */
+/** The tools that change Items and the layout, and those that read the layout to change it, described as `/mcp` lists them. */
 export async function changeTools(tools: CockpitTools): Promise<AssistantTool[]> {
-  return (await tools.list()).filter((tool) => isChange(tool.name)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+  return (await tools.list()).filter((tool) => isChange(tool.name) || isStructureRead(tool.name)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
 }
 
 /**
@@ -64,7 +66,7 @@ const STATUS_WORDS: Record<string, string> = { to_do: 'To do', in_progress: 'In 
 export type ChangeShown = Omit<AssistantChange, 'id' | 'state'>;
 
 /** A change asked for, read before anything is made: what asking first counts, what the chat shows, and the Item as it was. */
-export type ChangeRead = { ok: false; refusal: string } | { ok: true; asked: AskedChange; shown: ChangeShown; before: ItemFacts | null };
+export type ChangeRead = { ok: false; refusal: string; /** What the chat says where it is not what Claude is told. */ why?: string } | { ok: true; asked: AskedChange; shown: ChangeShown; before: ItemFacts | null };
 
 /** An Item as the chat shows it, open or dismissed, or null where this account has none of that id. */
 export async function factsOf(account: Account, itemId: string): Promise<ItemFacts | null> {
@@ -117,9 +119,10 @@ function titleAsked(input: Record<string, unknown>): string {
  * cannot be read, or names no Item of this account, is refused here** with the
  * tool's own words, so nothing about it is saved or asked.
  */
-export async function readChange(account: Account, tool: AssistantTool | undefined, name: string, input: unknown): Promise<ChangeRead> {
+export async function readChange(account: Account, tool: AssistantTool | undefined, name: string, input: unknown, early = false): Promise<ChangeRead> {
   const extra = argumentsNotTaken(tool, input);
   if (extra.length > 0) return { ok: false, refusal: notTaken(extra) };
+  if (isLayout(name)) return readLayout(account, name, input, early);
   if (name === CREATE_ITEM) {
     const given = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
     const names = (value: unknown) => (Array.isArray(value) ? value.flatMap((one) => (typeof one === 'string' ? [one] : text((one as { name?: unknown } | null)?.name) ?? [])) : []);
@@ -186,7 +189,8 @@ export async function makeChange(tools: CockpitTools, account: Account, name: st
   const told = (words: string) => [words, moved ? textsReplaced(read.before!, after) : ''].filter(Boolean).join('\n\n');
   if ('refusal' in said) {
     // A change to an Item dismissed since it was asked for, as on a card answered later, is told in Cockpit's words.
-    const why = after?.dismissed && read.before && !read.before.dismissed && read.asked.kind === 'change' ? DELETED_SINCE : said.refusal;
+    // A list to the layout is only ever made after its card, so a refusal is of what changed since.
+    const why = read.asked.kind === 'layout' ? `${CHANGED_AFTER_THE_CARD} ${said.refusal}` : after?.dismissed && read.before && !read.before.dismissed && read.asked.kind === 'change' ? DELETED_SINCE : said.refusal;
     return { status: 'refused', shown: { ...read.shown, ...(after ? { itemId, workspaceId: after.workspaceId, title } : {}), fields, why }, told: told(said.refusal) };
   }
   if (!after) return { status: 'done', shown: read.shown, told: said.reply };

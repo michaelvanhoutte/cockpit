@@ -14,26 +14,28 @@ export type AskedChange =
   | { kind: 'add' }
   | { kind: 'change'; itemId: string; removesFiles: boolean }
   | { kind: 'delete'; itemId: string }
-  | { kind: 'restore'; itemId: string };
+  | { kind: 'restore'; itemId: string }
+  /** A list of changes to Workspaces, Dashboards, Panels or a whiteboard (issue 2412). */
+  | { kind: 'layout' };
 
 /** How many Items one reply may add or change before it asks. */
 export const ITEMS_BEFORE_ASKING = 5;
 
 /**
  * Whether changes Claude asked for together wait on a card, `touched` being the
- * Items this reply has added or changed already. **A delete and a file removed
- * always ask**, and so does every Item past the fifth: an Item changed again is
+ * Items this reply has added or changed already. **A delete, a file removed and any change to
+ * the layout always ask**, and so does every Item past the fifth: an Item changed again is
  * counted once, and each one added counts. Asked for together, they wait
  * together, so six at once make none before Yes; asked one at a time, the
  * first five are made before the card appears.
  */
 export function asksFirst(changes: readonly AskedChange[], touched: ReadonlySet<string>): boolean {
-  if (changes.some((change) => change.kind === 'delete' || (change.kind === 'change' && change.removesFiles))) return true;
+  if (changes.some((change) => change.kind === 'delete' || change.kind === 'layout' || (change.kind === 'change' && change.removesFiles))) return true;
   const items = new Set(touched);
   let added = 0;
   for (const change of changes) {
     if (change.kind === 'add') added += 1;
-    else items.add(change.itemId);
+    else if (change.kind !== 'layout') items.add(change.itemId);
   }
   return items.size + added > ITEMS_BEFORE_ASKING;
 }

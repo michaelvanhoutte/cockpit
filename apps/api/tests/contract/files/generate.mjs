@@ -1,5 +1,5 @@
 // Draws the picture and the PDF the assistant's behaviour suite sends with a
-// message (apps/api/tests/contract/assistant.v5.test.ts, "Assistant: a photo of
+// message (apps/api/tests/contract/assistant.v6.test.ts, "Assistant: a photo of
 // a whiteboard or a PDF has to be typed over before it can become Items: let the
 // chat take pictures and PDFs", issue 2411). Every name and task is invented.
 // Run it with `node apps/api/tests/contract/files/generate.mjs`: it rewrites the

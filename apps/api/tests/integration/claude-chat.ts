@@ -223,7 +223,7 @@ export async function newConversation(id: string): Promise<string> {
  * `putBackTheStore` after.
  */
 const putBack: (() => void)[] = [];
-export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft' | 'assistantConversationDeleted', onCall: number, until: Promise<unknown>): Promise<{ reached: Promise<void> }> {
+export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft' | 'assistantConversationDeleted' | 'panelCatalogue', onCall: number, until: Promise<unknown>): Promise<{ reached: Promise<void> }> {
   const reached = aWait();
   await runInDurableObject(storeNamed(ACCOUNT_NAME), (instance) => {
     // On the class, since a call across objects finds only what the class has.

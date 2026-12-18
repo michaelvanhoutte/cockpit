@@ -286,7 +286,7 @@ describe('Assistant', () => {
       expect(toldToClaude()[0]).not.toContain('Task 1\n');
       const { results } = await env.DB.prepare('SELECT * FROM provider_calls ORDER BY at').all();
       expect(results).toHaveLength(2);
-      expect(results[0]).toMatchObject({ operation: 'assistant', prompt_version: 'assistant.v5', triggered_by: 'assistant-chat', outcome: 'ok', tokens_in: 1_000, tokens_out: 100 });
+      expect(results[0]).toMatchObject({ operation: 'assistant', prompt_version: 'assistant.v6', triggered_by: 'assistant-chat', outcome: 'ok', tokens_in: 1_000, tokens_out: 100 });
     });
   });
 

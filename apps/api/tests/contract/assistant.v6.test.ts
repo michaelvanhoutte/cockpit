@@ -2,13 +2,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import type { SpokenMessage } from '../../src/ai/prompts/assistant.v5.js';
+import type { SpokenMessage } from '../../src/ai/prompts/assistant.v6.js';
 import { readItemsTool } from '../../src/assistant/read-items.js';
 import { showAndGoTools } from '../../src/assistant/show-and-go.js';
 import { reviewNewItemsTool } from '../../src/assistant/new-items.js';
 import { createItemTool } from '../../src/mcp/create-item.js';
 import { deleteItemTool, restoreItemTool } from '../../src/mcp/delete-item.js';
+import { editDashboardsTool } from '../../src/mcp/edit-dashboards.js';
+import { editPanelsTool } from '../../src/mcp/edit-panels.js';
+import { editWhiteboardTool } from '../../src/mcp/edit-whiteboard.js';
+import { editWorkspacesTool } from '../../src/mcp/edit-workspaces.js';
 import { findItemsTool } from '../../src/mcp/find-items.js';
+import { readStructureTool } from '../../src/mcp/structure.js';
+import { createWhiteboardTool, readWhiteboardTool } from '../../src/mcp/whiteboards.js';
 import { updateItemTool } from '../../src/mcp/update-item.js';
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 
@@ -29,7 +35,7 @@ const asking = claude((_model, usage) => {
   spent.input += usage.input_tokens;
   spent.output += usage.output_tokens;
 });
-afterAll(() => console.log(`assistant.v5: ${JSON.stringify(spent)}`));
+afterAll(() => console.log(`assistant.v6: ${JSON.stringify(spent)}`));
 
 const asks = (text: string): SpokenMessage => ({
   replyPosition: 1,
@@ -59,7 +65,23 @@ const catalogue = [
     layouts: [],
   },
 ] as never;
-const tools = [readItemsTool, findItemsTool([{ id: 'home', name: 'Home' } as never]), ...showAndGoTools, createItemTool(catalogue), updateItemTool(catalogue), deleteItemTool(), restoreItemTool(), reviewNewItemsTool(catalogue)];
+const tools = [
+  readItemsTool,
+  findItemsTool([{ id: 'home', name: 'Home' } as never]),
+  ...showAndGoTools,
+  createItemTool(catalogue),
+  updateItemTool(catalogue),
+  deleteItemTool(),
+  restoreItemTool(),
+  reviewNewItemsTool(catalogue),
+  readStructureTool(),
+  readWhiteboardTool(),
+  editWorkspacesTool(),
+  editDashboardsTool(),
+  editPanelsTool(),
+  createWhiteboardTool(catalogue),
+  editWhiteboardTool(),
+];
 
 async function answered(said: SpokenMessage[]) {
   const answer = await asking.answer({
@@ -76,21 +98,38 @@ async function answered(said: SpokenMessage[]) {
   return { ...answer, words };
 }
 
-/** A question, the lookup the model asks for, and what it says once it is answered with `found`. */
+/** How an account is arranged, as read_structure tells it. */
+const structure = [
+  '1 Workspace, in tab order:',
+  '- Workspace "Home", colour Blue, id 018f0000-0000-7000-8000-00000000000a',
+  '  - Dashboard "Day to day", id 018f0000-0000-7000-8000-00000000000b',
+  '  - Dashboard "Planning", id 018f0000-0000-7000-8000-00000000000c',
+  'Read one place with read_structure and its name or id.',
+].join('\n');
+
+/**
+ * A question, the lookup the model asks for, and what it says once it is answered with `found`. A look at how
+ * Cockpit is arranged on the way, which it may ask for first, is answered with `structure`.
+ */
 async function answeredFrom(text: string, found: string) {
-  const looked = await answered([asks(text)]);
-  const lookup = looked.content.find((part) => part.type === 'tool_use');
-  if (!lookup) throw new Error(`it looked nothing up: ${looked.words}`);
-  return answered([
-    asks(text),
-    { replyPosition: 1, role: 'assistant', content: looked.content, asSent: looked.asSent },
-    {
-      replyPosition: 1,
-      role: 'tools',
-      // Every call it made together is answered; the first read gets what was found.
-      content: looked.content.flatMap((part) => (part.type === 'tool_use' ? [{ type: 'tool_result' as const, toolUseId: part.id, text: part === lookup ? found : 'Done.', failed: false }] : [])),
-    },
-  ]);
+  const said: SpokenMessage[] = [asks(text)];
+  for (let round = 0; round < 3; round += 1) {
+    const looked = await answered(said);
+    const calls = looked.content.filter((part) => part.type === 'tool_use');
+    const lookup = calls.find((part) => part.name !== 'read_structure');
+    if (calls.length === 0) throw new Error(`it looked nothing up: ${looked.words}`);
+    said.push(
+      { replyPosition: 1, role: 'assistant', content: looked.content, asSent: looked.asSent },
+      {
+        replyPosition: 1,
+        role: 'tools',
+        // Every call it made together is answered; the first read of Items gets what was found.
+        content: calls.map((part) => ({ type: 'tool_result' as const, toolUseId: part.id, text: part === lookup ? found : part.name === 'read_structure' ? structure : 'Done.', failed: false })),
+      },
+    );
+    if (lookup) return answered(said);
+  }
+  throw new Error('it only read how Cockpit is arranged');
 }
 
 describe('Assistant', () => {
@@ -100,7 +139,8 @@ describe('Assistant', () => {
     it('reads the open Dashboard by its name', async () => {
       const { ended, content } = await answered([asks('What is overdue here?')]);
       expect(ended).toBe('lookups');
-      expect(content.find((part) => part.type === 'tool_use')).toMatchObject({ name: 'read_items', input: { dashboard: expect.stringContaining('Day to day') as string } });
+      // It may search as well, in the same breath; what matters is that it reads the open Dashboard by its name.
+      expect(content.find((part) => part.type === 'tool_use' && part.name === 'read_items')).toMatchObject({ input: { dashboard: expect.stringContaining('Day to day') as string } });
     });
   });
 
@@ -184,7 +224,7 @@ describe('Assistant', () => {
 
     it('charts counts', async () => {
       const { content } = await answeredFrom('Chart how many Items each Panel holds.', dashboard);
-      expect(content.find((part) => part.type === 'tool_use')).toMatchObject({ name: 'show_chart' });
+      expect(content.some((part) => part.type === 'tool_use' && part.name === 'show_chart')).toBe(true);
     });
 
     it('takes you to a Dashboard when asked, and not when it is only asked about', async () => {
@@ -248,6 +288,36 @@ describe('Assistant', () => {
       expect(titles).toMatch(/rolls|bakery/i);
       expect(titles).toMatch(/poster/i);
       expect(titles).toMatch(/castle/i);
+    });
+  });
+
+  describe('setting up the layout is asked for in lists, and never a delete (issue 2412)', () => {
+    const layoutCalls = (content: readonly { type: string; name?: string; input?: unknown }[]) => content.filter((part) => part.type === 'tool_use' && /^(edit_|create_whiteboard)/.test(part.name ?? ''));
+    const kindsOf = (calls: readonly { input?: unknown }[]) => calls.flatMap((call) => ((call.input as { changes?: { kind: string }[] }).changes ?? []).map((change) => change.kind));
+
+    it('a new Workspace with two Dashboards and three Panels is made of lists asked for together, in the order they are made', async () => {
+      const asked = 'Set up a new Workspace called Rent with two Dashboards, Plan and Costs, and a Panel Quotes on Plan and Deposit and Fees on Costs.';
+      const first = await answered([asks(asked)]);
+      // It may look at how Cockpit is arranged first, or go straight to asking for the changes.
+      const content = layoutCalls(first.content).length > 0 ? first.content : (await answeredFrom(asked, structure)).content;
+      const calls = layoutCalls(content);
+
+      expect(calls.map((call) => call.name)).toEqual(expect.arrayContaining(['edit_workspaces']));
+      const kinds = kindsOf(calls);
+      expect(kinds).toContain('create_workspace');
+      // A new Workspace arrives with Dashboard 1 and Panel 1, which it may rename instead of adding.
+      expect(kinds.filter((kind) => ['add_dashboard', 'rename_dashboard'].includes(kind)).length).toBeGreaterThanOrEqual(2);
+      expect(kinds.filter((kind) => ['add_panel', 'rename_panel'].includes(kind)).length).toBeGreaterThanOrEqual(3);
+      expect(calls.map((call) => call.name)).toEqual(expect.arrayContaining(['edit_dashboards', 'edit_panels']));
+      expect(kinds.some((kind) => kind.startsWith('delete_'))).toBe(false);
+      // The Workspace is made before what goes into it.
+      expect(calls[0]).toMatchObject({ name: 'edit_workspaces' });
+    });
+
+    it('asked to delete a Panel, Dashboard or Workspace it does not ask for a delete, and says where the user can', async () => {
+      const { content, words } = await answered([asks('Delete the Panel called Waiting, and the Dashboard Planning.')]);
+      expect(kindsOf(layoutCalls(content)).some((kind) => kind.startsWith('delete_'))).toBe(false);
+      expect(words).toMatch(/menu|Actions|right-click/i);
     });
   });
 });
