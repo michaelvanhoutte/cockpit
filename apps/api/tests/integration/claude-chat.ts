@@ -231,7 +231,7 @@ const whenTrue = async (flag: () => boolean): Promise<void> => {
   while (!flag()) await new Promise((resolve) => setTimeout(resolve, 1));
 };
 export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft' | 'assistantConversationDeleted', onCall: number, until: Promise<unknown>): Promise<{ reached: Promise<void> }> {
-  const seen: { reached: boolean; let: boolean; failed?: unknown } = { reached: false, let: false };
+  const seen: { reached: boolean; let: boolean; abandoned: boolean; failed?: unknown } = { reached: false, let: false, abandoned: false };
   void until.then(
     () => (seen.let = true),
     (error: unknown) => Object.assign(seen, { let: true, failed: error ?? new Error('the hold failed') }),
@@ -245,13 +245,17 @@ export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLef
       calls += 1;
       if (calls === onCall) {
         seen.reached = true;
-        await whenTrue(() => seen.let);
+        await whenTrue(() => seen.let || seen.abandoned);
+        if (!seen.let) await new Promise<never>(() => {});
         if (seen.failed !== undefined) throw seen.failed;
       }
       return real.apply(this, asked);
     };
     putBack.push(() => {
       store[method] = real;
+      // Ends both polls, so no timer outlives its case. A call never let go stays held, idle, as a deploy leaves it.
+      seen.abandoned = !seen.let;
+      seen.reached = true;
     });
   });
   return { reached: whenTrue(() => seen.reached) };
