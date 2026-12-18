@@ -6,6 +6,7 @@ import {
   type AssistantAct,
   type AssistantConversation,
   type AssistantEvent,
+  type AssistantKeptItem,
   type AssistantReply,
   type AssistantWhere,
 } from '@cockpit/shared/assistant';
@@ -230,21 +231,24 @@ export class Chat {
   /**
    * Yes or No on the card a reply waits at, drawn at once: Yes as its changes
    * being made, No as none made. What the Worker says then is what stands, so a
-   * card another tab answered first shows as that tab left it.
+   * card another tab answered first shows as that tab left it. **On a list of new
+   * Items, Yes is Add**, with `items` the ones kept as they were left; a list
+   * stopped halfway can be added again.
    */
-  async answer(reply: ShownReply, yes: boolean): Promise<void> {
-    if (this.running() || reply.status !== 'waiting') return;
+  async answer(reply: ShownReply, yes: boolean, items?: readonly AssistantKeptItem[]): Promise<void> {
+    if (this.running() || (reply.status !== 'waiting' && !holdsAskedItems(reply))) return;
     this.#acted += 1;
-    this.#change(reply.id, (was) => (yes ? { ...was, status: 'running', parts: was.parts.map((part) => (part.kind === 'card' ? { ...part, answer: 'yes' } : part)) } : declined(was)));
+    this.#change(reply.id, (was) => (yes ? added(was, items) : declined(was)));
     const { signal } = this.#requests;
     try {
-      const answering = answerCard(reply.id, yes, signal);
+      const answering = answerCard(reply.id, yes, signal, items);
       // Stop pressed meanwhile waits for the Worker to take the Yes, or it would find nothing running and the changes would be made after.
       if (yes) this.#posted.set(reply.id, answering.then(() => this.#posted.delete(reply.id), () => this.#posted.delete(reply.id)));
       const events = await answering;
-      if (events !== null && events !== BUSY) return void this.#take(reply.id, events, signal, true);
+      if (events !== null && events !== BUSY && !('invalid' in events)) return void this.#take(reply.id, events, signal, true);
       await this.read();
       if (events === BUSY) this.#show({ notice: 'Another answer is being written.' });
+      else if (events !== null && 'invalid' in events) this.#show({ notice: events.invalid });
     } catch (error) {
       if (signal.aborted) return;
       this.#ifSignedOut(error);
@@ -256,7 +260,7 @@ export class Chat {
   /** Sends a message, or says it was not taken, so its text can go back in the box. A card left waiting is declined by it. */
   async send(text: string, where: AssistantWhere): Promise<'taken' | 'busy'> {
     if (this.running()) return 'busy';
-    this.#show({ replies: this.#shown.replies.map((one) => (one.status === 'waiting' ? declined(one) : one)) });
+    this.#show({ replies: this.#shown.replies.map((one) => (one.status === 'waiting' || holdsAskedItems(one) ? declined(one) : one)) });
     const reply: ShownReply = {
       id: uuidv7(),
       position: (this.#shown.replies.findLast((one) => one.trouble !== 'unsent')?.position ?? 0) + 1,
@@ -426,13 +430,45 @@ export class Chat {
   }
 }
 
-/** A reply whose card was answered No, or left for a new message: none of its changes is made. */
+/** Whether a reply holds a list with Items still waiting for Add: one stopped halfway can be added again. */
+export const holdsAskedItems = (reply: AssistantReply): boolean => reply.parts.some((part) => part.kind === 'list' && part.items.some((item) => item.state === 'asked'));
+
+/** A reply whose card was answered No, or left for a new message: none of its changes is made. A list not added is declined the same way. */
 function declined(reply: ShownReply): ShownReply {
   return {
     ...reply,
-    status: 'done',
+    status: reply.status === 'waiting' ? 'done' : reply.status,
     parts: reply.parts.map((part) =>
-      part.kind === 'card' ? { ...part, answer: 'no', changes: part.changes.map((change) => (change.state === 'asked' ? { ...change, state: 'declined' } : change)) } : part,
+      part.kind === 'card'
+        ? { ...part, answer: 'no', changes: part.changes.map((change) => (change.state === 'asked' ? { ...change, state: 'declined' } : change)) }
+        : part.kind === 'list'
+          ? { ...part, answer: 'no', items: part.items.map((item) => (item.state === 'asked' ? { ...item, state: 'declined' } : item)) }
+          : part,
+    ),
+  };
+}
+
+/** A reply as it is drawn once Yes, or Add, was pressed: its card answered, and the Items of a list left out dropped from it. */
+function added(reply: ShownReply, kept: readonly AssistantKeptItem[] | undefined): ShownReply {
+  const keeps = new Set(kept?.map((item) => item.id));
+  return {
+    ...reply,
+    status: 'running',
+    parts: reply.parts.map((part) =>
+      part.kind === 'card'
+        ? { ...part, answer: 'yes' }
+        : part.kind === 'list'
+          ? {
+              ...part,
+              answer: 'yes',
+              items: part.items.map((item) => {
+                const edited = kept?.find((one) => one.id === item.id);
+                if (item.state !== 'asked') return item;
+                if (!keeps.has(item.id) || !edited) return { ...item, state: 'declined' };
+                return { ...item, title: edited.title, state: 'making' };
+              }),
+            }
+          : part,
     ),
   };
 }

@@ -3,16 +3,17 @@ import {
   ASSISTANT_MESSAGE_LIMIT,
   isContinuation,
   type AssistantFailure,
+  type AssistantKeptItem,
   type AssistantPart,
   type AssistantWhere,
 } from '@cockpit/shared/assistant';
 import { useIsOffline } from '../offline';
 import { COARSE_POINTER } from '../selection';
-import { Chat, answersAgainFrom, type Acting, type ShownReply } from './chat';
+import { Chat, answersAgainFrom, holdsAskedItems, type Acting, type ShownReply } from './chat';
 import { Column, Trouble } from './Column';
 import type { AssistantProps } from './AssistantHere';
 import { Chart, ItemCards } from './Cards';
-import { ChangeCard, ChangeLine } from './Changes';
+import { ChangeCard, ChangeLine, ListCard, type ListAnswer } from './Changes';
 import { Words } from './Words';
 
 type Place = Omit<AssistantWhere, 'today' | 'timeZone'>;
@@ -147,6 +148,12 @@ export function Assistant({
                       : () => void send(reply.asked)
               }
               onAnswer={reply.status === 'waiting' && !offline && !running ? (yes) => void chat.answer(reply, yes) : undefined}
+              onList={
+                // A list stopped halfway can be added again, but only while it is the last reply: a message sent since declines it.
+                (reply.status === 'waiting' || (holdsAskedItems(reply) && reply.id === shown.replies.at(-1)?.id)) && !offline && !running
+                  ? { add: (items) => void chat.answer(reply, true, items), cancel: () => void chat.answer(reply, false) }
+                  : undefined
+              }
             />
           </Fragment>
         ))}
@@ -227,6 +234,7 @@ function suggestionsFor(where: Place): { label: string; asks: string }[] {
   return [
     ...(where.openItemId
       ? [
+          { label: 'Break it into steps', asks: 'Break the open Item into concrete steps and propose them as new Items.' },
           { label: 'Suggest a next action', asks: 'What is the best next action for the open Item? Suggest one and set it if I agree.' },
           { label: 'Find related Items', asks: 'Find Items related to the open one.' },
         ]
@@ -242,12 +250,13 @@ function suggestionsFor(where: Place): { label: string; asks: string }[] {
           { label: 'Sort out my Inbox', asks: 'Go through my Inbox here and propose where each Item goes.' },
           { label: 'What needs me today?', asks: 'What needs my attention today? Look across all my Workspaces.' },
           ...(where.dashboard ? [{ label: 'Chart this Workspace', asks: 'Chart how many open Items each Panel on this Dashboard holds.' }] : []),
+          { label: 'Turn text into Items', asks: 'I want to paste some text and have you turn it into Items.' },
         ]
       : []),
   ];
 }
 
-function Reply({ reply, onAgain, onAnswer }: { reply: ShownReply; onAgain: (() => void) | undefined; onAnswer: ((yes: boolean) => void) | undefined }) {
+function Reply({ reply, onAgain, onAnswer, onList }: { reply: ShownReply; onAgain: (() => void) | undefined; onAnswer: ((yes: boolean) => void) | undefined; onList: ListAnswer | undefined }) {
   const last = reply.parts.at(-1);
   const { says, again, label } = troubleWith(reply);
   return (
@@ -256,7 +265,7 @@ function Reply({ reply, onAgain, onAnswer }: { reply: ShownReply; onAgain: (() =
         <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-accent-tint px-3 py-2 wrap-anywhere">{reply.asked}</p>
       )}
       {reply.parts.map((part) => (
-        <Part key={part.id} part={part} running={reply.status === 'running'} onAnswer={onAnswer} />
+        <Part key={part.id} part={part} running={reply.status === 'running'} onAnswer={onAnswer} onList={onList} />
       ))}
       {reply.status === 'running' && !(last?.kind === 'lookup' && last.state === 'running') && (
         <p className="text-xs text-ink-faint">
@@ -284,15 +293,17 @@ const TOOL_WORDS: Record<string, [string, string, string]> = {
   pick_items: ['Picking rows', 'Picked rows', "Couldn't pick rows"],
   show_items: ['Showing Items', 'Showed Items', "Couldn't show the Items"],
   show_chart: ['Drawing a chart', 'Drew a chart', "Couldn't draw the chart"],
+  review_new_items: ['Drafting Items', 'Drafted Items', "Couldn't draft the Items"],
 };
 const LOOKING: [string, string, string] = ['Looking through your Items', 'Looked through your Items', "Couldn't look through your Items"];
 
-function Part({ part, running, onAnswer }: { part: AssistantPart; running: boolean; onAnswer: ((yes: boolean) => void) | undefined }) {
+function Part({ part, running, onAnswer, onList }: { part: AssistantPart; running: boolean; onAnswer: ((yes: boolean) => void) | undefined; onList: ListAnswer | undefined }) {
   if (part.kind === 'words') return <Words text={part.text} />;
   if (part.kind === 'items') return <ItemCards title={part.title} ids={part.ids} />;
   if (part.kind === 'chart') return <Chart title={part.title} unit={part.unit} data={part.data} />;
   if (part.kind === 'change') return <ChangeLine change={part} />;
   if (part.kind === 'card') return <ChangeCard card={part} onAnswer={onAnswer} />;
+  if (part.kind === 'list') return <ListCard list={part} answer={onList} adding={running} />;
   const looking = part.state === 'running' && running;
   const [doing, did, couldNot] = TOOL_WORDS[part.tool] ?? LOOKING;
   return (
@@ -316,7 +327,7 @@ function troubleWith(reply: ShownReply): { says: string | null; again: boolean; 
 
 /** Whether any change of the reply was, or may have been, made: a refused one that lists fields went partway. */
 const madeChanges = (reply: ShownReply): boolean =>
-  reply.parts.some((part) => (part.kind === 'card' ? part.changes : part.kind === 'change' ? [part] : []).some(({ state, fields }) => state === 'done' || state === 'making' || state === 'unknown' || (state === 'refused' && fields.length > 0)));
+  reply.parts.some((part) => (part.kind === 'card' ? part.changes : part.kind === 'list' ? part.items : part.kind === 'change' ? [part] : []).some(({ state, fields }) => state === 'done' || state === 'making' || state === 'unknown' || (state === 'refused' && fields.length > 0)));
 
 const WHY: Record<AssistantFailure, (reply: ShownReply) => { says: string; again: boolean }> = {
   unreachable: () => ({ says: "Claude can't be reached.", again: true }),

@@ -750,7 +750,7 @@
         "apps/api/src/http/assistant.ts",
         "apps/api/src/ai/assistant-ai.ts",
         "apps/api/src/ai/assistant-stand-in.ts",
-        "apps/api/src/ai/prompts/assistant.v3.ts",
+        "apps/api/src/ai/prompts/assistant.v4.ts",
         "apps/web/src/assistant/open.ts",
         "apps/web/src/assistant/chat.ts",
         "apps/web/src/assistant/client.ts",

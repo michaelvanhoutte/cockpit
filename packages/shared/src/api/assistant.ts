@@ -133,6 +133,23 @@ export const ASSISTANT_CHANGE_STATES = ['asked', 'making', 'done', 'refused', 'd
 export type AssistantChangeState = (typeof ASSISTANT_CHANGE_STATES)[number];
 
 /**
+ * An Item the assistant proposes to add, as the list holds it ("Assistant:
+ * turning a page of pasted notes into Items means adding them one by one:
+ * propose a list you edit before any is added", issue 2410). The title is the
+ * change's own; the rest is what the person may edit before Add. `panelId` null
+ * is the Inbox.
+ */
+export const assistantProposalSchema = z.object({
+  description: z.string().nullable(),
+  nextAction: z.string().nullable(),
+  priority: z.enum(['high', 'normal', 'low']).nullable(),
+  dueDate: z.string().nullable(),
+  workspaceId: z.string().nullable(),
+  panelId: z.string().nullable(),
+});
+export type AssistantProposal = z.infer<typeof assistantProposalSchema>;
+
+/**
  * One change to an Item, **in Cockpit's words, from the Item's own data**, never
  * Claude's: what it is, the Item's title, and each field's value before and
  * after (`to` null where it is cleared; a due date as `YYYY-MM-DD` for the tab
@@ -147,8 +164,10 @@ const changeShape = {
   title: z.string(),
   fields: z.array(z.object({ field: z.string(), from: z.string().nullable(), to: z.string().nullable() })),
   state: z.enum(ASSISTANT_CHANGE_STATES),
-  /** Why it was refused, in words for the person. */
+  /** Why it was refused, or what was done instead of what was asked, in words for the person. */
   why: z.string().nullable(),
+  /** Set on an Item of a list of proposed Items, which a person edits before it is added. */
+  proposal: assistantProposalSchema.optional(),
 };
 export const assistantChangeSchema = z.object(changeShape);
 export type AssistantChange = z.infer<typeof assistantChangeSchema>;
@@ -160,12 +179,56 @@ const cardPartSchema = z.object({
   answer: z.enum(['waiting', 'yes', 'no']),
   changes: z.array(assistantChangeSchema),
 });
-export const assistantPartSchema = z.discriminatedUnion('kind', [wordsPartSchema, lookupPartSchema, itemsPartSchema, chartPartSchema, changePartSchema, cardPartSchema]);
+/** The most Items one list proposes. */
+export const ASSISTANT_LIST_LIMIT = 40;
+
+/**
+ * New Items proposed from pasted notes, for the person to edit, untick and add.
+ * `answer` is waiting while any Item still waits for Add, then yes once Add was
+ * pressed, or no where none was added. Each Item has its own state, so a list
+ * added halfway shows which were.
+ */
+const listPartSchema = z.object({
+  kind: z.literal('list'),
+  id: z.string(),
+  answer: z.enum(['waiting', 'yes', 'no']),
+  items: z.array(assistantChangeSchema).max(ASSISTANT_LIST_LIMIT),
+});
+export const assistantPartSchema = z.discriminatedUnion('kind', [
+  wordsPartSchema,
+  lookupPartSchema,
+  itemsPartSchema,
+  chartPartSchema,
+  changePartSchema,
+  cardPartSchema,
+  listPartSchema,
+]);
 export type AssistantPart = z.infer<typeof assistantPartSchema>;
 export type AssistantCardPart = Extract<AssistantPart, { kind: 'card' }>;
+export type AssistantListPart = Extract<AssistantPart, { kind: 'list' }>;
 
-/** Yes or No on a card, which is named by its reply in the address. */
-export const assistantCardAnswerSchema = z.object({ yes: z.boolean() });
+/**
+ * One Item of a list as the person left it. **Only what a person may edit**, by
+ * the id the list gave it: the Worker checks each against the list it saved and
+ * takes no row that was not proposed.
+ */
+export const assistantKeptItemSchema = z.object({
+  id: z.string().max(200),
+  title: z.string().max(1_000),
+  description: z.string().max(100_000).nullable(),
+  nextAction: z.string().max(1_000).nullable(),
+  priority: z.enum(['high', 'normal', 'low']).nullable(),
+  dueDate: z.string().max(10).nullable(),
+  panelId: z.string().max(200).nullable(),
+});
+export type AssistantKeptItem = z.infer<typeof assistantKeptItemSchema>;
+
+/**
+ * Yes or No on a card, or Add on a list, which is named by its reply in the
+ * address. `items` is what was kept of a list, as it was left; none, or an empty
+ * list, is none kept.
+ */
+export const assistantCardAnswerSchema = z.object({ yes: z.boolean(), items: z.array(assistantKeptItemSchema).max(ASSISTANT_LIST_LIMIT).optional() });
 /** A part that is a lookup or a step taken for you, drawn as one line. */
 export type AssistantLookupPart = Extract<AssistantPart, { kind: 'lookup' }>;
 
@@ -272,16 +335,19 @@ export function replyAfter(reply: AssistantReply, event: AssistantEvent): Assist
             ? { ...part, state: 'failed' as const }
             : part.kind === 'change' && part.state === 'making'
               ? { ...part, state: 'unknown' as const }
-              : part.kind === 'card'
-                ? {
-                    ...part,
-                    answer: part.answer === 'waiting' && event.status !== 'waiting' ? ('no' as const) : part.answer,
-                    // One still asked when its reply ended anywhere but at the card was never made, as the Worker reads it back.
-                    changes: part.changes.map((change) =>
-                      change.state === 'making' ? { ...change, state: 'unknown' as const } : change.state === 'asked' && event.status !== 'waiting' ? { ...change, state: 'declined' as const } : change,
-                    ),
-                  }
-                : part,
+              : part.kind === 'list'
+                ? // Items still waiting for Add stay so: a list added halfway and stopped can be added again.
+                  { ...part, items: part.items.map((item) => (item.state === 'making' ? { ...item, state: 'unknown' as const } : item)) }
+                : part.kind === 'card'
+                  ? {
+                      ...part,
+                      answer: part.answer === 'waiting' && event.status !== 'waiting' ? ('no' as const) : part.answer,
+                      // One still asked when its reply ended anywhere but at the card was never made, as the Worker reads it back.
+                      changes: part.changes.map((change) =>
+                        change.state === 'making' ? { ...change, state: 'unknown' as const } : change.state === 'asked' && event.status !== 'waiting' ? { ...change, state: 'declined' as const } : change,
+                      ),
+                    }
+                  : part,
         ),
         status: event.status,
         reason: event.reason,

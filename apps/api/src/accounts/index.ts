@@ -33,7 +33,7 @@ import type { AccountSnapshot, AllOrNoneApplied, AllOrNoneCommand, Answer, Chang
 import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StartExample, StorySources, UnfiledCandidate } from './repo.js';
 import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
-import type { AssistantFailure, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
+import type { AssistantFailure, AssistantKeptItem, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
 import type { SaidMessage, SavedChange } from '../domain/assistant.js';
 import type { DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import type { ChangeCursor, FindAnswer, FoundItem, ItemSearch } from '../domain/item-search.js';
@@ -399,7 +399,7 @@ export interface Account {
     /** The assistant's changes (issue 2409): saved before any is made, then each with how it went, and Yes or No on a card. */
     changesSaved(replyId: string, changes: readonly ChangeAsked[]): Promise<'added' | 'gone'>;
     changeSettled(replyId: string, change: SavedChange): Promise<'settled' | 'gone'>;
-    cardAnswered(replyId: string, yes: boolean): Promise<CardAnswered>;
+    cardAnswered(replyId: string, yes: boolean, kept?: readonly AssistantKeptItem[]): Promise<CardAnswered>;
     conversationDeleted(conversation: string): Promise<'deleted' | 'nothing'>;
     moneyLeft(at: string): Promise<boolean>;
     spent(at: string, dollars: number): Promise<void>;
@@ -626,7 +626,7 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       replySettled: async (replyId, status, reason) => unwrap(await store.assistantReplySettled(accountName, replyId, status, reason)),
       changesSaved: async (replyId, changes) => unwrap(await store.assistantChangesSaved(accountName, replyId, changes)),
       changeSettled: async (replyId, change) => unwrap(await store.assistantChangeSettled(accountName, replyId, change)),
-      cardAnswered: async (replyId, yes) => unwrap(await store.assistantCardAnswered(accountName, replyId, yes)),
+      cardAnswered: async (replyId, yes, kept) => unwrap(await store.assistantCardAnswered(accountName, replyId, yes, kept)),
       conversationDeleted: async (conversation) => unwrap(await store.assistantConversationDeleted(accountName, conversation)),
       moneyLeft: async (at) => store.assistantMoneyLeft(at),
       spent: async (at, dollars) => store.assistantSpent(at, dollars),

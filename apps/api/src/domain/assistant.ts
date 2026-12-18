@@ -3,6 +3,7 @@ import type {
   AssistantChange,
   AssistantChangeState,
   AssistantFailure,
+  AssistantListPart,
   AssistantPart,
   AssistantReply,
   AssistantReplyStatus,
@@ -76,9 +77,51 @@ export const NOT_MADE = {
 /** What Claude is told of a change a card held, once the user pressed Yes, before the tool's own answer. */
 export const MADE_ON_YES = 'The user pressed Yes on the card.';
 
+/**
+ * What Claude is told of a list of proposed Items that was not added ("Assistant:
+ * turning a page of pasted notes into Items means adding them one by one:
+ * propose a list you edit before any is added", issue 2410), by why.
+ */
+export const NOT_ADDED = {
+  no: 'The user cancelled the list, so none of it was added.',
+  'new message': 'The user wrote a new message instead of answering the list, so none of it was added.',
+  none: 'The user kept none of the Items on the list, so none was added.',
+  continued: 'The reply was gone on from before the user answered the list, so none of it was added.',
+} as const;
+
+/** The same, for a list stopped halfway, where some Items were added before: each Item's own line follows it. */
+export const NOT_ADDED_REST = {
+  no: 'The user cancelled the list, so the rest of it was not added.',
+  'new message': 'The user wrote a new message instead of answering the list, so the rest of it was not added.',
+  none: 'The user kept none of the Items still waiting on the list, so the rest of it was not added.',
+  continued: 'The reply was gone on from before the user answered the list, so the rest of it was not added.',
+} as const;
+
+/** Whether what a call was answered with says a card or a list was declined, so the reply ended there and its question is not one that was cut off. */
+export const wasDeclined = (text: string): boolean => (Object.values(NOT_MADE) as string[]).includes(text) || [...Object.values(NOT_ADDED), ...Object.values(NOT_ADDED_REST)].some((words) => text.startsWith(words));
+
+/**
+ * A list's Items are saved as changes of their own, each with its own outcome,
+ * under the list's tool call id and a number: `toolu_1~2` is the second Item of
+ * the list `toolu_1` asked for. A tool call's id never holds the mark.
+ */
+const OF_A_LIST = '~';
+export const listItemId = (listId: string, nth: number): string => `${listId}${OF_A_LIST}${nth}`;
+export const listOwnerOf = (toolUseId: string): string | null => (toolUseId.includes(OF_A_LIST) ? toolUseId.slice(0, toolUseId.indexOf(OF_A_LIST)) : null);
+
+/** Whether a saved change is an Item of a list of proposed Items rather than a change of its own. */
+export const isListItem = (change: Pick<SavedChange, 'shown'>): boolean => change.shown.proposal !== undefined;
+
 /** What the chat shows a saved change as, given how its reply stands: one begun in a reply no longer running may have been made, and one a card held that was never begun was not. */
 export function changeStateOf(status: ChangeStatus, reply: AssistantReplyStatus): AssistantChangeState {
   if (status === 'waiting') return reply === 'waiting' || reply === 'running' ? 'asked' : 'declined';
+  if (status === 'started') return reply === 'running' ? 'making' : 'unknown';
+  return status;
+}
+
+/** What the chat shows an Item of a list as: one still waiting stays so, whatever became of its reply, since a list stopped halfway is added again. */
+export function listItemStateOf(status: ChangeStatus, reply: AssistantReplyStatus): AssistantChangeState {
+  if (status === 'waiting') return 'asked';
   if (status === 'started') return reply === 'running' ? 'making' : 'unknown';
   return status;
 }
@@ -260,6 +303,11 @@ export function shownReply(reply: SavedReply, said: readonly SaidMessage[], chan
     for (const [at, part] of message.content.entries()) {
       if (part.type === 'text' && message.role === 'person') asked += part.text;
       if (part.type === 'text' && message.role === 'assistant') parts.push({ kind: 'words', id: `${parts.length}-${at}`, text: part.text });
+      const listed = part.type === 'tool_use' ? changes.filter((one) => listOwnerOf(one.toolUseId) === part.id) : [];
+      if (part.type === 'tool_use' && listed.length > 0) {
+        parts.push(listOf(reply, part.id, listed));
+        continue;
+      }
       const change = part.type === 'tool_use' ? made.get(part.id) : undefined;
       if (change?.card) {
         // A card is drawn once, where its first change was asked for.
@@ -296,13 +344,29 @@ export function shownReply(reply: SavedReply, said: readonly SaidMessage[], chan
  * answered Yes that a deploy cut off before it was begun was not made.
  */
 export function cardOf(reply: Pick<SavedReply, 'id' | 'status'>, changes: readonly SavedChange[]): Extract<AssistantPart, { kind: 'card' }> {
-  const held = changes.filter((change) => change.card);
+  const held = changes.filter((change) => change.card && !isListItem(change));
   return {
     kind: 'card',
     id: reply.id,
     // A card whose reply stopped before it could wait for Yes has its changes declined, as No does.
     answer: reply.status === 'waiting' ? 'waiting' : held.some((change) => change.status === 'declined') ? 'no' : 'yes',
     changes: held.map((change) => ({ id: change.toolUseId, ...change.shown, state: changeStateOf(change.status, reply.status) })),
+  };
+}
+
+/**
+ * The list of proposed Items a reply holds, from its Items as saved. Yes while
+ * the reply runs, since a list is only ever drawn as it waits and runs again once
+ * Add is pressed; otherwise waiting while any Item waits for Add, which a reply
+ * stopped halfway still does; no where every Item was left out or never added.
+ */
+export function listOf(reply: Pick<SavedReply, 'status'>, id: string, items: readonly SavedChange[]): AssistantListPart {
+  const states = items.map((item) => listItemStateOf(item.status, reply.status));
+  return {
+    kind: 'list',
+    id,
+    answer: reply.status === 'running' ? 'yes' : states.includes('asked') ? 'waiting' : states.every((state) => state === 'declined') ? 'no' : 'yes',
+    items: items.map((item) => ({ id: item.toolUseId, ...item.shown, state: listItemStateOf(item.status, reply.status) })),
   };
 }
 

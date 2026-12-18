@@ -5,6 +5,8 @@ import {
   MEMORY_TOKENS,
   cardOf,
   fitted,
+  listOf,
+  listOwnerOf,
   memoryIn,
   rememberedFor,
   shownReply,
@@ -210,6 +212,46 @@ describe('Assistant', () => {
       { situation: 'Yes, failing before a change was begun', reply: 'failed' as const, change: held('waiting'), answer: 'yes' },
     ])('$situation: $answer', ({ reply, change, answer }) => {
       expect(cardOf({ id: 'r1', status: reply }, [change]).answer).toBe(answer);
+    });
+  });
+
+  describe('a list of new Items is drawn from the Items it held, each with its own state (issue 2410)', () => {
+    const proposal = { description: null, nextAction: null, priority: null, dueDate: null, workspaceId: 'w1', panelId: null };
+    const item = (nth: number, status: 'waiting' | 'started' | 'done' | 'refused' | 'declined') => ({
+      toolUseId: `l1~${nth}`,
+      status,
+      card: true,
+      shown: { what: 'add' as const, itemId: null, workspaceId: null, title: `Item ${nth}`, fields: [], why: null, proposal },
+    });
+
+    it('is told from a change of its own by the id it is saved under', () => {
+      expect([listOwnerOf('l1~12'), listOwnerOf('toolu_01Abc')]).toEqual(['l1', null]);
+    });
+
+    it.each([
+      { situation: 'waiting at it', reply: 'waiting' as const, items: ['waiting', 'waiting'] as const, answer: 'waiting', states: ['asked', 'asked'] },
+      { situation: 'Add pressed, the Items being added', reply: 'running' as const, items: ['done', 'started', 'waiting'] as const, answer: 'yes', states: ['done', 'making', 'asked'] },
+      { situation: 'stopped halfway: the rest can be added again', reply: 'stopped' as const, items: ['done', 'waiting'] as const, answer: 'waiting', states: ['done', 'asked'] },
+      { situation: 'cut off while one was being added', reply: 'interrupted' as const, items: ['done', 'started'] as const, answer: 'yes', states: ['done', 'unknown'] },
+      { situation: 'added, one left out', reply: 'done' as const, items: ['done', 'declined', 'refused'] as const, answer: 'yes', states: ['done', 'declined', 'refused'] },
+      { situation: 'cancelled', reply: 'done' as const, items: ['declined', 'declined'] as const, answer: 'no', states: ['declined', 'declined'] },
+    ])('$situation: $answer', ({ reply, items, answer, states }) => {
+      const part = listOf({ status: reply }, 'l1', items.map((status, at) => item(at + 1, status)));
+
+      expect(part).toMatchObject({ kind: 'list', id: 'l1', answer });
+      expect(part.items.map((one) => one.state)).toEqual(states);
+    });
+
+    it('stands where the call that proposed it stood, apart from the card a change asks for', () => {
+      const saved: SavedReply = { id: 'r1', position: 1, status: 'waiting', reason: null, startedAt: 'x', settledAt: null };
+
+      const shown = shownReply(saved, [
+        { replyPosition: 1, role: 'person', content: [{ type: 'text', text: 'Notes' }] },
+        { replyPosition: 1, role: 'assistant', content: [{ type: 'text', text: 'Here they are.' }, { type: 'tool_use', id: 'l1', name: 'review_new_items', input: {} }] },
+      ], [item(1, 'waiting'), item(2, 'waiting')]);
+
+      expect(shown.parts.map((part) => part.kind)).toEqual(['words', 'list']);
+      expect(shown.parts[1]).toMatchObject({ id: 'l1', items: [{ id: 'l1~1', title: 'Item 1' }, { id: 'l1~2', title: 'Item 2' }] });
     });
   });
 

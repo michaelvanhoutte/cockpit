@@ -59,11 +59,12 @@ export const assistantRoutes = new Hono<GatedEnv>()
   })
   .post('/replies/:id/answer', async (c) => {
     const body = assistantCardAnswerSchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: 'a card is answered with yes: true or false', issues: body.error.issues }, 400);
+    if (!body.success) return c.json({ error: 'a card is answered with yes: true or false, and a list with the Items kept', issues: body.error.issues }, 400);
     const { accountName } = c.get('visitor');
-    const answered = await runnerOf(c.env, accountName).answerCard(accountName, c.req.param('id'), body.data.yes);
+    const answered = await runnerOf(c.env, accountName).answerCard(accountName, c.req.param('id'), body.data.yes, body.data.items);
     if (answered.stream) return events(answered.stream);
     if (answered.refused === 'busy') return c.json({ error: 'another reply is being written', busy: true }, 409);
+    if (answered.refused === 'invalid') return c.json({ error: answered.why, invalid: true }, 422);
     return c.json({ error: 'there is no such card' }, 404);
   })
   .get('/replies/:id/stream', async (c) => {

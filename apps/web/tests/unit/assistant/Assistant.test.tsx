@@ -116,8 +116,8 @@ describe('Assistant', () => {
     });
 
     it.each([
-      { place: 'an open Item and picked rows', openItemId: 'i1', pickedItemIds: ['i2'], offers: ['Suggest a next action', 'Find related Items', 'Plan them over this week', 'Summarise the picked rows'] },
-      { place: 'nothing open or picked', openItemId: null, pickedItemIds: [], offers: ['Sort out my Inbox', 'What needs me today?', 'Chart this Workspace'] },
+      { place: 'an open Item and picked rows', openItemId: 'i1', pickedItemIds: ['i2'], offers: ['Break it into steps', 'Suggest a next action', 'Find related Items', 'Plan them over this week', 'Summarise the picked rows'] },
+      { place: 'nothing open or picked', openItemId: null, pickedItemIds: [], offers: ['Sort out my Inbox', 'What needs me today?', 'Chart this Workspace', 'Turn text into Items'] },
     ])('offers what it can do with $place, and says under the box that it asks before it deletes', async ({ openItemId, pickedItemIds, offers }) => {
       openTheChat({ where: { workspace: 'Home', dashboard: 'Day to day', openItemId, pickedItemIds } });
       await screen.findByText(/What can I do for you/);

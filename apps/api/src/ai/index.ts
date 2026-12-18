@@ -26,7 +26,7 @@ import { readPlace, readProposal, type PlaceRead, type ProposalRead } from './no
 import { readFilingSuggestions, type FilingsRead } from './filing-suggestions.js';
 import { AssistantBrokeOff, BrokenOffMidway, type AssistantAi, type AssistantAnswer, type AssistantAsk } from './assistant-ai.js';
 import { standInAssistant } from './assistant-stand-in.js';
-import { ASSISTANT_LIMITS, buildAssistant } from './prompts/assistant.v3.js';
+import { ASSISTANT_LIMITS, buildAssistant } from './prompts/assistant.v4.js';
 import { tokensIn, tokensOutWhenStopped, type SaidPart } from '../domain/assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { CaptureDay } from '../domain/capture-day.js';
@@ -59,7 +59,7 @@ const SUGGEST_A_FILING = 'suggest-a-filing.v3';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const RESTATE_AN_ITEM = 'restate-an-item.v2';
 const LABEL_AN_ASK = 'label-an-ask.v1';
-const ASSISTANT = 'assistant.v3';
+const ASSISTANT = 'assistant.v4';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
 const MERGE_ITEMS = 'merge-items.v1';

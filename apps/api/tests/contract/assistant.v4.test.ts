@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import type { SpokenMessage } from '../../src/ai/prompts/assistant.v3.js';
+import type { SpokenMessage } from '../../src/ai/prompts/assistant.v4.js';
 import { readItemsTool } from '../../src/assistant/read-items.js';
 import { showAndGoTools } from '../../src/assistant/show-and-go.js';
+import { reviewNewItemsTool } from '../../src/assistant/new-items.js';
 import { createItemTool } from '../../src/mcp/create-item.js';
 import { deleteItemTool, restoreItemTool } from '../../src/mcp/delete-item.js';
 import { findItemsTool } from '../../src/mcp/find-items.js';
@@ -25,7 +26,7 @@ const asking = claude((_model, usage) => {
   spent.input += usage.input_tokens;
   spent.output += usage.output_tokens;
 });
-afterAll(() => console.log(`assistant.v3: ${JSON.stringify(spent)}`));
+afterAll(() => console.log(`assistant.v4: ${JSON.stringify(spent)}`));
 
 const asks = (text: string): SpokenMessage => ({
   replyPosition: 1,
@@ -55,7 +56,7 @@ const catalogue = [
     layouts: [],
   },
 ] as never;
-const tools = [readItemsTool, findItemsTool([{ id: 'home', name: 'Home' } as never]), ...showAndGoTools, createItemTool(catalogue), updateItemTool(catalogue), deleteItemTool(), restoreItemTool()];
+const tools = [readItemsTool, findItemsTool([{ id: 'home', name: 'Home' } as never]), ...showAndGoTools, createItemTool(catalogue), updateItemTool(catalogue), deleteItemTool(), restoreItemTool(), reviewNewItemsTool(catalogue)];
 
 async function answered(said: SpokenMessage[]) {
   const answer = await asking.answer({
@@ -189,6 +190,31 @@ describe('Assistant', () => {
 
       const asked = await answered([asks('Which Dashboards could I use for planning?')]);
       expect(asked.content.find((part) => part.type === 'tool_use' && part.name === 'go_to')).toBeUndefined();
+    });
+  });
+
+  describe('pasted text becomes a list the user edits, not Items added one by one (issue 2410)', () => {
+    const notes = [
+      'Vergadering met Ada over de verhuis, vrijdag.',
+      '',
+      'Acties:',
+      '- Ada stuurt de offerte van de verhuizers door',
+      '- Ik boek een bestelwagen voor de verhuis',
+      '- Ik bel de huisbaas over de sleutels',
+    ].join('\n');
+
+    it('Dutch notes with three actions give a list of three Items in Dutch, and no date the notes do not give', async () => {
+      const { content } = await answered([asks(`Zet deze notities om in Items:\n\n${notes}`)]);
+
+      const calls = content.filter((part) => part.type === 'tool_use');
+      expect(calls.map((part) => part.name)).toEqual(['review_new_items']);
+      const { items } = (calls[0] as { input: { items: { title: string; due_date?: string | null }[] } }).input;
+      expect(items).toHaveLength(3);
+      // Dutch: the verbs of the notes, not an English retelling of them.
+      expect(items.map((item) => item.title).join(' ')).toMatch(/offerte|bestelwagen|huisbaas|sleutels/i);
+      expect(items.map((item) => item.title).join(' ')).not.toMatch(/\b(book|call|send|landlord|quote)\b/i);
+      // "vrijdag" belongs to the meeting, not to an action: none of the three is given a day.
+      expect(items.filter((item) => item.due_date)).toEqual([]);
     });
   });
 });
