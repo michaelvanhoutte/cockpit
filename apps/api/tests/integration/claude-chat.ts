@@ -221,10 +221,21 @@ export async function newConversation(id: string): Promise<string> {
  * so Stop can be pressed while a lookup, a change or the day's money check is
  * under way. Says when that call is reached. A case that holds it calls
  * `putBackTheStore` after.
+ *
+ * The store and the case pass plain flags, each side polling on its own timer:
+ * on Cloudflare's simulation a promise one object settles resumes its waiter as
+ * that object, and the case then reads its own response as the store, which fails.
  */
 const putBack: (() => void)[] = [];
+const whenTrue = async (flag: () => boolean): Promise<void> => {
+  while (!flag()) await new Promise((resolve) => setTimeout(resolve, 1));
+};
 export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft' | 'assistantConversationDeleted', onCall: number, until: Promise<unknown>): Promise<{ reached: Promise<void> }> {
-  const reached = aWait();
+  const seen: { reached: boolean; let: boolean; abandoned: boolean; failed?: unknown } = { reached: false, let: false, abandoned: false };
+  void until.then(
+    () => (seen.let = true),
+    (error: unknown) => Object.assign(seen, { let: true, failed: error ?? new Error('the hold failed') }),
+  );
   await runInDurableObject(storeNamed(ACCOUNT_NAME), (instance) => {
     // On the class, since a call across objects finds only what the class has.
     const store = Object.getPrototypeOf(instance) as Record<string, (this: unknown, ...asked: unknown[]) => unknown>;
@@ -233,16 +244,21 @@ export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLef
     store[method] = async function (...asked) {
       calls += 1;
       if (calls === onCall) {
-        reached.letGo();
-        await until;
+        seen.reached = true;
+        await whenTrue(() => seen.let || seen.abandoned);
+        if (!seen.let) await new Promise<never>(() => {});
+        if (seen.failed !== undefined) throw seen.failed;
       }
       return real.apply(this, asked);
     };
     putBack.push(() => {
       store[method] = real;
+      // Ends both polls, so no timer outlives its case. A call never let go stays held, idle, as a deploy leaves it.
+      seen.abandoned = !seen.let;
+      seen.reached = true;
     });
   });
-  return { reached: reached.until };
+  return { reached: whenTrue(() => seen.reached) };
 }
 
 export const putBackTheStore = (): void => putBack.splice(0).forEach((undo) => undo());
