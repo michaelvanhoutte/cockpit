@@ -259,7 +259,7 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     const replyId = running.reply.id;
     // Stopped while it was read: it is not begun.
     running.abort.signal.throwIfAborted();
-    const begun ={ toolUseId: change.id, status: 'started' as const, card, shown: change.read.shown };
+    const begun = { toolUseId: change.id, status: 'started' as const, card, shown: change.read.shown };
     const saved = card ? await account.assistant.changeSettled(replyId, begun) : await account.assistant.changesSaved(replyId, [{ ...begun, tool: change.name, input: change.input }]);
     // Its conversation was deleted meanwhile: nothing is made that could not be saved first.
     if (saved === 'gone') {
@@ -439,7 +439,8 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
           if (read) {
             // A second change to an Item in one message lists what it moved, not what the first did.
             const again = read.shown.itemId && madeOn.has(read.shown.itemId) ? await readChange(account, tools.find((tool) => tool.name === name), name, input) : read;
-            const made = await this.#make(account, cockpit, running, { id, name, input, read: again.ok ? again : read }, false);
+            // One that cannot be read again is not measured against the Item as it was before the first.
+            const made = await this.#make(account, cockpit, running, { id, name, input, read: again.ok ? again : { ...read, before: null } }, false);
             // Counted whatever its outcome: a change refused partway, or an Item added without its file, was written.
             if (made.shown.itemId) {
               touched.add(made.shown.itemId);

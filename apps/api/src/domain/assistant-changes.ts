@@ -96,17 +96,22 @@ export function fieldsChanged(before: ItemFacts, after: ItemFacts): Field[] {
   return Object.keys(now).flatMap((field) => (was[field] === now[field] ? [] : [{ field, from: was[field] ?? null, to: now[field] ?? null }]));
 }
 
+/** How much of an old description Claude is told: it is sent again with every later message, and one can be 60,000 characters. */
+export const OLD_TEXT_TOLD = 3_000;
+
 /**
  * What Claude is told of a description or next action a change replaced or
- * cleared: the old text whole, since the chat keeps only its start. Saved with
- * the change's result, so it can put the text back when asked.
+ * cleared: the old text, whole up to `OLD_TEXT_TOLD`, since the chat keeps only
+ * its start. Saved with the change's result, so it can put the text back when asked.
  */
 export function textsReplaced(before: ItemFacts, after: ItemFacts): string {
   const names = { description: 'description', nextAction: 'next action' } as const;
   return (['description', 'nextAction'] as const)
     .flatMap((field) => {
       const was = before[field]?.trim() ?? '';
-      return was !== '' && was !== (after[field]?.trim() ?? '') ? [`The ${names[field]} it had before, whole, to put back if asked:\n${was}`] : [];
+      if (was === '' || was === (after[field]?.trim() ?? '')) return [];
+      if (was.length <= OLD_TEXT_TOLD) return [`The ${names[field]} it had before, whole, to put back if asked:\n${was}`];
+      return [`The ${names[field]} it had before, its first ${OLD_TEXT_TOLD.toLocaleString('en')} characters of ${was.length.toLocaleString('en')}, to put back if asked; the rest is not kept:\n${cutTo(was, OLD_TEXT_TOLD)}`];
     })
     .join('\n\n');
 }

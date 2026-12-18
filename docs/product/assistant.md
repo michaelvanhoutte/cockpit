@@ -29,7 +29,7 @@
 - **The chat lists each change with its old and new value**: title, due date, status, priority, Panel, next action, description (shortened), category, colour, waiting for a reply and files. A refused change says why, listing only what it changed before the refusal. One cut off by a deploy says it may have been made.
 - **It asks first, on a card**, before deleting an Item, removing a file, and from the sixth Item it adds, changes or puts back in one answer. Asked for together, they wait together; asked one at a time, the first five are made.
 - **The card's words are Cockpit's**, naming each Item from its own data. *Yes* makes exactly the changes on it, once, however late or in however many tabs it is pressed; one on an Item deleted since is skipped and named. *Cancel*, or a new message, makes none.
-- **There is no Undo button.** Ask it to put something back. A removed file cannot be.
+- **There is no Undo button.** Ask it to put something back. A removed file cannot be, nor more than the first 3,000 characters of a description.
 - **An open Item follows its changes** in every box you have not typed in. What you typed stays.
 
 ## The conversation

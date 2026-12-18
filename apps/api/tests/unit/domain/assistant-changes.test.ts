@@ -126,6 +126,13 @@ describe('Assistant', () => {
       expect(textsReplaced({ ...before, nextAction: 'Call the bank' }, { ...before, nextAction: 'Ring' })).toContain('next action it had before, whole, to put back if asked:\nCall the bank');
     });
 
+    it('a description longer than 3,000 characters is told by its start, and says the rest is not kept', () => {
+      const mail = 'x'.repeat(5_000);
+      expect(textsReplaced({ ...before, description: mail }, { ...before, description: null })).toBe(
+        `The description it had before, its first 3,000 characters of 5,000, to put back if asked; the rest is not kept:\n${'x'.repeat(3_000)}`,
+      );
+    });
+
     it('on a card, a Panel taken off by its name alone leaves a Panel whose name only ends the same', () => {
       const filed = { ...before, places: ['Home ▸ Homework', 'Office ▸ Work'] };
       expect(fieldsAsked(filed, { panels: { add: [], remove: ['work'] } })).toEqual([{ field: 'panels', from: 'Home ▸ Homework, Office ▸ Work', to: 'Home ▸ Homework' }]);

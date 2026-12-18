@@ -274,7 +274,7 @@ describe('Assistant', () => {
       expect(cardOf(asked)!.changes).toEqual([expect.objectContaining({ title: 'Task 6', state: 'asked' })]);
     });
 
-    it('stopped between the changes Yes makes, the ones made stay made, and Claude is told of each with the next message', async () => {
+    it('stopped between the changes Yes makes, the one made stays made, and Claude is told of it with the next message', async () => {
       const ids = await items(6);
       claudeAnswers(calling(...ids.map(dueFriday)), { says: ['Done.'] });
       const asked = await replyIn(await sendMessage('Move them all to Friday'));
