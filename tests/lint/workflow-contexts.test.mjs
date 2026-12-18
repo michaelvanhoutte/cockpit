@@ -16,7 +16,7 @@ import { parse } from 'yaml';
 
 const CONTEXTS = ['github', 'needs', 'strategy', 'matrix', 'job', 'runner', 'env', 'vars', 'secrets', 'inputs', 'steps', 'jobs'];
 const JOB = ['github', 'needs', 'strategy', 'matrix', 'vars', 'inputs'];
-const WORKFLOW_PLACES = { env: ['github', 'secrets', 'inputs', 'vars'], concurrency: ['github', 'inputs', 'vars'] };
+const WORKFLOW_PLACES = { env: ['github', 'secrets', 'inputs', 'vars'], concurrency: ['github', 'inputs', 'vars'], 'run-name': ['github', 'inputs', 'vars'] };
 const JOB_PLACES = {
   if: ['github', 'needs', 'vars', 'inputs'],
   env: [...JOB, 'secrets'],
@@ -26,6 +26,8 @@ const JOB_PLACES = {
   'runs-on': JOB,
   'timeout-minutes': JOB,
   'continue-on-error': JOB,
+  environment: JOB,
+  with: JOB,
 };
 
 /** The contexts an expression reads: a name GitHub knows, followed by `.` or `[`, outside a quoted string and not a property of something else. */
@@ -50,7 +52,10 @@ function refused(workflow) {
     );
   return [
     ...check('', workflow, WORKFLOW_PLACES),
-    ...Object.entries(workflow.jobs ?? {}).flatMap(([id, job]) => check(`jobs.${id}.`, job, JOB_PLACES)),
+    ...Object.entries(workflow.jobs ?? {}).flatMap(([id, job]) =>
+      // An environment's address may use a step's output, so only its name is held.
+      check(`jobs.${id}.`, { ...job, environment: job.environment?.name ?? job.environment }, JOB_PLACES),
+    ),
   ];
 }
 
@@ -67,6 +72,11 @@ describe('Harness Monitor', () => {
       const asked = { TEMP: '${{ runner.temp }}/error.txt' };
       assert.deepEqual(refused({ jobs: { night: { env: asked } } }), ['jobs.night.env: runner']);
       assert.deepEqual(refused({ jobs: { night: { steps: [{ env: asked }] } } }), []);
+    });
+
+    it('holds the name of an environment and not its address', () => {
+      const environment = { name: '${{ env.TARGET }}', url: '${{ steps.deploy.outputs.url }}' };
+      assert.deepEqual(refused({ jobs: { night: { environment } } }), ['jobs.night.environment: env']);
     });
 
     it('reads a condition written without the marks, and no name inside a quoted string or another value', () => {
