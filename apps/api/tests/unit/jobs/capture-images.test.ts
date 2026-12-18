@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { WAITS_FOR_AN_IMAGE_SECONDS, base64Of, imagesToRead, nextWait, typeOfImageBytes } from '../../../src/jobs/capture-images.js';
+import { WAITS_FOR_AN_IMAGE_SECONDS, imagesToRead, nextWait, typeOfImageBytes } from '../../../src/jobs/capture-images.js';
+import { base64Of } from '../../../src/domain/attachments.js';
 import { QUEUE_RETRIES } from '../../../src/jobs/index.js';
 
 /**

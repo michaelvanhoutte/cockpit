@@ -1,5 +1,6 @@
 import type { Rpc } from '@cloudflare/workers-types';
-import type { AssistantConversation, AssistantKeptItem, AssistantMessage, AssistantWhere } from '@cockpit/shared/assistant';
+import type { AssistantConversation, AssistantKeptItem, AssistantWhere } from '@cockpit/shared/assistant';
+import type { MessageSent } from '../accounts/assistant.js';
 
 /**
  * What the Worker asks of an account's reply runner (`reply-runner.ts`). Apart
@@ -13,7 +14,7 @@ export interface ReplyRunnerRpc extends Rpc.DurableObjectBranded {
   /** One page of the conversation, a running reply as far as it is. */
   conversation(accountName: string, before: number | null): Promise<AssistantConversation>;
   /** A message: its reply's stream, or that another reply is running, which takes nothing. The same message again is answered with the same reply. */
-  send(accountName: string, message: AssistantMessage): Promise<{ busy: true } | { busy: false; stream: ReadableStream<Uint8Array> }>;
+  send(accountName: string, message: MessageSent): Promise<{ busy: true } | { busy: false; stream: ReadableStream<Uint8Array> }>;
   /**
    * *Continue*: a new reply that goes on from the interrupted reply `from`. Its
    * stream; or that another reply is running (`busy`), that `from` is not the

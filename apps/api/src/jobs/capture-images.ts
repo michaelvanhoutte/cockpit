@@ -1,7 +1,8 @@
+import { CLAUDE_PICTURE_BYTES, kindOfFile } from '@cockpit/shared/assistant';
 import type { Env } from '../env.js';
 import { readAttachmentBytes, type Account } from '../accounts/index.js';
 import type { ImageToRead } from '../ai/index.js';
-import type { AttachmentForDownload } from '../domain/attachments.js';
+import { base64Of, type AttachmentForDownload } from '../domain/attachments.js';
 
 /**
  * The images of a capture the clean-up reads ("Capture: a captured chat screenshot is never seen by the reading", issue 2149):
@@ -18,7 +19,7 @@ export const MOST_IMAGES_READ = 3;
  * base64, a third larger than the file, so the file's own limit is three quarters of it: one between the two would be
  * refused by the model and fail the whole call, words included.
  */
-export const MOST_IMAGE_BYTES = ((5 * 1024 * 1024) / 4) * 3;
+export const MOST_IMAGE_BYTES = CLAUDE_PICTURE_BYTES;
 
 /**
  * How long, in seconds, the reading waits before looking again for an image that is not stored yet: one wait per entry, so
@@ -98,19 +99,6 @@ export async function readImages(env: Env, rows: readonly AttachmentForDownload[
 
 /** The readable image type a file's first bytes show, or null where they show none. */
 export function typeOfImageBytes(bytes: Uint8Array): ImageToRead['mediaType'] | null {
-  const starts = (...head: number[]) => head.every((byte, at) => bytes[at] === byte);
-  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
-  if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
-  if (starts(0x47, 0x49, 0x46, 0x38)) return 'image/gif';
-  if (starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
-  return null;
-}
-
-/** Bytes as base64, in slices so a large image does not overflow the argument list of `fromCharCode`. */
-export function base64Of(bytes: Uint8Array): string {
-  let binary = '';
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return btoa(binary);
+  const kind = kindOfFile(bytes);
+  return kind === 'application/pdf' ? null : kind;
 }

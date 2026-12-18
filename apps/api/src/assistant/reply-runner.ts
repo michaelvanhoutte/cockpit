@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  ASSISTANT_FILES_BYTES,
   replyAfter,
   type AssistantCardPart,
   type AssistantChangeState,
@@ -8,19 +9,19 @@ import {
   type AssistantFailure,
   type AssistantKeptItem,
   type AssistantListPart,
-  type AssistantMessage,
   type AssistantReply,
   type AssistantReplyStatus,
   type AssistantWhere,
   continuationOf,
 } from '@cockpit/shared/assistant';
-import type { ChangeAsked, ReplyBegun } from '../accounts/assistant.js';
-import { openAccount, type Account } from '../accounts/index.js';
+import type { ChangeAsked, MessageSent, ReplyBegun } from '../accounts/assistant.js';
+import { deleteConversationFiles, openAccount, readConversationFile, type Account } from '../accounts/index.js';
+import { base64Of } from '../domain/attachments.js';
 import { AssistantBrokeOff, type AssistantAi } from '../ai/assistant-ai.js';
 import { assistantAiFor } from '../ai/index.js';
-import type { SpokenMessage } from '../ai/prompts/assistant.v4.js';
+import type { SpokenMessage } from '../ai/prompts/assistant.v5.js';
 import { asksFirst } from '../domain/assistant-changes.js';
-import { LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, fitted, isListItem, listOf, listOwnerOf, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
+import { LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, filesToSend, fitted, isListItem, listOf, listOwnerOf, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
 import { addedOpening, listResult, type ListRow } from '../domain/assistant-list.js';
 import type { Env } from '../env.js';
 import { CREATE_ITEM } from '../mcp/create-item.js';
@@ -95,7 +96,7 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     });
   }
 
-  async send(accountName: string, message: AssistantMessage): Promise<{ busy: true } | { busy: false; stream: ReadableStream<Uint8Array> }> {
+  async send(accountName: string, message: MessageSent): Promise<{ busy: true } | { busy: false; stream: ReadableStream<Uint8Array> }> {
     return this.#inTurn(async () => {
       const held = this.#running;
       if (held) return held.reply.id === message.replyId ? { busy: false as const, stream: this.#listen(held) } : { busy: true as const };
@@ -173,6 +174,10 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
   async newConversation(accountName: string, conversation: string): Promise<'deleted' | 'nothing'> {
     return this.#inTurn(async () => {
       const account = await openAccount(this.env, accountName);
+      // Its files first, then its rows (issue 2411): stopped in between, the conversation is still there without its files, and pressing again finishes it.
+      const files = await account.assistant.conversationFiles(conversation);
+      if (files === null) return 'nothing';
+      await deleteConversationFiles(this.env, accountName, files);
       const deleted = await account.assistant.conversationDeleted(conversation);
       // Its reply finds its row gone and writes no more, so the order does not matter to the store.
       if (deleted === 'deleted') await this.#stopped();
@@ -401,6 +406,42 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     return this.#reportOn(ai, account, accountName, running, said, [{ type: 'tool_result', toolUseId: owner, text: listResult(rows, addedOpening(rows)), failed: false }]);
   }
 
+  /**
+   * What Claude is sent, with the bytes of the files it reads put on them
+   * (issue 2411): **only those of the messages it remembers**, so an older one is
+   * still shown in the chat and not sent. One the bucket no longer holds, or past
+   * what one call carries (`filesToSend`), is told to Claude by name instead.
+   * Read once a reply, and kept in memory only.
+   */
+  async #withFiles(accountName: string, said: SpokenMessage[]): Promise<SpokenMessage[]> {
+    const sent = filesToSend(said);
+    const read: SpokenMessage[] = [];
+    for (const [at, message] of said.entries()) {
+      if (message.role !== 'person' || !message.content.some((part) => part.type === 'file')) {
+        read.push(message);
+        continue;
+      }
+      let nth = 0;
+      const content: SaidPart[] = [];
+      for (const [n, part] of message.content.entries()) {
+        if (part.type !== 'file') {
+          content.push(part);
+          continue;
+        }
+        const where = { accountName, replyId: message.replyId ?? '', n: nth };
+        nth += 1;
+        if (!sent.has(`${at}:${n}`)) {
+          content.push({ ...part, unsent: 'too-large' });
+          continue;
+        }
+        const bytes = message.replyId ? await readConversationFile(this.env, where, ASSISTANT_FILES_BYTES) : null;
+        content.push(bytes ? { ...part, data: base64Of(bytes) } : { ...part, unsent: 'gone' });
+      }
+      read.push({ ...message, content });
+    }
+    return read;
+  }
+
   /** Asks Claude, looks up what it asks for and asks again, until it has answered or a card waits. Each message is saved as it ends. */
   async #answer(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], firstCall = 1): Promise<'done' | 'waiting'> {
     const { signal } = running.abort;
@@ -408,6 +449,7 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     const cockpit = this.#cockpit(account, accountName);
     const tools = await assistantTools(account, await changeTools(cockpit));
     const where = whereOf(said, replyPosition);
+    said = await this.#withFiles(accountName, said);
     const save = this.#saver(account, running);
     /** The Items this reply added or changed, of which the sixth asks first. */
     const touched = new Set<string>();

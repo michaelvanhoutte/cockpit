@@ -47,6 +47,112 @@ export const assistantMessageSchema = z.object({
 });
 export type AssistantMessage = z.infer<typeof assistantMessageSchema>;
 
+/**
+ * A message sent with files ("Assistant: a photo of a whiteboard or a PDF has to
+ * be typed over before it can become Items: let the chat take pictures and
+ * PDFs", issue 2411): its words may be empty, since a picture can be the whole
+ * message. Sent as the `message` field of a form, beside each `file`.
+ */
+export const assistantMessageWithFilesSchema = assistantMessageSchema.extend({ text: z.string().max(ASSISTANT_MESSAGE_LIMIT) });
+
+/** What can be sent to the assistant: the pictures Claude reads, and PDFs. */
+export const ASSISTANT_FILE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'] as const;
+export type AssistantFileType = (typeof ASSISTANT_FILE_TYPES)[number];
+
+/** The most bytes the files of one message may hold together, exactly 10 MB included. */
+export const ASSISTANT_FILES_BYTES = 10 * 1024 * 1024;
+
+/** The most files one message may hold. */
+export const ASSISTANT_FILES_PER_MESSAGE = 20;
+
+/** The largest picture Claude takes: 5 MB once written out as base64, as it is sent. */
+export const CLAUDE_PICTURE_BYTES = (5 * 1024 * 1024 * 3) / 4;
+
+/** The longest side, in pixels, of a picture Claude takes. */
+export const CLAUDE_PICTURE_SIDE = 8_000;
+
+/** A file of a message, as the message keeps it: never its bytes. */
+export const assistantFileSchema = z.object({ name: z.string(), type: z.string(), size: z.number().int() });
+export type AssistantFile = z.infer<typeof assistantFileSchema>;
+
+/** Where the chat shows the `n`th file of the message `replyId` answers, behind the sign-in. */
+export const assistantFileAddress = (replyId: string, n: number): string => `/v1/assistant/replies/${encodeURIComponent(replyId)}/files/${n}`;
+
+const startsWith = (bytes: Uint8Array, at: number, text: string): boolean => [...text].every((letter, nth) => bytes[at + nth] === letter.charCodeAt(0));
+
+/** What a file is by its first bytes, whatever it is named or says it is: one of the kinds the assistant takes, or null. */
+export function kindOfFile(bytes: Uint8Array): AssistantFileType | null {
+  if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((byte, at) => bytes[at] === byte)) return 'image/png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (startsWith(bytes, 0, 'GIF87a') || startsWith(bytes, 0, 'GIF89a')) return 'image/gif';
+  if (startsWith(bytes, 0, 'RIFF') && startsWith(bytes, 8, 'WEBP')) return 'image/webp';
+  // A PDF may begin with a few bytes before its mark, which readers allow within the first 1,024.
+  for (let at = 0; at < Math.min(bytes.length, 1024); at += 1) if (startsWith(bytes, at, '%PDF-')) return 'application/pdf';
+  return null;
+}
+
+/** A picture's width and height in pixels, read from its header, or null where it cannot be read. */
+export function pictureSides(bytes: Uint8Array): { width: number; height: number } | null {
+  const at = (n: number) => bytes[n] ?? 0;
+  const kind = kindOfFile(bytes);
+  if (kind === 'image/png') return bytes.length < 24 ? null : { width: ((at(16) << 24) | (at(17) << 16) | (at(18) << 8) | at(19)) >>> 0, height: ((at(20) << 24) | (at(21) << 16) | (at(22) << 8) | at(23)) >>> 0 };
+  if (kind === 'image/gif') return bytes.length < 10 ? null : { width: at(6) | (at(7) << 8), height: at(8) | (at(9) << 8) };
+  if (kind === 'image/webp') {
+    if (bytes.length < 30) return null;
+    if (startsWith(bytes, 12, 'VP8X')) return { width: 1 + (at(24) | (at(25) << 8) | (at(26) << 16)), height: 1 + (at(27) | (at(28) << 8) | (at(29) << 16)) };
+    if (startsWith(bytes, 12, 'VP8L')) return { width: 1 + (((at(22) & 0x3f) << 8) | at(21)), height: 1 + (((at(24) & 0x0f) << 10) | (at(23) << 2) | ((at(22) & 0xc0) >> 6)) };
+    if (startsWith(bytes, 12, 'VP8 ')) return { width: (at(26) | (at(27) << 8)) & 0x3fff, height: (at(28) | (at(29) << 8)) & 0x3fff };
+    return null;
+  }
+  if (kind === 'image/jpeg') {
+    let n = 2;
+    while (n + 9 < bytes.length) {
+      if (at(n) !== 0xff) return null;
+      const marker = at(n + 1);
+      // Fill bytes, and markers that stand alone.
+      if (marker === 0xff) {
+        n += 1;
+        continue;
+      }
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        n += 2;
+        continue;
+      }
+      // A frame's start holds its size: every SOF marker but the three that share its range.
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { width: (at(n + 7) << 8) | at(n + 8), height: (at(n + 5) << 8) | at(n + 6) };
+      n += 2 + ((at(n + 2) << 8) | at(n + 3));
+    }
+    return null;
+  }
+  return null;
+}
+
+/** Bytes as MB, to two places at most, as the chat says them. */
+export const megabytes = (bytes: number): string => `${Number((bytes / (1024 * 1024)).toFixed(2)).toLocaleString('en')} MB`;
+
+/**
+ * Why these files cannot go with a message, in words for the person, or null
+ * where they can. **From what is known before reading them**: each one's type
+ * and size. The Worker asks it again with the type the bytes say, and checks a
+ * picture's sides.
+ */
+export function filesRefusal(files: readonly AssistantFile[]): string | null {
+  if (files.length > ASSISTANT_FILES_PER_MESSAGE) return `One message takes at most ${ASSISTANT_FILES_PER_MESSAGE} files.`;
+  for (const { name, type, size } of files) {
+    if (!(ASSISTANT_FILE_TYPES as readonly string[]).includes(type)) return `“${name}” is not a picture or a PDF, so it can't be sent.`;
+    if (type.startsWith('image/') && size > CLAUDE_PICTURE_BYTES) return `“${name}” is over ${megabytes(CLAUDE_PICTURE_BYTES)}, the most Claude takes for one picture.`;
+  }
+  const together = files.reduce((sum, file) => sum + file.size, 0);
+  return together > ASSISTANT_FILES_BYTES ? `These files are over ${megabytes(ASSISTANT_FILES_BYTES)} together, the most one message takes.` : null;
+}
+
+/** Why a picture is too large for Claude to take, by its sides, or null. */
+export function sidesRefusal(name: string, sides: { width: number; height: number }): string | null {
+  return Math.max(sides.width, sides.height) > CLAUDE_PICTURE_SIDE
+    ? `“${name}” is ${sides.width.toLocaleString('en')} × ${sides.height.toLocaleString('en')} pixels. Claude takes a picture of at most ${CLAUDE_PICTURE_SIDE.toLocaleString('en')} pixels a side.`
+    : null;
+}
+
 /** What *Continue* sends: where you are now. Which reply it goes on from is in the address. */
 export const assistantContinueSchema = z.object({ where: assistantWhereSchema });
 
@@ -274,6 +380,8 @@ export const assistantReplySchema = z.object({
   /** Its place in the conversation, oldest first; what an earlier page is asked for by. */
   position: z.number().int(),
   asked: z.string(),
+  /** The files sent with the message, in order; left out where there are none. Each is shown from `assistantFileAddress`. */
+  files: z.array(assistantFileSchema).optional(),
   parts: z.array(assistantPartSchema),
   status: statusSchema,
   reason: reasonSchema,

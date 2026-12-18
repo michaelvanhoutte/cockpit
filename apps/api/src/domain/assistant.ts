@@ -3,6 +3,7 @@ import type {
   AssistantChange,
   AssistantChangeState,
   AssistantFailure,
+  AssistantFile,
   AssistantListPart,
   AssistantPart,
   AssistantReply,
@@ -32,6 +33,13 @@ export type SaidPart =
   | { type: 'where'; where: AssistantWhere }
   /** What *Continue* saves in place of words: the reply goes on from the one before it. */
   | { type: 'continue' }
+  /**
+   * A file sent with the message (issue 2411): its name, type and size, never its
+   * bytes, which are in the attachments bucket under `conversationFileKey`, the
+   * `n`th file of its message. `data`, the bytes as base64, is only ever put on it
+   * in memory, for the call to Claude, and never saved.
+   */
+  | { type: 'file'; name: string; contentType: string; size: number; data?: string; unsent?: 'gone' | 'too-large' }
   /** How much of the conversation the reply to this message was given (`rememberedFor`). */
   | { type: 'memory'; memory: Memory }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
@@ -47,6 +55,8 @@ type DistributiveOmit<T, K extends string> = T extends unknown ? Omit<T, K> : ne
 /** A message as it is saved. */
 export interface SaidMessage {
   replyPosition: number;
+  /** The reply it belongs to, where it was read back with it: what names the files of a message. */
+  replyId?: string;
   role: SaidBy;
   content: SaidPart[];
 }
@@ -158,6 +168,70 @@ export const OLD_LOOKUP_CHARACTERS = 500;
  * token, other languages to fewer.
  */
 export const tokensIn = (text: string): number => Math.ceil(text.length / 3);
+
+/** The most a picture costs, in tokens: what Claude reads the largest at. */
+export const PICTURE_TOKENS = 4_784;
+
+/**
+ * About how many tokens a file sent with a message is, **on the high side**, as
+ * `tokensIn` is for text (issue 2411). A picture is counted at the most one can
+ * cost. A PDF's pages are not known, only its size, so it counts a token for every
+ * 20 bytes and 3,000 at least: about right for a page or two of text, and well
+ * over for a scan, which Claude then forgets sooner.
+ */
+export function tokensInFile(contentType: string, size: number): number {
+  return contentType.startsWith('image/') ? PICTURE_TOKENS : Math.max(3_000, Math.ceil(size / 20));
+}
+
+/**
+ * About how many tokens a call sent, from what it sent: its text as `tokensIn`
+ * counts it, and each picture or PDF in it as `tokensInFile`, not its base64,
+ * which would count a 3 MB picture as a million tokens. For a call cut off
+ * before Anthropic said what it read.
+ */
+export function tokensSent(sent: unknown): number {
+  let files = 0;
+  const text = JSON.stringify(sent, (key, value: unknown) => {
+    const block = value as { type?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } } | null;
+    if (block && (block.type === 'image' || block.type === 'document') && block.source?.type === 'base64' && typeof block.source.data === 'string') {
+      files += tokensInFile(String(block.source.media_type), (block.source.data.length * 3) / 4);
+      return { type: block.type };
+    }
+    return value;
+  });
+  return tokensIn(text) + files;
+}
+
+/**
+ * The most bytes of files one call to Claude sends: the newest message's whole,
+ * then earlier ones while they fit, so a request stays inside the 32 MB Claude
+ * takes once the files are written out as base64.
+ */
+export const FILES_SENT_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Which files of what Claude is sent go with the call: those of the newest
+ * message from the person always, then those of earlier ones, newest first, while
+ * all of them together stay within `FILES_SENT_BYTES`. Answers each by where it
+ * is: `${message}:${n}`, its message's index in `said` and its place in it.
+ */
+export function filesToSend(said: readonly SaidMessage[]): Set<string> {
+  const sent = new Set<string>();
+  let bytes = 0;
+  let newest = true;
+  for (let at = said.length - 1; at >= 0; at -= 1) {
+    const message = said[at]!;
+    if (message.role !== 'person') continue;
+    const files = message.content.flatMap((part, n) => (part.type === 'file' ? [{ n, size: part.size }] : []));
+    for (const { n, size } of files) {
+      if (!newest && bytes + size > FILES_SENT_BYTES) continue;
+      bytes += size;
+      sent.add(`${at}:${n}`);
+    }
+    newest = false;
+  }
+  return sent;
+}
 
 /**
  * The most characters one lookup gives Claude, and all the lookups of one reply
@@ -283,8 +357,15 @@ const sentOf = (part: SaidPart): unknown => {
   return sent;
 };
 
+/** A file is counted as Claude reads it, not by its name: `tokensInFile`. */
 const sizeOf = (said: readonly SaidMessage[]): number =>
-  said.reduce((sum, message) => sum + tokensIn(JSON.stringify(message.content.filter((part) => part.type !== 'memory' && part.type !== 'sent').map(sentOf))), 0);
+  said.reduce(
+    (sum, message) =>
+      sum +
+      tokensIn(JSON.stringify(message.content.filter((part) => part.type !== 'memory' && part.type !== 'sent' && part.type !== 'file').map(sentOf))) +
+      message.content.reduce((files, part) => files + (part.type === 'file' ? tokensInFile(part.contentType, part.size) : 0), 0),
+    0,
+  );
 
 /**
  * A saved reply as the chat is shown it: your words, and Claude's words and
@@ -298,10 +379,12 @@ export function shownReply(reply: SavedReply, said: readonly SaidMessage[], chan
   );
   const made = new Map(changes.map((change) => [change.toolUseId, change]));
   const parts: AssistantPart[] = [];
+  const files: AssistantFile[] = [];
   let asked = '';
   for (const message of own) {
     for (const [at, part] of message.content.entries()) {
       if (part.type === 'text' && message.role === 'person') asked += part.text;
+      if (part.type === 'file' && message.role === 'person') files.push({ name: part.name, type: part.contentType, size: part.size });
       if (part.type === 'text' && message.role === 'assistant') parts.push({ kind: 'words', id: `${parts.length}-${at}`, text: part.text });
       const listed = part.type === 'tool_use' ? changes.filter((one) => listOwnerOf(one.toolUseId) === part.id) : [];
       if (part.type === 'tool_use' && listed.length > 0) {
@@ -330,6 +413,7 @@ export function shownReply(reply: SavedReply, said: readonly SaidMessage[], chan
     id: reply.id,
     position: reply.position,
     asked,
+    ...(files.length > 0 ? { files } : {}),
     parts,
     status: reply.status,
     reason: reply.reason,

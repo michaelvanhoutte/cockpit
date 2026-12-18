@@ -1,7 +1,7 @@
 import { cutTo } from '@cockpit/shared';
 import type { AssistantAct, AssistantWhere } from '@cockpit/shared/assistant';
 import type { Account } from '../accounts/index.js';
-import type { AssistantTool } from '../ai/prompts/assistant.v4.js';
+import type { AssistantTool } from '../ai/prompts/assistant.v5.js';
 import { FIND_ITEMS, describeFound, findItemsTool } from '../mcp/find-items.js';
 import { searchItems } from '../mcp/search-items.js';
 import { LOOKUP_CHARACTERS, type Shown } from '../domain/assistant.js';

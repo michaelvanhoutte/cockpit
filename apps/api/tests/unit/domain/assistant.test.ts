@@ -3,7 +3,9 @@ import {
   LOOKUP_CHARACTERS,
   MEMORY_AFTER_A_CUT,
   MEMORY_TOKENS,
+  PICTURE_TOKENS,
   cardOf,
+  filesToSend,
   fitted,
   listOf,
   listOwnerOf,
@@ -13,7 +15,9 @@ import {
   spentAlso,
   spentOn,
   tokensIn,
+  tokensInFile,
   tokensOutWhenStopped,
+  tokensSent,
   whereOf,
   within,
   type SaidMessage,
@@ -284,6 +288,33 @@ describe('Assistant', () => {
       { situation: 'longer than an answer may take', heard: '', ms: 600_000, tokens: 8_000 },
     ])('$situation: $tokens tokens', ({ heard, ms, tokens }) => {
       expect(tokensOutWhenStopped(heard, ms, 8_000)).toBe(tokens);
+    });
+  });
+
+  describe('a picture or a PDF counts as Claude reads it, not by its bytes (issue 2411)', () => {
+    const withFile = (position: number, size: number, contentType = 'application/pdf'): SaidMessage => ({
+      replyPosition: position,
+      role: 'person',
+      content: [{ type: 'file', name: `${position}.pdf`, contentType, size }],
+    });
+
+    it('counts a picture as the most one costs, and a PDF by its size, 3,000 at least', () => {
+      expect([tokensInFile('image/png', 10), tokensInFile('image/jpeg', 3_000_000)]).toEqual([PICTURE_TOKENS, PICTURE_TOKENS]);
+      expect([tokensInFile('application/pdf', 1_000), tokensInFile('application/pdf', 200_000)]).toEqual([3_000, 10_000]);
+    });
+
+    it('counts a call cut off before Claude said what it read without the base64 of its files', () => {
+      const data = 'A'.repeat(4_000_000);
+      const sent = [{ role: 'user', content: [{ type: 'text', text: 'What is this?' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data } }] }];
+      expect(tokensSent(sent)).toBeLessThan(PICTURE_TOKENS + 100);
+      expect(tokensSent(sent)).toBeGreaterThanOrEqual(PICTURE_TOKENS);
+    });
+
+    it("sends the newest message's files whole, and earlier ones newest first while they fit", () => {
+      const mb = 1024 * 1024;
+      const said = [withFile(1, 6 * mb), withFile(2, 9 * mb), withFile(3, 4 * mb), withFile(4, 10 * mb)];
+      // The newest 10 MB, then 4 MB, then 9 MB would pass 20 MB, and 6 MB still fits.
+      expect([...filesToSend(said)].sort()).toEqual(['0:0', '2:0', '3:0']);
     });
   });
 

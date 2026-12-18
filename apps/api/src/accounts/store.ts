@@ -238,6 +238,7 @@ import {
   answerCard,
   beginReply,
   continueReply,
+  conversationFiles,
   deleteConversation,
   readConversation,
   saveChanges,
@@ -247,6 +248,7 @@ import {
   type ChangeAsked,
   type ContinueBegun,
   type ConversationRead,
+  type MessageSent,
   type ReplyBegun,
 } from './assistant.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
@@ -1278,7 +1280,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /** A message to the assistant saved with its reply, running, or the reply it already has (`assistant.ts`). */
-  assistantReplyBegun(accountName: string, message: { replyId: string; text: string; where: AssistantWhere }): Answer<ReplyBegun> {
+  assistantReplyBegun(accountName: string, message: MessageSent): Answer<ReplyBegun> {
     return this.#answer(accountName, (db) => beginReply(db, accountName, message, new Date().toISOString()));
   }
 
@@ -1317,6 +1319,11 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   /** Yes or No on a card (`assistant.ts`). */
   assistantCardAnswered(accountName: string, replyId: string, yes: boolean, kept?: readonly AssistantKeptItem[]): Answer<CardAnswered> {
     return this.#answer(accountName, (db) => answerCard(db, accountName, replyId, yes, kept, new Date().toISOString()));
+  }
+
+  /** *New conversation*, first: the files of the conversation named, or null where it is not the one there now (`assistant.ts`). */
+  assistantConversationFiles(accountName: string, conversation: string): Answer<{ replyId: string; files: number }[] | null> {
+    return this.#answer(accountName, (db) => conversationFiles(db, accountName, conversation));
   }
 
   /** *New conversation*: the whole conversation named goes, or nothing (`assistant.ts`). */

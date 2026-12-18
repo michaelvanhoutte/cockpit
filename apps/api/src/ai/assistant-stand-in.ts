@@ -10,7 +10,7 @@ const RENAME = /^Rename "(.+)" to "(.+)"$/;
  * what the lookup began with, a few words at a time, so the lookup, the stream
  * and the saved conversation are driven for real. Asked to rename an Item, it
  * finds it and changes its title. What the real model answers is the contract
- * tier's question (tests/contract/assistant.v4.test.ts).
+ * tier's question (tests/contract/assistant.v5.test.ts).
  */
 export const standInAssistant: AssistantAi = {
   async answer({ said, heard, signal }): Promise<AssistantAnswer> {

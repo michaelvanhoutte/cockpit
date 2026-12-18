@@ -27,7 +27,10 @@ export interface Answer {
 export interface SentToClaude {
   system: { text: string }[];
   tools: { name: string }[];
-  messages: { role: string; content: { type: string; text?: string; content?: string; tool_use_id?: string; is_error?: boolean }[] }[];
+  messages: {
+    role: string;
+    content: { type: string; text?: string; content?: string; tool_use_id?: string; is_error?: boolean; source?: { type: string; media_type: string; data: string } }[];
+  }[];
 }
 
 /** Every request the assistant made of Claude since `claudeAnswers`, in order. */
@@ -140,6 +143,24 @@ export function sendMessage(text: string, more: { replyId?: string; where?: obje
   );
 }
 
+/** A file as the chat sends it: its name, the type the browser says, and its bytes. */
+export interface FileToSend {
+  name: string;
+  type?: string;
+  bytes: Uint8Array;
+}
+
+/** A message sent with files, as a form, the way the chat sends one. */
+export function sendWithFiles(text: string, files: readonly FileToSend[], more: { replyId?: string; as?: string } = {}): Promise<Response> {
+  const form = new FormData();
+  form.set('message', JSON.stringify({ replyId: more.replyId ?? aReplyId(), text, where: NOWHERE }));
+  for (const { name, type, bytes } of files) form.append('file', new File([bytes as Uint8Array<ArrayBuffer>], name, { type: type ?? 'application/octet-stream' }));
+  return asUser(`${CHAT}/messages`, { method: 'POST', body: form }, more.as);
+}
+
+/** The `n`th file of the message `replyId` answers, as the chat shows it. */
+export const fileOf = (replyId: string, n: number, as?: string): Promise<Response> => asUser(`${CHAT}/replies/${replyId}/files/${n}`, {}, as);
+
 /** The Stop button, pressed for a reply. */
 export const stopReply = async (replyId: string): Promise<string> =>
   ((await (await asUser(`${CHAT}/replies/${replyId}/stop`, { method: 'POST' })).json()) as { result: string }).result;
@@ -196,7 +217,7 @@ export async function newConversation(id: string): Promise<string> {
  * `putBackTheStore` after.
  */
 const putBack: (() => void)[] = [];
-export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft', onCall: number, until: Promise<unknown>): Promise<{ reached: Promise<void> }> {
+export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft' | 'assistantConversationDeleted', onCall: number, until: Promise<unknown>): Promise<{ reached: Promise<void> }> {
   const reached = aWait();
   await runInDurableObject(storeNamed(ACCOUNT_NAME), (instance) => {
     // On the class, since a call across objects finds only what the class has.

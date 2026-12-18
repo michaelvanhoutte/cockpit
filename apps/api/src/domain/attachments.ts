@@ -13,6 +13,22 @@ export function attachmentR2Key(tenantId: string, itemId: string, attachmentId: 
 }
 
 /**
+ * Where the files of the assistant's conversation are kept in the same bucket
+ * ("Assistant: a photo of a whiteboard or a PDF has to be typed over before it
+ * can become Items: let the chat take pictures and PDFs", issue 2411): under the
+ * account and a name no Item has, since an Item's id is a UUID, so nothing that
+ * lists or deletes an Item's files reaches them, nor the other way round.
+ */
+export function conversationFilesPrefix(tenantId: string): string {
+  return `${tenantId}/assistant/`;
+}
+
+/** The `n`th file of the message the reply `replyId` answers. */
+export function conversationFileKey(tenantId: string, replyId: string, n: number): string {
+  return `${conversationFilesPrefix(tenantId)}${replyId}/${n}`;
+}
+
+/**
  * Where an attachment's thumbnail copy is stored: beside the original, under
  * its key and a fixed suffix ("Item form: there is no way to mark which image
  * stands for an Item", issue 1863). A pick again writes the same object.
@@ -56,6 +72,15 @@ export function attachmentFromCommand(cmd: AddAttachmentCommand, tenantId: strin
     contentType: cmd.contentType,
     createdAt: cmd.issuedAt,
   };
+}
+
+/** Bytes as base64, in slices so a large image does not overflow the argument list of `fromCharCode`. */
+export function base64Of(bytes: Uint8Array): string {
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(binary);
 }
 
 /**
