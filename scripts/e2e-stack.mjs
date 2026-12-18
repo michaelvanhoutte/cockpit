@@ -344,6 +344,10 @@ const api = start(
      */
     '--var',
     'LABEL_STAND_IN:true',
+    // And the reading digest's two Claude calls (issue 2440): answers written by hand for the made-up newsletters, which
+    // nothing reads until the digest is built (apps/api/src/ai/digest-stand-in.ts).
+    '--var',
+    'DIGEST_STAND_IN:true',
     // And Claude's drafts of a reply (issue 1730): a fixed text echoing the points, so Reply… and Email…
     // ask what Claude should say against the stand-in mailbox and spend no key. What the real model
     // writes is the contract tier's question (apps/api/src/ai/reply-stand-in.ts).

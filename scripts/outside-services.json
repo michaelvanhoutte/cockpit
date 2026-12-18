@@ -72,6 +72,18 @@
     { "host": "github.com", "reason": "A link the Harness Monitor's page builds to a repository, and the one Download in Settings opens, never called." },
     { "host": "www.conselit.be", "reason": "A link in the footer to the maker's website, never called." },
     { "host": "cockpit.invalid", "reason": "A placeholder origin that cannot resolve, used only to parse a path against." },
-    { "host": "example.com", "reason": "A reserved name used in the clean-up prompt's worked examples of a link, never called." }
+    { "host": "example.com", "reason": "A reserved name used in the clean-up prompt's worked examples of a link, never called." },
+    { "host": "news.harbourpost.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "secnotes.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "dbweekly.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "ads.fieldnote.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "peopleandtools.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "worknet.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "devdigest.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "ads.brindle.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "click.leadsample.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "ads.quillbase.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "sampleweekly.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." },
+    { "host": "ads.harrowgate.example", "reason": "An invented site in the made-up newsletters, on a reserved name, never called." }
   ]
 }

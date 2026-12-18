@@ -37,7 +37,7 @@ pnpm dev
 
 ### Sign in locally
 
-Choose *Continue with Google*. Locally this opens a stand-in for Google that `pnpm dev` runs, where you pick Michael (an admin) or Ada. Connecting Gmail or Outlook goes to the same stand-in, with a made-up mailbox.
+Choose *Continue with Google*. Locally this opens a stand-in for Google that `pnpm dev` runs, where you pick Michael (an admin) or Ada. Connecting Gmail or Outlook goes to the same stand-in, with a made-up mailbox; connect Gmail as `newsletters@example.com` to find made-up newsletters in it.
 
 ### Let Claude clean up captured notes (optional)
 

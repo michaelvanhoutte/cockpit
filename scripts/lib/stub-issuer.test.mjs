@@ -632,6 +632,206 @@ describe('the stub issuer stands in for a Gmail mailbox the way Gmail answers', 
   });
 });
 
+// Gmail's search words, reading an email's headers alone, and the newsletters one
+// mailbox holds ("Local development: the made-up mailbox has no newsletters…",
+// issue 2440). The searches' own rules are in stub-gmail-search.test.mjs; what is
+// held here is that the mailbox answers them in Gmail's shape.
+describe('the stub issuer answers searches, headers alone and newsletters the way Gmail would', () => {
+  async function accessTokenFor(email) {
+    const granted = await (await spend(await codeFor(email, { scope: 'openid email gmail.modify', offline: true }))).json();
+    return granted.access_token;
+  }
+  const read = (token, path) =>
+    fetch(`${issuer.origin}/gmail/v1/users/me/${path}`, { headers: { authorization: `Bearer ${token}` } });
+  const searched = async (token, query, extra = '', kind = 'messages') =>
+    (await read(token, `${kind}?q=${encodeURIComponent(query)}${extra}`)).json();
+  const subjectsOf = async (token, found) =>
+    Promise.all(
+      (found.messages ?? []).map(
+        async ({ id }) => (await (await read(token, `messages/${id}?format=metadata&metadataHeaders=Subject`)).json()).payload.headers[0].value,
+      ),
+    );
+  const act = (what, email, query = '') =>
+    fetch(`${issuer.origin}/gmail-stub/${what}?email=${encodeURIComponent(email)}${query}`, { method: what === 'read' ? 'GET' : 'POST' });
+  const decoded = (part) => Buffer.from(part.body.data, 'base64url').toString('utf8');
+
+  it('finds mail by sender, folder and words, newest first, and leaves out what the bin holds', async () => {
+    const token = await accessTokenFor('searching@example.com');
+    assert.deepEqual(await subjectsOf(token, await searched(token, 'in:sent')), [
+      'Quote for the kitchen renovation',
+      'Offer for the new office lease',
+      'Dinner with Steven Noels',
+    ]);
+    assert.deepEqual(await subjectsOf(token, await searched(token, 'from:(anna@example.com OR lotte)')), [
+      '',
+      'Quarterly figures for the board',
+    ]);
+    assert.deepEqual(await subjectsOf(token, await searched(token, 'subject:lunch -from:anna')), ['Lunch on Thursday?']);
+    assert.deepEqual(await subjectsOf(token, await searched(token, 'in:inbox from:pieter', '&labelIds=Label_1001')), ['Lunch on Thursday?']);
+    const threads = await searched(token, 'from:anna', '', 'threads');
+    assert.deepEqual(threads.threads.map((one) => one.id), ['18f0a1b2c3d4e5f1']);
+
+    // The bin is left out unless a search asks for it.
+    await act('trash', 'searching@example.com', '&thread=18f0a1b2c3d4e5f1');
+    assert.equal((await searched(token, 'from:anna')).resultSizeEstimate, 0);
+    assert.equal((await searched(token, 'from:anna in:trash')).resultSizeEstimate, 1);
+    assert.equal((await searched(token, 'from:anna in:anywhere')).resultSizeEstimate, 1);
+  });
+
+  it('pages a search, and answers a search that finds nothing with no list', async () => {
+    const token = await accessTokenFor('paging@example.com');
+    const first = await searched(token, 'in:sent', '&maxResults=2');
+    const second = await searched(token, 'in:sent', `&maxResults=2&pageToken=${first.nextPageToken}`);
+    assert.equal(first.messages.length, 2);
+    assert.equal(second.messages.length, 1);
+    assert.equal(second.nextPageToken, undefined);
+    assert.equal(first.resultSizeEstimate, 3);
+    assert.deepEqual(await searched(token, 'from:nobody@nowhere.example'), { resultSizeEstimate: 0 });
+  });
+
+  it('refuses a search word it does not know with a 400 in Google’s shape, naming it, for emails and conversations alike', async () => {
+    const token = await accessTokenFor('refusing@example.com');
+    for (const kind of ['messages', 'threads']) {
+      const refused = await read(token, `${kind}?q=${encodeURIComponent('from:anna has:attachment')}`);
+      assert.equal(refused.status, 400);
+      const { error } = await refused.json();
+      assert.equal(error.code, 400);
+      assert.equal(error.status, 'INVALID_ARGUMENT');
+      assert.match(error.message, /has:attachment/);
+      assert.equal(error.errors[0].reason, 'invalidArgument');
+    }
+  });
+
+  it('still answers the three searches Cockpit makes today', async () => {
+    const token = await accessTokenFor('today@example.com');
+    const linkedIn = 'messages-noreply@linkedin.com';
+    await act('linkedin', 'today@example.com', '&text=Friday');
+    const notified = await searched(token, `from:(${linkedIn} OR messaging-digest-noreply@linkedin.com)`);
+    assert.equal(notified.messages.length, 1);
+    assert.equal((await searched(token, '-in:drafts', '&maxResults=3')).messages.length, 3);
+    const sent = await (await read(token, 'messages?labelIds=SENT')).json();
+    assert.equal(sent.messages.length, 3);
+  });
+
+  it('gives the headers named, in any case, and no body, for one email and for a conversation', async () => {
+    const token = await accessTokenFor('headers@example.com');
+    const one = await (await read(token, 'messages/18f0a1b2c3d4e5f1?format=metadata&metadataHeaders=from&metadataHeaders=SUBJECT')).json();
+    assert.deepEqual(one.payload.headers.map((header) => header.name), ['Subject', 'From']);
+    assert.deepEqual(Object.keys(one.payload), ['mimeType', 'headers']);
+    const everything = await (await read(token, 'messages/18f0a1b2c3d4e5f1?format=metadata')).json();
+    assert.equal(everything.payload.body, undefined);
+    const minimal = await (await read(token, 'messages/18f0a1b2c3d4e5f1?format=minimal')).json();
+    assert.equal(minimal.payload, undefined);
+    assert.equal(minimal.id, '18f0a1b2c3d4e5f1');
+    const thread = await (await read(token, 'threads/18f0a1b2c3d4e5f3?format=metadata&metadataHeaders=From')).json();
+    assert.equal(thread.messages.length, 2);
+    assert.ok(thread.messages.every((message) => message.payload.body === undefined && message.payload.headers.length === 1));
+  });
+
+  it('lists an email as read only when its whole body was handed out, in the order it was', async () => {
+    const token = await accessTokenFor('reading@example.com');
+    await read(token, 'messages/18f0a1b2c3d4e5f1?format=metadata&metadataHeaders=From');
+    await read(token, 'threads/18f0a1b2c3d4e5f2?format=minimal');
+    assert.deepEqual(await (await act('read', 'reading@example.com')).json(), []);
+    await read(token, 'messages/18f0a1b2c3d4e5f2?format=full');
+    await read(token, 'threads/18f0a1b2c3d4e5f3');
+    await read(token, 'messages/18f0a1b2c3d4e5f2');
+    assert.deepEqual(await (await act('read', 'reading@example.com')).json(), ['18f0a1b2c3d4e5f2', '18f0a1b2c3d4e5f3', '18f0a1b2c3d4e5f4']);
+  });
+
+  it('holds nine newsletters over three days beside ordinary mail, for an address starting newsletters and no other', async () => {
+    const email = 'newsletters@example.com';
+    const token = await accessTokenFor(email);
+    const headersOf = async (id) => {
+      const message = await (await read(token, `messages/${id}?format=metadata`)).json();
+      return Object.fromEntries(message.payload.headers.map((header) => [header.name, header.value]));
+    };
+    const recent = await searched(token, 'newer_than:3d');
+    const all = await Promise.all(recent.messages.map(async ({ id }) => ({ id, ...(await headersOf(id)) })));
+    const withUnsubscribe = all.filter((one) => one['List-Unsubscribe']);
+    const letters = withUnsubscribe.filter((one) => !one.From.includes('bookinghelper.example'));
+    assert.equal(letters.length, 9);
+    // Told apart by name where an address is shared.
+    const worknet = letters.filter((one) => one.From.includes('<newsletters@worknet.example>'));
+    assert.deepEqual([...new Set(worknet.map((one) => one.From.split(' <')[0]))].sort(), ['Book Corner', 'Data Notes']);
+    for (const one of letters) assert.ok(one['List-Id'] && one['Message-ID'] && one.To === email && one.Subject && one.Date, one.Subject);
+
+    // Three on each of three days, counted back from the start.
+    assert.equal(letters.filter((one) => one.id).length, 9);
+    const onDay = async (query) => (await subjectsOf(token, await searched(token, `${query} -from:bookinghelper -from:ruben -from:sofie -subject:subscription`))).length;
+    assert.equal(await onDay('newer_than:1d'), 3);
+    assert.equal(await onDay('older_than:1d newer_than:2d'), 3);
+    assert.equal(await onDay('older_than:2d newer_than:3d'), 3);
+
+    // Ordinary mail carries no unsubscribe header, one of them from a newsletter's own address; the automated one carries it.
+    const ordinary = all.filter((one) => !one['List-Unsubscribe']);
+    assert.equal(ordinary.length, 3);
+    assert.ok(ordinary.some((one) => one.From.includes('<daily@dailysample.example>')));
+    assert.equal(withUnsubscribe.length - letters.length, 1);
+
+    // Each newsletter is HTML, and most also plain text.
+    const bodies = await Promise.all(letters.map(async (one) => (await (await read(token, `messages/${one.id}`)).json()).payload));
+    assert.ok(bodies.every((payload) => (payload.parts ?? [payload]).some((part) => part.mimeType === 'text/html' && /<h2>.*<a href="https:\/\//.test(decoded(part)))));
+    assert.ok(bodies.some((payload) => payload.mimeType === 'multipart/alternative'));
+    assert.ok(bodies.some((payload) => payload.mimeType === 'text/html'));
+
+    const other = await accessTokenFor('someone@example.com');
+    assert.equal((await searched(other, 'newer_than:3d')).resultSizeEstimate, 0);
+  });
+
+  it('delivers the next prepared newsletter, one by name or one in the caller’s words, each as the newest mail', async () => {
+    const email = 'newsletters-delivery@example.com';
+    const token = await accessTokenFor(email);
+    const newest = async () => (await searched(token, '', '&maxResults=1')).messages[0].id;
+    const deliver = async (query) => (await act('newsletter', email, query)).json();
+
+    const first = await deliver('');
+    assert.equal(first.letter, 'daily-repeat');
+    assert.equal(await newest(), first.message);
+    const second = await deliver('');
+    assert.equal(second.letter, 'people-and-tools-59');
+    // One asked for by name counts as delivered, so the next one is not it again.
+    const named = await deliver('&letter=lead-sample-wednesday');
+    assert.equal(named.letter, 'lead-sample-wednesday');
+    // All three delivered: the next starts again, as a new email.
+    const again = await deliver('');
+    assert.equal(again.letter, 'daily-repeat');
+    assert.ok(![first.message, second.message, named.message].includes(again.message));
+
+    const unknown = await act('newsletter', email, '&letter=nothing');
+    assert.equal(unknown.status, 404);
+    assert.ok((await unknown.json()).letters.includes('daily-repeat'));
+
+    const own = await deliver(`&subject=${encodeURIComponent('A <b>bold</b> claim')}&name=Odd%20Letter&address=odd%40oddletter.example&text=${encodeURIComponent('Fish & chips')}&link=${encodeURIComponent('https://oddletter.example/a?x="1"')}`);
+    assert.equal(await newest(), own.message);
+    const message = await (await read(token, `messages/${own.message}`)).json();
+    const html = decoded(message.payload.parts.find((part) => part.mimeType === 'text/html'));
+    assert.ok(html.includes('A &lt;b&gt;bold&lt;/b&gt; claim') && html.includes('Fish &amp; chips') && html.includes('x=&quot;1&quot;'));
+    assert.ok(!html.includes('<b>bold</b>'));
+    assert.ok(message.payload.headers.some((header) => header.name === 'From' && header.value === 'Odd Letter <odd@oddletter.example>'));
+
+    const { history } = await (await read(token, 'history?startHistoryId=1000')).json();
+    assert.ok(history.some((record) => record.messagesAdded?.[0].message.id === own.message));
+  });
+
+  it('delivers a newsletter into a mailbox that has no label called Cockpit, where it is the newest mail', async () => {
+    const email = 'no-label-newsletter@example.com';
+    const token = await accessTokenFor(email);
+    const delivered = await (await act('newsletter', email)).json();
+    assert.equal((await searched(token, '', '&maxResults=1')).messages[0].id, delivered.message);
+
+    // Another run of the stand-in starts its count again, and its first delivery is still a new email to Cockpit.
+    const restarted = await startStubIssuer({ port: 0, seedPath });
+    try {
+      const after = await (await fetch(`${restarted.origin}/gmail-stub/newsletter?email=${encodeURIComponent(email)}`, { method: 'POST' })).json();
+      assert.equal(after.historyId, delivered.historyId);
+      assert.notEqual(after.message, delivered.message);
+    } finally {
+      restarted.close();
+    }
+  });
+});
+
 describe('the stub issuer stands in for an Outlook mailbox the way Microsoft Graph answers', () => {
   async function accessTokenFor(email) {
     // Microsoft asks for a refresh token with the scope `offline_access`, not Google's access type.
