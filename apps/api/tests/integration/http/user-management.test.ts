@@ -18,6 +18,7 @@ import {
   storeNamed,
   taskTypeIn,
 } from '../seed.js';
+import { attachmentR2Key, conversationFileKey, thumbnailR2Key } from '../../../src/domain/attachments.js';
 
 /**
  * Integration level, because every rule here is about who reaches a handler and
@@ -84,6 +85,24 @@ async function adaHasCaptured(): Promise<void> {
     message: 'Ada’s own note',
   });
   expect(answer.status).toBe('ok');
+}
+
+/** The files kept for an account: one on its Item, that file's thumbnail, one of an upload no Item names, and one sent to the assistant. */
+async function filesKeptFor(accountName: string): Promise<string[]> {
+  const attached = attachmentR2Key(accountName, ADAS_ITEM, '018f0000-0000-7000-8000-000000000236');
+  const keys = [
+    attached,
+    thumbnailR2Key(attached),
+    attachmentR2Key(accountName, '018f0000-0000-7000-8000-000000000237', '018f0000-0000-7000-8000-000000000238'),
+    conversationFileKey(accountName, '018f0000-0000-7000-8000-000000000239', 0),
+  ].sort();
+  for (const key of keys) await env.ATTACHMENTS.put(key, 'a file');
+  return keys;
+}
+
+/** The names of the files kept under an account's name. */
+async function filesIn(accountName: string): Promise<string[]> {
+  return (await env.ATTACHMENTS.list({ prefix: `${accountName}/` })).objects.map((file) => file.key);
 }
 
 /** The tables an account holds, read as it stands, with the platform's own left out. */
@@ -624,8 +643,19 @@ describe('User management', () => {
     it('leaves nothing of somebody who had workspaces and items, in the register or their account', async () => {
       await adaHasCaptured();
       expect(await tablesIn(OTHER_ACCOUNT_NAME)).not.toEqual([]);
+      const files = await filesKeptFor(OTHER_ACCOUNT_NAME);
+      expect(await filesIn(OTHER_ACCOUNT_NAME)).toEqual(files);
+      // Two at a time, so there are more than storage names in one answer.
+      const listing = env.ATTACHMENTS.list.bind(env.ATTACHMENTS);
+      env.ATTACHMENTS.list = (options) => listing({ ...options, limit: 2 });
 
-      expect((await remove(OTHER_USER_ID)).status).toBe(200);
+      try {
+        expect((await remove(OTHER_USER_ID)).status).toBe(200);
+      } finally {
+        env.ATTACHMENTS.list = listing;
+      }
+
+      expect(await filesIn(OTHER_ACCOUNT_NAME)).toEqual([]);
 
       expect((await listedBy(USER_ID)).map((user) => user.id)).toEqual([USER_ID]);
       expect(
@@ -651,10 +681,15 @@ describe('User management', () => {
       await adaHasCaptured();
       const before = await everythingIn(ACCOUNT_NAME);
       expect(before.length).toBeGreaterThan(0);
+      // The second Ada's account is the first one's name with a number after it.
+      const others = [ACCOUNT_NAME, `${OTHER_ACCOUNT_NAME}-2`];
+      const files = await Promise.all(others.map(filesKeptFor));
 
       await remove(OTHER_USER_ID);
 
       expect(await everythingIn(ACCOUNT_NAME)).toEqual(before);
+      expect(await Promise.all(others.map(filesIn))).toEqual(files);
+      await env.ATTACHMENTS.delete(files.flat());
     });
 
     it('refuses the next request from a sign-in they were holding', async () => {

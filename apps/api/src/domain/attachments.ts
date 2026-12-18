@@ -13,6 +13,15 @@ export function attachmentR2Key(tenantId: string, itemId: string, attachmentId: 
 }
 
 /**
+ * What every file kept for an account begins with: its Items' files, their
+ * thumbnails and the assistant's. The slash is part of it, since one account's
+ * name can begin with another's.
+ */
+export function accountFilesPrefix(tenantId: string): string {
+  return `${tenantId}/`;
+}
+
+/**
  * Where the files of the assistant's conversation are kept in the same bucket
  * ("Assistant: a photo of a whiteboard or a PDF has to be typed over before it
  * can become Items: let the chat take pictures and PDFs", issue 2411): under the
@@ -20,7 +29,7 @@ export function attachmentR2Key(tenantId: string, itemId: string, attachmentId: 
  * lists or deletes an Item's files reaches them, nor the other way round.
  */
 export function conversationFilesPrefix(tenantId: string): string {
-  return `${tenantId}/assistant/`;
+  return `${accountFilesPrefix(tenantId)}assistant/`;
 }
 
 /** The `n`th file of the message the reply `replyId` answers. */
