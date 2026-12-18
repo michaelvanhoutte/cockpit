@@ -351,8 +351,9 @@ export function beginReply(
     () => [
       { type: 'where', where: message.where },
       // Before the words, as Claude reads a file best (issue 2411). Only what they are: the bytes are in the attachments bucket.
-      ...(message.files ?? []).map((file): SaidPart => ({ type: 'file', name: file.name, contentType: file.type, size: file.size })),
-      ...(message.text === '' ? [] : [{ type: 'text' as const, text: message.text }]),
+      ...(message.files ?? []).map((file): SaidPart => ({ type: 'file', name: file.name, contentType: file.type, size: file.size, ...(file.pages ? { pages: file.pages } : {}) })),
+      // Words that are only spaces are no words: Claude refuses a blank text block, and would refuse every call that remembers it.
+      ...(message.text.trim() === '' ? [] : [{ type: 'text' as const, text: message.text }]),
     ],
     'new message',
   ) as ReplyBegun;
@@ -363,7 +364,13 @@ export interface MessageSent {
   replyId: string;
   text: string;
   where: AssistantWhere;
-  files?: readonly AssistantFile[];
+  /** A PDF's `pages`, where they could be read at upload, count it for memory and money in place of its size. */
+  files?: readonly (AssistantFile & { pages?: number })[];
+}
+
+/** Whether the account's conversation has a reply of this id: a message sent again, whose files are kept already. */
+export function replyKnown(db: AccountDb, accountName: string, replyId: string): boolean {
+  return db.select({ id: assistantReplies.id }).from(assistantReplies).where(and(ofAccount(accountName), eq(assistantReplies.id, replyId))).get() !== undefined;
 }
 
 /**

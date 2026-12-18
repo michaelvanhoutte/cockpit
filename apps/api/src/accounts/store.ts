@@ -232,13 +232,14 @@ import { couldStillBeActedOn, pairOf, saidAgainBy } from '../domain/duplicates.j
 import { foundItem, pageOfMatches, type ChangeCursor, type FindAnswer, type FoundItem, type ItemSearch } from '../domain/item-search.js';
 import { distinctPanelNames, itemsOnPanelsNamed, panelsNamed, type WorkspaceBoard } from '../domain/panel-search.js';
 import { ITEMS_BY_ID_LIMIT, itemsOfDashboard, type DashboardItemsAnswer } from '../domain/dashboard-items.js';
-import { ASSISTANT_DOLLARS_PER_DAY, spentAlso, spentOn, type AssistantSpending, type SaidMessage, type SavedChange } from '../domain/assistant.js';
+import { affords, spentAlso, spentOn, type AssistantSpending, type SaidMessage, type SavedChange } from '../domain/assistant.js';
 import {
   addToReply,
   answerCard,
   beginReply,
   continueReply,
   conversationFiles,
+  replyKnown,
   deleteConversation,
   readConversation,
   saveChanges,
@@ -1326,6 +1327,11 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => conversationFiles(db, accountName, conversation));
   }
 
+  /** Whether a reply of this id is saved: a message sent again (`assistant.ts`). */
+  assistantReplyKnown(accountName: string, replyId: string): Answer<boolean> {
+    return this.#answer(accountName, (db) => replyKnown(db, accountName, replyId));
+  }
+
   /** *New conversation*: the whole conversation named goes, or nothing (`assistant.ts`). */
   assistantConversationDeleted(accountName: string, conversation: string): Answer<'deleted' | 'nothing'> {
     return this.#answer(accountName, (db) => deleteConversation(db, accountName, conversation));
@@ -1337,8 +1343,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
    * an evicted object wakes holding the same amount and *New conversation* does
    * not start the day over.
    */
-  assistantMoneyLeft(at: string): boolean {
-    return spentOn(at, this.ctx.storage.kv.get<AssistantSpending>(ASSISTANT_SPENDING) ?? undefined) < ASSISTANT_DOLLARS_PER_DAY;
+  assistantMoneyLeft(at: string, needs = 0): boolean {
+    return affords(spentOn(at, this.ctx.storage.kv.get<AssistantSpending>(ASSISTANT_SPENDING) ?? undefined), needs);
   }
 
   /** What one call to Claude cost, added to the day's. */

@@ -749,7 +749,7 @@ describe('Assistant', () => {
       const user = openTheChat();
       await screen.findByText(/What can I do for you/);
 
-      fireEvent.paste(box(), { clipboardData: { files: [aPicture('screenshot.png')] } });
+      fireEvent.paste(box(), { clipboardData: { files: [aPicture('screenshot.png')], getData: () => '' } });
       expect(await screen.findByText('screenshot.png')).toBeVisible();
       fireEvent.drop(form(), { dataTransfer: { files: [aPdf('list.pdf')], types: ['Files'] } });
       expect(await screen.findByText('list.pdf')).toBeVisible();
@@ -789,6 +789,48 @@ describe('Assistant', () => {
       expect(box()).toHaveValue('Read this');
       expect(chips().getByText('huge.png')).toBeVisible();
       expect(log().queryByText('Read this')).toBeNull();
+    });
+
+    it('a paste with words is left to the box, though a spreadsheet sends a picture of its cells with them', async () => {
+      openTheChat();
+      await screen.findByText(/What can I do for you/);
+
+      fireEvent.paste(box(), { clipboardData: { files: [aPicture('cells.png')], getData: (type: string) => (type === 'text/plain' ? 'Pay rent\tFriday' : '') } });
+
+      expect(screen.queryByRole('group', { name: 'Files to send' })).toBeNull();
+    });
+
+    it('refused by Cockpit, a card the message would have answered still waits', async () => {
+      const card: AssistantReply['parts'][number] = {
+        kind: 'card',
+        id: 'r1',
+        answer: 'waiting',
+        changes: [{ id: 'c0', what: 'delete', itemId: 'i0', workspaceId: 'w1', title: 'Pay rent', fields: [], state: 'asked', why: null }],
+      };
+      answers = ({ method }) => (method === 'POST' ? json({ error: '“huge.png” is too large.', refused: true }, 413) : json(holding(reply({ status: 'waiting', parts: [card] }))));
+      const user = openTheChat();
+      await log().findByText('Delete this Item?');
+      await user.upload(screen.getByLabelText('Pictures or PDFs to send'), aPicture('huge.png'));
+      await screen.findByText('huge.png');
+
+      await user.type(box(), 'Read this{Enter}');
+
+      expect(await screen.findByText(/Your message is still in the box\./)).toBeVisible();
+      expect(log().getByRole('button', { name: /^Delete/ })).toBeVisible();
+    });
+
+    it('Try again on a failed message read back sends its files again, fetched from Cockpit', async () => {
+      const failed = reply({ id: 'r1', asked: '', status: 'failed', reason: 'unreachable', files: [{ name: 'board.png', type: 'image/png', size: 12 }] });
+      answers = ({ method, path }) => {
+        if (path === '/v1/assistant/replies/r1/files/0') return new Response(aPicture('board.png'), { headers: { 'content-type': 'image/png' } });
+        return method === 'POST' ? aStream().response : json(holding(failed));
+      };
+      const user = openTheChat();
+
+      await user.click(await log().findByRole('button', { name: 'Try again' }));
+
+      await vi.waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]!.files.map((file) => [file.name, file.type])).toEqual([['board.png', 'image/png']]);
     });
 
     it('a message read back shows its picture from Cockpit and its PDF by name', async () => {

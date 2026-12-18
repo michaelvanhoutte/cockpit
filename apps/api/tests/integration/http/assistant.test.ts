@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
-import { SELF, abortAllDurableObjects, applyD1Migrations, env } from 'cloudflare:test';
+import { SELF, abortAllDurableObjects, applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { messagesBetween, repliesBefore } from '../../../src/accounts/assistant.js';
 import {
@@ -16,6 +16,7 @@ import {
   seedRegister,
   signInAs,
   startFromEmpty,
+  storeNamed,
   taskTypeIn,
   withoutTheGuide,
 } from '../seed.js';
@@ -64,6 +65,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  // A case that held the store and failed before putting it back must not break the cases after it.
+  putBackTheStore();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -358,21 +361,22 @@ describe('Assistant', () => {
     it('counts a call that New conversation ended before Claude said anything', async () => {
       vi.useFakeTimers({ toFake: ['Date'], now: MORNING });
       errorsSaid();
-      claudeAnswers({ says: ['Yes.'], tokens: { in: 0, out: 99_900 } });
+      // 92 cents, which leaves enough for the next call to be made.
+      claudeAnswers({ says: ['Yes.'], tokens: { in: 0, out: 92_000 } });
       const { id } = await answerTo('One');
       const wait = aWait();
       claudeAnswers({ until: wait.until });
       await sendMessage('Two');
       await vi.waitFor(() => expect(askedOfClaude).toHaveLength(1));
-      vi.setSystemTime(MORNING + 10_000);
+      vi.setSystemTime(MORNING + 100_000);
 
       await newConversation(id);
       wait.letGo();
 
       const { results } = await env.DB.prepare('SELECT * FROM provider_calls ORDER BY at').all<{ tokens_in: number; tokens_out: number }>();
       expect(results[1]!.tokens_in).toBeGreaterThan(1_000);
-      // 100 a second for the 10 seconds, less the moment it took to begin.
-      expect(results[1]!.tokens_out).toBeGreaterThan(900);
+      // 100 a second for the 100 seconds, held to the 8,000 an answer may write.
+      expect(results[1]!.tokens_out).toBe(8_000);
       expect(await answerTo('Three')).toMatchObject({ reason: 'spent' });
     });
 
@@ -542,6 +546,47 @@ describe('Assistant', () => {
       ]);
       expect(askedOfClaude).toEqual([]);
       expect(await filesKept(ACCOUNT_NAME)).toEqual([]);
+    });
+
+    it('keeps the files a message was first saved with when it is sent again, busy or not', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const first = aPicture(10, 10, 100);
+      const { id } = await replyIn(await sendWithFiles('', [{ name: 'mine.png', bytes: first }]));
+      const held = aWait();
+      claudeAnswers({ says: ['Still'], until: held.until });
+      const running = await sendMessage('Something else');
+
+      const again = await sendWithFiles('', [{ name: 'mine.png', bytes: aPicture(20, 20, 300) }], { replyId: id });
+      expect(again.status).toBe(409);
+      expect(new Uint8Array(await (await fileOf(id, 0)).arrayBuffer())).toEqual(first);
+      held.letGo();
+      await replyIn(running);
+      expect(await replyIn(await sendWithFiles('', [{ name: 'mine.png', bytes: aPicture(20, 20, 300) }], { replyId: id }))).toMatchObject({ id });
+      expect(new Uint8Array(await (await fileOf(id, 0)).arrayBuffer())).toEqual(first);
+    });
+
+    it('makes no call whose files would cost more than is left of the day, and says the day is done', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      await runInDurableObject(storeNamed(ACCOUNT_NAME), (store) => (store as unknown as { assistantSpent(at: string, dollars: number): void }).assistantSpent(new Date().toISOString(), 0.9));
+      const sixtyPages = new TextEncoder().encode(`%PDF-1.4\n${'<< /Type /Page >>\n'.repeat(60)}`);
+
+      const reply = await replyIn(await sendWithFiles('Turn these into Items', [{ name: 'long.pdf', bytes: sixtyPages }]));
+
+      expect(reply).toMatchObject({ status: 'failed', reason: 'spent', files: [{ name: 'long.pdf' }] });
+      expect(askedOfClaude).toEqual([]);
+      // A few lines still fit what is left.
+      expect(await replyIn(await sendMessage('And just this?'))).toMatchObject({ status: 'done' });
+    });
+
+    it('asks again without the files of earlier messages when Claude refuses them, and not without its own', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      await replyIn(await sendWithFiles('The first', [{ name: 'locked.pdf', bytes: aPdf(200) }]));
+      const documentsSent = () => askedOfClaude.map((asked) => asked.messages.flatMap((message) => message.content).filter((block) => block.type === 'document').length);
+      claudeAnswers({ says: ['Read the words.'], refusesFiles: true });
+
+      expect(await replyIn(await sendMessage('And now?'))).toMatchObject({ status: 'done' });
+      expect(documentsSent()).toEqual([1, 0]);
+      expect(await replyIn(await sendWithFiles('Read this', [{ name: 'locked again.pdf', bytes: aPdf(200) }]))).toMatchObject({ status: 'failed', reason: 'error' });
     });
 
     it("answers another account's file as not found", async () => {

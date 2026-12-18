@@ -312,7 +312,10 @@ export class Chat {
       this.#posted.set(reply.id, posting.then(() => this.#posted.delete(reply.id), () => this.#posted.delete(reply.id)));
       const events = await posting;
       if (typeof events === 'object' && 'refused' in events) {
-        this.#show({ replies: this.#shown.replies.filter((one) => one.id !== reply.id), notice: `${events.refused} Your message is still in the box.` });
+        this.#show({ replies: this.#shown.replies.filter((one) => one.id !== reply.id) });
+        // A card or list this message declined on screen still waits on the Worker, as after busy.
+        await this.read();
+        this.#show({ notice: `${events.refused} Your message is still in the box.` });
         return events;
       }
       if (events !== BUSY) {

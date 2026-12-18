@@ -22,6 +22,8 @@ export interface Answer {
   overloaded?: boolean;
   /** Waits for this after its first words, or before anything at all where there are none. */
   until?: Promise<unknown>;
+  /** Refuses a request that holds a picture or a PDF, as Claude does one it cannot read. */
+  refusesFiles?: boolean;
 }
 
 export interface SentToClaude {
@@ -47,6 +49,10 @@ export function claudeAnswers(...answers: readonly (Answer | 'unreachable')[]): 
     const answer = answers[Math.min(askedOfClaude.length, answers.length - 1)]!;
     askedOfClaude.push(sent);
     if (answer === 'unreachable') throw new TypeError('the connection was refused');
+    if (answer.refusesFiles && sent.messages.some((message) => message.content.some((block) => block.type === 'image' || block.type === 'document'))) {
+      const refusal = { type: 'error', error: { type: 'invalid_request_error', message: 'The PDF specified is not valid.' } };
+      return new Response(JSON.stringify(refusal), { status: 400, headers: { 'content-type': 'application/json' } });
+    }
     return new Response(streamed(answer, init?.signal ?? null), { headers: { 'content-type': 'text/event-stream' } });
   });
 }

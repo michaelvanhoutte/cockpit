@@ -15,6 +15,8 @@ export interface ReplyRunnerRpc extends Rpc.DurableObjectBranded {
   conversation(accountName: string, before: number | null): Promise<AssistantConversation>;
   /** A message: its reply's stream, or that another reply is running, which takes nothing. The same message again is answered with the same reply. */
   send(accountName: string, message: MessageSent): Promise<{ busy: true } | { busy: false; stream: ReadableStream<Uint8Array> }>;
+  /** Whether a reply of this id is running or saved: a message sent again, whose files are kept already. */
+  knows(accountName: string, replyId: string): Promise<boolean>;
   /**
    * *Continue*: a new reply that goes on from the interrupted reply `from`. Its
    * stream; or that another reply is running (`busy`), that `from` is not the

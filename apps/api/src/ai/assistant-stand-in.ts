@@ -35,4 +35,6 @@ export const standInAssistant: AssistantAi = {
     }
     return { content: [{ type: 'text', text }], asSent: [{ type: 'text', text }], ended: 'done' };
   },
+  /** Nothing is spent on the stand-in. */
+  inputDollars: () => 0,
 };

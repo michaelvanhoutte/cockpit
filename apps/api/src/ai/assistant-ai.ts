@@ -11,6 +11,8 @@ import type { AssistantTool, SpokenMessage } from './prompts/assistant.v5.js';
  */
 export interface AssistantAi {
   answer(ask: AssistantAsk): Promise<AssistantAnswer>;
+  /** What reading the call `ask` would make costs, in dollars, **on the high side**, before it is made: what the day's dollar is checked against. */
+  inputDollars(ask: Pick<AssistantAsk, 'said' | 'tools' | 'last'>): number;
 }
 
 export interface AssistantAsk {

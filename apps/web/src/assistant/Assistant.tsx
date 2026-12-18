@@ -168,7 +168,7 @@ export function Assistant({
                       : undefined
                     : reply.trouble
                       ? () => void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked, reply.attached))
-                      : () => void send(reply.asked, reply.attached)
+                      : () => void filesBack(reply).then((back) => send(reply.asked, back))
               }
               onAnswer={reply.status === 'waiting' && !offline && !running ? (yes) => void chat.answer(reply, yes) : undefined}
               onList={
@@ -220,9 +220,9 @@ export function Assistant({
             void addFiles(Array.from(event.dataTransfer.files));
           }}
           onPaste={(event) => {
-            // A paste of words alone is left to the box.
+            // A paste with words is left to the box: a spreadsheet's or a document's cells come with a picture of them too.
             const pasted = Array.from(event.clipboardData.files);
-            if (pasted.length === 0) return;
+            if (pasted.length === 0 || event.clipboardData.getData('text/plain').trim() !== '') return;
             event.preventDefault();
             void addFiles(pasted);
           }}
@@ -392,6 +392,22 @@ async function filesAdded(there: readonly File[], added: readonly File[]): Promi
   }
   const refused = filesRefusal([...there, ...files].map(({ name, type, size }) => ({ name, type, size })));
   return refused ? { refused } : { files };
+}
+
+/**
+ * The files a message was sent with, to send it again: this tab's own copies, or
+ * after a reload those Cockpit still keeps, fetched back. One no longer kept is
+ * left out.
+ */
+async function filesBack(reply: ShownReply): Promise<readonly File[]> {
+  if (reply.attached) return reply.attached;
+  const fetched = await Promise.all(
+    (reply.files ?? []).map(async (file, n) => {
+      const res = await fetch(assistantFileAddress(reply.id, n)).catch(() => null);
+      return res?.ok ? new File([await res.blob()], file.name, { type: file.type }) : null;
+    }),
+  );
+  return fetched.filter((file) => file !== null);
 }
 
 /** A file as a small picture, or a page for a PDF: from this tab's copy where it has one, else from Cockpit behind the sign-in. */

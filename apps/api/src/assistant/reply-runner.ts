@@ -21,7 +21,7 @@ import { AssistantBrokeOff, type AssistantAi } from '../ai/assistant-ai.js';
 import { assistantAiFor } from '../ai/index.js';
 import type { SpokenMessage } from '../ai/prompts/assistant.v5.js';
 import { asksFirst } from '../domain/assistant-changes.js';
-import { LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, filesToSend, fitted, isListItem, listOf, listOwnerOf, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
+import { LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, filesToSend, fitted, withoutEarlierFiles, isListItem, listOf, listOwnerOf, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
 import { addedOpening, listResult, type ListRow } from '../domain/assistant-list.js';
 import type { Env } from '../env.js';
 import { CREATE_ITEM } from '../mcp/create-item.js';
@@ -107,6 +107,10 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
 
       return { busy: false as const, stream: this.#start(account, accountName, begun) };
     });
+  }
+
+  async knows(accountName: string, replyId: string): Promise<boolean> {
+    return this.#inTurn(async () => this.#running?.reply.id === replyId || (await (await openAccount(this.env, accountName)).assistant.replyKnown(replyId)));
   }
 
   /** Begins running a reply that was just saved, and returns the stream of it. */
@@ -457,16 +461,18 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     let left = LOOKUPS_PER_REPLY_CHARACTERS;
     for (let call = firstCall; call <= CALLS_PER_REPLY; call += 1) {
       signal.throwIfAborted();
-      if (!(await account.assistant.moneyLeft(new Date().toISOString()))) throw new EndedShort('spent');
+      const last = call === CALLS_PER_REPLY;
+      // What the call reads is priced before it is made, so a large file is not sent past the day's dollar.
+      if (!(await account.assistant.moneyLeft(new Date().toISOString(), ai.inputDollars({ said, tools, last })))) throw new EndedShort('spent');
       signal.throwIfAborted();
 
       const heard = new Map<number, string>();
-      const answer = await ai
-        .answer({
+      const ask = () =>
+        ai.answer({
           accountName,
           said,
           tools,
-          last: call === CALLS_PER_REPLY,
+          last,
           signal,
           heard: (block, text) => {
             heard.set(block, (heard.get(block) ?? '') + text);
@@ -474,6 +480,14 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
             this.#tell(running, { type: 'words', part: `${firstCall === CALLS_PER_REPLY ? 'yes' : call}-${block}`, text });
           },
           cost: (dollars) => account.assistant.spent(new Date().toISOString(), dollars),
+        });
+      const answer = await ask()
+        .catch(async (error: unknown) => {
+          // A file of an earlier message Claude will not take would fail every call that remembers it: asked once more without them, only this message's own fail.
+          const withoutEarlier = withoutEarlierFiles(said);
+          if (!(error instanceof AssistantBrokeOff && error.reason === 'error') || heard.size > 0 || withoutEarlier === said) throw error;
+          said = withoutEarlier;
+          return ask();
         })
         .catch(async (error: unknown) => {
           // The words that came are on the screen already, so they are kept.

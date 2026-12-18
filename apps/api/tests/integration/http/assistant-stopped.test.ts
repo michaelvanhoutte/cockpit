@@ -74,14 +74,16 @@ describe('Assistant', () => {
       it('counts the call it ended in the day’s dollar, as New conversation does', async () => {
         vi.useFakeTimers({ toFake: ['Date'], now: MORNING });
         errorsSaid();
-        claudeAnswers({ says: ['Yes.'], tokens: { in: 0, out: 99_900 } });
+        // 92 cents, which leaves enough for the next call to be made.
+        claudeAnswers({ says: ['Yes.'], tokens: { in: 0, out: 92_000 } });
         await answerTo('One');
         const wait = aWait();
         claudeAnswers({ until: wait.until });
         const replyId = aReplyId();
         await sendMessage('Two', { replyId });
         await vi.waitFor(() => expect(askedOfClaude).toHaveLength(1));
-        vi.setSystemTime(MORNING + 10_000);
+        // Long enough to count as the 8,000 tokens an answer may write, 8 cents.
+        vi.setSystemTime(MORNING + 100_000);
 
         await stopReply(replyId);
         wait.letGo();

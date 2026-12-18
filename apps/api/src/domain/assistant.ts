@@ -39,7 +39,7 @@ export type SaidPart =
    * `n`th file of its message. `data`, the bytes as base64, is only ever put on it
    * in memory, for the call to Claude, and never saved.
    */
-  | { type: 'file'; name: string; contentType: string; size: number; data?: string; unsent?: 'gone' | 'too-large' }
+  | { type: 'file'; name: string; contentType: string; size: number; pages?: number; data?: string; unsent?: 'gone' | 'too-large' }
   /** How much of the conversation the reply to this message was given (`rememberedFor`). */
   | { type: 'memory'; memory: Memory }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
@@ -173,41 +173,51 @@ export const tokensIn = (text: string): number => Math.ceil(text.length / 3);
 export const PICTURE_TOKENS = 4_784;
 
 /**
+ * What one page of a PDF costs, in tokens, **on the high side**: Claude reads each
+ * page as text, up to about 3,000 tokens, and as a picture.
+ */
+export const PDF_PAGE_TOKENS = 3_000 + PICTURE_TOKENS;
+
+/**
  * About how many tokens a file sent with a message is, **on the high side**, as
  * `tokensIn` is for text (issue 2411). A picture is counted at the most one can
- * cost. A PDF's pages are not known, only its size, so it counts a token for every
- * 20 bytes and 3,000 at least: about right for a page or two of text, and well
- * over for a scan, which Claude then forgets sooner.
+ * cost, a PDF by its pages where they were read at upload. Where they could not be
+ * read, a PDF counts a token for every 20 bytes and 3,000 at least: about right
+ * for a page or two of text, over for a scan and under for a long text.
  */
-export function tokensInFile(contentType: string, size: number): number {
-  return contentType.startsWith('image/') ? PICTURE_TOKENS : Math.max(3_000, Math.ceil(size / 20));
+export function tokensInFile(contentType: string, size: number, pages?: number): number {
+  if (contentType.startsWith('image/')) return PICTURE_TOKENS;
+  return pages ? pages * PDF_PAGE_TOKENS : Math.max(3_000, Math.ceil(size / 20));
 }
 
 /**
- * About how many tokens a call sent, from what it sent: its text as `tokensIn`
+ * About how many tokens a call sends, from what it sends: its text as `tokensIn`
  * counts it, and each picture or PDF in it as `tokensInFile`, not its base64,
- * which would count a 3 MB picture as a million tokens. For a call cut off
- * before Anthropic said what it read.
+ * which would count a 3 MB picture as a million tokens. A PDF counts its pages
+ * where `files`, the parts it was sent from, know them. For the money a call may
+ * cost before it is made, and for a call cut off before Anthropic said what it read.
  */
-export function tokensSent(sent: unknown): number {
-  let files = 0;
+export function tokensSent(sent: unknown, files: readonly SaidPart[] = []): number {
+  const pages = new Map(files.flatMap((part) => (part.type === 'file' && part.data !== undefined && part.pages ? [[part.data, part.pages] as const] : [])));
+  let fileTokens = 0;
   const text = JSON.stringify(sent, (key, value: unknown) => {
     const block = value as { type?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } } | null;
     if (block && (block.type === 'image' || block.type === 'document') && block.source?.type === 'base64' && typeof block.source.data === 'string') {
-      files += tokensInFile(String(block.source.media_type), (block.source.data.length * 3) / 4);
+      fileTokens += tokensInFile(String(block.source.media_type), (block.source.data.length * 3) / 4, pages.get(block.source.data));
       return { type: block.type };
     }
     return value;
   });
-  return tokensIn(text) + files;
+  return tokensIn(text) + fileTokens;
 }
 
 /**
  * The most bytes of files one call to Claude sends: the newest message's whole,
- * then earlier ones while they fit, so a request stays inside the 32 MB Claude
- * takes once the files are written out as base64.
+ * then earlier ones while they fit. As large as one message's files, so the reply
+ * runner holds their base64 and the request written from it well inside the 128
+ * MB a Worker has, and the request inside the 32 MB Claude takes.
  */
-export const FILES_SENT_BYTES = 20 * 1024 * 1024;
+export const FILES_SENT_BYTES = 10 * 1024 * 1024;
 
 /**
  * Which files of what Claude is sent go with the call: those of the newest
@@ -231,6 +241,29 @@ export function filesToSend(said: readonly SaidMessage[]): Set<string> {
     newest = false;
   }
   return sent;
+}
+
+/**
+ * What Claude is sent without the files of earlier messages, each then told by
+ * name as one not sent again; `said` itself where it sends none. For a call
+ * Claude refused, since a file it will not take, or more pictures than one call
+ * takes, would otherwise fail every call while its message is remembered.
+ */
+export function withoutEarlierFiles<T extends SaidMessage>(said: T[]): T[] {
+  // The message the reply answers is the person's last: the results of lookups are the tools'.
+  const asked = said.findLastIndex((message) => message.role === 'person');
+  let stripped = false;
+  const without = said.map((message, at): T => {
+    if (at >= asked || !message.content.some((part) => part.type === 'file' && part.data !== undefined)) return message;
+    stripped = true;
+    const content = message.content.map((part): SaidPart => {
+      if (part.type !== 'file' || part.data === undefined) return part;
+      const { data: _sent, ...named } = part;
+      return { ...named, unsent: 'too-large' };
+    });
+    return { ...message, content };
+  });
+  return stripped ? without : said;
 }
 
 /**
@@ -363,7 +396,7 @@ const sizeOf = (said: readonly SaidMessage[]): number =>
     (sum, message) =>
       sum +
       tokensIn(JSON.stringify(message.content.filter((part) => part.type !== 'memory' && part.type !== 'sent' && part.type !== 'file').map(sentOf))) +
-      message.content.reduce((files, part) => files + (part.type === 'file' ? tokensInFile(part.contentType, part.size) : 0), 0),
+      message.content.reduce((files, part) => files + (part.type === 'file' ? tokensInFile(part.contentType, part.size, part.pages) : 0), 0),
     0,
   );
 
@@ -461,6 +494,17 @@ export const ASSISTANT_DOLLARS_PER_DAY = 1;
 export interface AssistantSpending {
   day: string;
   dollars: number;
+}
+
+/**
+ * Whether a call estimated to cost `needs` dollars may be made with `spent` gone
+ * already today: the day has money left, and no more than what is left is needed.
+ * So a reply passes the day's dollar by what a call writes, not by what a large
+ * file sent with it reads.
+ */
+export function affords(spent: number, needs: number): boolean {
+  const left = ASSISTANT_DOLLARS_PER_DAY - spent;
+  return left > 0 && needs <= left;
 }
 
 /** What has been spent in the UTC day `at` falls in. */

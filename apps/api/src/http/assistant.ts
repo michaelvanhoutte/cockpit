@@ -16,6 +16,7 @@ import {
 } from '@cockpit/shared/assistant';
 import { attachmentFilenameSchema } from '@cockpit/shared';
 import { deleteConversationFiles, putConversationFile, serveConversationFile } from '../accounts/index.js';
+import { pdfPages } from '../domain/attachments.js';
 import type { GatedEnv } from '../auth/gate.js';
 import { isTheGuest } from '../auth/guest-connections.js';
 import type { Env } from '../env.js';
@@ -59,12 +60,15 @@ export const assistantRoutes = new Hono<GatedEnv>()
     if ('refused' in read) return c.json({ error: read.refused, refused: true }, read.status);
     const { message, files } = read;
     if (!message.success) return c.json({ error: 'this is not a message the assistant can read', issues: message.error.issues }, 400);
-    const where = (n: number) => ({ accountName, replyId: message.data.replyId, n });
+    const { replyId } = message.data;
+    const runner = runnerOf(c.env, accountName);
+    // A message sent again keeps the files it was first saved with, which this one must neither replace nor delete.
+    const putHere = files.length > 0 && !(await runner.knows(accountName, replyId));
     // The files are put before the message is saved, which the store cannot wait on. Refused as busy, they go again.
-    for (const [n, file] of files.entries()) await putConversationFile(c.env, where(n), file.bytes, file);
-    const sent = await runnerOf(c.env, accountName).send(accountName, { ...message.data, files: files.map(({ name, type, bytes }) => ({ name, type, size: bytes.length })) });
+    if (putHere) for (const [n, file] of files.entries()) await putConversationFile(c.env, { accountName, replyId, n }, file.bytes, file);
+    const sent = await runner.send(accountName, { ...message.data, files: files.map(({ name, type, bytes, pages }) => ({ name, type, size: bytes.length, ...(pages ? { pages } : {}) })) });
     if (!sent.busy) return events(sent.stream);
-    if (files.length > 0) await deleteConversationFiles(c.env, accountName, [{ replyId: message.data.replyId, files: files.length }]);
+    if (putHere) await deleteConversationFiles(c.env, accountName, [{ replyId, files: files.length }]);
     return c.json({ error: 'another reply is being written', busy: true }, 409);
   })
   .get('/replies/:id/files/:n', async (c) => {
@@ -107,6 +111,8 @@ interface FileSent {
   name: string;
   type: AssistantFileType;
   bytes: Uint8Array;
+  /** A PDF's pages, where they could be read: what its cost is counted by. */
+  pages?: number;
 }
 
 /**
@@ -116,10 +122,11 @@ interface FileSent {
  * whatever it is named, or why one is refused, in words the chat shows. The tab
  * asks the same before it sends; this is the guarantee.
  */
-async function messageWithFiles(request: Request): Promise<{ message: ReturnType<typeof assistantMessageWithFilesSchema.safeParse>; files: FileSent[] } | { refused: string; status: 400 | 413 | 415 }> {
-  // A form with its boundaries is a little over its files; one far over is not read at all.
-  const length = Number(request.headers.get('content-length') ?? 0);
-  if (length > ASSISTANT_FILES_BYTES + ASSISTANT_MESSAGE_LIMIT * 4 + 64 * 1024) return { refused: `One message takes at most ${megabytes(ASSISTANT_FILES_BYTES)} of files.`, status: 413 };
+async function messageWithFiles(request: Request): Promise<{ message: ReturnType<typeof assistantMessageWithFilesSchema.safeParse>; files: FileSent[] } | { refused: string; status: 400 | 411 | 413 | 415 }> {
+  // A form with its boundaries is a little over its files; one far over is not read at all, nor one that does not say its length, as a browser always does.
+  const length = request.headers.get('content-length');
+  if (length === null) return { refused: 'this is not a message the assistant can read', status: 411 };
+  if (Number(length) > ASSISTANT_FILES_BYTES + ASSISTANT_MESSAGE_LIMIT * 4 + 64 * 1024) return { refused: `One message takes at most ${megabytes(ASSISTANT_FILES_BYTES)} of files.`, status: 413 };
   const form = await request.formData().catch(() => null);
   if (!form) return { refused: 'this is not a message the assistant can read', status: 400 };
   const sent = form.getAll('file').filter((entry): entry is File => typeof entry !== 'string');
@@ -135,7 +142,11 @@ async function messageWithFiles(request: Request): Promise<{ message: ReturnType
   const refusal = filesRefusal(files.map(({ name, type, bytes }) => ({ name, type, size: bytes.length })));
   if (refusal) return { refused: refusal, status: 413 };
   for (const file of files) {
-    if (file.type === 'application/pdf') continue;
+    if (file.type === 'application/pdf') {
+      const pages = await pdfPages(file.bytes);
+      if (pages !== null) file.pages = pages;
+      continue;
+    }
     const sides = pictureSides(file.bytes);
     const tooLarge = sides && sidesRefusal(file.name, sides);
     if (tooLarge) return { refused: tooLarge, status: 413 };

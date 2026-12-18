@@ -397,10 +397,12 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   assistantCardAnswered(accountName: string, replyId: string, yes: boolean, kept?: readonly AssistantKeptItem[]): Awaitable<Answer<CardAnswered>>;
   /** The files of the conversation of this first reply, by reply, or null where it is gone (issue 2411). */
   assistantConversationFiles(accountName: string, conversation: string): Awaitable<Answer<{ replyId: string; files: number }[] | null>>;
+  /** Whether a reply of this id is saved: a message sent again, whose files are kept already. */
+  assistantReplyKnown(accountName: string, replyId: string): Awaitable<Answer<boolean>>;
   /** *New conversation*: the conversation of this first reply goes whole, or nothing does. */
   assistantConversationDeleted(accountName: string, conversation: string): Awaitable<Answer<'deleted' | 'nothing'>>;
-  /** Whether the account may spend more on the assistant in the UTC day `at` falls in. */
-  assistantMoneyLeft(at: string): Awaitable<boolean>;
+  /** Whether the account may spend more on the assistant in the UTC day `at` falls in, `needs` dollars more where given. */
+  assistantMoneyLeft(at: string, needs?: number): Awaitable<boolean>;
   /** What one of the assistant's calls cost, added to the day's. */
   assistantSpent(at: string, dollars: number): Awaitable<void>;
   /** A recording sent to be transcribed ("Hold each account to 20 transcriptions a minute", issue 1043) - admitted, or one of too many from this account. */

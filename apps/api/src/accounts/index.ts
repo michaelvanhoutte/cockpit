@@ -402,8 +402,11 @@ export interface Account {
     cardAnswered(replyId: string, yes: boolean, kept?: readonly AssistantKeptItem[]): Promise<CardAnswered>;
     /** The files of the conversation named, by reply, or null where it is gone (issue 2411). */
     conversationFiles(conversation: string): Promise<{ replyId: string; files: number }[] | null>;
+    /** Whether a reply of this id is saved: a message sent again, whose files are kept already. */
+    replyKnown(replyId: string): Promise<boolean>;
     conversationDeleted(conversation: string): Promise<'deleted' | 'nothing'>;
-    moneyLeft(at: string): Promise<boolean>;
+    /** Whether the day has money left, and enough for a call estimated at `needs` dollars. */
+    moneyLeft(at: string, needs?: number): Promise<boolean>;
     spent(at: string, dollars: number): Promise<void>;
   };
   /** A recording sent to be transcribed, counted against the account's 20 a minute (issue 1043). */
@@ -630,8 +633,9 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       changeSettled: async (replyId, change) => unwrap(await store.assistantChangeSettled(accountName, replyId, change)),
       cardAnswered: async (replyId, yes, kept) => unwrap(await store.assistantCardAnswered(accountName, replyId, yes, kept)),
       conversationFiles: async (conversation) => unwrap(await store.assistantConversationFiles(accountName, conversation)),
+      replyKnown: async (replyId) => unwrap(await store.assistantReplyKnown(accountName, replyId)),
       conversationDeleted: async (conversation) => unwrap(await store.assistantConversationDeleted(accountName, conversation)),
-      moneyLeft: async (at) => store.assistantMoneyLeft(at),
+      moneyLeft: async (at, needs) => store.assistantMoneyLeft(at, needs),
       spent: async (at, dollars) => store.assistantSpent(at, dollars),
     },
     transcriptionArrived: async (at) => store.transcriptionArrived(at),
@@ -791,7 +795,7 @@ export async function deleteUser(env: Env, userId: string, askedBy: string): Pro
   await endSignInsOf(env, userId);
   // Before the data: a reply still being written would save its next message and so begin the store again.
   await env.REPLY_RUNNER?.get(env.REPLY_RUNNER.idFromName(who.accountId)).stop();
-  // The conversation's files, before the rows that name them, as New conversation does (issue 2411). The runner writes none, so none comes after.
+  // The conversation's files, before the rows that name them, as New conversation does (issue 2411). Only the message route writes them, so one put by a request already past the sign-in check can come after.
   await deleteAllConversationFiles(env, who.accountId);
   await env.ACCOUNT.get(env.ACCOUNT.idFromName(who.accountId)).destroy();
   await removeFromRegister(env, { userId, accountId: who.accountId });
