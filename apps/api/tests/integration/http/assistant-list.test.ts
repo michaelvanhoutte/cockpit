@@ -83,7 +83,7 @@ async function aPanel(name: string): Promise<string> {
 
 interface Snapshot {
   items: Item[];
-  filings: { panelId: string; itemId: string }[];
+  filings: { panelId: string; itemId: string; position: number }[];
 }
 const snapshot = async (): Promise<Snapshot> => (await asUser(`${ORIGIN}/v1/workspaces/${WORKSPACE_ID}/snapshot`)).json();
 const titled = async (title: string) => (await snapshot()).items.filter((item) => item.title === title);
@@ -186,6 +186,23 @@ describe('Assistant', () => {
 
       const [item] = await titled('mail Ada re: Q3 numbers');
       expect(item).toMatchObject({ title: 'mail Ada re: Q3 numbers', description: null, sender: 'Cockpit assistant' });
+    });
+
+    it('the Items read in the list\'s order where they land: on a Panel and in the Inbox', async () => {
+      const bills = await aPanel('Bills');
+      const { reply, list } = await waitingAt({ title: 'First', panel: 'Bills' }, { title: 'Second', panel: 'Bills' }, { title: 'Third', panel: 'Bills' }, { title: 'Fourth' }, { title: 'Fifth' });
+
+      const made = await replyIn(await answerList(reply.id, keptAsProposed(list)));
+
+      // The card and what Claude is told keep the list's order.
+      expect(listOf(made).items.map((item) => item.title)).toEqual(['First', 'Second', 'Third', 'Fourth', 'Fifth']);
+      expect(toldToClaude().some((text) => text.indexOf('"First"') < text.indexOf('"Second"') && text.indexOf('"Fourth"') < text.indexOf('"Fifth"'))).toBe(true);
+      const now = await snapshot();
+      const titleOf = (id: string) => now.items.find((item) => item.id === id)!.title;
+      expect(now.filings.filter((filing) => filing.panelId === bills).sort((a, b) => a.position - b.position).map((filing) => titleOf(filing.itemId))).toEqual(['First', 'Second', 'Third']);
+      // Items left in the Inbox are made in the list's order, which is the order the Inbox reads them in (oldest first).
+      const madeAt = (title: string) => now.items.find((item) => item.title === title)!.createdAt;
+      expect(madeAt('Fourth') < madeAt('Fifth')).toBe(true);
     });
 
     it('one unticked and one title edited: the first is not added, the second is added under the edited title', async () => {

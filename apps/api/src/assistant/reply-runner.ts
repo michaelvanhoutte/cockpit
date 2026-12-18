@@ -377,7 +377,11 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
   async #addList(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], changes: readonly ChangeAsked[], all: readonly ChangeAsked[]): Promise<'done' | 'waiting'> {
     const cockpit = this.#cockpit(account, accountName);
     const made = new Map<string, ListRow>();
-    for (const change of changes.filter(isListItem)) {
+    // `create_item` files an Item on top of its Panel, so the ones bound for a Panel are added last to first among themselves and read in the list's order there; the others stay where they are.
+    const listed = changes.filter(isListItem);
+    const forPanels = listed.filter((change) => change.shown.proposal!.panelId !== null).reverse();
+    const inOrderAdded = listed.map((change) => (change.shown.proposal!.panelId === null ? change : forPanels.shift()!));
+    for (const change of inOrderAdded) {
       running.abort.signal.throwIfAborted();
       // Read again for each Item, so a Panel deleted while the list is added goes to the Inbox, and says so.
       const added = addedWith(change.shown.title, change.shown.proposal!, await account.panelCatalogue());
