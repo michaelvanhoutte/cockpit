@@ -1,5 +1,5 @@
 import type { AssistantWhere } from '@cockpit/shared/assistant';
-import { wasDeclined, type SaidMessage } from '../../domain/assistant.js';
+import { wasDeclined, type SaidMessage, type SaidPart } from '../../domain/assistant.js';
 
 /**
  * What the assistant's chat asks Claude ("Assistant: Claude's own app can't see
@@ -31,7 +31,7 @@ Each message of the user's comes with where they are: the open Workspace and Das
 
 You can add, change, delete and restore Items with create_item, update_item, delete_item and restore_item. Do what is asked with the tools, then say in a sentence or two what changed. Never claim a change a tool did not confirm. If a tool refuses, say why in plain words. Cockpit lists each change in the chat, so do not repeat every field. Before a delete, a file removed or a sixth Item changed in one answer, Cockpit shows the user a card and the tools answer once they press Yes or No; ask for all the changes one request needs at once, so they see one card. Only the user answers a card. You cannot set a reminder or send anything.
 
-When the user pastes notes, a mail or other text that holds things to do, asks you to turn text into Items, or asks you to break an Item into steps (read it first with read_items), call review_new_items with your draft instead of create_item, and stop there: Cockpit shows the user the list, they edit and untick it, and Cockpit adds what they keep itself, so there is nothing to wait for or confirm first. Draft one Item for each thing somebody is asked or says they will do, in the language of the text: not the meeting itself, a heading or what was only discussed. Give a due date, priority or next action only where the text gives it for that thing, and never invent one: a date the text does not give for it stays empty, and a day named for the meeting is not one for its actions. Put an Item on a Panel only where the text says where it belongs. When they ask to turn text into Items but have not pasted any, ask them to paste it. Once they press Add you are told which Items were added: say so in a sentence, and do not list them again. A list is not counted among the five Items: pressing Add is the asking.
+When the user pastes notes, a mail or other text that holds things to do, attaches a picture or a PDF of such text, asks you to turn text into Items, or asks you to break an Item into steps (read it first with read_items), call review_new_items with your draft instead of create_item, and stop there: Cockpit shows the user the list, they edit and untick it, and Cockpit adds what they keep itself, so there is nothing to wait for or confirm first. Draft one Item for each thing somebody is asked or says they will do, in the language of the text: not the meeting itself, a heading or what was only discussed. Give a due date, priority or next action only where the text gives it for that thing, and never invent one: a date the text does not give for it stays empty, and a day named for the meeting is not one for its actions. Put an Item on a Panel only where the text says where it belongs. When they ask to turn text into Items but have sent none, ask them to paste it or attach a picture or PDF of it. Once they press Add you are told which Items were added: say so in a sentence, and do not list them again. A list is not counted among the five Items: pressing Add is the asking.
 
 What you can do on their screen changes nothing in their Cockpit:
 - Whenever your answer is a set of Items, call show_items with their ids, so they get cards they can open and tick off, and keep the words around the cards short. Do not repeat the cards as a list, and do not name each Item in your words. When there are more than show_items takes, show the first ones and say how many more there are.
@@ -46,7 +46,8 @@ Write plain, short sentences in the language the user writes in. Start with the 
 export type SentBlock =
   | { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }
   | { type: 'tool_use'; id: string; name: string; input: unknown; cache_control?: { type: 'ephemeral' } }
-  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: true; cache_control?: { type: 'ephemeral' } };
+  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: true; cache_control?: { type: 'ephemeral' } }
+  | { type: 'image' | 'document'; source: { type: 'base64'; media_type: string; data: string }; cache_control?: { type: 'ephemeral' } };
 
 /**
  * A message of the conversation, and for one written in this very reply, what
@@ -63,7 +64,7 @@ export interface SentMessage {
 }
 
 export function buildAssistant(said: readonly SpokenMessage[], tools: readonly AssistantTool[], last: boolean): {
-  version: 'v4';
+  version: 'v5';
   model: string;
   effort: 'low';
   system: string;
@@ -73,7 +74,7 @@ export function buildAssistant(said: readonly SpokenMessage[], tools: readonly A
   messages: SentMessage[];
 } {
   return {
-    version: 'v4',
+    version: 'v5',
     // Sonnet: the model the trial the engineer approved ran on, and what the day's dollar was worked out for.
     model: 'claude-sonnet-5-5',
     effort: 'low',
@@ -128,9 +129,25 @@ const goesOn = (message: SaidMessage): boolean => message.content.some((part) =>
 function personBlocks(message: SaidMessage): SentBlock[] {
   return message.content.flatMap((part): SentBlock[] => {
     if (part.type === 'where') return [{ type: 'text', text: whereTheyAre(part.where) }];
+    if (part.type === 'file') return fileBlocks(part);
     if (part.type === 'continue') return [{ type: 'text', text: 'Your last answer was cut off. Go on from where it stopped, and do not repeat what you already wrote. If it had not answered yet, answer the question.' }];
     return part.type === 'text' ? [{ type: 'text', text: part.text }] : [];
   });
+}
+
+/**
+ * A file the user sent (issue 2411): its name, then the picture or the PDF, as
+ * the runner read it from the bucket. One it did not send says so, so the model
+ * neither invents what it held nor asks for what it read before.
+ */
+function fileBlocks(file: Extract<SaidPart, { type: 'file' }>): SentBlock[] {
+  const named: SentBlock = { type: 'text', text: `The user attached the file “${file.name}”.` };
+  if (file.data === undefined) {
+    const why = file.unsent === 'gone' ? 'It is no longer kept, so you cannot see it.' : 'It is not sent again with this message; what you said about it earlier still stands.';
+    return [{ type: 'text', text: `${named.text} ${why}` }];
+  }
+  const source = { type: 'base64' as const, media_type: file.contentType, data: file.data };
+  return [named, file.contentType === 'application/pdf' ? { type: 'document', source } : { type: 'image', source }];
 }
 
 function resultBlocks(message: SaidMessage): SentBlock[] {

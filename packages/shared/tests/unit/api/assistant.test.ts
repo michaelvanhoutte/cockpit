@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   ASSISTANT_BARS_LIMIT,
   ASSISTANT_CARDS_LIMIT,
+  ASSISTANT_FILES_BYTES,
   ASSISTANT_LIST_LIMIT,
+  CLAUDE_PICTURE_BYTES,
+  filesRefusal,
+  kindOfFile,
+  pictureSides,
+  sidesRefusal,
   assistantActSchema,
   assistantCardAnswerSchema,
   assistantPartSchema,
@@ -149,6 +155,49 @@ describe('Assistant', () => {
       expect(assistantCardAnswerSchema.safeParse({ yes: false }).success).toBe(true);
       expect(assistantCardAnswerSchema.safeParse({ yes: true, items: [{ ...kept, priority: 'urgent' }] }).success).toBe(false);
       expect(assistantCardAnswerSchema.safeParse({ yes: true, items: Array(ASSISTANT_LIST_LIMIT + 1).fill(kept) }).success).toBe(false);
+    });
+  });
+
+  describe('a file is what its bytes say, and is refused before it is sent (issue 2411)', () => {
+    const bytes = (...parts: (string | number[])[]) => new Uint8Array(parts.flatMap((part) => (typeof part === 'string' ? [...part].map((letter) => letter.charCodeAt(0)) : part)));
+    const le16 = (n: number) => [n & 0xff, n >> 8];
+    const be16 = (n: number) => [n >> 8, n & 0xff];
+    const be32 = (n: number) => [n >>> 24, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+
+    it('knows each kind by its first bytes, and nothing else as one', () => {
+      expect(kindOfFile(bytes([0x89], 'PNG', [0x0d, 0x0a, 0x1a, 0x0a]))).toBe('image/png');
+      expect(kindOfFile(bytes([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
+      expect(kindOfFile(bytes('GIF89a'))).toBe('image/gif');
+      expect(kindOfFile(bytes('RIFF', [0, 0, 0, 0], 'WEBPVP8 '))).toBe('image/webp');
+      expect(kindOfFile(bytes([0xef, 0xbb, 0xbf], '%PDF-1.7'))).toBe('application/pdf');
+      expect(kindOfFile(bytes('Call Anna on Monday'))).toBeNull();
+      expect(kindOfFile(bytes('RIFF', [0, 0, 0, 0], 'WAVE'))).toBeNull();
+    });
+
+    it("reads a picture's sides from its header, in each kind", () => {
+      const png = bytes([0x89], 'PNG', [0x0d, 0x0a, 0x1a, 0x0a], be32(13), 'IHDR', be32(9000), be32(20));
+      const gif = bytes('GIF89a', le16(640), le16(480));
+      // A JPEG's frame comes after other segments, which are stepped over by their lengths.
+      const jpeg = bytes([0xff, 0xd8, 0xff, 0xe0], be16(4), [0, 0], [0xff, 0xc0], be16(17), [8], be16(300), be16(400), [3]);
+      const vp8x = bytes('RIFF', [0, 0, 0, 0], 'WEBPVP8X', [0, 0, 0, 0, 0, 0, 0, 0], [0x3f, 0x1f, 0], [0x0f, 0, 0]);
+      expect([png, gif, jpeg, vp8x].map(pictureSides)).toEqual([
+        { width: 9000, height: 20 },
+        { width: 640, height: 480 },
+        { width: 400, height: 300 },
+        { width: 8000, height: 16 },
+      ]);
+      expect(pictureSides(bytes([0xff, 0xd8, 0xff]))).toBeNull();
+    });
+
+    it('takes exactly the most together and refuses a byte more, and a picture over what Claude takes, naming it', () => {
+      const half = { name: 'a.pdf', type: 'application/pdf', size: ASSISTANT_FILES_BYTES / 2 };
+      expect(filesRefusal([half, { ...half, name: 'b.pdf' }])).toBeNull();
+      expect(filesRefusal([half, { ...half, name: 'b.pdf', size: half.size + 1 }])).toBe('These files are over 10 MB together, the most one message takes.');
+      expect(filesRefusal([{ name: 'big.jpg', type: 'image/jpeg', size: CLAUDE_PICTURE_BYTES }])).toBeNull();
+      expect(filesRefusal([{ name: 'big.jpg', type: 'image/jpeg', size: CLAUDE_PICTURE_BYTES + 1 }])).toBe('“big.jpg” is over 3.75 MB, the most Claude takes for one picture.');
+      expect(filesRefusal([{ name: 'notes.txt', type: 'text/plain', size: 10 }])).toBe("“notes.txt” is not a picture or a PDF, so it can't be sent.");
+      expect(sidesRefusal('wide.png', { width: 8001, height: 10 })).toBe('“wide.png” is 8,001 × 10 pixels. Claude takes a picture of at most 8,000 pixels a side.');
+      expect(sidesRefusal('fine.png', { width: 8000, height: 8000 })).toBeNull();
     });
   });
 

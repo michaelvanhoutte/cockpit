@@ -27,7 +27,7 @@ import type { AssistantFailure, AssistantKeptItem, AssistantReplyStatus, Assista
 import type { SaidMessage, SavedChange } from '../domain/assistant.js';
 import type { DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import type { ChangeCursor, FindAnswer, FoundItem, ItemSearch } from '../domain/item-search.js';
-import type { CardAnswered, ChangeAsked, ContinueBegun, ConversationRead, ReplyBegun } from './assistant.js';
+import type { CardAnswered, ChangeAsked, ContinueBegun, ConversationRead, MessageSent, ReplyBegun } from './assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -382,7 +382,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   /** One page of the assistant's conversation, oldest first (issue 2406). */
   assistantConversation(accountName: string, before: number | null, held: string | null): Awaitable<Answer<ConversationRead>>;
   /** A message to the assistant saved with its reply, or the reply it already has (issue 2406). */
-  assistantReplyBegun(accountName: string, message: { replyId: string; text: string; where: AssistantWhere }): Awaitable<Answer<ReplyBegun>>;
+  assistantReplyBegun(accountName: string, message: MessageSent): Awaitable<Answer<ReplyBegun>>;
   /** *Continue*: the reply that goes on from the interrupted one, or why there is none. */
   assistantReplyContinued(accountName: string, from: string, where: AssistantWhere): Awaitable<Answer<ContinueBegun>>;
   /** What was said in a running reply, saved; `gone` where its conversation was deleted meanwhile. */
@@ -395,10 +395,14 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   assistantChangeSettled(accountName: string, replyId: string, change: SavedChange): Awaitable<Answer<'settled' | 'gone'>>;
   /** Yes or No on a card (issue 2409). */
   assistantCardAnswered(accountName: string, replyId: string, yes: boolean, kept?: readonly AssistantKeptItem[]): Awaitable<Answer<CardAnswered>>;
+  /** The files of the conversation of this first reply, by reply, or null where it is gone (issue 2411). */
+  assistantConversationFiles(accountName: string, conversation: string): Awaitable<Answer<{ replyId: string; files: number }[] | null>>;
+  /** Whether a reply of this id is saved: a message sent again, whose files are kept already. */
+  assistantReplyKnown(accountName: string, replyId: string): Awaitable<Answer<boolean>>;
   /** *New conversation*: the conversation of this first reply goes whole, or nothing does. */
   assistantConversationDeleted(accountName: string, conversation: string): Awaitable<Answer<'deleted' | 'nothing'>>;
-  /** Whether the account may spend more on the assistant in the UTC day `at` falls in. */
-  assistantMoneyLeft(at: string): Awaitable<boolean>;
+  /** Whether the account may spend more on the assistant in the UTC day `at` falls in, `needs` dollars more where given. */
+  assistantMoneyLeft(at: string, needs?: number): Awaitable<boolean>;
   /** What one of the assistant's calls cost, added to the day's. */
   assistantSpent(at: string, dollars: number): Awaitable<void>;
   /** A recording sent to be transcribed ("Hold each account to 20 transcriptions a minute", issue 1043) - admitted, or one of too many from this account. */

@@ -31,13 +31,13 @@ import { ALLOWANCE_SPENT_MESSAGE } from './allowance.js';
 import type { RestoreReport } from './rpc.js';
 import type { AccountSnapshot, AllOrNoneApplied, AllOrNoneCommand, Answer, ChangeToRun, ChangesApplied, CommandToRun } from './answer.js';
 import type { AskedOfRun, FilingContext, FirstFiling, NoteToReplay, SplitSources, StartExample, StorySources, UnfiledCandidate } from './repo.js';
-import { attachmentR2Key, type AttachmentForDownload } from '../domain/attachments.js';
+import { attachmentR2Key, conversationFileKey, conversationFilesPrefix, inGroupsOf, type AttachmentForDownload } from '../domain/attachments.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
-import type { AssistantFailure, AssistantKeptItem, AssistantReplyStatus, AssistantWhere } from '@cockpit/shared/assistant';
+import { ASSISTANT_FILE_TYPES, type AssistantFailure, type AssistantKeptItem, type AssistantReplyStatus, type AssistantWhere } from '@cockpit/shared/assistant';
 import type { SaidMessage, SavedChange } from '../domain/assistant.js';
 import type { DashboardItemsAnswer } from '../domain/dashboard-items.js';
 import type { ChangeCursor, FindAnswer, FoundItem, ItemSearch } from '../domain/item-search.js';
-import type { CardAnswered, ChangeAsked, ContinueBegun, ConversationRead, ReplyBegun } from './assistant.js';
+import type { CardAnswered, ChangeAsked, ContinueBegun, ConversationRead, MessageSent, ReplyBegun } from './assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -392,7 +392,7 @@ export interface Account {
   /** The assistant's conversation, which only its reply runner reads and writes (issue 2406). */
   assistant: {
     conversation(before: number | null, held: string | null): Promise<ConversationRead>;
-    replyBegun(message: { replyId: string; text: string; where: AssistantWhere }): Promise<ReplyBegun>;
+    replyBegun(message: MessageSent): Promise<ReplyBegun>;
     replyContinued(from: string, where: AssistantWhere): Promise<ContinueBegun>;
     said(replyId: string, messages: readonly Pick<SaidMessage, 'role' | 'content'>[]): Promise<'added' | 'gone'>;
     replySettled(replyId: string, status: AssistantReplyStatus, reason: AssistantFailure | null): Promise<{ settledAt: string }>;
@@ -400,8 +400,13 @@ export interface Account {
     changesSaved(replyId: string, changes: readonly ChangeAsked[]): Promise<'added' | 'gone'>;
     changeSettled(replyId: string, change: SavedChange): Promise<'settled' | 'gone'>;
     cardAnswered(replyId: string, yes: boolean, kept?: readonly AssistantKeptItem[]): Promise<CardAnswered>;
+    /** The files of the conversation named, by reply, or null where it is gone (issue 2411). */
+    conversationFiles(conversation: string): Promise<{ replyId: string; files: number }[] | null>;
+    /** Whether a reply of this id is saved: a message sent again, whose files are kept already. */
+    replyKnown(replyId: string): Promise<boolean>;
     conversationDeleted(conversation: string): Promise<'deleted' | 'nothing'>;
-    moneyLeft(at: string): Promise<boolean>;
+    /** Whether the day has money left, and enough for a call estimated at `needs` dollars. */
+    moneyLeft(at: string, needs?: number): Promise<boolean>;
     spent(at: string, dollars: number): Promise<void>;
   };
   /** A recording sent to be transcribed, counted against the account's 20 a minute (issue 1043). */
@@ -627,8 +632,10 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       changesSaved: async (replyId, changes) => unwrap(await store.assistantChangesSaved(accountName, replyId, changes)),
       changeSettled: async (replyId, change) => unwrap(await store.assistantChangeSettled(accountName, replyId, change)),
       cardAnswered: async (replyId, yes, kept) => unwrap(await store.assistantCardAnswered(accountName, replyId, yes, kept)),
+      conversationFiles: async (conversation) => unwrap(await store.assistantConversationFiles(accountName, conversation)),
+      replyKnown: async (replyId) => unwrap(await store.assistantReplyKnown(accountName, replyId)),
       conversationDeleted: async (conversation) => unwrap(await store.assistantConversationDeleted(accountName, conversation)),
-      moneyLeft: async (at) => store.assistantMoneyLeft(at),
+      moneyLeft: async (at, needs) => store.assistantMoneyLeft(at, needs),
       spent: async (at, dollars) => store.assistantSpent(at, dollars),
     },
     transcriptionArrived: async (at) => store.transcriptionArrived(at),
@@ -754,12 +761,14 @@ export type Deleted =
  * undo.
  *
  * **The order is the answer to stopping halfway**: sign-ins, then the reply the
- * assistant may be writing, then the account's data, then the register.
+ * assistant may be writing, then its conversation's files, then the account's
+ * data, then the register.
  *
  * | Stopped | What is left |
  * |---|---|
  * | before the sign-ins end | nothing has happened |
- * | after the sign-ins, before the data | they are signed out of an account that is still whole |
+ * | after the sign-ins, before the files | they are signed out of an account that is still whole |
+ * | after the files, before the data | the same, but the assistant's conversation names files that are gone, and Claude is told so |
  * | after the data, before the register | they can sign in, to an empty account - visible, and finished by deleting again |
  *
  * The other order leaves an account nobody can see, holding data, under a name
@@ -787,6 +796,8 @@ export async function deleteUser(env: Env, userId: string, askedBy: string): Pro
   await endSignInsOf(env, userId);
   // Before the data: a reply still being written would save its next message and so begin the store again.
   await env.REPLY_RUNNER?.get(env.REPLY_RUNNER.idFromName(who.accountId)).stop();
+  // The conversation's files, before the rows that name them, as New conversation does (issue 2411). Only the message route writes them, so one put by a request already past the sign-in check can come after.
+  await deleteAllConversationFiles(env, who.accountId);
   await env.ACCOUNT.get(env.ACCOUNT.idFromName(who.accountId)).destroy();
   await removeFromRegister(env, { userId, accountId: who.accountId });
   return { deleted: true };
@@ -983,7 +994,55 @@ export async function readAttachmentBytes(env: Env, attachment: Pick<AttachmentF
  */
 export async function serveAttachment(env: Env, attachment: AttachmentForDownload): Promise<Response | null> {
   const object = await env.ATTACHMENTS.get(attachment.r2Key);
-  if (!object) return null;
+  return object && servedFile(object, attachment);
+}
+
+/**
+ * Puts one file of a message to the assistant into the attachments bucket, under
+ * the conversation's name for it and never an Item's ("Assistant: a photo of a
+ * whiteboard or a PDF has to be typed over before it can become Items: let the
+ * chat take pictures and PDFs", issue 2411). Its type and name go with it, which
+ * is all serving it back needs. Put before the message is saved: a message then
+ * refused leaves it behind unseen, the cost the upload of an Item's file accepts.
+ */
+export async function putConversationFile(env: Env, where: { accountName: string; replyId: string; n: number }, bytes: Uint8Array, file: { name: string; type: string }): Promise<void> {
+  await env.ATTACHMENTS.put(conversationFileKey(where.accountName, where.replyId, where.n), bytes, {
+    httpMetadata: { contentType: file.type },
+    customMetadata: { name: file.name },
+  });
+}
+
+/** A file of a message to the assistant, as bytes for Claude, or null where it is no longer kept or is over `mostBytes`. */
+export function readConversationFile(env: Env, where: { accountName: string; replyId: string; n: number }, mostBytes: number): Promise<Uint8Array | null> {
+  return readAttachmentBytes(env, { r2Key: conversationFileKey(where.accountName, where.replyId, where.n) }, mostBytes);
+}
+
+/** A file of a message to the assistant as the chat shows it, or null where this account keeps none by that name. Only a kind the assistant takes is served. */
+export async function serveConversationFile(env: Env, where: { accountName: string; replyId: string; n: number }): Promise<Response | null> {
+  const object = await env.ATTACHMENTS.get(conversationFileKey(where.accountName, where.replyId, where.n));
+  const contentType = object?.httpMetadata?.contentType ?? '';
+  if (!object || !(ASSISTANT_FILE_TYPES as readonly string[]).includes(contentType)) return null;
+  return servedFile(object, { filename: object.customMetadata?.name ?? 'file', contentType });
+}
+
+/** Deletes files of the assistant's conversation by reply and count, as many at once as the bucket takes. Deleting one already gone does nothing. */
+export async function deleteConversationFiles(env: Env, accountName: string, files: readonly { replyId: string; files: number }[]): Promise<void> {
+  const keys = files.flatMap(({ replyId, files: count }) => Array.from({ length: count }, (_, n) => conversationFileKey(accountName, replyId, n)));
+  for (const batch of inGroupsOf(keys, 1000)) await env.ATTACHMENTS.delete(batch);
+}
+
+/** Deletes every file the account's conversation ever kept, those of messages that were refused too: what deleting the user does (issue 2411). */
+export async function deleteAllConversationFiles(env: Env, accountName: string): Promise<void> {
+  for (;;) {
+    const listed = await env.ATTACHMENTS.list({ prefix: conversationFilesPrefix(accountName), limit: 1000 });
+    if (listed.objects.length === 0) return;
+    await env.ATTACHMENTS.delete(listed.objects.map((object) => object.key));
+    if (!listed.truncated) return;
+  }
+}
+
+/** A stored file as a response, served as the type it was stored as and never sniffed. */
+function servedFile(object: NonNullable<Awaited<ReturnType<Env['ATTACHMENTS']['get']>>>, attachment: Pick<AttachmentForDownload, 'filename' | 'contentType'>): Response {
   // The same DOM-lib-vs-workers-types conflict the upload route's own
   // comment explains - `unknown` bridges this one cleanly, unlike the
   // upload route's `.put()` call, whose own parameter type needed `any`

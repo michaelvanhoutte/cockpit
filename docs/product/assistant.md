@@ -39,6 +39,12 @@
 - **Cockpit adds what you kept, as you left it**, then Claude says so once. A title you typed stays as typed. The five-Item limit does not apply to a list.
 - **Each row says what became of it.** *Add* pressed twice, in two tabs, or after a Stop adds only what is not yet added. A row whose Panel was deleted meanwhile goes to the Inbox and says so. *Cancel*, a new message, or *Continue* on a reply a deploy cut off adds none of the rest.
 
+## Pictures and PDFs
+
+- **Paste, drop or pick pictures and PDFs into the box**, up to 10 MB together in one message. Each waits as a chip that can be taken off before sending. A photo or PDF of notes becomes a list to edit, as pasted text does.
+- **A picture Claude cannot take is refused before it is sent**: over 3.75 MB or 8,000 pixels a side. Another kind of file, or one named as a picture that is not one, is refused naming it, and the message stays in the box.
+- **A sent picture shows as a thumbnail, a PDF by its name**, both loaded from Cockpit behind the sign-in. Claude reads a file while its message is in the part it remembers. *New conversation* deletes the files with it.
+
 ## The conversation
 
 - **There is one, and it is kept until *New conversation* deletes it**, at once and without asking. Scrolling up loads earlier messages.
@@ -54,7 +60,8 @@
 |---|---|
 | Claude does not answer, or there is no key | Claude can't be reached, with *Try again*; under an answer that went on from an interrupted one, it goes on from the same saved words |
 | A deploy cut the answer off | Interrupted, with *Continue* under the last answer only, which goes on in a new answer from the words already saved; two tabs pressing it get one answer, and with the day's money spent it says so and stays |
-| You have used about $1 that day, counted in UTC | it is done for today, and from when it answers again |
+| You have used about $1 that day, counted in UTC, or what it would read next costs more than is left | it is done for today, and from when it answers again |
+| What it would read next costs more than a whole day, a PDF of over about 100 pages say | the file is too long to read in a day |
 | There is no connection | it needs one; nothing is sent, and your text stays in the box |
 | The message never reached Cockpit | it was not sent, with *Try again*, which is answered once |
 

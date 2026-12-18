@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
-import { SELF, abortAllDurableObjects, applyD1Migrations, env } from 'cloudflare:test';
+import { SELF, abortAllDurableObjects, applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { messagesBetween, repliesBefore } from '../../../src/accounts/assistant.js';
 import {
@@ -16,10 +16,30 @@ import {
   seedRegister,
   signInAs,
   startFromEmpty,
+  storeNamed,
   taskTypeIn,
   withoutTheGuide,
 } from '../seed.js';
-import { aReplyId, aWait, answerTo, askedOfClaude, claudeAnswers, conversation, newConversation, replyIn, sendMessage, wordsOf } from '../claude-chat.js';
+import { ASSISTANT_FILES_BYTES, CLAUDE_PICTURE_BYTES } from '@cockpit/shared/assistant';
+import { attachmentR2Key, base64Of, conversationFilesPrefix } from '../../../src/domain/attachments.js';
+import { deleteAllConversationFiles } from '../../../src/accounts/index.js';
+import {
+  aReplyId,
+  aWait,
+  answerTo,
+  askedOfClaude,
+  claudeAnswers,
+  conversation,
+  fileOf,
+  holdingTheStore,
+  newConversation,
+  putBackTheStore,
+  replyIn,
+  sendMessage,
+  sendWithFiles,
+  wordsOf,
+  type FileToSend,
+} from '../claude-chat.js';
 import { A_READING, theModelIs } from './note-cleanup.support.js';
 
 /**
@@ -38,11 +58,15 @@ beforeEach(async () => {
   await startFromEmpty();
   await seedRegister();
   await withoutTheGuide();
+  // The bucket outlives the stores, so each case starts with no conversation's files in it.
+  for (const accountName of [ACCOUNT_NAME, OTHER_ACCOUNT_NAME]) await deleteAllConversationFiles(env, accountName);
   // Before Claude is put on the network, since signing in puts Google there.
   for (const userId of [USER_ID, OTHER_USER_ID]) await signInAs(userId);
 });
 
 afterEach(() => {
+  // A case that held the store and failed before putting it back must not break the cases after it.
+  putBackTheStore();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -50,6 +74,25 @@ afterEach(() => {
 });
 
 const idOf = (n: number) => `018f0000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+
+/** A PNG of these sides, as far as its header says, padded out to `size` bytes. */
+function aPicture(width: number, height: number, size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(bytes.buffer).setUint32(16, width);
+  new DataView(bytes.buffer).setUint32(20, height);
+  return bytes;
+}
+
+/** A PDF, as far as its first bytes say, padded out to `size` bytes. */
+const aPdf = (size: number): Uint8Array => {
+  const bytes = new Uint8Array(size);
+  bytes.set(new TextEncoder().encode('%PDF-1.4\n'));
+  return bytes;
+};
+
+/** The names of the files the account's conversation keeps in the attachments bucket. */
+const filesKept = async (accountName: string) => (await env.ATTACHMENTS.list({ prefix: conversationFilesPrefix(accountName) })).objects.map((object) => object.key);
 const AT = (n: number) => new Date(Date.UTC(2026, 9, 1, 0, 0, n)).toISOString();
 
 /** One Item straight in an account's store. */
@@ -243,7 +286,7 @@ describe('Assistant', () => {
       expect(toldToClaude()[0]).not.toContain('Task 1\n');
       const { results } = await env.DB.prepare('SELECT * FROM provider_calls ORDER BY at').all();
       expect(results).toHaveLength(2);
-      expect(results[0]).toMatchObject({ operation: 'assistant', prompt_version: 'assistant.v4', triggered_by: 'assistant-chat', outcome: 'ok', tokens_in: 1_000, tokens_out: 100 });
+      expect(results[0]).toMatchObject({ operation: 'assistant', prompt_version: 'assistant.v5', triggered_by: 'assistant-chat', outcome: 'ok', tokens_in: 1_000, tokens_out: 100 });
     });
   });
 
@@ -318,21 +361,22 @@ describe('Assistant', () => {
     it('counts a call that New conversation ended before Claude said anything', async () => {
       vi.useFakeTimers({ toFake: ['Date'], now: MORNING });
       errorsSaid();
-      claudeAnswers({ says: ['Yes.'], tokens: { in: 0, out: 99_900 } });
+      // 92 cents, which leaves enough for the next call to be made.
+      claudeAnswers({ says: ['Yes.'], tokens: { in: 0, out: 92_000 } });
       const { id } = await answerTo('One');
       const wait = aWait();
       claudeAnswers({ until: wait.until });
       await sendMessage('Two');
       await vi.waitFor(() => expect(askedOfClaude).toHaveLength(1));
-      vi.setSystemTime(MORNING + 10_000);
+      vi.setSystemTime(MORNING + 100_000);
 
       await newConversation(id);
       wait.letGo();
 
       const { results } = await env.DB.prepare('SELECT * FROM provider_calls ORDER BY at').all<{ tokens_in: number; tokens_out: number }>();
       expect(results[1]!.tokens_in).toBeGreaterThan(1_000);
-      // 100 a second for the 10 seconds, less the moment it took to begin.
-      expect(results[1]!.tokens_out).toBeGreaterThan(900);
+      // 100 a second for the 100 seconds, held to the 8,000 an answer may write.
+      expect(results[1]!.tokens_out).toBe(8_000);
       expect(await answerTo('Three')).toMatchObject({ reason: 'spent' });
     });
 
@@ -443,6 +487,178 @@ describe('Assistant', () => {
       const { id: second } = await answerTo('Two');
       expect(await newConversation(first)).toBe('nothing');
       expect(await conversation()).toMatchObject({ conversation: second, replies: [{ asked: 'Two' }] });
+    });
+  });
+
+  describe('a file you add is read, shown and kept with the conversation', () => {
+    it('sends a picture and a PDF to Claude with the message, and shows them from Cockpit after a reload', async () => {
+      claudeAnswers({ says: ['Three things to do.'] });
+      const picture = aPicture(1200, 800, 2_000);
+      const pdf = aPdf(3_000);
+      const reply = await replyIn(await sendWithFiles('What is on these?', [{ name: 'whiteboard.png', type: 'image/png', bytes: picture }, { name: 'notes.pdf', type: 'application/pdf', bytes: pdf }]));
+
+      const sent = askedOfClaude[0]!.messages.at(-1)!.content;
+      expect(sent.filter((block) => block.type === 'image' || block.type === 'document')).toEqual([
+        expect.objectContaining({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: base64Of(picture) } }),
+        expect.objectContaining({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64Of(pdf) } }),
+      ]);
+      expect(sent.map((block) => block.text ?? '').join('\n')).toContain('“whiteboard.png”');
+
+      const shown = [{ name: 'whiteboard.png', type: 'image/png', size: 2_000 }, { name: 'notes.pdf', type: 'application/pdf', size: 3_000 }];
+      expect(reply.files).toEqual(shown);
+      expect((await conversation()).replies).toMatchObject([{ asked: 'What is on these?', files: shown }]);
+      const served = await fileOf(reply.id, 0);
+      expect([served.status, served.headers.get('content-type'), served.headers.get('x-content-type-options')]).toEqual([200, 'image/png', 'nosniff']);
+      expect(new Uint8Array(await served.arrayBuffer())).toEqual(picture);
+      expect((await fileOf(reply.id, 1)).headers.get('content-type')).toBe('application/pdf');
+    });
+
+    // One byte over is refused by `filesRefusal`, whose limits the shared test proves; the route's use of it is proved by "heavy.png" below.
+    it('takes exactly 10 MB of files together', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const most = CLAUDE_PICTURE_BYTES;
+      const pictures = [aPicture(100, 100, most), aPicture(100, 100, most), aPicture(100, 100, ASSISTANT_FILES_BYTES - 2 * most)];
+
+      expect((await replyIn(await sendWithFiles('', pictures.map((bytes, n) => ({ name: `page ${n}.png`, type: 'image/png', bytes }))))).files).toHaveLength(3);
+      expect(askedOfClaude).toHaveLength(1);
+    });
+
+    it('refuses another kind, or a picture that is not one, naming it', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const refusal = async (file: FileToSend) => {
+        const answered = await sendWithFiles('Read this', [file]);
+        const said = (await answered.json()) as { error: string; refused?: true };
+        // The words are the shared refusals', proved where those are; here only that it names this file.
+        return [answered.status, said.refused === true && said.error.includes(file.name)];
+      };
+
+      expect(await refusal({ name: 'notes.txt', type: 'text/plain', bytes: new TextEncoder().encode('Call Anna') })).toEqual([415, true]);
+      expect(await refusal({ name: 'list.png', type: 'image/png', bytes: new TextEncoder().encode('Call Anna') })).toEqual([415, true]);
+      expect(await refusal({ name: 'huge.png', type: 'image/png', bytes: aPicture(9_000, 100, 500) })).toEqual([413, true]);
+      expect(await refusal({ name: 'heavy.png', type: 'image/png', bytes: aPicture(100, 100, CLAUDE_PICTURE_BYTES + 1) })).toEqual([413, true]);
+      expect(askedOfClaude).toEqual([]);
+      expect(await filesKept(ACCOUNT_NAME)).toEqual([]);
+    });
+
+    it('keeps the files a message was first saved with when it is sent again, busy or not', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const first = aPicture(10, 10, 100);
+      const { id } = await replyIn(await sendWithFiles('', [{ name: 'mine.png', bytes: first }]));
+      const held = aWait();
+      claudeAnswers({ says: ['Still'], until: held.until });
+      const running = await sendMessage('Something else');
+
+      const again = await sendWithFiles('', [{ name: 'mine.png', bytes: aPicture(20, 20, 300) }], { replyId: id });
+      expect(again.status).toBe(409);
+      expect(new Uint8Array(await (await fileOf(id, 0)).arrayBuffer())).toEqual(first);
+      held.letGo();
+      await replyIn(running);
+      expect(await replyIn(await sendWithFiles('', [{ name: 'mine.png', bytes: aPicture(20, 20, 300) }], { replyId: id }))).toMatchObject({ id });
+      expect(new Uint8Array(await (await fileOf(id, 0)).arrayBuffer())).toEqual(first);
+    });
+
+    it('makes no call whose files would cost more than is left of the day, and says the day is done', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      await runInDurableObject(storeNamed(ACCOUNT_NAME), (store) => (store as unknown as { assistantSpent(at: string, dollars: number): void }).assistantSpent(new Date().toISOString(), 0.9));
+      const sixtyPages = new TextEncoder().encode(`%PDF-1.4\n${'<< /Type /Page >>\n'.repeat(60)}`);
+
+      const reply = await replyIn(await sendWithFiles('Turn these into Items', [{ name: 'long.pdf', bytes: sixtyPages }]));
+
+      expect(reply).toMatchObject({ status: 'failed', reason: 'spent', files: [{ name: 'long.pdf' }] });
+      expect(askedOfClaude).toEqual([]);
+      // A few lines still fit what is left.
+      expect(await replyIn(await sendMessage('And just this?'))).toMatchObject({ status: 'done' });
+    });
+
+    it('makes no call whose files would cost more than a whole day, and says the file is too long to read', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const longest = new TextEncoder().encode(`%PDF-1.4\n${'<< /Type /Page >>\n'.repeat(150)}`);
+
+      const reply = await replyIn(await sendWithFiles('Turn these into Items', [{ name: 'long.pdf', bytes: longest }]));
+
+      expect(reply).toMatchObject({ status: 'failed', reason: 'too-long-to-read' });
+      expect(askedOfClaude).toEqual([]);
+    });
+
+    it('asks again without the files of earlier messages when Claude refuses them, and not without its own', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      await replyIn(await sendWithFiles('The first', [{ name: 'locked.pdf', bytes: aPdf(200) }]));
+      const documentsSent = () => askedOfClaude.map((asked) => asked.messages.flatMap((message) => message.content).filter((block) => block.type === 'document').length);
+      claudeAnswers({ says: ['Read the words.'], refusesFiles: true });
+
+      expect(await replyIn(await sendMessage('And now?'))).toMatchObject({ status: 'done' });
+      expect(documentsSent()).toEqual([1, 0]);
+      expect(await replyIn(await sendWithFiles('Read this', [{ name: 'locked again.pdf', bytes: aPdf(200) }]))).toMatchObject({ status: 'failed', reason: 'error' });
+    });
+
+    it("answers another account's file as not found", async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const { id } = await replyIn(await sendWithFiles('', [{ name: 'mine.png', bytes: aPicture(10, 10, 100) }]));
+
+      expect((await fileOf(id, 0)).status).toBe(200);
+      expect((await fileOf(id, 0, OTHER_USER_ID)).status).toBe(404);
+    });
+
+    it('still shows the file of a message older than what Claude reads, and does not send it', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const first = await replyIn(await sendWithFiles('The first', [{ name: 'first.png', bytes: aPicture(10, 10, 100) }]));
+      // Each picture counts as the most one can cost, so seven of them pass what Claude reads, and the oldest go.
+      for (let n = 2; n <= 7; n += 1) await replyIn(await sendWithFiles(`Number ${n}`, [{ name: `${n}.png`, bytes: aPicture(10, 10, 100) }]));
+
+      const last = askedOfClaude.at(-1)!.messages.flatMap((message) => message.content);
+      expect(last.map((block) => block.text ?? '').join('\n')).not.toContain('first.png');
+      expect(last.filter((block) => block.type === 'image').length).toBeLessThan(7);
+      expect((await conversation()).replies[0]).toMatchObject({ id: first.id, files: [{ name: 'first.png' }] });
+      expect((await fileOf(first.id, 0)).status).toBe(200);
+    });
+  });
+
+  describe('New conversation and deleting a user take the files along', () => {
+    const anItemsAttachment = async (accountName: string) => {
+      const key = attachmentR2Key(accountName, idOf(1), idOf(2));
+      await env.ATTACHMENTS.put(key, new Uint8Array([1, 2, 3]));
+      return key;
+    };
+
+    it('leaves none of the files in storage, and an Item’s own attachment where it was', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const itemsOwn = await anItemsAttachment(ACCOUNT_NAME);
+      const { id } = await replyIn(await sendWithFiles('', [{ name: 'a.png', bytes: aPicture(10, 10, 100) }, { name: 'b.pdf', bytes: aPdf(200) }]));
+      await replyIn(await sendWithFiles('More', [{ name: 'c.png', bytes: aPicture(10, 10, 100) }]));
+      expect(await filesKept(ACCOUNT_NAME)).toHaveLength(3);
+
+      expect(await newConversation(id)).toBe('deleted');
+
+      expect(await filesKept(ACCOUNT_NAME)).toEqual([]);
+      expect(await env.ATTACHMENTS.head(itemsOwn)).not.toBeNull();
+    });
+
+    it('stopped between the files and the rows, is finished by pressing again', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const { id } = await replyIn(await sendWithFiles('', [{ name: 'a.png', bytes: aPicture(10, 10, 100) }]));
+      const broken = Promise.reject(new Error('the store went away'));
+      broken.catch(() => {});
+      await holdingTheStore('assistantConversationDeleted', 1, broken);
+
+      expect((await asUser(`http://cockpit.test/v1/assistant/conversation?conversation=${id}`, { method: 'DELETE' })).status).toBe(500);
+      putBackTheStore();
+      expect(await filesKept(ACCOUNT_NAME)).toEqual([]);
+      expect((await conversation()).replies).toMatchObject([{ id, files: [{ name: 'a.png' }] }]);
+
+      expect(await newConversation(id)).toBe('deleted');
+      expect(await conversation()).toMatchObject({ conversation: null, replies: [] });
+    });
+
+    it('deleting a user takes their files, and leaves an Item’s own attachment where it was', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const itemsOwn = await anItemsAttachment(OTHER_ACCOUNT_NAME);
+      await replyIn(await sendWithFiles('', [{ name: 'a.png', bytes: aPicture(10, 10, 100) }], { as: OTHER_USER_ID }));
+      expect(await filesKept(OTHER_ACCOUNT_NAME)).toHaveLength(1);
+
+      expect((await asUser(`http://cockpit.test/v1/admin/users/${OTHER_USER_ID}`, { method: 'DELETE' })).status).toBe(200);
+
+      expect(await filesKept(OTHER_ACCOUNT_NAME)).toEqual([]);
+      expect(await env.ATTACHMENTS.head(itemsOwn)).not.toBeNull();
     });
   });
 

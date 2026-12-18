@@ -1,7 +1,7 @@
 import type { AssistantFailure } from '@cockpit/shared/assistant';
 import type { SaidPart } from '../domain/assistant.js';
 import type { Tokens } from '../gateway/attempts.js';
-import type { AssistantTool, SpokenMessage } from './prompts/assistant.v4.js';
+import type { AssistantTool, SpokenMessage } from './prompts/assistant.v5.js';
 
 /**
  * One call to Claude for the assistant, whose words arrive as they are written
@@ -11,6 +11,13 @@ import type { AssistantTool, SpokenMessage } from './prompts/assistant.v4.js';
  */
 export interface AssistantAi {
   answer(ask: AssistantAsk): Promise<AssistantAnswer>;
+  /**
+   * About what reading the call `ask` would make costs, in dollars, before it is
+   * made: what the day's dollar is checked against. Its tokens are counted high,
+   * but priced at the plain input rate, though writing them to the cache costs a
+   * quarter more, so a call can still take the day a little over.
+   */
+  inputDollars(ask: Pick<AssistantAsk, 'said' | 'tools' | 'last'>): number;
 }
 
 export interface AssistantAsk {

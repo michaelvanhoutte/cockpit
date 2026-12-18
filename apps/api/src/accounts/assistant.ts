@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
-import { ASSISTANT_REPLIES_PAGE, continuationOf, isContinuation, type AssistantFailure, type AssistantKeptItem, type AssistantReply, type AssistantReplyStatus, type AssistantWhere } from '@cockpit/shared/assistant';
+import { ASSISTANT_REPLIES_PAGE, continuationOf, isContinuation, type AssistantFailure, type AssistantFile, type AssistantKeptItem, type AssistantReply, type AssistantReplyStatus, type AssistantWhere } from '@cockpit/shared/assistant';
 import { readKept, listResult, type ListedItem } from '../domain/assistant-list.js';
 import {
   MESSAGES_PER_REPLY,
@@ -103,7 +103,7 @@ export function repliesBefore(db: Db, accountName: string, before: number | null
 /** The query the messages of the replies from one position to another are read with. Exported for the test of its plan. */
 export function messagesBetween(db: Db, accountName: string, from: number, to: number) {
   return db
-    .select({ position: assistantMessages.position, role: assistantMessages.role, content: assistantMessages.content })
+    .select({ replyId: assistantMessages.replyId, position: assistantMessages.position, role: assistantMessages.role, content: assistantMessages.content })
     .from(assistantMessages)
     .where(
       and(
@@ -118,8 +118,9 @@ export function messagesBetween(db: Db, accountName: string, from: number, to: n
 function saidBetween(db: Db, accountName: string, from: number, to: number): SaidMessage[] {
   return messagesBetween(db, accountName, from, to)
     .all()
-    .map(({ position, role, content }) => ({
+    .map(({ replyId, position, role, content }) => ({
       replyPosition: Math.floor(position / MESSAGES_PER_REPLY),
+      replyId,
       role,
       content: JSON.parse(content) as SaidMessage['content'],
     }));
@@ -338,7 +339,7 @@ function interruptAllBut(db: Db, accountName: string, held: string | null, at: s
 export function beginReply(
   db: AccountDb,
   accountName: string,
-  message: { replyId: string; text: string; where: AssistantWhere },
+  message: MessageSent,
   at: string,
 ): ReplyBegun {
   // A message always has its content, so what `begin` can refuse is never refused here.
@@ -349,10 +350,47 @@ export function beginReply(
     at,
     () => [
       { type: 'where', where: message.where },
-      { type: 'text', text: message.text },
+      // Before the words, as Claude reads a file best (issue 2411). Only what they are: the bytes are in the attachments bucket.
+      ...(message.files ?? []).map((file): SaidPart => ({ type: 'file', name: file.name, contentType: file.type, size: file.size, ...(file.pages ? { pages: file.pages } : {}) })),
+      // Words that are only spaces are no words: Claude refuses a blank text block, and would refuse every call that remembers it.
+      ...(message.text.trim() === '' ? [] : [{ type: 'text' as const, text: message.text }]),
     ],
     'new message',
   ) as ReplyBegun;
+}
+
+/** A message as the reply runner saves it: its words, where you were, and what its files are. */
+export interface MessageSent {
+  replyId: string;
+  text: string;
+  where: AssistantWhere;
+  /** A PDF's `pages`, where they could be read at upload, count it for memory and money in place of its size. */
+  files?: readonly (AssistantFile & { pages?: number })[];
+}
+
+/** Whether the account's conversation has a reply of this id: a message sent again, whose files are kept already. */
+export function replyKnown(db: AccountDb, accountName: string, replyId: string): boolean {
+  return db.select({ id: assistantReplies.id }).from(assistantReplies).where(and(ofAccount(accountName), eq(assistantReplies.id, replyId))).get() !== undefined;
+}
+
+/**
+ * The files of the conversation whose first reply is `conversation`, as how many
+ * each reply's message holds (issue 2411); null where that conversation is gone
+ * and the one there now was begun since, whose files are not to be deleted.
+ * Read before they are deleted, and the rows after, so a *New conversation*
+ * stopped in between finds them again.
+ */
+export function conversationFiles(db: AccountDb, accountName: string, conversation: string): { replyId: string; files: number }[] | null {
+  if (firstReply(db, accountName)?.id !== conversation) return null;
+  // Only a message of the person's holds files, and only the one a reply begins with.
+  const rows = db
+    .select({ replyId: assistantMessages.replyId, content: assistantMessages.content })
+    .from(assistantMessages)
+    .where(and(eq(assistantMessages.tenantId, accountName), eq(assistantMessages.role, 'person'), sql`${assistantMessages.content} LIKE '%"type":"file"%'`))
+    .all();
+  return rows
+    .map(({ replyId, content }) => ({ replyId, files: (JSON.parse(content) as SaidPart[]).filter((part) => part.type === 'file').length }))
+    .filter((one) => one.files > 0);
 }
 
 /**
@@ -400,7 +438,7 @@ function begin(
     }
     const position = (latest?.position ?? 0) + 1;
     const before = latest ? memoryIn(questionOf(tx, accountName, latest.position)) : null;
-    const asked: SaidMessage = { replyPosition: position, role: 'person', content };
+    const asked: SaidMessage = { replyPosition: position, replyId, role: 'person', content };
     const said = [...(latest ? saidBetween(tx, accountName, before?.fromReply ?? 0, latest.position) : []), asked];
     const memory = rememberedFor(position, before, said);
     asked.content.push({ type: 'memory', memory });

@@ -3,7 +3,11 @@ import {
   LOOKUP_CHARACTERS,
   MEMORY_AFTER_A_CUT,
   MEMORY_TOKENS,
+  PDF_PAGE_TOKENS,
+  PICTURE_TOKENS,
+  affords,
   cardOf,
+  filesToSend,
   fitted,
   listOf,
   listOwnerOf,
@@ -13,9 +17,12 @@ import {
   spentAlso,
   spentOn,
   tokensIn,
+  tokensInFile,
   tokensOutWhenStopped,
+  tokensSent,
   whereOf,
   within,
+  withoutEarlierFiles,
   type SaidMessage,
   type SavedReply,
 } from '../../../src/domain/assistant.js';
@@ -284,6 +291,62 @@ describe('Assistant', () => {
       { situation: 'longer than an answer may take', heard: '', ms: 600_000, tokens: 8_000 },
     ])('$situation: $tokens tokens', ({ heard, ms, tokens }) => {
       expect(tokensOutWhenStopped(heard, ms, 8_000)).toBe(tokens);
+    });
+  });
+
+  describe('a picture or a PDF counts as Claude reads it, not by its bytes (issue 2411)', () => {
+    const withFile = (position: number, size: number, contentType = 'application/pdf'): SaidMessage => ({
+      replyPosition: position,
+      role: 'person',
+      content: [{ type: 'file', name: `${position}.pdf`, contentType, size }],
+    });
+
+    it('counts a picture as the most one costs, a PDF by its pages, and one whose pages are not known by its size, 3,000 at least', () => {
+      expect([tokensInFile('image/png', 10), tokensInFile('image/jpeg', 3_000_000)]).toEqual([PICTURE_TOKENS, PICTURE_TOKENS]);
+      expect([tokensInFile('application/pdf', 1_000), tokensInFile('application/pdf', 200_000)]).toEqual([3_000, 10_000]);
+      // A scan of 3 pages is large and reads little; 300 pages of text are small and read a lot.
+      expect([tokensInFile('application/pdf', 9_000_000, 3), tokensInFile('application/pdf', 900_000, 300)]).toEqual([3 * PDF_PAGE_TOKENS, 300 * PDF_PAGE_TOKENS]);
+    });
+
+    it('counts a call without the base64 of its files, a PDF by its pages where its part knows them', () => {
+      const data = 'A'.repeat(4_000_000);
+      const sent = [{ role: 'user', content: [{ type: 'text', text: 'What is this?' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data } }] }];
+      expect(tokensSent(sent)).toBeLessThan(PICTURE_TOKENS + 100);
+      expect(tokensSent(sent)).toBeGreaterThanOrEqual(PICTURE_TOKENS);
+
+      const pdf = 'B'.repeat(40_000);
+      const withPdf = [{ role: 'user', content: [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } }] }];
+      const part = { type: 'file' as const, name: 'long.pdf', contentType: 'application/pdf', size: 30_000, pages: 200, data: pdf };
+      expect(tokensSent(withPdf, [part])).toBeGreaterThanOrEqual(200 * PDF_PAGE_TOKENS);
+      expect(tokensSent(withPdf)).toBeLessThan(3_100);
+    });
+
+    it("sends the newest message's files whole, and earlier ones newest first while they fit", () => {
+      const mb = 1024 * 1024;
+      const said = [withFile(1, 2 * mb), withFile(2, 5 * mb), withFile(3, 3 * mb), withFile(4, 4 * mb)];
+      // The newest 4 MB, then 3 MB, then 5 MB would pass 10 MB, and 2 MB still fits.
+      expect([...filesToSend(said)].sort()).toEqual(['0:0', '2:0', '3:0']);
+    });
+
+    it('sends the files of earlier messages no more after Claude refused a call, naming them instead', () => {
+      const sent = (position: number): SaidMessage => ({ ...withFile(position, 100), content: [{ type: 'file', name: `${position}.pdf`, contentType: 'application/pdf', size: 100, data: 'JVBE' }] });
+      const said = [sent(1), { replyPosition: 1, role: 'assistant' as const, content: [{ type: 'text' as const, text: 'Read it.' }] }, sent(2)];
+
+      const without = withoutEarlierFiles(said);
+      expect(without.map((message) => message.content[0])).toEqual([
+        { type: 'file', name: '1.pdf', contentType: 'application/pdf', size: 100, unsent: 'too-large' },
+        { type: 'text', text: 'Read it.' },
+        { type: 'file', name: '2.pdf', contentType: 'application/pdf', size: 100, data: 'JVBE' },
+      ]);
+      // Nothing earlier to leave out: the call is not worth making again.
+      expect(withoutEarlierFiles(without)).toBe(without);
+    });
+  });
+
+  describe('a call is made only where what it reads fits what is left of the day', () => {
+    it('refuses a call that needs more than is left, and any call once the dollar is spent', () => {
+      expect([affords(0, 0.9), affords(0.5, 0.5), affords(0.5, 0.51), affords(0.99, 0.02)]).toEqual([true, true, false, false]);
+      expect([affords(1, 0), affords(1.2, 0)]).toEqual([false, false]);
     });
   });
 

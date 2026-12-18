@@ -26,8 +26,8 @@ import { readPlace, readProposal, type PlaceRead, type ProposalRead } from './no
 import { readFilingSuggestions, type FilingsRead } from './filing-suggestions.js';
 import { AssistantBrokeOff, BrokenOffMidway, type AssistantAi, type AssistantAnswer, type AssistantAsk } from './assistant-ai.js';
 import { standInAssistant } from './assistant-stand-in.js';
-import { ASSISTANT_LIMITS, buildAssistant } from './prompts/assistant.v4.js';
-import { tokensIn, tokensOutWhenStopped, type SaidPart } from '../domain/assistant.js';
+import { ASSISTANT_LIMITS, buildAssistant } from './prompts/assistant.v5.js';
+import { tokensIn, tokensOutWhenStopped, tokensSent, type SaidPart } from '../domain/assistant.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { CaptureDay } from '../domain/capture-day.js';
 import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.js';
@@ -59,7 +59,7 @@ const SUGGEST_A_FILING = 'suggest-a-filing.v3';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const RESTATE_AN_ITEM = 'restate-an-item.v2';
 const LABEL_AN_ASK = 'label-an-ask.v1';
-const ASSISTANT = 'assistant.v4';
+const ASSISTANT = 'assistant.v5';
 const DRAFT_A_REPLY = 'draft-a-reply.v1';
 const SUMMARISE_A_PAGE = 'summarise-a-page.v1';
 const MERGE_ITEMS = 'merge-items.v1';
@@ -574,6 +574,13 @@ export class ClaudeAiService implements AiService, AssistantAi {
     return { content, asSent: message.content, ended: ended[message.stop_reason as keyof typeof ended] ?? 'done' };
   }
 
+  /** What the call's input costs at the price list, as if none of it were cached, or 0 where it is not paid by the token. */
+  inputDollars(ask: Pick<AssistantAsk, 'said' | 'tools' | 'last'>): number {
+    const { model, system, tools, messages } = buildAssistant(ask.said, ask.tools, ask.last);
+    const tokensIn = tokensSent([system, tools, messages], ask.said.flatMap((message) => message.content));
+    return costOf({ model, paidBy: this.#paidBy, tokensIn, cacheRead: 0, cacheWrite: 0, tokensOut: 0 }) ?? 0;
+  }
+
   /** One attempt at the streamed call, ended when it says nothing for too long. */
   async #stream(prompt: ReturnType<typeof buildAssistant>, ask: AssistantAsk): Promise<{ value: Anthropic.Message; tokens: Tokens }> {
     ask.signal.throwIfAborted();
@@ -624,7 +631,7 @@ export class ClaudeAiService implements AiService, AssistantAi {
       if (ask.signal.aborted || (wentQuiet && begun !== null)) {
         // Ended by Cockpit, which Anthropic charges for all the same, its unseen thinking too: otherwise New conversation, pressed over and over, would spend past the day's dollar.
         const { system, tools, messages } = prompt;
-        const sent = { input_tokens: tokensIn(JSON.stringify([system, tools, messages])) } as Anthropic.Usage;
+        const sent = { input_tokens: tokensSent([system, tools, messages], ask.said.flatMap((message) => message.content)) } as Anthropic.Usage;
         const out = tokensOutWhenStopped(heard, Date.now() - started, ASSISTANT_LIMITS.maxTokens);
         throw new BrokenOffMidway(cause, tokensOf(begun ?? sent, out), true);
       }

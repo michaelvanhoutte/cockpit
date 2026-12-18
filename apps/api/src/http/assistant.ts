@@ -1,5 +1,22 @@
 import { Hono } from 'hono';
-import { assistantCardAnswerSchema, assistantContinueSchema, assistantMessageSchema } from '@cockpit/shared/assistant';
+import {
+  ASSISTANT_FILES_BYTES,
+  ASSISTANT_FILES_PER_MESSAGE,
+  ASSISTANT_MESSAGE_LIMIT,
+  assistantCardAnswerSchema,
+  assistantContinueSchema,
+  assistantMessageSchema,
+  assistantMessageWithFilesSchema,
+  filesRefusal,
+  kindOfFile,
+  megabytes,
+  pictureSides,
+  sidesRefusal,
+  type AssistantFileType,
+} from '@cockpit/shared/assistant';
+import { attachmentFilenameSchema } from '@cockpit/shared';
+import { deleteConversationFiles, putConversationFile, serveConversationFile } from '../accounts/index.js';
+import { pdfPages } from '../domain/attachments.js';
 import type { GatedEnv } from '../auth/gate.js';
 import { isTheGuest } from '../auth/guest-connections.js';
 import type { Env } from '../env.js';
@@ -37,11 +54,29 @@ export const assistantRoutes = new Hono<GatedEnv>()
     return c.json({ result: await runnerOf(c.env, accountName).newConversation(accountName, conversation) });
   })
   .post('/messages', async (c) => {
-    const message = assistantMessageSchema.safeParse(await c.req.json().catch(() => null));
-    if (!message.success) return c.json({ error: 'this is not a message the assistant can read', issues: message.error.issues }, 400);
     const { accountName } = c.get('visitor');
-    const sent = await runnerOf(c.env, accountName).send(accountName, message.data);
-    return sent.busy ? c.json({ error: 'another reply is being written', busy: true }, 409) : events(sent.stream);
+    const withFiles = (c.req.header('content-type') ?? '').startsWith('multipart/form-data');
+    const read = withFiles ? await messageWithFiles(c.req.raw) : { message: assistantMessageSchema.safeParse(await c.req.json().catch(() => null)), files: [] };
+    if ('refused' in read) return c.json({ error: read.refused, refused: true }, read.status);
+    const { message, files } = read;
+    if (!message.success) return c.json({ error: 'this is not a message the assistant can read', issues: message.error.issues }, 400);
+    const { replyId } = message.data;
+    const runner = runnerOf(c.env, accountName);
+    // A message sent again keeps the files it was first saved with, which this one must neither replace nor delete.
+    const putHere = files.length > 0 && !(await runner.knows(accountName, replyId));
+    // The files are put before the message is saved, which the store cannot wait on. Refused as busy, they go again.
+    if (putHere) for (const [n, file] of files.entries()) await putConversationFile(c.env, { accountName, replyId, n }, file.bytes, file);
+    const sent = await runner.send(accountName, { ...message.data, files: files.map(({ name, type, bytes, pages }) => ({ name, type, size: bytes.length, ...(pages ? { pages } : {}) })) });
+    if (!sent.busy) return events(sent.stream);
+    if (putHere) await deleteConversationFiles(c.env, accountName, [{ replyId, files: files.length }]);
+    return c.json({ error: 'another reply is being written', busy: true }, 409);
+  })
+  .get('/replies/:id/files/:n', async (c) => {
+    const n = Number(c.req.param('n'));
+    if (!Number.isSafeInteger(n) || n < 0) return c.json({ error: 'no such file' }, 404);
+    // Named by the visitor's own account, so another's file is simply not found.
+    const served = await serveConversationFile(c.env, { accountName: c.get('visitor').accountName, replyId: c.req.param('id'), n });
+    return served ?? c.json({ error: 'no such file' }, 404);
   })
   .post('/replies/:id/stop', async (c) => {
     // Answers once it has stopped, which the tab does not wait for: it has drawn the reply stopped already.
@@ -71,6 +106,66 @@ export const assistantRoutes = new Hono<GatedEnv>()
     const followed = await runnerOf(c.env, c.get('visitor').accountName).follow(c.req.param('id'));
     return followed ? events(followed.stream) : c.json({ error: 'this reply is not being written now' }, 404);
   });
+
+interface FileSent {
+  name: string;
+  type: AssistantFileType;
+  bytes: Uint8Array;
+  /** A PDF's pages, where they could be read: what its cost is counted by. */
+  pages?: number;
+}
+
+/**
+ * A message sent as a form, with its files ("Assistant: a photo of a whiteboard
+ * or a PDF has to be typed over before it can become Items: let the chat take
+ * pictures and PDFs", issue 2411): the files, each of the type its bytes show
+ * whatever it is named, or why one is refused, in words the chat shows. The tab
+ * asks the same before it sends; this is the guarantee.
+ */
+async function messageWithFiles(request: Request): Promise<{ message: ReturnType<typeof assistantMessageWithFilesSchema.safeParse>; files: FileSent[] } | { refused: string; status: 400 | 411 | 413 | 415 }> {
+  // A form with its boundaries is a little over its files; one far over is not read at all, nor one that does not say its length, as a browser always does.
+  const length = request.headers.get('content-length');
+  if (length === null) return { refused: 'this is not a message the assistant can read', status: 411 };
+  if (Number(length) > ASSISTANT_FILES_BYTES + ASSISTANT_MESSAGE_LIMIT * 4 + 64 * 1024) return { refused: `One message takes at most ${megabytes(ASSISTANT_FILES_BYTES)} of files.`, status: 413 };
+  const form = await request.formData().catch(() => null);
+  if (!form) return { refused: 'this is not a message the assistant can read', status: 400 };
+  const sent = form.getAll('file').filter((entry): entry is File => typeof entry !== 'string');
+  if (sent.length > ASSISTANT_FILES_PER_MESSAGE) return { refused: `One message takes at most ${ASSISTANT_FILES_PER_MESSAGE} files.`, status: 400 };
+  const files: FileSent[] = [];
+  for (const file of sent) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const named = attachmentFilenameSchema.safeParse(file.name);
+    const name = named.success ? named.data : 'file';
+    const type = kindOfFile(bytes);
+    if (type === null) return { refused: `“${name}” is not a picture or a PDF, so it can't be sent.`, status: 415 };
+    files.push({ name, type, bytes });
+  }
+  const refusal = filesRefusal(files.map(({ name, type, bytes }) => ({ name, type, size: bytes.length })));
+  if (refusal) return { refused: refusal, status: 413 };
+  for (const file of files) {
+    if (file.type === 'application/pdf') {
+      const pages = await pdfPages(file.bytes);
+      if (pages !== null) file.pages = pages;
+      continue;
+    }
+    const sides = pictureSides(file.bytes);
+    const tooLarge = sides && sidesRefusal(file.name, sides);
+    if (tooLarge) return { refused: tooLarge, status: 413 };
+  }
+  const json = form.get('message');
+  const message = assistantMessageWithFilesSchema.safeParse(typeof json === 'string' ? parsed(json) : null);
+  // Without words a message needs a file.
+  if (message.success && message.data.text.trim() === '' && files.length === 0) return { refused: 'A message needs words or a file.', status: 400 };
+  return { message, files };
+}
+
+function parsed(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
 
 function runnerOf(env: Env, accountName: string) {
   const runners = env.REPLY_RUNNER!;

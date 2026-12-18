@@ -38,14 +38,27 @@ export async function deleteConversation(conversation: string): Promise<'deleted
   return ((await res.json()) as { result: 'deleted' | 'nothing' }).result;
 }
 
-export async function sendMessage(message: AssistantMessage, signal: AbortSignal): Promise<AsyncIterable<AssistantEvent> | typeof BUSY> {
-  const res = await fetch(`${ADDRESS}/messages`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(message),
-    signal,
-  });
+/** The Worker would not take the files of a message, and says why in words for the person. */
+export interface FilesRefused {
+  refused: string;
+}
+
+/** Sends a message, as a form where it has files (issue 2411), so the files go in the same request as the words. */
+export async function sendMessage(message: AssistantMessage, files: readonly File[], signal: AbortSignal): Promise<AsyncIterable<AssistantEvent> | typeof BUSY | FilesRefused> {
+  const form = new FormData();
+  form.set('message', JSON.stringify(message));
+  for (const file of files) form.append('file', file, file.name);
+  const res = await fetch(
+    `${ADDRESS}/messages`,
+    files.length > 0
+      ? { method: 'POST', body: form, signal }
+      : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(message), signal },
+  );
   if (res.status === 409) return BUSY;
+  if (files.length > 0 && [400, 411, 413, 415].includes(res.status)) {
+    const said = (await res.json().catch(() => ({}))) as { error?: string; refused?: true };
+    if (said.refused && said.error) return { refused: said.error };
+  }
   if (!res.ok || !res.body) throw refusal('the assistant', res.status);
   return eventsIn(res.body);
 }

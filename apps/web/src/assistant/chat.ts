@@ -21,7 +21,14 @@ import { BUSY, answerCard, continueReply, deleteConversation, followReply, readC
  */
 
 /** A reply on screen. `trouble` is this tab's own: the message never got there, or the rest of the answer did not get here. */
-export type ShownReply = AssistantReply & { trouble?: 'unsent' | 'lost' };
+export type ShownReply = AssistantReply & {
+  trouble?: 'unsent' | 'lost';
+  /** The files this tab sent it with, shown from here until the Worker has them and sent again with the message after trouble (issue 2411). */
+  attached?: readonly File[];
+};
+
+/** What became of a message: taken, not taken because another reply runs, or its files refused, with why. Not taken, it goes back in the box. */
+export type Sent = 'taken' | 'busy' | { refused: string };
 
 export interface Shown {
   /** `read` once the conversation is here; `failed` where it could not be. */
@@ -258,13 +265,14 @@ export class Chat {
   }
 
   /** Sends a message, or says it was not taken, so its text can go back in the box. A card left waiting is declined by it. */
-  async send(text: string, where: AssistantWhere): Promise<'taken' | 'busy'> {
+  async send(text: string, where: AssistantWhere, files: readonly File[] = []): Promise<Sent> {
     if (this.running()) return 'busy';
     this.#show({ replies: this.#shown.replies.map((one) => (one.status === 'waiting' || holdsAskedItems(one) ? declined(one) : one)) });
     const reply: ShownReply = {
       id: uuidv7(),
       position: (this.#shown.replies.findLast((one) => one.trouble !== 'unsent')?.position ?? 0) + 1,
       asked: text,
+      ...(files.length > 0 ? { attached: files } : {}),
       parts: [],
       status: 'running',
       reason: null,
@@ -277,7 +285,7 @@ export class Chat {
   }
 
   /** After trouble of this tab's own: the same message under the same id, so it is answered once, or the same reply looked up again. As `send`, it says whether the message was taken. */
-  async again(reply: ShownReply, where: AssistantWhere): Promise<'taken' | 'busy'> {
+  async again(reply: ShownReply, where: AssistantWhere): Promise<Sent> {
     if (reply.trouble === 'lost') {
       await this.read();
       return 'taken';
@@ -288,7 +296,7 @@ export class Chat {
     return this.#sendAgain(sound, where);
   }
 
-  async #sendAgain(reply: ShownReply, where: AssistantWhere): Promise<'taken' | 'busy'> {
+  async #sendAgain(reply: ShownReply, where: AssistantWhere): Promise<Sent> {
     // Taken before the wait, so another New conversation during it ends this message with the rest.
     const { signal } = this.#requests;
     await this.#deleting;
@@ -300,9 +308,16 @@ export class Chat {
         this.#show({ replies: this.#shown.replies.filter((one) => one.id !== reply.id) });
         return 'busy';
       }
-      const posting = sendMessage({ replyId: reply.id, text: reply.asked, where }, signal);
+      const posting = sendMessage({ replyId: reply.id, text: reply.asked, where }, reply.attached ?? [], signal);
       this.#posted.set(reply.id, posting.then(() => this.#posted.delete(reply.id), () => this.#posted.delete(reply.id)));
       const events = await posting;
+      if (typeof events === 'object' && 'refused' in events) {
+        this.#show({ replies: this.#shown.replies.filter((one) => one.id !== reply.id) });
+        // A card or list this message declined on screen still waits on the Worker, as after busy.
+        await this.read();
+        this.#show({ notice: `${events.refused} Your message is still in the box.` });
+        return events;
+      }
       if (events !== BUSY) {
         void this.#take(reply.id, events, signal, true);
         return 'taken';
@@ -361,7 +376,9 @@ export class Chat {
         }
         // Stop pressed while the request was on its way: the reply is drawn stopped, and the Worker's word that it runs is not the end of it.
         const stoppedHere = event.type === 'reply' && event.reply.status === 'running' && this.#shown.replies.some((reply) => reply.id === replyId && reply.status === 'stopped');
-        this.#change(replyId, (was) => (stoppedHere ? { ...replyAfter(was, event), status: 'stopped' } : replyAfter(was, event)));
+        // The files this tab sent stay with it, so they are shown from here rather than fetched back.
+        const kept = (was: ShownReply): ShownReply => ({ ...replyAfter(was, event), ...(was.attached ? { attached: was.attached } : {}) });
+        this.#change(replyId, (was) => (stoppedHere ? { ...kept(was), status: 'stopped' } : kept(was)));
         // What was said about this answer being written no longer holds.
         if (event.type === 'settled') this.#show({ notice: null });
         if (event.type === 'act' && acts) this.#act(event.id, event.act);

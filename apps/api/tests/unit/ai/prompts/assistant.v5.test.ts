@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AssistantWhere } from '@cockpit/shared/assistant';
-import { buildAssistant, type SpokenMessage } from '../../../../src/ai/prompts/assistant.v4.js';
+import { buildAssistant, type SpokenMessage } from '../../../../src/ai/prompts/assistant.v5.js';
 import { NOT_ADDED, NOT_ADDED_REST, NOT_MADE } from '../../../../src/domain/assistant.js';
 
 /**
@@ -8,7 +8,7 @@ import { NOT_ADDED, NOT_ADDED_REST, NOT_MADE } from '../../../../src/domain/assi
  * can't see where you are in Cockpit: ask from a chat beside the Dashboard and
  * get an answer about your Items", issue 2406). Whether the real model answers
  * from what it looks up and claims no change is the contract tier's
- * (tests/contract/assistant.v4.test.ts).
+ * (tests/contract/assistant.v5.test.ts).
  */
 
 const where = (over: Partial<AssistantWhere> = {}): AssistantWhere => ({
@@ -228,6 +228,33 @@ describe('Assistant', () => {
       expect(last.filter((block) => block.type === 'tool_result' && /cut off/.test(block.content ?? '')).map((block) => block.tool_use_id)).toEqual(answered);
       expect(last.some((block) => /Go on from where it stopped/.test(block.text ?? ''))).toBe(true);
       expect(last.some((block) => /Leave that one/.test(block.text ?? ''))).toBe(false);
+    });
+  });
+
+  describe('a file goes to Claude by name, then as a picture or a PDF, before the words (issue 2411)', () => {
+    const withFiles = (...files: { name: string; contentType: string; data?: string; unsent?: 'gone' | 'too-large' }[]): SpokenMessage => ({
+      replyPosition: 1,
+      role: 'person',
+      content: [{ type: 'where', where: where() }, ...files.map((file) => ({ type: 'file' as const, size: 10, ...file })), { type: 'text', text: 'Make Items of these' }],
+    });
+
+    it('sends a picture as an image and a PDF as a document', () => {
+      const [message] = written([withFiles({ name: 'board.jpg', contentType: 'image/jpeg', data: 'AAA' }, { name: 'list.pdf', contentType: 'application/pdf', data: 'BBB' })]).messages;
+      expect(message!.content.slice(1)).toEqual([
+        { type: 'text', text: 'The user attached the file “board.jpg”.' },
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAA' } },
+        { type: 'text', text: 'The user attached the file “list.pdf”.' },
+        { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'BBB' } },
+        expect.objectContaining({ type: 'text', text: 'Make Items of these' }),
+      ]);
+    });
+
+    it('says so of a file it is not sent, rather than leaving it out', () => {
+      const [message] = written([withFiles({ name: 'old.png', contentType: 'image/png', unsent: 'too-large' }, { name: 'lost.png', contentType: 'image/png', unsent: 'gone' })]).messages;
+      expect(message!.content.slice(1, 3)).toEqual([
+        { type: 'text', text: 'The user attached the file “old.png”. It is not sent again with this message; what you said about it earlier still stands.' },
+        { type: 'text', text: 'The user attached the file “lost.png”. It is no longer kept, so you cannot see it.' },
+      ]);
     });
   });
 
