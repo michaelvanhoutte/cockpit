@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { NEXT_ACTION_LENGTH, TITLE_LENGTH, asNextAction, itemDescriptionSchema, itemTitleSchema } from '@cockpit/shared';
+import { NEXT_ACTION_LENGTH, TITLE_LENGTH, asNextAction, cutTo, itemDescriptionSchema, itemTitleSchema } from '@cockpit/shared';
 import type { AssistantChange, AssistantKeptItem, AssistantProposal } from '@cockpit/shared/assistant';
 
 /**
@@ -67,7 +67,7 @@ export function readKept(waiting: readonly ListedItem[], everyId: ReadonlySet<st
 function readEdit(item: ListedItem, edit: AssistantKeptItem): { ok: true; item: ListedItem } | { ok: false; why: string } {
   const title = itemTitleSchema.safeParse(edit.title);
   if (edit.title.trim() === '') return { ok: false, why: 'Every Item added needs a title, so nothing was added.' };
-  if (!title.success || title.data === '') return { ok: false, why: `The title "${edit.title.slice(0, 40)}" has to be one line of at most ${TITLE_LENGTH} characters, so nothing was added.` };
+  if (!title.success || title.data === '') return { ok: false, why: `The title "${cutTo(edit.title.replace(/\s+/gu, ' ').trim(), 40)}" has to be one line of at most ${TITLE_LENGTH} characters, so nothing was added.` };
 
   const description = itemDescriptionSchema.safeParse(edit.description ?? '');
   if (!description.success) return { ok: false, why: `The description of "${title.data}" is too long, so nothing was added.` };

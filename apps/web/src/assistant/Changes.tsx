@@ -129,8 +129,8 @@ interface PanelChoice {
 
 /** The Panels that take Items in the Workspaces a list's Items may go to, as this tab has them, each named as it is told apart. */
 function usePanelChoices(): { choices: PanelChoice[]; ready: boolean } {
-  const known = useWorkspaces().data?.workspaces;
-  const workspaces = known ?? [];
+  const workspacesRead = useWorkspaces();
+  const workspaces = workspacesRead.data?.workspaces ?? [];
   const reads = useQueries({ queries: workspaces.map((workspace) => snapshotQuery(workspace.id)) });
   const several = workspaces.length > 1;
   const choices = reads.flatMap(({ data }, at) => {
@@ -145,7 +145,7 @@ function usePanelChoices(): { choices: PanelChoice[]; ready: boolean } {
     }));
   });
   // A Panel is called gone only once every Workspace's Panels are here.
-  return { choices, ready: known !== undefined && reads.every((read) => read.data !== undefined) };
+  return { choices, ready: !workspacesRead.isPending && reads.every((read) => !read.isPending) };
 }
 
 /** A text box a thumb can hit and iOS does not zoom into (`text-base` is the design system's rule for one that takes focus). */
@@ -232,8 +232,8 @@ export function ListCard({ list: held, answer, adding }: { list: AssistantListPa
                   maxLength={TITLE_LENGTH}
                   disabled={!answer}
                   value={title}
-                  onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}
-                  onChange={(event) => edit(item.id, { title: event.target.value.replace(/\s+/g, ' ') })}
+                  onKeyDown={(event) => event.key === 'Enter' && !event.nativeEvent.isComposing && event.preventDefault()}
+                  onChange={(event) => edit(item.id, { title: event.target.value.replace(/[\t\r\n]/g, ' ') })}
                 />
                 <div className="flex flex-wrap items-center gap-1 text-xs text-ink-soft">
                   <input
