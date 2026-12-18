@@ -47,6 +47,9 @@ import { assistantTools, lookUp, type LookedUp } from './tools.js';
 /** What Claude is told of a change asked for beside a list of new Items. */
 const LIST_FIRST = 'Not made: the list of new Items for the user to review comes first. Ask again after it is answered.';
 
+/** What Claude is offered to call. */
+type AssistantTools = Awaited<ReturnType<typeof assistantTools>>;
+
 /** The most calls to Claude one reply may make. The last is offered no lookup, so it has to answer. */
 export const CALLS_PER_REPLY = 25;
 
@@ -365,18 +368,21 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       await this.#saver(account, running)('tools', results).catch(() => {});
       throw error;
     }
-    return this.#reportOn(ai, account, accountName, running, said, results);
+    return this.#reportOn(ai, account, accountName, running, said, results, tools);
   }
 
-  /** Saves what Claude is told of what the user answered, and lets it say what happened in one call that may not look anything up. */
-  async #reportOn(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], results: SaidPart[]): Promise<'done' | 'waiting'> {
+  /**
+   * Saves what Claude is told of what the user answered, and lets it say what happened in one call that may not look anything up.
+   * **`tools` are the ones it was offered before the changes were made**: a Workspace made on Yes changes what the tools list names, and its reasoning, sent back, is bound to the list it was made with.
+   */
+  async #reportOn(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], results: SaidPart[], tools?: AssistantTools): Promise<'done' | 'waiting'> {
     await this.#saver(account, running)('tools', results);
     // Only this reply's own message goes back as sent: thinking is left out of the replies before.
     const asSent = said.map((message): SpokenMessage => {
       const sent = message.replyPosition === running.reply.position ? message.content.find((part) => part.type === 'sent') : undefined;
       return sent?.type === 'sent' ? { ...message, asSent: sent.blocks } : message;
     });
-    return this.#answer(ai, account, accountName, running, [...asSent, { replyPosition: running.reply.position, role: 'tools', content: results }], CALLS_PER_REPLY);
+    return this.#answer(ai, account, accountName, running, [...asSent, { replyPosition: running.reply.position, role: 'tools', content: results }], CALLS_PER_REPLY, tools);
   }
 
   /**
@@ -451,11 +457,11 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
   }
 
   /** Asks Claude, looks up what it asks for and asks again, until it has answered or a card waits. Each message is saved as it ends. */
-  async #answer(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], firstCall = 1): Promise<'done' | 'waiting'> {
+  async #answer(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], firstCall = 1, offered?: AssistantTools): Promise<'done' | 'waiting'> {
     const { signal } = running.abort;
     const { position: replyPosition } = running.reply;
     const cockpit = this.#cockpit(account, accountName);
-    const tools = await assistantTools(account, await changeTools(cockpit));
+    const tools = offered ?? (await assistantTools(account, await changeTools(cockpit)));
     const where = whereOf(said, replyPosition);
     said = await this.#withFiles(accountName, said);
     const save = this.#saver(account, running);

@@ -1102,6 +1102,14 @@ describe('Assistant', () => {
       expect(changes).not.toContainElement(log().getByText('Make these 60 changes?'));
     });
 
+    it('a look at how Cockpit is set up is said so, not as a look through Items', async () => {
+      answers = () => json(holding(reply({ status: 'done', parts: [{ kind: 'lookup', id: 'l1', tool: 'read_structure', state: 'done' }] })));
+      openTheChat();
+
+      expect(await log().findByText('Looked at how Cockpit is set up')).toBeVisible();
+      expect(log().queryByText(/Items/)).toBeNull();
+    });
+
     it('a list refused after the card was shown says why, and what was not made', async () => {
       const refused = [
         list('c1', 'Dashboards', ['Add the Dashboard “Plan” to the Workspace “Rent”'], 'refused', 'Something changed after the card was shown, so none of this was made. No Workspace is called “Rent”.'),

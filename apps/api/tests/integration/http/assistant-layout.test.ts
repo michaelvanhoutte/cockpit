@@ -135,6 +135,9 @@ describe('Assistant', () => {
       expect(await panelsOn(rent.id, 'Costs')).toEqual(['Panel 1', 'Deposit', 'Monthly', 'Fees']);
       expect(toldToClaude().filter((text) => text.includes('The user pressed Yes on the card.'))).toHaveLength(3);
       expect(made.status).toBe('done');
+      // The call that says what happened is offered the tools it was first offered: its reasoning is bound to that list, which a new Workspace would change.
+      expect(askedOfClaude.length).toBeGreaterThan(1);
+      expect(askedOfClaude.at(-1)!.tools).toEqual(askedOfClaude[0]!.tools);
     });
 
     it('No makes none of it, and Claude is told', async () => {
