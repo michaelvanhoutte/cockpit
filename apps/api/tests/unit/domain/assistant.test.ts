@@ -3,6 +3,7 @@ import {
   LOOKUP_CHARACTERS,
   MEMORY_AFTER_A_CUT,
   MEMORY_TOKENS,
+  cardOf,
   fitted,
   memoryIn,
   rememberedFor,
@@ -190,6 +191,26 @@ describe('Assistant', () => {
       ]);
     });
 
+  });
+
+  describe('a card says how it was answered from what became of its changes (issue 2409)', () => {
+    const held = (status: 'waiting' | 'started' | 'done' | 'declined') => ({
+      toolUseId: 'c1',
+      status,
+      card: true,
+      shown: { what: 'delete' as const, itemId: 'i1', workspaceId: 'w1', title: 'Pay rent', fields: [], why: null },
+    });
+
+    it.each([
+      { situation: 'waiting', reply: 'waiting' as const, change: held('waiting'), answer: 'waiting' },
+      { situation: 'Yes, its changes being made', reply: 'running' as const, change: held('waiting'), answer: 'yes' },
+      { situation: 'Yes, cut off after a change was begun', reply: 'interrupted' as const, change: held('started'), answer: 'yes' },
+      { situation: 'No', reply: 'done' as const, change: held('declined'), answer: 'no' },
+      { situation: 'stopped before anyone answered it, which declines its changes', reply: 'stopped' as const, change: held('declined'), answer: 'no' },
+      { situation: 'Yes, failing before a change was begun', reply: 'failed' as const, change: held('waiting'), answer: 'yes' },
+    ])('$situation: $answer', ({ reply, change, answer }) => {
+      expect(cardOf({ id: 'r1', status: reply }, [change]).answer).toBe(answer);
+    });
   });
 
   describe('where a reply began is what its tools mean by the open Dashboard', () => {

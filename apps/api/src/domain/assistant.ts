@@ -1,5 +1,7 @@
 import { cutTo } from '@cockpit/shared';
 import type {
+  AssistantChange,
+  AssistantChangeState,
   AssistantFailure,
   AssistantPart,
   AssistantReply,
@@ -32,6 +34,8 @@ export type SaidPart =
   /** How much of the conversation the reply to this message was given (`rememberedFor`). */
   | { type: 'memory'; memory: Memory }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
+  /** What the model sent, word for word, for an answer that ended at a card: it goes back to it once the card is answered, its thinking with it. Not shown. */
+  | { type: 'sent'; blocks: unknown[] }
   /** `shows`: what the chat draws for a tool that shows something (cards, a chart), kept with the answer so a reload draws it again. Claude is not sent it. */
   | { type: 'tool_result'; toolUseId: string; text: string; failed: boolean; shows?: Shown };
 
@@ -44,6 +48,39 @@ export interface SaidMessage {
   replyPosition: number;
   role: SaidBy;
   content: SaidPart[];
+}
+
+/**
+ * How a change is saved ("Assistant: it can talk about your Items but not
+ * change them", issue 2409): `waiting` on a card, `started` before it is made,
+ * then `done` or `refused`; `declined` for one a card held that was answered
+ * No, or by a new message.
+ */
+export type ChangeStatus = 'waiting' | 'started' | 'done' | 'refused' | 'declined';
+
+/** A change as it is saved, with what the chat says of it. */
+export interface SavedChange {
+  toolUseId: string;
+  status: ChangeStatus;
+  /** Held on a card for Yes or No. */
+  card: boolean;
+  shown: Omit<AssistantChange, 'id' | 'state'>;
+}
+
+/** What Claude is told of a change a card held that was not made, by why. */
+export const NOT_MADE = {
+  no: 'The user pressed No on the card, so this was not done.',
+  'new message': 'The user wrote a new message instead of answering the card, so this was not done.',
+} as const;
+
+/** What Claude is told of a change a card held, once the user pressed Yes, before the tool's own answer. */
+export const MADE_ON_YES = 'The user pressed Yes on the card.';
+
+/** What the chat shows a saved change as, given how its reply stands: one begun in a reply no longer running may have been made, and one a card held that was never begun was not. */
+export function changeStateOf(status: ChangeStatus, reply: AssistantReplyStatus): AssistantChangeState {
+  if (status === 'waiting') return reply === 'waiting' || reply === 'running' ? 'asked' : 'declined';
+  if (status === 'started') return reply === 'running' ? 'making' : 'unknown';
+  return status;
 }
 
 /** A reply's own row. */
@@ -204,24 +241,35 @@ const sentOf = (part: SaidPart): unknown => {
 };
 
 const sizeOf = (said: readonly SaidMessage[]): number =>
-  said.reduce((sum, message) => sum + tokensIn(JSON.stringify(message.content.filter((part) => part.type !== 'memory').map(sentOf))), 0);
+  said.reduce((sum, message) => sum + tokensIn(JSON.stringify(message.content.filter((part) => part.type !== 'memory' && part.type !== 'sent').map(sentOf))), 0);
 
 /**
  * A saved reply as the chat is shown it: your words, and Claude's words and
  * lookups in the order they came. What a lookup read stays in Cockpit's store
  * and Claude's request; the chat says only that it was made.
  */
-export function shownReply(reply: SavedReply, said: readonly SaidMessage[]): AssistantReply {
+export function shownReply(reply: SavedReply, said: readonly SaidMessage[], changes: readonly SavedChange[] = []): AssistantReply {
   const own = said.filter((message) => message.replyPosition === reply.position);
   const results = new Map(
     own.flatMap((message) => message.content.flatMap((part) => (part.type === 'tool_result' ? [[part.toolUseId, part] as const] : []))),
   );
+  const made = new Map(changes.map((change) => [change.toolUseId, change]));
   const parts: AssistantPart[] = [];
   let asked = '';
   for (const message of own) {
     for (const [at, part] of message.content.entries()) {
       if (part.type === 'text' && message.role === 'person') asked += part.text;
       if (part.type === 'text' && message.role === 'assistant') parts.push({ kind: 'words', id: `${parts.length}-${at}`, text: part.text });
+      const change = part.type === 'tool_use' ? made.get(part.id) : undefined;
+      if (change?.card) {
+        // A card is drawn once, where its first change was asked for.
+        if (!parts.some((one) => one.kind === 'card')) parts.push(cardOf(reply, changes));
+        continue;
+      }
+      if (change) {
+        parts.push({ kind: 'change', id: change.toolUseId, ...change.shown, state: changeStateOf(change.status, reply.status) });
+        continue;
+      }
       if (part.type === 'tool_use') {
         // One with no answer saved was cut off while it was being made.
         const answer = results.get(part.id);
@@ -239,6 +287,22 @@ export function shownReply(reply: SavedReply, said: readonly SaidMessage[]): Ass
     reason: reply.reason,
     startedAt: reply.startedAt,
     settledAt: reply.settledAt,
+  };
+}
+
+/**
+ * The card of a reply, from the changes it holds: waiting while the reply does,
+ * No where its changes were declined, otherwise Yes. A change of a card
+ * answered Yes that a deploy cut off before it was begun was not made.
+ */
+export function cardOf(reply: Pick<SavedReply, 'id' | 'status'>, changes: readonly SavedChange[]): Extract<AssistantPart, { kind: 'card' }> {
+  const held = changes.filter((change) => change.card);
+  return {
+    kind: 'card',
+    id: reply.id,
+    // A card whose reply stopped before it could wait for Yes has its changes declined, as No does.
+    answer: reply.status === 'waiting' ? 'waiting' : held.some((change) => change.status === 'declined') ? 'no' : 'yes',
+    changes: held.map((change) => ({ id: change.toolUseId, ...change.shown, state: changeStateOf(change.status, reply.status) })),
   };
 }
 

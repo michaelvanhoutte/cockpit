@@ -232,8 +232,23 @@ import { couldStillBeActedOn, pairOf, saidAgainBy } from '../domain/duplicates.j
 import { foundItem, pageOfMatches, type ChangeCursor, type FindAnswer, type FoundItem, type ItemSearch } from '../domain/item-search.js';
 import { distinctPanelNames, itemsOnPanelsNamed, panelsNamed, type WorkspaceBoard } from '../domain/panel-search.js';
 import { ITEMS_BY_ID_LIMIT, itemsOfDashboard, type DashboardItemsAnswer } from '../domain/dashboard-items.js';
-import { ASSISTANT_DOLLARS_PER_DAY, spentAlso, spentOn, type AssistantSpending, type SaidMessage } from '../domain/assistant.js';
-import { addToReply, beginReply, continueReply, deleteConversation, readConversation, settleReply, type ContinueBegun, type ConversationRead, type ReplyBegun } from './assistant.js';
+import { ASSISTANT_DOLLARS_PER_DAY, spentAlso, spentOn, type AssistantSpending, type SaidMessage, type SavedChange } from '../domain/assistant.js';
+import {
+  addToReply,
+  answerCard,
+  beginReply,
+  continueReply,
+  deleteConversation,
+  readConversation,
+  saveChanges,
+  settleChange,
+  settleReply,
+  type CardAnswered,
+  type ChangeAsked,
+  type ContinueBegun,
+  type ConversationRead,
+  type ReplyBegun,
+} from './assistant.js';
 import type { DecisionHistoryEntry } from '../domain/decision-history.js';
 import type { PlaceTreeWorkspace } from '../domain/spoken-path.js';
 import type { QueuedRewriteAttempt, RewriteHistoryEntryRow, RewriteOutcome } from '../domain/rewrite-history.js';
@@ -1287,6 +1302,21 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       settleReply(db, accountName, replyId, status, reason, settledAt);
       return { settledAt };
     });
+  }
+
+  /** Changes saved before any is made, or `gone` where the reply no longer runs (`assistant.ts`). */
+  assistantChangesSaved(accountName: string, replyId: string, changes: readonly ChangeAsked[]): Answer<'added' | 'gone'> {
+    return this.#answer(accountName, (db) => saveChanges(db, accountName, replyId, changes, new Date().toISOString()));
+  }
+
+  /** A change begun, made or refused. */
+  assistantChangeSettled(accountName: string, replyId: string, change: SavedChange): Answer<'settled' | 'gone'> {
+    return this.#answer(accountName, (db) => settleChange(db, accountName, replyId, change, new Date().toISOString()));
+  }
+
+  /** Yes or No on a card (`assistant.ts`). */
+  assistantCardAnswered(accountName: string, replyId: string, yes: boolean): Answer<CardAnswered> {
+    return this.#answer(accountName, (db) => answerCard(db, accountName, replyId, yes, new Date().toISOString()));
   }
 
   /** *New conversation*: the whole conversation named goes, or nothing (`assistant.ts`). */

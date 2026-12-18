@@ -12,6 +12,7 @@ import { Chat, answersAgainFrom, type Acting, type ShownReply } from './chat';
 import { Column, Trouble } from './Column';
 import type { AssistantProps } from './AssistantHere';
 import { Chart, ItemCards } from './Cards';
+import { ChangeCard, ChangeLine } from './Changes';
 import { Words } from './Words';
 
 type Place = Omit<AssistantWhere, 'today' | 'timeZone'>;
@@ -145,6 +146,7 @@ export function Assistant({
                       ? () => void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked))
                       : () => void send(reply.asked)
               }
+              onAnswer={reply.status === 'waiting' && !offline && !running ? (yes) => void chat.answer(reply, yes) : undefined}
             />
           </Fragment>
         ))}
@@ -214,7 +216,7 @@ export function Assistant({
             </button>
           )}
         </form>
-        <p className="text-center text-xs text-ink-faint">It can be wrong.</p>
+        <p className="text-center text-xs text-ink-faint">It can be wrong. It asks before it deletes.</p>
       </div>
     </Column>
   );
@@ -223,10 +225,21 @@ export function Assistant({
 /** What to ask where you are: each works with what the assistant can do now. */
 function suggestionsFor(where: Place): { label: string; asks: string }[] {
   return [
-    ...(where.openItemId ? [{ label: 'Find related Items', asks: 'Find Items related to the open one.' }] : []),
-    ...(where.pickedItemIds.length > 0 ? [{ label: 'Summarise the picked rows', asks: 'Summarise the rows I picked.' }] : []),
+    ...(where.openItemId
+      ? [
+          { label: 'Suggest a next action', asks: 'What is the best next action for the open Item? Suggest one and set it if I agree.' },
+          { label: 'Find related Items', asks: 'Find Items related to the open one.' },
+        ]
+      : []),
+    ...(where.pickedItemIds.length > 0
+      ? [
+          { label: 'Plan them over this week', asks: 'Spread the rows I picked over this week by setting due dates. Show me the plan first.' },
+          { label: 'Summarise the picked rows', asks: 'Summarise the rows I picked.' },
+        ]
+      : []),
     ...(!where.openItemId && where.pickedItemIds.length === 0
       ? [
+          { label: 'Sort out my Inbox', asks: 'Go through my Inbox here and propose where each Item goes.' },
           { label: 'What needs me today?', asks: 'What needs my attention today? Look across all my Workspaces.' },
           ...(where.dashboard ? [{ label: 'Chart this Workspace', asks: 'Chart how many open Items each Panel on this Dashboard holds.' }] : []),
         ]
@@ -234,7 +247,7 @@ function suggestionsFor(where: Place): { label: string; asks: string }[] {
   ];
 }
 
-function Reply({ reply, onAgain }: { reply: ShownReply; onAgain: (() => void) | undefined }) {
+function Reply({ reply, onAgain, onAnswer }: { reply: ShownReply; onAgain: (() => void) | undefined; onAnswer: ((yes: boolean) => void) | undefined }) {
   const last = reply.parts.at(-1);
   const { says, again, label } = troubleWith(reply);
   return (
@@ -243,7 +256,7 @@ function Reply({ reply, onAgain }: { reply: ShownReply; onAgain: (() => void) | 
         <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-accent-tint px-3 py-2 wrap-anywhere">{reply.asked}</p>
       )}
       {reply.parts.map((part) => (
-        <Part key={part.id} part={part} running={reply.status === 'running'} />
+        <Part key={part.id} part={part} running={reply.status === 'running'} onAnswer={onAnswer} />
       ))}
       {reply.status === 'running' && !(last?.kind === 'lookup' && last.state === 'running') && (
         <p className="text-xs text-ink-faint">
@@ -274,10 +287,12 @@ const TOOL_WORDS: Record<string, [string, string, string]> = {
 };
 const LOOKING: [string, string, string] = ['Looking through your Items', 'Looked through your Items', "Couldn't look through your Items"];
 
-function Part({ part, running }: { part: AssistantPart; running: boolean }) {
+function Part({ part, running, onAnswer }: { part: AssistantPart; running: boolean; onAnswer: ((yes: boolean) => void) | undefined }) {
   if (part.kind === 'words') return <Words text={part.text} />;
   if (part.kind === 'items') return <ItemCards title={part.title} ids={part.ids} />;
   if (part.kind === 'chart') return <Chart title={part.title} unit={part.unit} data={part.data} />;
+  if (part.kind === 'change') return <ChangeLine change={part} />;
+  if (part.kind === 'card') return <ChangeCard card={part} onAnswer={onAnswer} />;
   const looking = part.state === 'running' && running;
   const [doing, did, couldNot] = TOOL_WORDS[part.tool] ?? LOOKING;
   return (
@@ -294,8 +309,14 @@ function troubleWith(reply: ShownReply): { says: string | null; again: boolean; 
   if (reply.status === 'interrupted') return { says: 'Interrupted.', again: true, label: 'Continue' };
   if (reply.status === 'stopped') return { says: 'Stopped.', again: false };
   if (reply.status !== 'failed') return { says: null, again: false };
-  return WHY[reply.reason ?? 'error'](reply);
+  const why = WHY[reply.reason ?? 'error'](reply);
+  // Asking the same again could make its changes twice, an Item added among them.
+  return madeChanges(reply) ? { ...why, again: false } : why;
 }
+
+/** Whether any change of the reply was, or may have been, made: a refused one that lists fields went partway. */
+const madeChanges = (reply: ShownReply): boolean =>
+  reply.parts.some((part) => (part.kind === 'card' ? part.changes : part.kind === 'change' ? [part] : []).some(({ state, fields }) => state === 'done' || state === 'making' || state === 'unknown' || (state === 'refused' && fields.length > 0)));
 
 const WHY: Record<AssistantFailure, (reply: ShownReply) => { says: string; again: boolean }> = {
   unreachable: () => ({ says: "Claude can't be reached.", again: true }),

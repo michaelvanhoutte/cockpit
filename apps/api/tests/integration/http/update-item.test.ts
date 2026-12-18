@@ -136,7 +136,7 @@ describe('MCP connections', () => {
       const changed = await updateItem(token, { id: itemId, title: 'Send Bart the quote', priority: 'high' });
 
       expect(changed.isError).toBeFalsy();
-      expect(textOf(changed)).toContain('Changed title and priority high');
+      expect(textOf(changed)).toContain('Changed title to "Send Bart the quote" and priority high on the item that was called');
       const after = await read(itemId);
       expect(after).toMatchObject({ title: 'Send Bart the quote', priority: 'high' });
       expect(after.description).toBe(before.description);

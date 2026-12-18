@@ -2,11 +2,14 @@ import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { ASSISTANT_REPLIES_PAGE, continuationOf, isContinuation, type AssistantFailure, type AssistantReply, type AssistantReplyStatus, type AssistantWhere } from '@cockpit/shared/assistant';
 import {
   MESSAGES_PER_REPLY,
+  NOT_MADE,
   memoryIn,
   rememberedFor,
   shownReply,
   within,
+  type ChangeStatus,
   type SaidMessage,
+  type SavedChange,
   type SavedReply,
 } from '../domain/assistant.js';
 import type { AccountDb } from './client.js';
@@ -71,10 +74,11 @@ export function readConversation(db: AccountDb, accountName: string, before: num
   const first = rows[0];
   if (!first) return { conversation: null, replies: [], earlier: false, remembersFrom: null };
   const said = saidBetween(db, accountName, first.position, rows.at(-1)!.position);
+  const changes = changesOf(db, accountName, rows.map((row) => row.id));
   const earlier = newest.length > rows.length;
   return {
     conversation: earlier ? firstReply(db, accountName)!.id : first.id,
-    replies: rows.map((row) => shownReply(row, said)),
+    replies: rows.map((row) => shownReply(row, said, changes.get(row.id))),
     earlier,
     remembersFrom: before === null ? startOf(db, accountName, rows.at(-1)!.position) : null,
   };
@@ -115,6 +119,145 @@ function saidBetween(db: Db, accountName: string, from: number, to: number): Sai
     }));
 }
 
+/** The changes of some replies, by reply, each reply's in the order they were asked for: one range of the index on reply. Exported for the test of its plan. */
+export function changesFor(db: Db, accountName: string, replyIds: readonly string[]) {
+  return db
+    .select({ id: assistantChanges.id, replyId: assistantChanges.replyId, tool: assistantChanges.tool, arguments: assistantChanges.arguments, shown: assistantChanges.shown, status: assistantChanges.status })
+    .from(assistantChanges)
+    .where(and(eq(assistantChanges.tenantId, accountName), inArray(assistantChanges.replyId, [...replyIds])))
+    .orderBy(sql`rowid`);
+}
+
+/** A saved change, with what was asked for: the tool and its arguments. */
+export interface ChangeAsked extends SavedChange {
+  tool: string;
+  input: unknown;
+}
+
+function changesOf(db: Db, accountName: string, replyIds: readonly string[]): Map<string, ChangeAsked[]> {
+  const byReply = new Map<string, ChangeAsked[]>();
+  if (replyIds.length === 0) return byReply;
+  for (const row of changesFor(db, accountName, replyIds).all()) {
+    const { card, ...shown } = JSON.parse(row.shown) as SavedChange['shown'] & { card: boolean };
+    const change: ChangeAsked = {
+      toolUseId: row.id.slice(row.replyId.length + 1),
+      status: row.status as ChangeStatus,
+      card,
+      shown,
+      tool: row.tool,
+      input: JSON.parse(row.arguments) as unknown,
+    };
+    byReply.set(row.replyId, [...(byReply.get(row.replyId) ?? []), change]);
+  }
+  return byReply;
+}
+
+/** A change's row id: its tool call's, within its reply, so saving it again writes nothing twice. */
+const changeId = (replyId: string, toolUseId: string) => `${replyId}:${toolUseId}`;
+
+/**
+ * Saves changes before any is made: `started` for one about to be made,
+ * `waiting` for one a card holds. `gone` where the reply is no longer running,
+ * which saves nothing.
+ */
+export function saveChanges(db: AccountDb, accountName: string, replyId: string, changes: readonly ChangeAsked[], at: string): 'added' | 'gone' {
+  return db.transaction((tx) => {
+    const reply = tx.select(replyColumns).from(assistantReplies).where(and(ofAccount(accountName), eq(assistantReplies.id, replyId))).get();
+    if (reply?.status !== 'running') return 'gone' as const;
+    for (const change of changes) {
+      tx.insert(assistantChanges)
+        .values({
+          id: changeId(replyId, change.toolUseId),
+          tenantId: accountName,
+          replyId,
+          tool: change.tool,
+          arguments: JSON.stringify(change.input ?? null),
+          shown: JSON.stringify({ card: change.card, ...change.shown }),
+          status: change.status,
+          createdAt: at,
+          settledAt: change.status === 'waiting' || change.status === 'started' ? null : at,
+        })
+        .onConflictDoNothing()
+        .run();
+    }
+    return 'added' as const;
+  });
+}
+
+/** A change begun, made or refused, with what the chat now says of it. `gone` where its row is not there, its conversation deleted. */
+export function settleChange(db: Db, accountName: string, replyId: string, change: SavedChange, at: string): 'settled' | 'gone' {
+  const there = db
+    .select({ id: assistantChanges.id })
+    .from(assistantChanges)
+    .where(and(eq(assistantChanges.tenantId, accountName), eq(assistantChanges.id, changeId(replyId, change.toolUseId))))
+    .get();
+  if (!there) return 'gone';
+  db.update(assistantChanges)
+    .set({ status: change.status, shown: JSON.stringify({ card: change.card, ...change.shown }), settledAt: change.status === 'started' ? null : at })
+    .where(and(eq(assistantChanges.tenantId, accountName), eq(assistantChanges.id, changeId(replyId, change.toolUseId))))
+    .run();
+  return 'settled';
+}
+
+/**
+ * Declines the card a waiting reply ends at: each change it holds is not made,
+ * Claude is told why in the answers to its calls, and the reply is done.
+ */
+function declineCard(db: Db, accountName: string, reply: SavedReply, because: keyof typeof NOT_MADE, at: string): void {
+  const held = (changesOf(db, accountName, [reply.id]).get(reply.id) ?? []).filter((change) => change.card && change.status === 'waiting');
+  for (const change of held) settleChange(db, accountName, reply.id, { ...change, status: 'declined' }, at);
+  if (held.length > 0) {
+    addMessages(db, accountName, reply, [{ role: 'tools', content: held.map((change) => ({ type: 'tool_result', toolUseId: change.toolUseId, text: NOT_MADE[because], failed: true })) }], at);
+  }
+  db.update(assistantReplies).set({ status: 'done', settledAt: at }).where(and(ofAccount(accountName), eq(assistantReplies.id, reply.id))).run();
+}
+
+/** What Yes or No on a card comes to. */
+export type CardAnswered =
+  /** No reply of this account has that id. */
+  | { outcome: 'none' }
+  /** The reply is not waiting at a card (it was answered already, in this tab or another), or No was just pressed: the reply as it stands. */
+  | { outcome: 'answered'; reply: AssistantReply; remembersFrom: number | null }
+  /** Yes: the reply runs again, to make the changes saved on its card and then say what happened. */
+  | { outcome: 'yes'; reply: SavedReply; said: SaidMessage[]; changes: ChangeAsked[]; all: ChangeAsked[]; remembersFrom: number | null };
+
+/**
+ * Yes or No on the card of `replyId`. **Only a reply waiting at its card is
+ * answered**, in one transaction, so a second press, in this tab or another,
+ * finds it answered and makes nothing twice. Yes sets it running and hands back
+ * exactly the changes saved on the card; Claude is not asked again what they were.
+ */
+export function answerCard(db: AccountDb, accountName: string, replyId: string, yes: boolean, at: string): CardAnswered {
+  return db.transaction((tx) => {
+    const reply = tx.select(replyColumns).from(assistantReplies).where(and(ofAccount(accountName), eq(assistantReplies.id, replyId))).get();
+    if (!reply) return { outcome: 'none' as const };
+    const asItStands = (): CardAnswered => {
+      const now = tx.select(replyColumns).from(assistantReplies).where(and(ofAccount(accountName), eq(assistantReplies.id, replyId))).get()!;
+      return {
+        outcome: 'answered',
+        reply: shownReply(now, saidBetween(tx, accountName, now.position, now.position), changesOf(tx, accountName, [now.id]).get(now.id)),
+        remembersFrom: startOf(tx, accountName, now.position),
+      };
+    };
+    if (reply.status !== 'waiting') return asItStands();
+    if (!yes) {
+      declineCard(tx, accountName, reply, 'no', at);
+      return asItStands();
+    }
+    tx.update(assistantReplies).set({ status: 'running', settledAt: null }).where(and(ofAccount(accountName), eq(assistantReplies.id, replyId))).run();
+    const memory = memoryIn(questionOf(tx, accountName, reply.position)) ?? { fromReply: 0, lookupsFromReply: 0 };
+    const all = changesOf(tx, accountName, [reply.id]).get(reply.id) ?? [];
+    return {
+      outcome: 'yes' as const,
+      reply: { ...reply, status: 'running' as const, settledAt: null },
+      said: within(memory, saidBetween(tx, accountName, memory.fromReply, reply.position)),
+      changes: all.filter((change) => change.card && change.status === 'waiting'),
+      all,
+      remembersFrom: memory.fromReply === 0 ? null : memory.fromReply,
+    };
+  });
+}
+
 /** The conversation's first reply. */
 function firstReply(db: Db, accountName: string): SavedReply | undefined {
   return db.select(replyColumns).from(assistantReplies).where(ofAccount(accountName)).orderBy(asc(assistantReplies.position)).limit(1).get();
@@ -153,10 +296,17 @@ export function beginReply(
   at: string,
 ): ReplyBegun {
   // A message always has its content, so what `begin` can refuse is never refused here.
-  return begin(db, accountName, message.replyId, at, () => [
-    { type: 'where', where: message.where },
-    { type: 'text', text: message.text },
-  ]) as ReplyBegun;
+  return begin(
+    db,
+    accountName,
+    message.replyId,
+    at,
+    () => [
+      { type: 'where', where: message.where },
+      { type: 'text', text: message.text },
+    ],
+    true,
+  ) as ReplyBegun;
 }
 
 /**
@@ -182,6 +332,8 @@ function begin(
   at: string,
   /** What the new message holds, or why none is begun. Asked only of an id not begun before. */
   question: (latest: SavedReply | undefined) => SaidMessage['content'] | 'spent' | 'cannot',
+  /** A new message, which declines a card the last reply waits at: typing one counts as No. */
+  declines = false,
 ): ContinueBegun {
   return db.transaction((tx) => {
     interruptAllBut(tx, accountName, null, at);
@@ -189,13 +341,14 @@ function begin(
     if (known) {
       return {
         begun: false as const,
-        reply: shownReply(known, saidBetween(tx, accountName, known.position, known.position)),
+        reply: shownReply(known, saidBetween(tx, accountName, known.position, known.position), changesOf(tx, accountName, [known.id]).get(known.id)),
         remembersFrom: startOf(tx, accountName, known.position),
       };
     }
     const latest = tx.select(replyColumns).from(assistantReplies).where(ofAccount(accountName)).orderBy(desc(assistantReplies.position)).limit(1).get();
     const content = question(latest);
     if (content === 'spent' || content === 'cannot') return { begun: false as const, reply: null, why: content };
+    if (declines && latest?.status === 'waiting') declineCard(tx, accountName, latest, 'new message', at);
     const position = (latest?.position ?? 0) + 1;
     const before = latest ? memoryIn(questionOf(tx, accountName, latest.position)) : null;
     const asked: SaidMessage = { replyPosition: position, role: 'person', content };
@@ -245,20 +398,25 @@ export function addToReply(
   return db.transaction((tx) => {
     const reply = tx.select(replyColumns).from(assistantReplies).where(and(ofAccount(accountName), eq(assistantReplies.id, replyId))).get();
     if (reply?.status !== 'running') return 'gone' as const;
-    const last = tx
-      .select({ position: sql<number>`max(${assistantMessages.position})` })
-      .from(assistantMessages)
-      .where(
-        and(
-          eq(assistantMessages.tenantId, accountName),
-          gte(assistantMessages.position, reply.position * MESSAGES_PER_REPLY),
-          lt(assistantMessages.position, (reply.position + 1) * MESSAGES_PER_REPLY),
-        ),
-      )
-      .get();
-    insertMessages(tx, accountName, replyId, reply.position, (last?.position ?? 0) - reply.position * MESSAGES_PER_REPLY + 1, messages, at);
+    addMessages(tx, accountName, reply, messages, at);
     return 'added' as const;
   });
+}
+
+/** Adds messages after the last one of a reply. */
+function addMessages(db: Db, accountName: string, reply: SavedReply, messages: readonly Pick<SaidMessage, 'role' | 'content'>[], at: string): void {
+  const last = db
+    .select({ position: sql<number>`max(${assistantMessages.position})` })
+    .from(assistantMessages)
+    .where(
+      and(
+        eq(assistantMessages.tenantId, accountName),
+        gte(assistantMessages.position, reply.position * MESSAGES_PER_REPLY),
+        lt(assistantMessages.position, (reply.position + 1) * MESSAGES_PER_REPLY),
+      ),
+    )
+    .get();
+  insertMessages(db, accountName, reply.id, reply.position, (last?.position ?? 0) - reply.position * MESSAGES_PER_REPLY + 1, messages, at);
 }
 
 /** Ends a running reply; one already ended, or deleted, keeps what it is. */

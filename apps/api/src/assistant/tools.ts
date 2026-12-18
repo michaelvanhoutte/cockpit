@@ -1,7 +1,7 @@
 import { cutTo } from '@cockpit/shared';
 import type { AssistantAct, AssistantWhere } from '@cockpit/shared/assistant';
 import type { Account } from '../accounts/index.js';
-import type { AssistantTool } from '../ai/prompts/assistant.v2.js';
+import type { AssistantTool } from '../ai/prompts/assistant.v3.js';
 import { FIND_ITEMS, describeFound, findItemsTool } from '../mcp/find-items.js';
 import { searchItems } from '../mcp/search-items.js';
 import { LOOKUP_CHARACTERS, type Shown } from '../domain/assistant.js';
@@ -12,13 +12,14 @@ import { isShowOrGo, showAndGoTools, takeOrShow } from './show-and-go.js';
  * What the assistant may look up while it answers (issue 2406): the search
  * connected apps have, and the lookup of a Dashboard's Items or of some by id
  * (`read-items.ts`). Both only read. Beside them, what it may show and where it
- * may take you (`show-and-go.ts`, issue 2408), which change no Item either.
+ * may take you (`show-and-go.ts`, issue 2408), which change no Item either; and
+ * the tools that do change Items (`changes.ts`, issue 2409), which are made apart.
  *
  * **A file's link never goes to Claude here**, only its name: the link opens the
  * file to anyone holding it.
  */
-export async function assistantTools(account: Account): Promise<AssistantTool[]> {
-  return [readItemsTool, findItemsTool(await account.workspaces()), ...showAndGoTools];
+export async function assistantTools(account: Account, changes: readonly AssistantTool[]): Promise<AssistantTool[]> {
+  return [readItemsTool, findItemsTool(await account.workspaces()), ...showAndGoTools, ...changes];
 }
 
 /** What a description is cut to on a page of found Items too long to give whole, so every Item of it and its cursor still fit. */

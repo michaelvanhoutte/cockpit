@@ -21,6 +21,13 @@ export interface ReplyRunnerRpc extends Rpc.DurableObjectBranded {
    * Pressed again, in this tab or another, it answers the reply the first began.
    */
   continueReply(accountName: string, from: string, where: AssistantWhere): Promise<{ refused: 'busy' | 'cannot' | 'spent'; stream?: undefined } | { refused?: undefined; stream: ReadableStream<Uint8Array> }>;
+  /**
+   * Yes or No on the card the reply `replyId` waits at. Yes: the stream of the
+   * reply making the card's changes. No, or a card answered already: the reply
+   * as it stands. A second Yes while its changes are made follows them. `none`
+   * where this account has no such reply; `busy` where another runs.
+   */
+  answerCard(accountName: string, replyId: string, yes: boolean): Promise<{ refused: 'none' | 'busy'; stream?: undefined } | { refused?: undefined; stream: ReadableStream<Uint8Array> }>;
   /** Ends the reply `replyId` if it is the one running, keeping its words, and returns once it writes nothing more. Any other id, or none running, changes nothing. */
   stopReply(replyId: string): Promise<'stopped' | 'nothing'>;
   /** The stream of the reply now running, or null where it is not this one. */

@@ -804,21 +804,92 @@ describe('Item editing', () => {
       const user = userEvent.setup();
       await user.type(descriptionBox(), 'Tolerances');
 
-      // The title moves underneath, as a change from another device does when
-      // it arrives over the live updates stream. The box is not refilled - that
-      // is deliberate, so nothing typed is lost - so the title in it is now the
-      // one the form opened with rather than the one the item carries.
+      // The title moves underneath, as a change from another device or the
+      // assistant does when it arrives over the live updates stream. The box
+      // nobody typed in follows it, with its baseline (issue 2409).
       held.items = [anItem({ title: 'Renamed elsewhere' })];
       rerender(shell());
       await waitFor(() => expect(screen.getByRole('heading')).toHaveTextContent('Renamed elsewhere'));
-      expect(titleBox()).toHaveValue('Part 11');
+      await waitFor(() => expect(titleBox()).toHaveValue('Renamed elsewhere'));
 
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
       await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
-      // The description only. A title change here would put 'Part 11' back over
+      // The description only. A title change here would put a title back over
       // the rename nobody in this form asked to undo.
       expect(sent().map((change) => change.name)).toEqual(['set_description']);
+    });
+
+    describe('an open form follows a change made elsewhere, and never loses what was typed', () => {
+      const opened = async () => {
+        held.items = [anItem()];
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const shell = () => (
+          <QueryClientProvider client={client}>
+            <ItemForm />
+          </QueryClientProvider>
+        );
+        const { rerender } = render(shell());
+        await screen.findByLabelText('Title');
+        await theEditorHasArrived();
+        return { user: userEvent.setup(), changedElsewhere: (over: Parameters<typeof anItem>[0]) => {
+          held.items = [anItem(over)];
+          rerender(shell());
+        } };
+      };
+
+      it('with nothing typed, shows the new values', async () => {
+        const { changedElsewhere } = await opened();
+
+        changedElsewhere({ title: 'Renamed by the assistant', description: 'Words the assistant wrote' });
+
+        await waitFor(() => expect(titleBox()).toHaveValue('Renamed by the assistant'));
+        await waitFor(() => expect(descriptionBox()).toHaveTextContent('Words the assistant wrote'));
+      });
+
+      it('with a title being typed, keeps that title, and the other fields follow', async () => {
+        const { user, changedElsewhere } = await opened();
+        await user.clear(titleBox());
+        await user.type(titleBox(), 'My own title');
+
+        changedElsewhere({ title: 'Renamed by the assistant', description: 'Words the assistant wrote' });
+
+        await waitFor(() => expect(descriptionBox()).toHaveTextContent('Words the assistant wrote'));
+        expect(titleBox()).toHaveValue('My own title');
+      });
+
+      it('with a description being typed, keeps it as typed', async () => {
+        const { user, changedElsewhere } = await opened();
+        await user.type(descriptionBox(), 'Tolerances');
+
+        changedElsewhere({ title: 'Renamed by the assistant', description: 'Words the assistant wrote' });
+
+        await waitFor(() => expect(titleBox()).toHaveValue('Renamed by the assistant'));
+        expect(descriptionBox()).toHaveTextContent('Tolerances');
+        expect(descriptionBox()).not.toHaveTextContent('Words the assistant wrote');
+      });
+
+      it('docked, keeps a title whose write is refused while the Item still holds the old one', async () => {
+        held.itemFormPresentation = 'docked';
+        let refuse: (error: Error) => void = () => {};
+        held.send.mockImplementation((() => new Promise((_, reject) => (refuse = reject))) as never);
+        const { user, changedElsewhere } = await opened();
+        const old = anItem().title;
+        await user.clear(titleBox());
+        await user.type(titleBox(), 'My own title');
+        await user.tab();
+        await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['set_title']));
+
+        // The Item shows the title on its way, then the refusal puts it back before the answer reaches the form.
+        changedElsewhere({ title: 'My own title' });
+        await waitFor(() => expect(screen.getByRole('heading')).toHaveTextContent('My own title'));
+        changedElsewhere({ title: old });
+        await waitFor(() => expect(screen.getByRole('heading')).toHaveTextContent(old));
+        await act(async () => refuse(new Error('That title is taken.')));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('That title is taken.');
+        expect(titleBox()).toHaveValue('My own title');
+      });
     });
 
     it('sends nothing at all when nothing was touched', async () => {

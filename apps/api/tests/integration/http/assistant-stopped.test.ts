@@ -2,7 +2,22 @@ import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest'
 import { abortAllDurableObjects, applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
 import { continuationOf } from '@cockpit/shared/assistant';
 import { ACCOUNT_NAME, USER_ID, inTheStore, seedRegister, signInAs, startFromEmpty, storeNamed, withoutTheGuide } from '../seed.js';
-import { aReplyId, aWait, answerTo, askedOfClaude, claudeAnswers, continueFrom, conversation, replyIn, sendMessage, stopReply, wordsOf } from '../claude-chat.js';
+import {
+  aReplyId,
+  aWait,
+  answerTo,
+  askedOfClaude,
+  claudeAnswers,
+  continueFrom,
+  conversation,
+  holdingTheStore,
+  putBackTheStore,
+  replyIn,
+  sendMessage,
+  stopReply,
+  stopped,
+  wordsOf,
+} from '../claude-chat.js';
 
 /**
  * Integration level, through the whole Worker, Claude faked at the network
@@ -10,29 +25,6 @@ import { aReplyId, aWait, answerTo, askedOfClaude, claudeAnswers, continueFrom, 
  * asked again: add Stop and Continue", issue 2407): what Stop ends and keeps,
  * what Claude is sent after it, and what Continue begins.
  */
-
-/**
- * Holds one call of the account's store, from inside it, until the case lets go,
- * so Stop can be pressed while a lookup or the day's money check is under way.
- * Put back after each case.
- */
-const putBack: (() => void)[] = [];
-async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft', onCall: number, until: Promise<unknown>): Promise<void> {
-  await runInDurableObject(storeNamed(ACCOUNT_NAME), (instance) => {
-    // On the class, since a call across objects finds only what the class has.
-    const store = Object.getPrototypeOf(instance) as Record<string, (this: unknown, ...asked: unknown[]) => unknown>;
-    const real = store[method]!;
-    let calls = 0;
-    store[method] = async function (...asked) {
-      calls += 1;
-      if (calls === onCall) await until;
-      return real.apply(this, asked);
-    };
-    putBack.push(() => {
-      store[method] = real;
-    });
-  });
-}
 
 const A_LOOKUP = { name: 'find_items', input: {} };
 
@@ -45,19 +37,12 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  putBack.splice(0).forEach((undo) => undo());
+  putBackTheStore();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   env.ANTHROPIC_API_KEY = '';
 });
-
-/** Presses Stop, and says when the reply has been told to end, so a case can hold something up until then. */
-function stopped(replyId: string): { pressed: Promise<void>; result: Promise<string> } {
-  const ended = vi.spyOn(AbortController.prototype, 'abort');
-  const result = stopReply(replyId);
-  return { pressed: vi.waitFor(() => expect(ended).toHaveBeenCalled()), result };
-}
 
 const errorsSaid = () => vi.spyOn(console, 'error').mockImplementation(() => {});
 const MORNING = Date.UTC(2026, 11, 17, 8);
@@ -127,8 +112,8 @@ describe('Assistant', () => {
         expect(withoutWhere(lastSent())).toEqual([
           'user: <where> | What is here?',
           'assistant: Looking. | [tool_use]',
-          'user: [result]',
-          'user: Your answer to the message before this one was cut off. Leave that one; answer only what follows. | <where> | Something else',
+          // One message after the model's, as the API takes it: the lookup's answer, then the new question.
+          'user: [result] | Your answer to the message before this one was cut off. Leave that one; answer only what follows. | <where> | Something else',
         ]);
       });
 
@@ -226,8 +211,7 @@ describe('Assistant', () => {
         expect(withoutWhere(lastSent())).toEqual([
           'user: <where> | Tell me everything',
           'assistant: Half | [tool_use]',
-          'user: [result]',
-          'user: <where> | Your last answer was cut off. Go on from where it stopped, and do not repeat what you already wrote. If it had not answered yet, answer the question.',
+          'user: [result] | <where> | Your last answer was cut off. Go on from where it stopped, and do not repeat what you already wrote. If it had not answered yet, answer the question.',
         ]);
         expect((await conversation()).replies).toMatchObject([{ id: from, status: 'interrupted' }, { id: continuationOf(from), status: 'done' }]);
       });

@@ -847,6 +847,8 @@ export function planUpdate(
 /** What the model is told a field now is. */
 function said(field: UpdateField, fields: UpdateFields, plan: UpdatePlan): string {
   switch (field) {
+    case 'title':
+      return `title to ${JSON.stringify(fields.title ?? '')}`;
     case 'priority':
       return `priority ${fields.priority ?? 'none'}`;
     case 'category':
@@ -902,9 +904,11 @@ export function describeUpdate(
   const fieldsInOrder = UPDATE_FIELDS.filter((field) => plan.steps.some((step) => step.field === field));
   const indexesOf = (field: UpdateField) => plan.steps.flatMap((step, i) => (step.field === field ? [i] : []));
   const changed = fieldsInOrder.filter((field) => indexesOf(field).every((i) => i < stoppedAt));
+  // Renamed, it is named by what it was called, so the old title is not read as the rename having failed.
+  const on = changed.includes('title') ? `on the item that was called "${title}"` : `on "${title}"`;
 
   if (!applied?.stopped) {
-    return { reply: `Changed ${list(changed.map((f) => said(f, fields, plan)))} on "${title}".${so} Open it: ${link}` };
+    return { reply: `Changed ${list(changed.map((f) => said(f, fields, plan)))} ${on}.${so} Open it: ${link}` };
   }
 
   const stopped = applied.stopped;
@@ -918,6 +922,6 @@ export function describeUpdate(
       }
       return `${FIELD_NAMES[field]} (not attempted)`;
     });
-  const did = changed.length ? `Changed ${list(changed.map((f) => said(f, fields, plan)))} on "${title}".` : `Nothing was changed on "${title}".`;
+  const did = changed.length ? `Changed ${list(changed.map((f) => said(f, fields, plan)))} ${on}.` : `Nothing was changed on "${title}".`;
   return { refusal: `${did} Not changed: ${notChanged.join('; ')}.${so}` };
 }

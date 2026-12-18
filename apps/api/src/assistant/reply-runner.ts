@@ -1,6 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   replyAfter,
+  type AssistantCardPart,
+  type AssistantChangeState,
   type AssistantConversation,
   type AssistantEvent,
   type AssistantFailure,
@@ -10,13 +12,28 @@ import {
   type AssistantWhere,
   continuationOf,
 } from '@cockpit/shared/assistant';
-import type { ReplyBegun } from '../accounts/assistant.js';
+import type { ChangeAsked, ReplyBegun } from '../accounts/assistant.js';
 import { openAccount, type Account } from '../accounts/index.js';
 import { AssistantBrokeOff, type AssistantAi } from '../ai/assistant-ai.js';
 import { assistantAiFor } from '../ai/index.js';
-import type { SpokenMessage } from '../ai/prompts/assistant.v2.js';
-import { LOOKUPS_PER_REPLY_CHARACTERS, fitted, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
+import type { SpokenMessage } from '../ai/prompts/assistant.v3.js';
+import { asksFirst } from '../domain/assistant-changes.js';
+import { LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, fitted, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
 import type { Env } from '../env.js';
+import { cockpitTools } from '../mcp/server.js';
+import {
+  CHANGE_WHAT,
+  DELETED_SINCE,
+  THE_ASSISTANT,
+  changeTools,
+  isChange,
+  makeChange,
+  readChange,
+  type ChangeMade,
+  type ChangeRead,
+  type ChangeShown,
+  type CockpitTools,
+} from './changes.js';
 import type { ReplyRunnerRpc } from './rpc.js';
 import { assistantTools, lookUp } from './tools.js';
 
@@ -85,20 +102,35 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
 
   /** Begins running a reply that was just saved, and returns the stream of it. */
   #start(account: Account, accountName: string, begun: Extract<ReplyBegun, { begun: true }>): ReadableStream<Uint8Array> {
-    const running: Running = {
-      reply: shownReply(begun.reply, begun.said),
-      remembersFrom: begun.remembersFrom,
-      listeners: new Set(),
-      acting: new Set(),
-      abort: new AbortController(),
-      finished: Promise.resolve(),
-    };
+    return this.#begin(shownReply(begun.reply, begun.said), begun.remembersFrom, (running) => this.#run(account, accountName, running, (ai) => this.#answer(ai, account, accountName, running, begun.said)));
+  }
+
+  #begin(reply: AssistantReply, remembersFrom: number | null, run: (running: Running) => Promise<void>): ReadableStream<Uint8Array> {
+    const running: Running = { reply, remembersFrom, listeners: new Set(), acting: new Set(), abort: new AbortController(), finished: Promise.resolve() };
     this.#running = running;
     // The tab that sent the message is the one that does what the answer asks of it.
     const stream = this.#listen(running, true);
-    running.finished = this.#run(account, accountName, running, begun.said);
+    running.finished = run(running);
     this.ctx.waitUntil(running.finished);
     return stream;
+  }
+
+  async answerCard(accountName: string, replyId: string, yes: boolean): Promise<{ refused: 'none' | 'busy'; stream?: undefined } | { refused?: undefined; stream: ReadableStream<Uint8Array> }> {
+    return this.#inTurn(async () => {
+      const held = this.#running;
+      // Yes pressed again while its changes are made, in this tab or another: it follows them, and makes none twice.
+      if (held) return held.reply.id === replyId ? { stream: this.#listen(held) } : { refused: 'busy' as const };
+      const account = await openAccount(this.env, accountName);
+      const answered = await account.assistant.cardAnswered(replyId, yes);
+      if (answered.outcome === 'none') return { refused: 'none' as const };
+      if (answered.outcome === 'answered') return { stream: justThis({ type: 'reply', reply: answered.reply, remembersFrom: answered.remembersFrom }) };
+      const { reply, said, changes } = answered;
+      return {
+        stream: this.#begin(shownReply(reply, said, answered.all), answered.remembersFrom, (running) =>
+          this.#run(account, accountName, running, (ai) => this.#makeCard(ai, account, accountName, running, said, changes)),
+        ),
+      };
+    });
   }
 
   async continueReply(
@@ -161,15 +193,15 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     await this.#running?.finished;
   }
 
-  /** Runs one reply to its end. Never rejects: whatever goes wrong is the reply's own ending. */
-  async #run(account: Account, accountName: string, running: Running, said: SpokenMessage[]): Promise<void> {
+  /** Runs one reply to its end: done, or waiting at a card. Never rejects: whatever goes wrong is the reply's own ending. */
+  async #run(account: Account, accountName: string, running: Running, work: (ai: AssistantAi) => Promise<'done' | 'waiting'>): Promise<void> {
     let status: AssistantReplyStatus = 'done';
     let reason: AssistantFailure | null = null;
     try {
       await this.ctx.storage.setAlarm(Date.now() + STAY_AWAKE_MS);
       const ai = assistantAiFor(this.env);
       if (!ai) throw new EndedShort('no-key');
-      await this.#answer(ai, account, accountName, running, said);
+      status = await work(ai);
     } catch (error) {
       if (running.abort.signal.aborted) {
         status = 'stopped';
@@ -202,21 +234,119 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     await this.ctx.storage.deleteAlarm();
   }
 
-  /** Asks Claude, looks up what it asks for and asks again, until it has answered. Each message is saved as it ends. */
-  async #answer(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[]): Promise<void> {
+  /** What saves a message of the running reply: one whose conversation was deleted meanwhile stops it. */
+  #saver(account: Account, running: Running) {
     const { signal } = running.abort;
-    const { id: replyId, position: replyPosition } = running.reply;
-    const tools = await assistantTools(account);
-    const where = whereOf(said, replyPosition);
-    const save = async (role: 'assistant' | 'tools', content: SaidPart[]) => {
-      if (content.length > 0 && (await account.assistant.said(replyId, [{ role, content }])) === 'gone') {
+    return async (role: 'assistant' | 'tools', content: SaidPart[]) => {
+      if (content.length > 0 && (await account.assistant.said(running.reply.id, [{ role, content }])) === 'gone') {
         running.abort.abort();
         signal.throwIfAborted();
       }
     };
+  }
+
+  /** The tools that change Items, as `/mcp` has them, called here for the assistant. */
+  #cockpit(account: Account, accountName: string): CockpitTools {
+    return cockpitTools(this.env, { waitUntil: (promise) => this.ctx.waitUntil(promise) }, account, accountName, THE_ASSISTANT);
+  }
+
+  /**
+   * Makes one change the reply asked for and tells the tabs as it goes: saved as
+   * begun before it is made, so a deploy between the two leaves it marked as one
+   * that may have been made, and saved again with how it went.
+   */
+  async #make(account: Account, cockpit: CockpitTools, running: Running, change: { id: string; name: string; input: unknown; read: Extract<ChangeRead, { ok: true }> }, card: boolean): Promise<ChangeMade> {
+    const replyId = running.reply.id;
+    // Stopped while it was read: it is not begun.
+    running.abort.signal.throwIfAborted();
+    const begun = { toolUseId: change.id, status: 'started' as const, card, shown: change.read.shown };
+    const saved = card ? await account.assistant.changeSettled(replyId, begun) : await account.assistant.changesSaved(replyId, [{ ...begun, tool: change.name, input: change.input }]);
+    // Its conversation was deleted meanwhile: nothing is made that could not be saved first.
+    if (saved === 'gone') {
+      running.abort.abort();
+      running.abort.signal.throwIfAborted();
+    }
+    this.#showChange(running, change.id, change.read.shown, 'making', card);
+    const made = await makeChange(cockpit, account, change.name, change.input, change.read);
+    await account.assistant.changeSettled(replyId, { toolUseId: change.id, status: made.status, card, shown: made.shown });
+    this.#showChange(running, change.id, made.shown, made.status, card);
+    return made;
+  }
+
+  /** The changes a card held, saved as not made where its reply ended before it could wait for Yes. */
+  async #declineHeld(account: Account, running: Running, reads: ReadonlyMap<string, ChangeRead>): Promise<void> {
+    for (const [toolUseId, read] of reads) {
+      if (read.ok) await account.assistant.changeSettled(running.reply.id, { toolUseId, status: 'declined', card: true, shown: read.shown });
+    }
+  }
+
+  /** A change as the tabs show it: its own line, or a line of the card. */
+  #showChange(running: Running, id: string, shown: ChangeShown, state: AssistantChangeState, card: boolean): void {
+    const change = { id, ...shown, state };
+    if (!card) {
+      this.#tell(running, { type: 'part', part: { kind: 'change', ...change } });
+      return;
+    }
+    const drawn = running.reply.parts.find((part): part is AssistantCardPart => part.kind === 'card');
+    if (drawn) this.#tell(running, { type: 'part', part: { ...drawn, changes: drawn.changes.map((one) => (one.id === id ? change : one)) } });
+  }
+
+  /**
+   * Yes on a card: **exactly the changes saved on it are made**, in order, each
+   * with its own outcome, and Claude is not asked again what they were. One on an
+   * Item deleted since is skipped and named. Then one call to Claude, offered no
+   * tool, says what happened.
+   */
+  async #makeCard(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], changes: readonly ChangeAsked[]): Promise<'done' | 'waiting'> {
+    const { signal } = running.abort;
+    const cockpit = this.#cockpit(account, accountName);
+    const tools = await assistantTools(account, await changeTools(cockpit));
+    const results: SaidPart[] = [];
+    try {
+      for (const change of changes) {
+        signal.throwIfAborted();
+        const tool = tools.find((one) => one.name === change.tool);
+        const read = await readChange(account, tool, change.tool, change.input);
+        let made: ChangeMade;
+        if (read.ok && !(read.before?.dismissed && read.asked.kind !== 'restore')) {
+          made = await this.#make(account, cockpit, running, { id: change.toolUseId, name: change.tool, input: change.input, read }, true);
+        } else {
+          // Not made: it could not be read again, or its Item was deleted after the card was shown.
+          made = read.ok
+            ? { status: 'refused', shown: { ...change.shown, fields: [], why: DELETED_SINCE }, told: 'This Item was deleted after the card was shown, so it was left as it is.' }
+            : { status: 'refused', shown: { ...change.shown, fields: [], why: read.refusal }, told: read.refusal };
+          await account.assistant.changeSettled(running.reply.id, { toolUseId: change.toolUseId, status: made.status, card: true, shown: made.shown });
+          this.#showChange(running, change.toolUseId, made.shown, made.status, true);
+        }
+        results.push({ type: 'tool_result', toolUseId: change.toolUseId, text: `${MADE_ON_YES} ${made.told}`, failed: made.status === 'refused' });
+      }
+    } catch (error) {
+      // Stopped or broken between two changes: Claude is told how each one made went, and the rest are answered as cut off.
+      await this.#saver(account, running)('tools', results).catch(() => {});
+      throw error;
+    }
+    await this.#saver(account, running)('tools', results);
+    // Only this reply's own message goes back as sent: thinking is left out of the replies before.
+    const asSent = said.map((message): SpokenMessage => {
+      const sent = message.replyPosition === running.reply.position ? message.content.find((part) => part.type === 'sent') : undefined;
+      return sent?.type === 'sent' ? { ...message, asSent: sent.blocks } : message;
+    });
+    return this.#answer(ai, account, accountName, running, [...asSent, { replyPosition: running.reply.position, role: 'tools', content: results }], CALLS_PER_REPLY);
+  }
+
+  /** Asks Claude, looks up what it asks for and asks again, until it has answered or a card waits. Each message is saved as it ends. */
+  async #answer(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], firstCall = 1): Promise<'done' | 'waiting'> {
+    const { signal } = running.abort;
+    const { position: replyPosition } = running.reply;
+    const cockpit = this.#cockpit(account, accountName);
+    const tools = await assistantTools(account, await changeTools(cockpit));
+    const where = whereOf(said, replyPosition);
+    const save = this.#saver(account, running);
+    /** The Items this reply added or changed, of which the sixth asks first. */
+    const touched = new Set<string>();
 
     let left = LOOKUPS_PER_REPLY_CHARACTERS;
-    for (let call = 1; call <= CALLS_PER_REPLY; call += 1) {
+    for (let call = firstCall; call <= CALLS_PER_REPLY; call += 1) {
       signal.throwIfAborted();
       if (!(await account.assistant.moneyLeft(new Date().toISOString()))) throw new EndedShort('spent');
       signal.throwIfAborted();
@@ -231,7 +361,8 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
           signal,
           heard: (block, text) => {
             heard.set(block, (heard.get(block) ?? '') + text);
-            this.#tell(running, { type: 'words', part: `${call}-${block}`, text });
+            // The call after Yes is named apart, since the card's reply already holds parts numbered as these are.
+            this.#tell(running, { type: 'words', part: `${firstCall === CALLS_PER_REPLY ? 'yes' : call}-${block}`, text });
           },
           cost: (dollars) => account.assistant.spent(new Date().toISOString(), dollars),
         })
@@ -242,32 +373,107 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
         });
 
       const ends = { 'too-long': 'too-long', declined: 'declined' } as const;
-      const lookups = answer.ended === 'lookups' ? answer.content.filter((part) => part.type === 'tool_use') : [];
-      await save('assistant', answer.ended === 'lookups' ? answer.content : answer.content.filter((part) => part.type === 'text'));
-      if (answer.ended === 'too-long' || answer.ended === 'declined') throw new EndedShort(ends[answer.ended]);
-      if (lookups.length === 0) return;
+      // The last call was offered no tool, so a call it asks for anyway, as after Yes on a card, is never made.
+      const lookups = answer.ended === 'lookups' && call < CALLS_PER_REPLY ? answer.content.filter((part) => part.type === 'tool_use') : [];
+      if (answer.ended === 'too-long' || answer.ended === 'declined') {
+        await save('assistant', answer.content.filter((part) => part.type === 'text'));
+        throw new EndedShort(ends[answer.ended]);
+      }
+      if (lookups.length === 0) {
+        await save('assistant', answer.content.filter((part) => part.type === 'text'));
+        return 'done';
+      }
+
+      // Every change asked for is read before any is made, so the ones asked together wait on one card together.
+      const reads = new Map<string, ChangeRead>();
+      try {
+        for (const { id, name, input } of lookups) {
+          if (isChange(name)) reads.set(id, await readChange(account, tools.find((tool) => tool.name === name), name, input));
+        }
+      } catch (error) {
+        // The words that came are on the screen already, so they are kept.
+        await save('assistant', answer.content.filter((part) => part.type === 'text'));
+        throw error;
+      }
+      const asked = [...reads.values()].flatMap((read) => (read.ok ? [read.asked] : []));
+      const card = asked.length > 0 && asksFirst(asked, touched);
+      // What the model sent is kept with a card, so it goes back to it, thinking and all, once the card is answered.
+      await save('assistant', card ? [...answer.content, { type: 'sent', blocks: [...answer.asSent] }] : answer.content);
+      if (card) {
+        const held: ChangeAsked[] = lookups.flatMap(({ id, name, input }) => {
+          const read = reads.get(id);
+          return read?.ok ? [{ toolUseId: id, status: 'waiting' as const, card: true, shown: read.shown, tool: name, input }] : [];
+        });
+        if ((await account.assistant.changesSaved(running.reply.id, held)) === 'gone') {
+          running.abort.abort();
+          signal.throwIfAborted();
+        }
+      }
 
       const results: SaidPart[] = [];
-      for (const { id, name, input } of lookups) {
-        // Stopped between two lookups: no more are made, and the ones asked for stay unanswered, which what Claude is next sent says.
-        signal.throwIfAborted();
-        this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: 'running' } });
-        const found = fitted(await lookUp(account, this.env.APP_ORIGIN, name, input, new Date(), where), left);
-        left -= found.text.length;
-        const shows = found.failed ? undefined : found.shows;
-        const act = found.failed ? undefined : found.act;
-        this.#tell(running, { type: 'part', part: shows ? { ...shows, id } : { kind: 'lookup', id, tool: name, state: found.failed ? 'failed' : 'done' } });
-        // Not kept in the reply and not sent to a tab that only follows: it is done once, by the tab that asked.
-        if (act) this.#tellActing(running, { type: 'act', id, act });
-        results.push({ type: 'tool_result', toolUseId: id, text: found.text, failed: found.failed, ...(shows ? { shows } : {}) });
+      /** The Items a change of this message has gone to already, read again before the next change to them. */
+      const madeOn = new Set<string>();
+      try {
+        for (const { id, name, input } of lookups) {
+          // Stopped between two lookups: no more are made, and the ones asked for stay unanswered, which what Claude is next sent says.
+          signal.throwIfAborted();
+          const read = reads.get(id);
+          if (read && !read.ok) {
+            // Refused before anything was made: it says why, and is not listed as made.
+            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: '', fields: [], why: read.refusal };
+            await account.assistant.changesSaved(running.reply.id, [{ toolUseId: id, status: 'refused', card: false, shown, tool: name, input }]);
+            this.#showChange(running, id, shown, 'refused', false);
+            results.push({ type: 'tool_result', toolUseId: id, text: read.refusal, failed: true });
+            continue;
+          }
+          if (read && card) {
+            if (!running.reply.parts.some((part) => part.kind === 'card')) {
+              const drawn = lookups.flatMap((one) => {
+                const held = reads.get(one.id);
+                return held?.ok ? [{ id: one.id, ...held.shown, state: 'asked' as const }] : [];
+              });
+              this.#tell(running, { type: 'part', part: { kind: 'card', id: running.reply.id, answer: 'waiting', changes: drawn } });
+            }
+            continue;
+          }
+          if (read) {
+            // A second change to an Item in one message lists what it moved, not what the first did.
+            const again = read.shown.itemId && madeOn.has(read.shown.itemId) ? await readChange(account, tools.find((tool) => tool.name === name), name, input) : read;
+            // One that cannot be read again is not measured against the Item as it was before the first.
+            const made = await this.#make(account, cockpit, running, { id, name, input, read: again.ok ? again : { ...read, before: null } }, false);
+            // Counted whatever its outcome: a change refused partway, or an Item added without its file, was written.
+            if (made.shown.itemId) {
+              touched.add(made.shown.itemId);
+              madeOn.add(made.shown.itemId);
+            }
+            results.push({ type: 'tool_result', toolUseId: id, text: made.told, failed: made.status === 'refused' });
+            continue;
+          }
+          this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: 'running' } });
+          const found = fitted(await lookUp(account, this.env.APP_ORIGIN, name, input, new Date(), where), left);
+          left -= found.text.length;
+          const shows = found.failed ? undefined : found.shows;
+          const act = found.failed ? undefined : found.act;
+          this.#tell(running, { type: 'part', part: shows ? { ...shows, id } : { kind: 'lookup', id, tool: name, state: found.failed ? 'failed' : 'done' } });
+          // Not kept in the reply and not sent to a tab that only follows: it is done once, by the tab that asked.
+          if (act) this.#tellActing(running, { type: 'act', id, act });
+          results.push({ type: 'tool_result', toolUseId: id, text: found.text, failed: found.failed, ...(shows ? { shows } : {}) });
+        }
+        await save('tools', results);
+      } catch (error) {
+        // Stopped or broken before the reply could wait at its card: nobody answered it, so none of it is made.
+        if (card) await this.#declineHeld(account, running, reads).catch(() => {});
+        throw error;
       }
-      await save('tools', results);
+      // The reply ends at its card; Yes or No goes on with it.
+      if (card) return 'waiting';
       said = [
         ...said,
         { replyPosition, role: 'assistant', content: answer.content, asSent: answer.asSent },
         { replyPosition, role: 'tools', content: results },
       ];
     }
+    return 'done';
   }
 
   /** Takes one event into the reply and passes it to every tab that listens. */

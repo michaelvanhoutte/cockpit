@@ -152,7 +152,7 @@ describe('Triage', () => {
 describe('Assistant', () => {
   hasAKey();
 
-  it('assistant.v2 answers with words or a lookup, and says what it cost', async () => {
+  it('assistant.v3 answers with words or a lookup, and says what it cost', async () => {
     const heard: string[] = [];
     const costs: number[] = [];
     const answer = await asking.answer({

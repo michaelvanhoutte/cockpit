@@ -37,7 +37,7 @@ test.describe('Assistant', () => {
   });
 
   test.describe('an Item opens beside the chat, not over it', () => {
-    test('docked, with the chat and the form both typed in, and as the account chose once the chat is closed', async ({ page, isMobile }) => {
+    test('docked, with the chat and the form both typed in, its row following a change the chat made, and as the account chose once the chat is closed', async ({ page, isMobile }) => {
       test.skip(isMobile, 'on a phone the chat closes when an Item opens, which is a screen test (apps/web/tests/unit/assistant/AssistantHere.test.tsx)');
       await page.setViewportSize({ width: 1440, height: 900 });
       await openFirstWorkspace(page, isMobile);
@@ -83,7 +83,13 @@ test.describe('Assistant', () => {
       await expect(form).toBeHidden();
       await expect(inbox(page)).toBeVisible();
       await expect(assistant).toBeVisible();
-      await press(itemRow(page, `${title} edited`).getByRole('button', { name: 'Item actions' }), isMobile);
+
+      // A change the assistant makes reaches the row on the Dashboard as one made in the app does.
+      await message.fill(`Rename "${title} edited" to "${title} renamed"`);
+      await assistant.getByRole('button', { name: 'Send' }).click();
+      await expect(itemRow(page, `${title} renamed`)).toBeVisible();
+      await expect(assistant.getByRole('article').last()).toContainText(`${title} renamed`);
+      await press(itemRow(page, `${title} renamed`).getByRole('button', { name: 'Item actions' }), isMobile);
       await press(page.getByRole('menuitem', { name: 'Open' }), isMobile);
       await expect(form).toBeVisible();
 

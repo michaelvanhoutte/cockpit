@@ -1,7 +1,7 @@
-import { vi } from 'vitest';
-import { env } from 'cloudflare:test';
+import { expect, vi } from 'vitest';
+import { env, runInDurableObject } from 'cloudflare:test';
 import { replyAfter, type AssistantConversation, type AssistantEvent, type AssistantReply } from '@cockpit/shared/assistant';
-import { ACCOUNT_NAME, asUser } from './seed.js';
+import { ACCOUNT_NAME, asUser, storeNamed } from './seed.js';
 
 /**
  * Claude as the assistant's chat reaches it, faked at the network boundary: the
@@ -12,7 +12,8 @@ import { ACCOUNT_NAME, asUser } from './seed.js';
 /** One answer of Claude's, a piece of words at a time. */
 export interface Answer {
   says?: readonly string[];
-  looksUp?: { name: string; input: unknown };
+  /** One call, or several asked together in one answer (ids `toolu_<n>_<i>`). */
+  looksUp?: { name: string; input: unknown } | readonly { name: string; input: unknown }[];
   stop?: 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal';
   tokens?: { in: number; out: number };
   /** Breaks the connection after the words, as a dropped one does. */
@@ -85,12 +86,15 @@ function streamed(answer: Answer, signal: AbortSignal | null): ReadableStream<Ui
       tell('content_block_stop', { index });
       index += 1;
     }
-    if (looksUp) {
-      tell('content_block_start', { index, content_block: { type: 'tool_use', id: `toolu_${nth}`, name: looksUp.name, input: {} } });
-      tell('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(looksUp.input) } });
+    const calls = looksUp === undefined ? [] : 'name' in looksUp ? [looksUp] : looksUp;
+    for (const [at, call] of calls.entries()) {
+      const id = 'name' in looksUp! ? `toolu_${nth}` : `toolu_${nth}_${at}`;
+      tell('content_block_start', { index, content_block: { type: 'tool_use', id, name: call.name, input: {} } });
+      tell('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(call.input) } });
       tell('content_block_stop', { index });
+      index += 1;
     }
-    const stopReason = answer.stop ?? (looksUp ? 'tool_use' : 'end_turn');
+    const stopReason = answer.stop ?? (calls.length > 0 ? 'tool_use' : 'end_turn');
     tell('message_delta', { delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: tokens.out } });
     tell('message_stop', {});
     controller.close();
@@ -148,6 +152,10 @@ export const continueFrom = (from: string, where: object = {}): Promise<Response
     body: JSON.stringify({ where: { ...NOWHERE, ...where } }),
   });
 
+/** Yes or No pressed on the card the reply `replyId` waits at. */
+export const answerCard = (replyId: string, yes: boolean, as?: string): Promise<Response> =>
+  asUser(`${CHAT}/replies/${replyId}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ yes }) }, as);
+
 /** A tab that joins a reply being written. */
 export const follow = (replyId: string): Promise<Response> => asUser(`${CHAT}/replies/${replyId}/stream`);
 
@@ -175,6 +183,44 @@ export async function conversation(before?: number, as?: string): Promise<Assist
 export async function newConversation(id: string): Promise<string> {
   const answered = await asUser(`${CHAT}/conversation?conversation=${id}`, { method: 'DELETE' });
   return ((await answered.json()) as { result: string }).result;
+}
+
+/**
+ * Holds one call of the account's store, from inside it, until the case lets go,
+ * so Stop can be pressed while a lookup, a change or the day's money check is
+ * under way. Says when that call is reached. A case that holds it calls
+ * `putBackTheStore` after.
+ */
+const putBack: (() => void)[] = [];
+export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft', onCall: number, until: Promise<unknown>): Promise<{ reached: Promise<void> }> {
+  const reached = aWait();
+  await runInDurableObject(storeNamed(ACCOUNT_NAME), (instance) => {
+    // On the class, since a call across objects finds only what the class has.
+    const store = Object.getPrototypeOf(instance) as Record<string, (this: unknown, ...asked: unknown[]) => unknown>;
+    const real = store[method]!;
+    let calls = 0;
+    store[method] = async function (...asked) {
+      calls += 1;
+      if (calls === onCall) {
+        reached.letGo();
+        await until;
+      }
+      return real.apply(this, asked);
+    };
+    putBack.push(() => {
+      store[method] = real;
+    });
+  });
+  return { reached: reached.until };
+}
+
+export const putBackTheStore = (): void => putBack.splice(0).forEach((undo) => undo());
+
+/** Presses Stop, and says when the reply has been told to end, so a case can hold something up until then. */
+export function stopped(replyId: string): { pressed: Promise<void>; result: Promise<string> } {
+  const ended = vi.spyOn(AbortController.prototype, 'abort');
+  const result = stopReply(replyId);
+  return { pressed: vi.waitFor(() => expect(ended).toHaveBeenCalled()), result };
 }
 
 /** The account's reply runner. */

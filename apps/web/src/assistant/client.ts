@@ -72,6 +72,24 @@ export async function continueReply(from: string, where: AssistantWhere, signal:
   return { events: eventsIn(res.body) };
 }
 
+/**
+ * Yes or No on the card the reply waits at: Yes, the stream of its changes
+ * being made; No, or a card answered already, the reply as it stands. `null`
+ * where there is no such card, `busy` where another reply is running.
+ */
+export async function answerCard(replyId: string, yes: boolean, signal: AbortSignal): Promise<AsyncIterable<AssistantEvent> | typeof BUSY | null> {
+  const res = await fetch(`${ADDRESS}/replies/${encodeURIComponent(replyId)}/answer`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ yes }),
+    signal,
+  });
+  if (res.status === 404) return null;
+  if (res.status === 409) return BUSY;
+  if (!res.ok || !res.body) throw refusal('the assistant', res.status);
+  return eventsIn(res.body);
+}
+
 /** The rest of a reply that is being written, beginning with all there is so far; `null` where it is no longer being written. */
 export async function followReply(replyId: string, signal: AbortSignal): Promise<AsyncIterable<AssistantEvent> | null> {
   const res = await fetch(`${ADDRESS}/replies/${encodeURIComponent(replyId)}/stream`, { signal });

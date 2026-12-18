@@ -67,7 +67,7 @@ export function continuationOf(from: string): string {
   return of ? `${of[1]}.continued${Number(of[2] || 1) + 1}` : `${from}.continued`;
 }
 
-/** `waiting` is a reply whose card waits for Yes or No; nothing here makes one yet. */
+/** `waiting` is a reply that ended at a card, which waits for Yes or No. */
 export const ASSISTANT_REPLY_STATUSES = ['running', 'waiting', 'done', 'stopped', 'failed', 'interrupted'] as const;
 export type AssistantReplyStatus = (typeof ASSISTANT_REPLY_STATUSES)[number];
 
@@ -122,8 +122,50 @@ const chartPartSchema = z.object({
   unit: z.string().max(24).nullable(),
   data: z.array(z.object({ label: z.string().max(120), value: z.number().finite() })).max(ASSISTANT_BARS_LIMIT),
 });
-export const assistantPartSchema = z.discriminatedUnion('kind', [wordsPartSchema, lookupPartSchema, itemsPartSchema, chartPartSchema]);
+/**
+ * How a change stands ("Assistant: it can talk about your Items but not change
+ * them", issue 2409): on a card waiting for Yes (`asked`), begun (`making`),
+ * made (`done`), refused, not made because of No or a new message (`declined`),
+ * or cut off between being made and its outcome being saved (`unknown`: it may
+ * have been made).
+ */
+export const ASSISTANT_CHANGE_STATES = ['asked', 'making', 'done', 'refused', 'declined', 'unknown'] as const;
+export type AssistantChangeState = (typeof ASSISTANT_CHANGE_STATES)[number];
+
+/**
+ * One change to an Item, **in Cockpit's words, from the Item's own data**, never
+ * Claude's: what it is, the Item's title, and each field's value before and
+ * after (`to` null where it is cleared; a due date as `YYYY-MM-DD` for the tab
+ * to write out). Kept with the reply, so it still reads once the Item is gone.
+ */
+const changeShape = {
+  /** The tool call's id. */
+  id: z.string(),
+  what: z.enum(['add', 'change', 'delete', 'restore']),
+  itemId: z.string().nullable(),
+  workspaceId: z.string().nullable(),
+  title: z.string(),
+  fields: z.array(z.object({ field: z.string(), from: z.string().nullable(), to: z.string().nullable() })),
+  state: z.enum(ASSISTANT_CHANGE_STATES),
+  /** Why it was refused, in words for the person. */
+  why: z.string().nullable(),
+};
+export const assistantChangeSchema = z.object(changeShape);
+export type AssistantChange = z.infer<typeof assistantChangeSchema>;
+const changePartSchema = z.object({ kind: z.literal('change'), ...changeShape });
+/** Changes held for Yes or No: a delete, a file removed, or past the fifth Item in a reply. Its id is its reply's. */
+const cardPartSchema = z.object({
+  kind: z.literal('card'),
+  id: z.string(),
+  answer: z.enum(['waiting', 'yes', 'no']),
+  changes: z.array(assistantChangeSchema),
+});
+export const assistantPartSchema = z.discriminatedUnion('kind', [wordsPartSchema, lookupPartSchema, itemsPartSchema, chartPartSchema, changePartSchema, cardPartSchema]);
 export type AssistantPart = z.infer<typeof assistantPartSchema>;
+export type AssistantCardPart = Extract<AssistantPart, { kind: 'card' }>;
+
+/** Yes or No on a card, which is named by its reply in the address. */
+export const assistantCardAnswerSchema = z.object({ yes: z.boolean() });
 /** A part that is a lookup or a step taken for you, drawn as one line. */
 export type AssistantLookupPart = Extract<AssistantPart, { kind: 'lookup' }>;
 
@@ -222,10 +264,25 @@ export function replyAfter(reply: AssistantReply, event: AssistantEvent): Assist
         ? { ...reply, parts: reply.parts.map((part) => (part.id === event.part.id ? event.part : part)) }
         : { ...reply, parts: [...reply.parts, event.part] };
     case 'settled':
-      // A lookup still running when its reply ended will not finish.
+      // A lookup still running when its reply ended will not finish; a change being made may have been.
       return {
         ...reply,
-        parts: reply.parts.map((part) => (part.kind === 'lookup' && part.state === 'running' ? { ...part, state: 'failed' as const } : part)),
+        parts: reply.parts.map((part) =>
+          part.kind === 'lookup' && part.state === 'running'
+            ? { ...part, state: 'failed' as const }
+            : part.kind === 'change' && part.state === 'making'
+              ? { ...part, state: 'unknown' as const }
+              : part.kind === 'card'
+                ? {
+                    ...part,
+                    answer: part.answer === 'waiting' && event.status !== 'waiting' ? ('no' as const) : part.answer,
+                    // One still asked when its reply ended anywhere but at the card was never made, as the Worker reads it back.
+                    changes: part.changes.map((change) =>
+                      change.state === 'making' ? { ...change, state: 'unknown' as const } : change.state === 'asked' && event.status !== 'waiting' ? { ...change, state: 'declined' as const } : change,
+                    ),
+                  }
+                : part,
+        ),
         status: event.status,
         reason: event.reason,
         settledAt: event.settledAt,
