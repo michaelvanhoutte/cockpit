@@ -1,7 +1,7 @@
-import { vi } from 'vitest';
-import { env } from 'cloudflare:test';
+import { expect, vi } from 'vitest';
+import { env, runInDurableObject } from 'cloudflare:test';
 import { replyAfter, type AssistantConversation, type AssistantEvent, type AssistantReply } from '@cockpit/shared/assistant';
-import { ACCOUNT_NAME, asUser } from './seed.js';
+import { ACCOUNT_NAME, asUser, storeNamed } from './seed.js';
 
 /**
  * Claude as the assistant's chat reaches it, faked at the network boundary: the
@@ -183,6 +183,44 @@ export async function conversation(before?: number, as?: string): Promise<Assist
 export async function newConversation(id: string): Promise<string> {
   const answered = await asUser(`${CHAT}/conversation?conversation=${id}`, { method: 'DELETE' });
   return ((await answered.json()) as { result: string }).result;
+}
+
+/**
+ * Holds one call of the account's store, from inside it, until the case lets go,
+ * so Stop can be pressed while a lookup, a change or the day's money check is
+ * under way. Says when that call is reached. A case that holds it calls
+ * `putBackTheStore` after.
+ */
+const putBack: (() => void)[] = [];
+export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft', onCall: number, until: Promise<unknown>): Promise<{ reached: Promise<void> }> {
+  const reached = aWait();
+  await runInDurableObject(storeNamed(ACCOUNT_NAME), (instance) => {
+    // On the class, since a call across objects finds only what the class has.
+    const store = Object.getPrototypeOf(instance) as Record<string, (this: unknown, ...asked: unknown[]) => unknown>;
+    const real = store[method]!;
+    let calls = 0;
+    store[method] = async function (...asked) {
+      calls += 1;
+      if (calls === onCall) {
+        reached.letGo();
+        await until;
+      }
+      return real.apply(this, asked);
+    };
+    putBack.push(() => {
+      store[method] = real;
+    });
+  });
+  return { reached: reached.until };
+}
+
+export const putBackTheStore = (): void => putBack.splice(0).forEach((undo) => undo());
+
+/** Presses Stop, and says when the reply has been told to end, so a case can hold something up until then. */
+export function stopped(replyId: string): { pressed: Promise<void>; result: Promise<string> } {
+  const ended = vi.spyOn(AbortController.prototype, 'abort');
+  const result = stopReply(replyId);
+  return { pressed: vi.waitFor(() => expect(ended).toHaveBeenCalled()), result };
 }
 
 /** The account's reply runner. */

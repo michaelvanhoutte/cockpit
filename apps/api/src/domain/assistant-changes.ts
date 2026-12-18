@@ -96,6 +96,21 @@ export function fieldsChanged(before: ItemFacts, after: ItemFacts): Field[] {
   return Object.keys(now).flatMap((field) => (was[field] === now[field] ? [] : [{ field, from: was[field] ?? null, to: now[field] ?? null }]));
 }
 
+/**
+ * What Claude is told of a description or next action a change replaced or
+ * cleared: the old text whole, since the chat keeps only its start. Saved with
+ * the change's result, so it can put the text back when asked.
+ */
+export function textsReplaced(before: ItemFacts, after: ItemFacts): string {
+  const names = { description: 'description', nextAction: 'next action' } as const;
+  return (['description', 'nextAction'] as const)
+    .flatMap((field) => {
+      const was = before[field]?.trim() ?? '';
+      return was !== '' && was !== (after[field]?.trim() ?? '') ? [`The ${names[field]} it had before, whole, to put back if asked:\n${was}`] : [];
+    })
+    .join('\n\n');
+}
+
 /** The fields an Item is added with, as the chat lists them: the title is said apart. */
 export function fieldsAdded(after: ItemFacts): Field[] {
   const now = shownOf(after);

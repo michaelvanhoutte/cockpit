@@ -18,7 +18,21 @@ import {
   startFromEmpty,
   withoutTheGuide,
 } from '../seed.js';
-import { aReplyId, answerCard, askedOfClaude, claudeAnswers, conversation, replyIn, sendMessage, type Answer } from '../claude-chat.js';
+import {
+  aReplyId,
+  aWait,
+  answerCard,
+  askedOfClaude,
+  claudeAnswers,
+  conversation,
+  holdingTheStore,
+  newConversation,
+  putBackTheStore,
+  replyIn,
+  sendMessage,
+  stopped,
+  type Answer,
+} from '../claude-chat.js';
 
 /**
  * Integration level, through the whole Worker, Claude faked at the network
@@ -42,6 +56,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  putBackTheStore();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   env.ANTHROPIC_API_KEY = '';
@@ -259,6 +274,68 @@ describe('Assistant', () => {
       expect(cardOf(asked)!.changes).toEqual([expect.objectContaining({ title: 'Task 6', state: 'asked' })]);
     });
 
+    it('stopped between the changes Yes makes, the ones made stay made, and Claude is told of each with the next message', async () => {
+      const ids = await items(6);
+      claudeAnswers(calling(...ids.map(dueFriday)), { says: ['Done.'] });
+      const asked = await replyIn(await sendMessage('Move them all to Friday'));
+      const held = aWait();
+      // Each change is read before it is made and after: the third read is the second change's, once the first is made.
+      const { reached } = await holdingTheStore('itemsInFull', 3, held.until);
+
+      const making = await answerCard(asked.id, true);
+      await reached;
+      const stopping = stopped(asked.id);
+      await stopping.pressed;
+      held.letGo();
+
+      expect(await replyIn(making)).toMatchObject({ status: 'stopped' });
+      expect(await logged('set_due_date')).toBe(1);
+      await replyIn(await sendMessage('Did that work?'));
+      expect(toldToClaude().filter((text) => text.includes('The user pressed Yes on the card.'))).toHaveLength(1);
+    });
+
+    it('stopped before its card could wait for Yes, the changes it held are declined and none is made', async () => {
+      const ids = await items(6);
+      // A lookup asked with the changes is made before the card waits: the seventh Item read, after one for each change.
+      claudeAnswers(calling({ name: 'read_items', input: { ids: [ids[0]] } }, ...ids.map(dueFriday)), { says: ['Done.'] });
+      const held = aWait();
+      const { reached } = await holdingTheStore('itemsInFull', 7, held.until);
+      const replyId = aReplyId();
+
+      const asking = await sendMessage('Move them all to Friday', { replyId });
+      await reached;
+      const stopping = stopped(replyId);
+      await stopping.pressed;
+      held.letGo();
+
+      const reply = await replyIn(asking);
+      expect(reply.status).toBe('stopped');
+      expect(changesIn((await conversation()).replies[0]!).map((change) => change.state)).toEqual(Array(6).fill('declined'));
+      await replyIn(await answerCard(replyId, true));
+      expect(await logged('set_due_date')).toBe(0);
+    });
+
+    it('a conversation deleted after Yes, before a change of its card begins, makes none of them', async () => {
+      const [itemId] = await items(1);
+      claudeAnswers(calling({ name: 'delete_item', input: { id: itemId } }), { says: ['Deleted.'] });
+      const asked = await replyIn(await sendMessage('Delete it'));
+      const held = aWait();
+      // The change read again after Yes, just before it begins.
+      const { reached } = await holdingTheStore('itemsInFull', 1, held.until);
+
+      const making = await answerCard(asked.id, true);
+      await reached;
+      const ended = vi.spyOn(AbortController.prototype, 'abort');
+      const deleting = newConversation(asked.id);
+      await vi.waitFor(() => expect(ended).toHaveBeenCalled());
+      held.letGo();
+
+      expect(await deleting).toBe('deleted');
+      await replyIn(making);
+      expect(await logged('set_dismissed')).toBe(0);
+      expect(await read(itemId!)).toBeDefined();
+    });
+
     it('the first five changed one at a time are made before the card for the sixth', async () => {
       const ids = await items(6);
       claudeAnswers(...ids.map((id) => calling(dueFriday(id))), { says: ['Done.'] });
@@ -271,8 +348,10 @@ describe('Assistant', () => {
   });
 
   describe('the chat lists what each change was', () => {
-    it('a due date, status, priority, title, Panel and description, old and new, read again after a reload', async () => {
+    it('a due date, status, priority, title, Panel and description, old and new, read again after a reload, and the old description told to Claude whole', async () => {
       const itemId = await anItem('Pay rent');
+      const longer = `Transfer to the landlord. ${'Account and reference details. '.repeat(10)}End.`;
+      await send('set_description', { itemId, description: longer });
       await send('add_panel', { dashboardId: DASHBOARD_ID, panelId: nextId(), name: 'Bills', kind: 'items' });
       claudeAnswers(
         calling({
@@ -292,8 +371,9 @@ describe('Assistant', () => {
         status: ['To do', 'Done'],
         priority: [null, 'high'],
         panels: ['Inbox', expect.stringMatching(/Bills$/)],
-        description: [null, 'Before the 20th'],
+        description: [longer.slice(0, 80), 'Before the 20th'],
       });
+      expect(toldToClaude().some((text) => text.endsWith(`The description it had before, whole, to put back if asked:\n${longer}`))).toBe(true);
     });
 
     it('two changes to one Item asked together each list only what they moved', async () => {

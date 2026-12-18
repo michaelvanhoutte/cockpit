@@ -257,7 +257,9 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
    */
   async #make(account: Account, cockpit: CockpitTools, running: Running, change: { id: string; name: string; input: unknown; read: Extract<ChangeRead, { ok: true }> }, card: boolean): Promise<ChangeMade> {
     const replyId = running.reply.id;
-    const begun = { toolUseId: change.id, status: 'started' as const, card, shown: change.read.shown };
+    // Stopped while it was read: it is not begun.
+    running.abort.signal.throwIfAborted();
+    const begun ={ toolUseId: change.id, status: 'started' as const, card, shown: change.read.shown };
     const saved = card ? await account.assistant.changeSettled(replyId, begun) : await account.assistant.changesSaved(replyId, [{ ...begun, tool: change.name, input: change.input }]);
     // Its conversation was deleted meanwhile: nothing is made that could not be saved first.
     if (saved === 'gone') {

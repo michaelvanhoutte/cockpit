@@ -2,7 +2,7 @@ import { UNTITLED, cutTo, isWaiting } from '@cockpit/shared';
 import type { AssistantChange } from '@cockpit/shared/assistant';
 import type { Account } from '../accounts/index.js';
 import type { AssistantTool } from '../ai/prompts/assistant.v3.js';
-import { fieldsAdded, fieldsAsked, fieldsChanged, type AskedChange, type ItemFacts } from '../domain/assistant-changes.js';
+import { fieldsAdded, fieldsAsked, fieldsChanged, textsReplaced, type AskedChange, type ItemFacts } from '../domain/assistant-changes.js';
 import { CREATE_ITEM } from '../mcp/create-item.js';
 import { DELETE_ITEM, NO_SUCH_ITEM, RESTORE_ITEM, readItemId } from '../mcp/delete-item.js';
 import type { ToolCaller, cockpitTools } from '../mcp/server.js';
@@ -179,12 +179,16 @@ export async function makeChange(tools: CockpitTools, account: Account, name: st
   const itemId = read.shown.itemId ?? said.itemId ?? null;
   const after = itemId === null ? null : await factsOf(account, itemId);
   // What it did to the Item, read from Cockpit: a refused change can have gone partway, an Item added without its file.
-  const fields = !after ? [] : read.asked.kind === 'add' ? fieldsAdded(after) : read.asked.kind === 'change' && read.before && !after.dismissed ? fieldsChanged(read.before, after) : [];  const title = after && read.asked.kind === 'add' ? after.title : read.shown.title;
+  const moved = read.asked.kind === 'change' && read.before && after && !after.dismissed;
+  const fields = !after ? [] : read.asked.kind === 'add' ? fieldsAdded(after) : moved ? fieldsChanged(read.before!, after) : [];
+  const title = after && read.asked.kind === 'add' ? after.title : read.shown.title;
+  // The old text of a description or next action it replaced, whole, which the chat cuts short.
+  const told = (words: string) => [words, moved ? textsReplaced(read.before!, after) : ''].filter(Boolean).join('\n\n');
   if ('refusal' in said) {
     // A change to an Item dismissed since it was asked for, as on a card answered later, is told in Cockpit's words.
     const why = after?.dismissed && read.before && !read.before.dismissed && read.asked.kind === 'change' ? DELETED_SINCE : said.refusal;
-    return { status: 'refused', shown: { ...read.shown, ...(after ? { itemId, workspaceId: after.workspaceId, title } : {}), fields, why }, told: said.refusal };
+    return { status: 'refused', shown: { ...read.shown, ...(after ? { itemId, workspaceId: after.workspaceId, title } : {}), fields, why }, told: told(said.refusal) };
   }
   if (!after) return { status: 'done', shown: read.shown, told: said.reply };
-  return { status: 'done', shown: { ...read.shown, itemId, workspaceId: after.workspaceId, title, fields }, told: said.reply };
+  return { status: 'done', shown: { ...read.shown, itemId, workspaceId: after.workspaceId, title, fields }, told: told(said.reply) };
 }

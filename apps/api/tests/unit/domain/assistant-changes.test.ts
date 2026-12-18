@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksFirst, fieldsAsked, fieldsChanged, type AskedChange, type ItemFacts } from '../../../src/domain/assistant-changes.js';
+import { asksFirst, fieldsAsked, fieldsChanged, textsReplaced, type AskedChange, type ItemFacts } from '../../../src/domain/assistant-changes.js';
 
 /**
  * L0: which of the assistant's changes ask first ("Assistant: it can talk about
@@ -116,6 +116,14 @@ describe('Assistant', () => {
         { field: 'files', from: 'lease.pdf', to: 'lease.pdf, receipt.png' },
       ]);
       expect(fieldsAsked({ ...before, waiting: true }, { stopWaiting: true })).toEqual([{ field: 'waiting', from: 'yes', to: null }]);
+    });
+
+    it('a description replaced or cleared is told to Claude whole, though the chat shows its start, so it can be put back', () => {
+      const long = `Transfer to the landlord. ${'Account and reference details. '.repeat(10)}End.`;
+      const told = textsReplaced({ ...before, description: long, nextAction: 'Call the bank' }, { ...before, description: null, nextAction: 'Call the bank' });
+      expect(told).toBe(`The description it had before, whole, to put back if asked:\n${long}`);
+      expect(textsReplaced(before, { ...before, nextAction: 'Ring' })).toBe('');
+      expect(textsReplaced({ ...before, nextAction: 'Call the bank' }, { ...before, nextAction: 'Ring' })).toContain('next action it had before, whole, to put back if asked:\nCall the bank');
     });
 
     it('on a card, a Panel taken off by its name alone leaves a Panel whose name only ends the same', () => {
