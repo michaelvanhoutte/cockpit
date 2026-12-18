@@ -68,8 +68,6 @@ jobs:
       # Reads CI's runs and jobs and runs the failed part once more, for the same commit. GitHub lists `actions: write` for the re-run,
       # and it is the workflow's own token, so the App is given nothing more.
       actions: write
-    env:
-      DEPENDENCY_FIXES_ERROR_FILE: ${{ runner.temp }}/dependency-fixes-error.txt
     steps:
       # Without the persisted token: the branch is pushed with the App's below.
       - uses: actions/checkout@v4
@@ -92,6 +90,8 @@ jobs:
       - name: Apply the fixes
         run: node scripts/dependency-fixes.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
+          # Where this step leaves the name of the step that failed, for the last one to read. GitHub knows `runner` on a step only.
+          DEPENDENCY_FIXES_ERROR_FILE: ${{ runner.temp }}/dependency-fixes-error.txt
           GITHUB_TOKEN: ${{ github.token }}
           APP_ID: ${{ vars.DEPENDENCY_FIXES_APP_ID }}
           APP_KEY: ${{ secrets.DEPENDENCY_FIXES_APP_KEY }}
@@ -101,5 +101,6 @@ jobs:
         if: ${{ failure() && !inputs.dry_run }}
         run: node scripts/dependency-fixes.mjs --failed
         env:
+          DEPENDENCY_FIXES_ERROR_FILE: ${{ runner.temp }}/dependency-fixes-error.txt
           GITHUB_TOKEN: ${{ github.token }}
           SETUP_OUTCOME: ${{ steps.setup.outcome }}
