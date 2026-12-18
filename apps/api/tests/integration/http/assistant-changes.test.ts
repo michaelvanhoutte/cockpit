@@ -310,7 +310,9 @@ describe('Assistant', () => {
 
       const reply = await replyIn(asking);
       expect(reply.status).toBe('stopped');
-      expect(changesIn((await conversation()).replies[0]!).map((change) => change.state)).toEqual(Array(6).fill('declined'));
+      const kept = (await conversation()).replies[0]!;
+      expect(cardOf(kept)).toMatchObject({ answer: 'no' });
+      expect(changesIn(kept).map((change) => change.state)).toEqual(Array(6).fill('declined'));
       await replyIn(await answerCard(replyId, true));
       expect(await logged('set_due_date')).toBe(0);
     });
@@ -325,12 +327,35 @@ describe('Assistant', () => {
 
       const making = await answerCard(asked.id, true);
       await reached;
+      // Deleting waits for the reply to stop, so the read is let go once it is told to.
       const ended = vi.spyOn(AbortController.prototype, 'abort');
       const deleting = newConversation(asked.id);
       await vi.waitFor(() => expect(ended).toHaveBeenCalled());
       held.letGo();
 
       expect(await deleting).toBe('deleted');
+      await replyIn(making);
+      expect(await logged('set_dismissed')).toBe(0);
+      expect(await read(itemId!)).toBeDefined();
+    });
+
+    it('a card whose rows are gone when a change begins, before Stop reaches it, makes none of them', async () => {
+      const [itemId] = await items(1);
+      claudeAnswers(calling({ name: 'delete_item', input: { id: itemId } }), { says: ['Deleted.'] });
+      const asked = await replyIn(await sendMessage('Delete it'));
+      const held = aWait();
+      const { reached } = await holdingTheStore('itemsInFull', 1, held.until);
+
+      const making = await answerCard(asked.id, true);
+      await reached;
+      // As New conversation leaves it in the moment between deleting the conversation and stopping its reply.
+      await inTheStore((sql) => {
+        sql.exec('DELETE FROM assistant_changes');
+        sql.exec('DELETE FROM assistant_messages');
+        sql.exec('DELETE FROM assistant_replies');
+      });
+      held.letGo();
+
       await replyIn(making);
       expect(await logged('set_dismissed')).toBe(0);
       expect(await read(itemId!)).toBeDefined();
