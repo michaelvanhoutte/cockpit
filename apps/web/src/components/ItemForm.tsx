@@ -1240,6 +1240,9 @@ function TheForm({
   /** The person chose what the description box holds: typed in it (the old words typed back too), took a reading, or put a rewrite back. A finished rewrite is then not put over it. */
   const descriptionIsTheirs = useRef(false);
 
+  /** Fields handed to be written and not yet answered: their baseline already holds what was typed, so the box looks untouched until a refusal puts it back. */
+  const writing = useRef(new Set<string>());
+
   /**
    * A change arriving while the form is open, from the assistant or another
    * tab, shows in each box the person has not typed in, with its baseline
@@ -1253,7 +1256,7 @@ function TheForm({
     let { was, now } = held;
     let description = false;
     for (const group of FOLLOWS) {
-      if (group.every((key) => same(was[key], from[key])) || group.some((key) => !same(now[key], was[key]))) continue;
+      if (group.every((key) => same(was[key], from[key])) || group.some((key) => !same(now[key], was[key]) || writing.current.has(key))) continue;
       if (group[0] === 'description') {
         if (descriptionIsTheirs.current) continue;
         description = true;
@@ -1267,7 +1270,6 @@ function TheForm({
     // The description's editor keeps the document it was typed into, so it is rebuilt from the words that came.
     if (description) setReadingPicked((count) => count + 1);
     // Only an Item that changed is followed; the boxes are read through editingRef.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item]);
 
   /** Cancel on the page: every field back to what the Item holds now, which a change made elsewhere while editing may have moved. */
@@ -1559,12 +1561,14 @@ function TheForm({
       const before =
         field === 'wait' ? putBackFrom(editingRef.current!.was) : field === 'status' ? pickOf(held.was) : held.was[field];
       started.push({ field, before, after, ...(endedRunId && { endedRunId }), settled });
+      writing.current.add(field);
       changeEditing((now) => (now ? { ...now, was: { ...now.was, ...after } } : now));
     }
     const turn = inTurn.current.then(async () => {
       let stopped: string | null = null;
       for (const write of started) {
         const { failure, held: reached } = await write.settled;
+        writing.current.delete(write.field);
         if (failure === null) {
           committed.push({
             field: write.field,

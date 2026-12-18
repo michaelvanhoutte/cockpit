@@ -868,6 +868,28 @@ describe('Item editing', () => {
         expect(descriptionBox()).toHaveTextContent('Tolerances');
         expect(descriptionBox()).not.toHaveTextContent('Words the assistant wrote');
       });
+
+      it('docked, keeps a title whose write is refused while the Item still holds the old one', async () => {
+        held.itemFormPresentation = 'docked';
+        let refuse: (error: Error) => void = () => {};
+        held.send.mockImplementation((() => new Promise((_, reject) => (refuse = reject))) as never);
+        const { user, changedElsewhere } = await opened();
+        const old = anItem().title;
+        await user.clear(titleBox());
+        await user.type(titleBox(), 'My own title');
+        await user.tab();
+        await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['set_title']));
+
+        // The Item shows the title on its way, then the refusal puts it back before the answer reaches the form.
+        changedElsewhere({ title: 'My own title' });
+        await waitFor(() => expect(screen.getByRole('heading')).toHaveTextContent('My own title'));
+        changedElsewhere({ title: old });
+        await waitFor(() => expect(screen.getByRole('heading')).toHaveTextContent(old));
+        await act(async () => refuse(new Error('That title is taken.')));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('That title is taken.');
+        expect(titleBox()).toHaveValue('My own title');
+      });
     });
 
     it('sends nothing at all when nothing was touched', async () => {
