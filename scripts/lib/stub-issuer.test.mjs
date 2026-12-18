@@ -819,6 +819,16 @@ describe('the stub issuer answers searches, headers alone and newsletters the wa
     const token = await accessTokenFor(email);
     const delivered = await (await act('newsletter', email)).json();
     assert.equal((await searched(token, '', '&maxResults=1')).messages[0].id, delivered.message);
+
+    // Another run of the stand-in starts its count again, and its first delivery is still a new email to Cockpit.
+    const restarted = await startStubIssuer({ port: 0, seedPath });
+    try {
+      const after = await (await fetch(`${restarted.origin}/gmail-stub/newsletter?email=${encodeURIComponent(email)}`, { method: 'POST' })).json();
+      assert.equal(after.historyId, delivered.historyId);
+      assert.notEqual(after.message, delivered.message);
+    } finally {
+      restarted.close();
+    }
   });
 });
 

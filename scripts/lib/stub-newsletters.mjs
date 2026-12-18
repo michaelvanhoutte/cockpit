@@ -196,7 +196,7 @@ const base64url = (value) => Buffer.from(value).toString('base64url');
 
 /** The email a newsletter is, as Gmail's `messages.get` answers it. */
 function compose(letter, { to, at, id }) {
-  const { name, address, site, listId, subject, stories, key } = letter;
+  const { name, address, site, listId, subject, stories, key, bare = false } = letter;
   const link = (url, words) => `<a href="${escapeHtml(url)}" style="color:#1a4fa0">${escapeHtml(words)}</a>`;
   const date = new Date(at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
   const unsubscribe = `https://${site}/unsubscribe?id=${base64url(`${key}:${to}`)}`;
@@ -205,25 +205,25 @@ function compose(letter, { to, at, id }) {
     '<!doctype html>',
     `<html><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title><style>body{font:16px/1.5 Georgia,serif;color:#222}h1{font-size:26px}h2{font-size:19px}.tag{font:12px sans-serif;color:#777;text-transform:uppercase}.footer{font:12px sans-serif;color:#777}</style></head>`,
     '<body><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0"><tr><td>',
-    `<p class="footer">${escapeHtml(stories[0].heading)} ${link(view, 'View in browser')}</p>`,
+    ...(bare ? [] : [`<p class="footer">${escapeHtml(stories[0].heading)} ${link(view, 'View in browser')}</p>`]),
     `<h1>${escapeHtml(name)}</h1><p class="tag">${escapeHtml(date)}</p>`,
     ...stories.map(
       (one) =>
         `${one.advertisement ? '<p class="tag">Sponsored</p>' : ''}<h2>${one.url ? link(one.url, one.heading) : escapeHtml(one.heading)}</h2><p>${escapeHtml(one.blurb)}</p>${one.url ? `<p>${link(one.url, one.advertisement ? 'Learn more' : 'Read the full story')}</p>` : ''}`,
     ),
     '<hr>',
-    `<p class="footer">You are receiving ${escapeHtml(name)} because you signed up at ${escapeHtml(site)}. ${link(unsubscribe, 'Unsubscribe')} &middot; ${link(`https://${site}/preferences`, 'Manage preferences')}</p>`,
+    `<p class="footer">You are receiving ${escapeHtml(name)} because you signed up at ${escapeHtml(site)}.${bare ? '' : ` ${link(unsubscribe, 'Unsubscribe')} &middot; ${link(`https://${site}/preferences`, 'Manage preferences')}`}</p>`,
     `<p class="footer">${escapeHtml(name)}, 12 Example Street, Sampleton</p>`,
     '</td></tr></table></td></tr></table></body></html>',
   ].join('\n');
   const text = [
     `${name} - ${date}`,
-    `View in browser: ${view}`,
+    ...(bare ? [] : [`View in browser: ${view}`]),
     '',
     ...stories.flatMap((one) => [one.advertisement ? `SPONSORED: ${one.heading}` : one.heading, one.blurb, ...(one.url ? [`${one.advertisement ? 'Learn more' : 'Read the full story'}: ${one.url}`] : []), '']),
     '--',
     `You are receiving ${name} because you signed up at ${site}.`,
-    `Unsubscribe: ${unsubscribe}`,
+    ...(bare ? [] : [`Unsubscribe: ${unsubscribe}`]),
   ].join('\n');
   const headers = [
     { name: 'From', value: `${name} <${address}>` },
@@ -328,6 +328,8 @@ export function newsletterInOwnWords({ subject, name, address, text, link }, { t
   const site = from.split('@')[1] || 'testletter.example';
   const letter = {
     key: `own-${id}`,
+    // No link but the article's, since the stand-in for Claude takes an unknown newsletter's first link as its article.
+    bare: true,
     name: name || 'Test Letter',
     address: from,
     site,

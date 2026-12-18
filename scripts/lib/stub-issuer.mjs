@@ -154,11 +154,11 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
     const mailbox = heldMailbox(email);
     const cockpit = mailbox.labels.find((label) => label.name === 'Cockpit');
     const starring = action === 'star' || action === 'unstar';
-    // Starring needs no label, as a mailbox followed by star needs none.
     const letter = url.searchParams.get('letter');
     if (action === 'newsletter' && letter !== null && !isPreparedNewsletter(letter)) {
       return json(response, { error: 'no such letter', letters: PREPARED_NEWSLETTER_KEYS }, 404);
     }
+    // Starring needs no label, as a mailbox followed by star needs none.
     if (!cockpit && !starring && action !== 'linkedin' && action !== 'send' && action !== 'newsletter') return json(response, { error: 'that mailbox has no label called Cockpit' }, 409);
     mailbox.historyId += 1;
     const at = String(mailbox.historyId);
@@ -171,8 +171,9 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
         key = PREPARED_NEWSLETTER_KEYS.find((one) => !mailbox.delivered.has(one));
       }
       if (key) mailbox.delivered.add(key);
-      const id = `18f0a1b2c3d4d${at}`;
       const now = Date.now();
+      // The moment as well as the position, which starts again with every `pnpm dev` while Cockpit remembers the ids it read.
+      const id = `${now.toString(16)}${at}`;
       const thread =
         key === null
           ? newsletterInOwnWords(

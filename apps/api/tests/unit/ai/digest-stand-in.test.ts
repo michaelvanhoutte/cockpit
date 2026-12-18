@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PREPARED_NEWSLETTER_KEYS, newsletterThreads, preparedNewsletter, type StubMessage } from '../../../../../scripts/lib/stub-newsletters.mjs';
+import { PREPARED_NEWSLETTER_KEYS, newsletterInOwnWords, newsletterThreads, preparedNewsletter, type StubMessage } from '../../../../../scripts/lib/stub-newsletters.mjs';
 import { standInChoice, standInSplit, type StoriesChosen, type StoriesToChoose, type StoryToChoose } from '../../../src/ai/digest-stand-in.js';
 
 /**
@@ -151,6 +151,16 @@ describe('Connector management', () => {
       const text = `${'Hello there. '.repeat(40)}`;
       const { stories } = standInSplit({ name: 'Unknown Letter', subject: 'Issue 5', text, links: given });
       expect(stories).toEqual([{ title: 'Issue 5', summary: text.trim().slice(0, 200).trim(), link, advertisement: false }]);
+    });
+
+    it.each([
+      { situation: 'the article given with it', link: 'https://a.example/x?y=1&z=2' },
+      { situation: 'no article where none was given', link: null },
+    ])('gives a newsletter delivered in somebody’s own words $situation', ({ link }) => {
+      const delivered = readNewsletter(newsletterInOwnWords({ subject: 'Issue 7', link }, { to: MAILBOX, now: NOW, id: 'own' }).messages[0]!);
+      const [story] = standInSplit(delivered).stories;
+      expect(delivered.unsubscribes).toBe(true);
+      expect(story!.link === null ? null : delivered.links[story!.link - 1]).toBe(link);
     });
 
     it('answers a newsletter it does not know with no text', () => {
