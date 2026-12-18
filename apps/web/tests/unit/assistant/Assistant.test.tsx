@@ -178,6 +178,7 @@ describe('Assistant', () => {
       { situation: 'there is no key', over: { status: 'failed', reason: 'no-key' }, words: /Claude can't be reached: this Cockpit has no key/, again: true },
       { situation: 'a deploy cut it off, which has Continue in its place', over: { status: 'interrupted' }, words: /Interrupted/, again: false },
       { situation: 'the day’s money is spent', over: { status: 'failed', reason: 'spent' }, words: /done for today/, again: false },
+      { situation: 'a file would cost more than a day to read', over: { status: 'failed', reason: 'too-long-to-read' }, words: /This file is too long to read in a day/, again: false },
       { situation: 'the answer got too long', over: { status: 'failed', reason: 'too-long' }, words: /too long/, again: false },
     ] as const)('$situation', async ({ over, words, again }) => {
       answers = () => json(holding(reply(over)));

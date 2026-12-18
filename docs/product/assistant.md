@@ -60,7 +60,8 @@
 |---|---|
 | Claude does not answer, or there is no key | Claude can't be reached, with *Try again*; under an answer that went on from an interrupted one, it goes on from the same saved words |
 | A deploy cut the answer off | Interrupted, with *Continue* under the last answer only, which goes on in a new answer from the words already saved; two tabs pressing it get one answer, and with the day's money spent it says so and stays |
-| You have used about $1 that day, counted in UTC, or what it would read next, a long PDF say, costs more than is left | it is done for today, and from when it answers again |
+| You have used about $1 that day, counted in UTC, or what it would read next costs more than is left | it is done for today, and from when it answers again |
+| What it would read next costs more than a whole day, a PDF of over about 100 pages say | the file is too long to read in a day |
 | There is no connection | it needs one; nothing is sent, and your text stays in the box |
 | The message never reached Cockpit | it was not sent, with *Try again*, which is answered once |
 

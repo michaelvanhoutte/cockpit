@@ -519,6 +519,7 @@ const WHY: Record<AssistantFailure, (reply: ShownReply) => { says: string; again
   unreachable: () => ({ says: "Claude can't be reached.", again: true }),
   'no-key': () => ({ says: "Claude can't be reached: this Cockpit has no key for it.", again: true }),
   spent: (reply) => ({ says: `The assistant is done for today. It answers again from ${answersAgainFrom(reply.settledAt ?? reply.startedAt)}.`, again: false }),
+  'too-long-to-read': () => ({ says: 'This file is too long to read in a day.', again: false }),
   'too-long': () => ({ says: 'The answer got too long and stops here.', again: false }),
   declined: () => ({ says: 'Claude declined to answer this.', again: false }),
   error: () => ({ says: 'Something went wrong in Cockpit.', again: true }),

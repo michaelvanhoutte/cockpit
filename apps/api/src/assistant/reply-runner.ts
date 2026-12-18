@@ -21,7 +21,7 @@ import { AssistantBrokeOff, type AssistantAi } from '../ai/assistant-ai.js';
 import { assistantAiFor } from '../ai/index.js';
 import type { SpokenMessage } from '../ai/prompts/assistant.v5.js';
 import { asksFirst } from '../domain/assistant-changes.js';
-import { LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, filesToSend, fitted, withoutEarlierFiles, isListItem, listOf, listOwnerOf, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
+import { ASSISTANT_DOLLARS_PER_DAY, LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, filesToSend, fitted, withoutEarlierFiles, isListItem, listOf, listOwnerOf, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
 import { addedOpening, listResult, type ListRow } from '../domain/assistant-list.js';
 import type { Env } from '../env.js';
 import { CREATE_ITEM } from '../mcp/create-item.js';
@@ -463,7 +463,10 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       signal.throwIfAborted();
       const last = call === CALLS_PER_REPLY;
       // What the call reads is priced before it is made, so a large file is not sent past the day's dollar.
-      if (!(await account.assistant.moneyLeft(new Date().toISOString(), ai.inputDollars({ said, tools, last })))) throw new EndedShort('spent');
+      // A call no day could pay for, a PDF of a hundred pages say, is told apart from a day that is done.
+      const needs = ai.inputDollars({ said, tools, last });
+      if (needs > ASSISTANT_DOLLARS_PER_DAY) throw new EndedShort('too-long-to-read');
+      if (!(await account.assistant.moneyLeft(new Date().toISOString(), needs))) throw new EndedShort('spent');
       signal.throwIfAborted();
 
       const heard = new Map<number, string>();

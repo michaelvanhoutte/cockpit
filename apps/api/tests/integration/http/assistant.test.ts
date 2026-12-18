@@ -570,6 +570,16 @@ describe('Assistant', () => {
       expect(await replyIn(await sendMessage('And just this?'))).toMatchObject({ status: 'done' });
     });
 
+    it('makes no call whose files would cost more than a whole day, and says the file is too long to read', async () => {
+      claudeAnswers({ says: ['Seen.'] });
+      const longest = new TextEncoder().encode(`%PDF-1.4\n${'<< /Type /Page >>\n'.repeat(150)}`);
+
+      const reply = await replyIn(await sendWithFiles('Turn these into Items', [{ name: 'long.pdf', bytes: longest }]));
+
+      expect(reply).toMatchObject({ status: 'failed', reason: 'too-long-to-read' });
+      expect(askedOfClaude).toEqual([]);
+    });
+
     it('asks again without the files of earlier messages when Claude refuses them, and not without its own', async () => {
       claudeAnswers({ says: ['Seen.'] });
       await replyIn(await sendWithFiles('The first', [{ name: 'locked.pdf', bytes: aPdf(200) }]));

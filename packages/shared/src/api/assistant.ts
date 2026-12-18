@@ -185,6 +185,8 @@ export const ASSISTANT_FAILURES = [
   'no-key',
   /** The day's money is spent. */
   'spent',
+  /** What it was sent would cost more than a whole day's money to read. */
+  'too-long-to-read',
   /** It reached the most it may write in one answer. */
   'too-long',
   /** Claude declined to answer. */
