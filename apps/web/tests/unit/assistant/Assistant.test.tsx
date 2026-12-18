@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AssistantConversation, AssistantEvent, AssistantReply } from '@cockpit/shared/assistant';
 import { Assistant } from '../../../src/assistant/Assistant';
@@ -43,7 +43,13 @@ function aStream() {
   };
 }
 
-type Asked = { method: string; path: string; body: { replyId: string; text: string; where: unknown }; signal: AbortSignal | null | undefined };
+type Asked = { method: string; path: string; body: { replyId: string; text: string; where: unknown }; files: File[]; signal: AbortSignal | null | undefined };
+
+/** What a request sent: its JSON, or for a message with files, the form's message and its files. */
+function bodyOf(body: RequestInit['body']): Pick<Asked, 'body' | 'files'> {
+  if (body instanceof FormData) return { body: JSON.parse(body.get('message') as string) as Asked['body'], files: body.getAll('file') as File[] };
+  return { body: body ? (JSON.parse(body as string) as Asked['body']) : (null as never), files: [] };
+}
 let asked: Asked[];
 let answers: (request: Asked) => Response | Promise<Response>;
 
@@ -53,7 +59,7 @@ beforeEach(() => {
   asked = [];
   answers = () => json(nothingYet);
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
-    const request = { method: init.method ?? 'GET', path, body: init.body ? (JSON.parse(init.body as string) as Asked['body']) : (null as never), signal: init.signal };
+    const request = { method: init.method ?? 'GET', path, ...bodyOf(init.body), signal: init.signal };
     asked.push(request);
     return answers(request);
   });
@@ -722,6 +728,76 @@ describe('Assistant', () => {
 
       await log().findByText('First');
       expect(area.scrollTop).toBe(500);
+    });
+  });
+
+  describe('files can be added and taken off before sending (issue 2411)', () => {
+    const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    const aPicture = (name: string) => new File([new Uint8Array([...PNG, 0, 0, 0, 13])], name, { type: 'image/png' });
+    const aPdf = (name: string) => new File(['%PDF-1.4\n'], name, { type: 'application/pdf' });
+    const chips = () => within(screen.getByRole('group', { name: 'Files to send' }));
+    const form = () => screen.getByRole('form', { name: 'Message' });
+
+    beforeEach(() => {
+      URL.createObjectURL = vi.fn(() => 'blob:here');
+      URL.revokeObjectURL = vi.fn();
+    });
+
+    it('pasted, dropped and picked, one taken off, the rest go with the words', async () => {
+      const stream = aStream();
+      answers = ({ method }) => (method === 'POST' ? stream.response : json(nothingYet));
+      const user = openTheChat();
+      await screen.findByText(/What can I do for you/);
+
+      fireEvent.paste(box(), { clipboardData: { files: [aPicture('screenshot.png')] } });
+      expect(await screen.findByText('screenshot.png')).toBeVisible();
+      fireEvent.drop(form(), { dataTransfer: { files: [aPdf('list.pdf')], types: ['Files'] } });
+      expect(await screen.findByText('list.pdf')).toBeVisible();
+      await user.upload(screen.getByLabelText('Pictures or PDFs to send'), aPicture('whiteboard.png'));
+      expect(await screen.findByText('whiteboard.png')).toBeVisible();
+      await user.click(chips().getByRole('button', { name: 'Remove list.pdf' }));
+
+      await user.type(box(), 'Make Items of these{Enter}');
+
+      expect(sent()[0]!.body).toMatchObject({ text: 'Make Items of these' });
+      expect(sent()[0]!.files.map((file) => file.name)).toEqual(['screenshot.png', 'whiteboard.png']);
+      expect(screen.queryByRole('group', { name: 'Files to send' })).toBeNull();
+      expect(within(log().getByRole('list', { name: 'Files sent' })).getAllByRole('listitem')).toHaveLength(2);
+    });
+
+    it('a file that is not a picture or a PDF is refused naming it, whatever it is called', async () => {
+      const user = openTheChat();
+      await screen.findByText(/What can I do for you/);
+
+      await user.upload(screen.getByLabelText('Pictures or PDFs to send'), new File(['Call Anna'], 'list.png', { type: 'image/png' }));
+
+      expect(await screen.findByText('“list.png” is not a picture or a PDF, so it can\'t be sent.')).toBeVisible();
+      expect(screen.queryByRole('group', { name: 'Files to send' })).toBeNull();
+    });
+
+    it('refused by Cockpit, the words and the files stay in the box with the reason', async () => {
+      answers = ({ method }) =>
+        method === 'POST' ? json({ error: '“huge.png” is 9,000 × 100 pixels. Claude takes a picture of at most 8,000 pixels a side.', refused: true }, 413) : json(nothingYet);
+      const user = openTheChat();
+      await screen.findByText(/What can I do for you/);
+      await user.upload(screen.getByLabelText('Pictures or PDFs to send'), aPicture('huge.png'));
+      await screen.findByText('huge.png');
+
+      await user.type(box(), 'Read this{Enter}');
+
+      expect(await screen.findByText(/Claude takes a picture of at most 8,000 pixels a side\. Your message is still in the box\./)).toBeVisible();
+      expect(box()).toHaveValue('Read this');
+      expect(chips().getByText('huge.png')).toBeVisible();
+      expect(log().queryByText('Read this')).toBeNull();
+    });
+
+    it('a message read back shows its picture from Cockpit and its PDF by name', async () => {
+      answers = () => json(holding(reply({ id: 'r1', files: [{ name: 'board.png', type: 'image/png', size: 10 }, { name: 'list.pdf', type: 'application/pdf', size: 10 }] })));
+      openTheChat();
+
+      const files = within(await log().findByRole('list', { name: 'Files sent' }));
+      expect(files.getByRole('link', { name: 'Open board.png' }).querySelector('img')).toHaveAttribute('src', '/v1/assistant/replies/r1/files/0');
+      expect(files.getByRole('link', { name: 'Open list.pdf' })).toHaveTextContent('list.pdf');
     });
   });
 

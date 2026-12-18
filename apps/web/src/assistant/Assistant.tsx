@@ -1,7 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  ASSISTANT_FILE_TYPES,
   ASSISTANT_MESSAGE_LIMIT,
+  assistantFileAddress,
+  filesRefusal,
   isContinuation,
+  kindOfFile,
   type AssistantFailure,
   type AssistantKeptItem,
   type AssistantPart,
@@ -9,7 +13,8 @@ import {
 } from '@cockpit/shared/assistant';
 import { useIsOffline } from '../offline';
 import { COARSE_POINTER } from '../selection';
-import { Chat, answersAgainFrom, holdsAskedItems, type Acting, type ShownReply } from './chat';
+import { formatFileSize, takesFiles } from '../attachmentQueue';
+import { Chat, answersAgainFrom, holdsAskedItems, type Acting, type Sent, type ShownReply } from './chat';
 import { Column, Trouble } from './Column';
 import type { AssistantProps } from './AssistantHere';
 import { Chart, ItemCards } from './Cards';
@@ -19,7 +24,7 @@ import { Words } from './Words';
 type Place = Omit<AssistantWhere, 'today' | 'timeZone'>;
 
 /** What was typed and not sent, so closing the column does not lose it. In this tab only, and only for who typed it. */
-let draft = { userId: '', text: '' };
+let draft: { userId: string; text: string; files: readonly File[] } = { userId: '', text: '', files: [] };
 
 /** How near the end, in pixels, still counts as reading the end, which new words then keep in view. */
 const NEAR = 60;
@@ -44,7 +49,12 @@ export function Assistant({
   const shown = useSyncExternalStore(chat.subscribe, chat.shown);
   const offline = useIsOffline();
   const [text, setText] = useState(() => (draft.userId === userId ? draft.text : ''));
+  const [files, setFiles] = useState<readonly File[]>(() => (draft.userId === userId ? draft.files : []));
+  /** Why the files last pasted, dropped or picked were not added. */
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [filesOver, setFilesOver] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const log = useRef<HTMLDivElement>(null);
   /** Whether the end of the conversation is in view, so it stays in view as words arrive. */
   const atTheEnd = useRef(true);
@@ -73,8 +83,8 @@ export function Assistant({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    draft = { userId, text };
-  }, [userId, text]);
+    draft = { userId, text, files };
+  }, [userId, text, files]);
   useLayoutEffect(() => {
     const area = log.current;
     if (!area) return;
@@ -91,18 +101,31 @@ export function Assistant({
 
   const running = shown.replies.some((reply) => reply.status === 'running');
   const cannotSend = offline || running || shown.standing !== 'read';
-  /** Puts words that were not taken back in the box, above anything typed there since. */
-  const backInTheBox = (words: string) => (sent: 'taken' | 'busy') => {
-    if (sent === 'busy') setText((was) => (was ? `${words}\n${was}` : words));
-  };
-  const send = (words: string) => {
-    if (cannotSend || words.trim() === '') return false;
+  /** Puts words and files that were not taken back in the box, before anything put there since. */
+  const backInTheBox =
+    (words: string, sentFiles: readonly File[] = []) =>
+    (sent: Sent) => {
+      if (sent === 'taken') return;
+      if (words) setText((was) => (was ? `${words}\n${was}` : words));
+      if (sentFiles.length > 0) setFiles((was) => [...sentFiles, ...was]);
+    };
+  const send = (words: string, sentFiles: readonly File[] = []) => {
+    if (cannotSend || (words.trim() === '' && sentFiles.length === 0)) return false;
     atTheEnd.current = true;
-    void chat.send(words, { ...where, ...now() }).then(backInTheBox(words));
+    void chat.send(words, { ...where, ...now() }, sentFiles).then(backInTheBox(words, sentFiles));
     return true;
   };
   const sendWhatIsTyped = () => {
-    if (send(text)) setText('');
+    if (!send(text, files)) return;
+    setText('');
+    setFiles([]);
+    setRefusal(null);
+  };
+  /** Adds files pasted, dropped or picked, or says why they cannot go, naming the file, and adds none of them. */
+  const addFiles = async (added: readonly File[]) => {
+    const checked = await filesAdded(files, added);
+    setRefusal('refused' in checked ? checked.refused : null);
+    if ('files' in checked) setFiles((was) => [...was, ...checked.files]);
   };
 
   return (
@@ -144,8 +167,8 @@ export function Assistant({
                       ? () => void chat.continue(reply, { ...where, ...now() })
                       : undefined
                     : reply.trouble
-                      ? () => void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked))
-                      : () => void send(reply.asked)
+                      ? () => void chat.again(reply, { ...where, ...now() }).then(backInTheBox(reply.asked, reply.attached))
+                      : () => void send(reply.asked, reply.attached)
               }
               onAnswer={reply.status === 'waiting' && !offline && !running ? (yes) => void chat.answer(reply, yes) : undefined}
               onList={
@@ -176,52 +199,120 @@ export function Assistant({
         )}
         {offline && <Trouble>You are offline. The assistant needs a connection.</Trouble>}
         {shown.notice && <Trouble>{shown.notice}</Trouble>}
+        {refusal && <Trouble>{refusal}</Trouble>}
         <form
-          className="flex items-end gap-2 rounded-2xl border border-shade/15 bg-card p-1.5 pl-3 focus-within:border-accent"
+          aria-label="Message"
+          className={`rounded-2xl border bg-card p-1.5 focus-within:border-accent ${filesOver ? 'border-accent ring-2 ring-accent' : 'border-shade/15'}`}
           onSubmit={(event) => {
             event.preventDefault();
             sendWhatIsTyped();
           }}
+          onDragOver={(event) => {
+            if (!takesFiles(event)) return;
+            event.preventDefault();
+            setFilesOver(true);
+          }}
+          onDragLeave={() => setFilesOver(false)}
+          onDrop={(event) => {
+            setFilesOver(false);
+            if (event.dataTransfer.files.length === 0) return;
+            event.preventDefault();
+            void addFiles(Array.from(event.dataTransfer.files));
+          }}
+          onPaste={(event) => {
+            // A paste of words alone is left to the box.
+            const pasted = Array.from(event.clipboardData.files);
+            if (pasted.length === 0) return;
+            event.preventDefault();
+            void addFiles(pasted);
+          }}
         >
-          <textarea
-            ref={box}
-            value={text}
-            maxLength={ASSISTANT_MESSAGE_LIMIT}
-            rows={1}
-            placeholder="Ask Cockpit…"
-            aria-label="Message to the assistant"
-            enterKeyHint="send"
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              sendWhatIsTyped();
-            }}
-            className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent py-1 text-sm text-ink outline-none placeholder:text-ink-faint max-md:text-base"
-          />
-          {running ? (
+          {files.length > 0 && (
+            <div role="group" aria-label="Files to send" className="flex flex-wrap gap-1.5 p-1 pb-1.5">
+              {files.map((file, at) => (
+                <div key={at} className="flex max-w-full items-center gap-2 rounded-md border border-shade/10 bg-field px-2 py-1.5 text-sm">
+                  <FileThumb file={file} className="size-8" />
+                  <span className="min-w-0">
+                    <span className="block max-w-40 truncate font-medium text-ink">{file.name}</span>
+                    <span className="block text-xs text-ink-faint">{formatFileSize(file.size)}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFiles((was) => was.filter((_, one) => one !== at))}
+                    title="Remove"
+                    aria-label={`Remove ${file.name}`}
+                    className="shrink-0 rounded-md border border-shade/10 px-2 text-sm text-ink-faint hover:border-accent hover:bg-accent-tint hover:text-ink"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex items-end gap-1.5">
             <button
               type="button"
-              aria-label="Stop"
-              title="Stop"
-              onClick={() => chat.stop()}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent-hover"
+              aria-label="Attach a picture or a PDF"
+              title="Attach a picture or a PDF"
+              onClick={() => picker.current?.click()}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-shade/5 hover:text-ink"
             >
-              <svg aria-hidden="true" viewBox="0 0 10 10" className="size-2.5 fill-current">
-                <rect width="10" height="10" rx="1.5" />
+              <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 fill-none stroke-current" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M13.5 7.5 8.1 12.9a3.3 3.3 0 0 1-4.7-4.7L9 2.6a2.2 2.2 0 0 1 3.1 3.1L6.6 11.2a1.1 1.1 0 0 1-1.6-1.6l5-5" />
               </svg>
             </button>
-          ) : (
-            <button
-              type="submit"
-              aria-label="Send"
-              title="Send (Enter)"
-              disabled={cannotSend || text.trim() === ''}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-40"
-            >
-              ↑
-            </button>
-          )}
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              accept={ASSISTANT_FILE_TYPES.join(',')}
+              aria-label="Pictures or PDFs to send"
+              className="hidden"
+              onChange={(event) => {
+                if (event.target.files && event.target.files.length > 0) void addFiles(Array.from(event.target.files));
+                event.target.value = '';
+              }}
+            />
+            <textarea
+              ref={box}
+              value={text}
+              maxLength={ASSISTANT_MESSAGE_LIMIT}
+              rows={1}
+              placeholder="Ask Cockpit…"
+              aria-label="Message to the assistant"
+              enterKeyHint="send"
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                sendWhatIsTyped();
+              }}
+              className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent py-1 text-sm text-ink outline-none placeholder:text-ink-faint max-md:text-base"
+            />
+            {running ? (
+              <button
+                type="button"
+                aria-label="Stop"
+                title="Stop"
+                onClick={() => chat.stop()}
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent-hover"
+              >
+                <svg aria-hidden="true" viewBox="0 0 10 10" className="size-2.5 fill-current">
+                  <rect width="10" height="10" rx="1.5" />
+                </svg>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                aria-label="Send"
+                title="Send (Enter)"
+                disabled={cannotSend || (text.trim() === '' && files.length === 0)}
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-40"
+              >
+                ↑
+              </button>
+            )}
+          </div>
         </form>
         <p className="text-center text-xs text-ink-faint">It can be wrong. It asks before it deletes.</p>
       </div>
@@ -261,6 +352,7 @@ function Reply({ reply, onAgain, onAnswer, onList }: { reply: ShownReply; onAgai
   const { says, again, label } = troubleWith(reply);
   return (
     <article className="space-y-2">
+      <SentFiles reply={reply} />
       {reply.asked !== '' && (
         <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-accent-tint px-3 py-2 wrap-anywhere">{reply.asked}</p>
       )}
@@ -281,6 +373,77 @@ function Reply({ reply, onAgain, onAnswer, onList }: { reply: ShownReply; onAgai
         </Trouble>
       )}
     </article>
+  );
+}
+
+/**
+ * Why files cannot be added to the message, naming the file, or null where they
+ * can (issue 2411): each is what its first bytes say, whatever it is called, and
+ * they fit with those already there. A picture's sides are left to the Worker,
+ * which reads more of it.
+ */
+async function filesAdded(there: readonly File[], added: readonly File[]): Promise<{ files: File[] } | { refused: string }> {
+  const files: File[] = [];
+  for (const file of added) {
+    const type = kindOfFile(new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
+    if (type === null) return { refused: `“${file.name}” is not a picture or a PDF, so it can't be sent.` };
+    // Kept as the type its bytes say, which is what it is shown and counted as.
+    files.push(file.type === type ? file : new File([file], file.name, { type, lastModified: file.lastModified }));
+  }
+  const refused = filesRefusal([...there, ...files].map(({ name, type, size }) => ({ name, type, size })));
+  return refused ? { refused } : { files };
+}
+
+/** A file as a small picture, or a page for a PDF: from this tab's copy where it has one, else from Cockpit behind the sign-in. */
+function FileThumb({ file, address, type, className }: { file?: File | undefined; address?: string | undefined; type?: string; className: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file) return;
+    const made = URL.createObjectURL(file);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file]);
+  const picture = (file?.type ?? type ?? '').startsWith('image/');
+  const src = file ? url : address;
+  return picture && src ? (
+    <img src={src} alt="" className={`shrink-0 rounded object-cover ${className}`} />
+  ) : (
+    <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center text-lg ${className}`}>
+      📄
+    </span>
+  );
+}
+
+/** The files a message was sent with, above its words: a picture as a thumbnail, a PDF by its name, each opening in a tab of its own. */
+function SentFiles({ reply }: { reply: ShownReply }) {
+  const files = reply.files ?? reply.attached?.map((file) => ({ name: file.name, type: file.type, size: file.size })) ?? [];
+  if (files.length === 0) return null;
+  return (
+    <ul aria-label="Files sent" className="ml-auto flex w-fit max-w-[85%] flex-wrap justify-end gap-1.5">
+      {files.map((file, n) => {
+        const own = reply.attached?.[n];
+        const address = reply.files ? assistantFileAddress(reply.id, n) : undefined;
+        const shown = file.type.startsWith('image/') ? (
+          <FileThumb file={own} address={address} type={file.type} className="h-20 max-w-40" />
+        ) : (
+          <span className="flex items-center gap-1.5 rounded-md border border-shade/10 bg-field px-2 py-1.5">
+            <FileThumb file={own} address={address} type={file.type} className="size-5" />
+            <span className="max-w-40 truncate">{file.name}</span>
+          </span>
+        );
+        return (
+          <li key={n} title={file.name}>
+            {address ? (
+              <a href={address} target="_blank" rel="noreferrer" aria-label={`Open ${file.name}`} className="block">
+                {shown}
+              </a>
+            ) : (
+              shown
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

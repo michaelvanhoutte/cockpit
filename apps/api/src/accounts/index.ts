@@ -1037,7 +1037,7 @@ export async function deleteAllConversationFiles(env: Env, accountName: string):
 }
 
 /** A stored file as a response, served as the type it was stored as and never sniffed. */
-function servedFile(object: R2ObjectBody, attachment: Pick<AttachmentForDownload, 'filename' | 'contentType'>): Response {
+function servedFile(object: NonNullable<Awaited<ReturnType<Env['ATTACHMENTS']['get']>>>, attachment: Pick<AttachmentForDownload, 'filename' | 'contentType'>): Response {
   // The same DOM-lib-vs-workers-types conflict the upload route's own
   // comment explains - `unknown` bridges this one cleanly, unlike the
   // upload route's `.put()` call, whose own parameter type needed `any`
