@@ -224,7 +224,11 @@ if (running.api) {
         // conversations already labelled Cockpit as tasks", issue 725): three
         // conversations labelled Cockpit for any address, and no such label for
         // one starting `no-label` - connect as no-label@example.com to see a
-        // failing row.
+        // failing row. Connect as newsletters@example.com (any address starting
+        // `newsletters`) to see nine made-up newsletters from the last three days
+        // beside ordinary mail, for the reading digest (issue 2440); deliver another
+        // with POST <issuer>/gmail-stub/newsletter?email=newsletters@example.com
+        // (`letter=` names a prepared one, `subject=` writes one in your own words).
         '--var',
         `GMAIL_API_ORIGIN:${issuer.origin}`,
         // Outlook's Graph is the same issuer's stand-in mailbox ("Connect
@@ -285,6 +289,10 @@ if (running.api) {
         // question (apps/api/src/ai/ask-label-stand-in.ts).
         '--var',
         'LABEL_STAND_IN:true',
+        // And the reading digest's two Claude calls (issue 2440): answers written by hand for the made-up newsletters, which
+        // nothing reads until the digest is built (apps/api/src/ai/digest-stand-in.ts).
+        '--var',
+        'DIGEST_STAND_IN:true',
         // Where this Worker's Claude calls are recorded ("Record staging's and
         // local Claude calls in production, under a token per environment",
         // issue 1458): sent to production, with this checkout's branch on each.

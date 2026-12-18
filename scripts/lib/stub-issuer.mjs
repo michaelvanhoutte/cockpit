@@ -3,6 +3,15 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createStubGraph } from './stub-graph.mjs';
+import { UnsupportedSearch, asksForBin, matchesSearch, parseSearch } from './stub-gmail-search.mjs';
+import {
+  PREPARED_NEWSLETTER_KEYS,
+  holdsNewsletters,
+  isPreparedNewsletter,
+  newsletterInOwnWords,
+  newsletterThreads,
+  preparedNewsletter,
+} from './stub-newsletters.mjs';
 
 //
 // An OpenID Connect issuer, for local development and the browser suite.
@@ -94,7 +103,7 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
    */
   const mailboxes = new Map();
   function heldMailbox(email) {
-    if (!mailboxes.has(email)) mailboxes.set(email, stubMailbox(email));
+    if (!mailboxes.has(email)) mailboxes.set(email, stubMailbox(email, Date.now()));
     return mailboxes.get(email);
   }
 
@@ -130,6 +139,15 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
    * for one that arrives starred, and `sender=digest` for one from LinkedIn's digest
    * sender, with the digest's link (issue 1775) ("Follow the LinkedIn conversation instead of
    * the notification", issue 1711). Reconstructed, not captured.
+   * `POST /gmail-stub/newsletter?email=` delivers a newsletter into any mailbox, as the
+   * newest mail, leaving the history record a new email leaves ("Local development:
+   * the made-up mailbox has no newsletters…", issue 2440): the next prepared one not
+   * yet delivered (all delivered, it starts again, each time as a new email),
+   * `letter=<key>` a named prepared one (404 listing the keys where unknown), or
+   * `subject=` one in the caller's own words, with `name=`, `address=`, `text=` and
+   * `link=` to say who sent it, what it says and where its one article is.
+   * `GET /gmail-stub/read?email=` lists, in the order they were read, the emails
+   * whose body Gmail was asked for, which `format=metadata` does not do.
    */
   function actInMailbox(action, url, response) {
     const email = url.searchParams.get('email') ?? '';
@@ -137,9 +155,35 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
     const cockpit = mailbox.labels.find((label) => label.name === 'Cockpit');
     const starring = action === 'star' || action === 'unstar';
     // Starring needs no label, as a mailbox followed by star needs none.
-    if (!cockpit && !starring && action !== 'linkedin' && action !== 'send') return json(response, { error: 'that mailbox has no label called Cockpit' }, 409);
+    const letter = url.searchParams.get('letter');
+    if (action === 'newsletter' && letter !== null && !isPreparedNewsletter(letter)) {
+      return json(response, { error: 'no such letter', letters: PREPARED_NEWSLETTER_KEYS }, 404);
+    }
+    if (!cockpit && !starring && action !== 'linkedin' && action !== 'send' && action !== 'newsletter') return json(response, { error: 'that mailbox has no label called Cockpit' }, 409);
     mailbox.historyId += 1;
     const at = String(mailbox.historyId);
+    if (action === 'newsletter') {
+      const subject = url.searchParams.get('subject');
+      // The next one not yet delivered; once every one has been, they start again.
+      let key = subject === null ? letter : null;
+      if (subject === null && key === null) {
+        if (PREPARED_NEWSLETTER_KEYS.every((one) => mailbox.delivered.has(one))) mailbox.delivered.clear();
+        key = PREPARED_NEWSLETTER_KEYS.find((one) => !mailbox.delivered.has(one));
+      }
+      if (key) mailbox.delivered.add(key);
+      const id = `18f0a1b2c3d4d${at}`;
+      const now = Date.now();
+      const thread =
+        key === null
+          ? newsletterInOwnWords(
+              { subject, name: url.searchParams.get('name'), address: url.searchParams.get('address'), text: url.searchParams.get('text'), link: url.searchParams.get('link') },
+              { to: email, now, id },
+            )
+          : preparedNewsletter(key, { to: email, now, id });
+      mailbox.threads.push(thread);
+      mailbox.history.push({ id: at, messages: [{ id, threadId: id }], messagesAdded: [{ message: { id, threadId: id, labelIds: thread.messages[0].labelIds } }] });
+      return json(response, { thread: id, message: id, historyId: at, ...(key ? { letter: key } : {}) });
+    }
     const messageOf = (id, threadId, labelIds, subject, from, words) => ({
       id,
       threadId,
@@ -359,7 +403,7 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
 
     if (graph.handle(url, request, response, issuer)) return;
     if (url.pathname.startsWith('/gmail/v1/users/me/')) return gmail(url, request, response);
-    const acting = url.pathname.match(/^\/gmail-stub\/(label|unlabel|trash|reply|star|unstar|linkedin|send)$/);
+    const acting = url.pathname.match(/^\/gmail-stub\/(label|unlabel|trash|reply|star|unstar|linkedin|send|newsletter)$/);
     if (acting && request.method === 'POST') return actInMailbox(acting[1], url, response);
     const onDraft = url.pathname.match(/^\/gmail-stub\/(send-draft|delete-draft)$/);
     if (onDraft && request.method === 'POST') return actOnDraft(onDraft[1], url, response);
@@ -400,6 +444,10 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
     // wait for a check to have read the mailbox's position before acting.
     if (url.pathname === '/gmail-stub/asked') {
       return json(response, heldMailbox(url.searchParams.get('email') ?? '').asked);
+    }
+    // The emails whose body was handed out, oldest read first, for a test to prove mail was left unread (issue 2440).
+    if (url.pathname === '/gmail-stub/read') {
+      return json(response, heldMailbox(url.searchParams.get('email') ?? '').read);
     }
 
     if (url.pathname === '/authorize') return authorize(url, response);
@@ -563,29 +611,8 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
         historyId: String(mailbox.historyId),
       });
     }
-    const fromQuery = /^from:(?:\((.+)\)|(\S+))$/.exec(url.searchParams.get('q') ?? '');
-    if (path === 'messages' && fromQuery) {
-      // `users.messages.list` by sender (`from:<a>` or `from:(<a> OR <b>)`), which finds a LinkedIn message email among the mail a page of history added.
-      const senders = (fromQuery[1] ?? fromQuery[2]).toLowerCase().split(/\s+or\s+/);
-      const sentBy = mailbox.threads.flatMap((thread) =>
-        thread.messages
-          .filter((message) => senders.some((sender) => JSON.stringify(message.payload.headers).toLowerCase().includes(`<${sender}>`)) && !message.labelIds.includes('TRASH'))
-          .map((message) => ({ id: message.id, threadId: thread.id })),
-      );
-      return json(response, { messages: sentBy, resultSizeEstimate: sentBy.length });
-    }
-    if (path === 'messages' && url.searchParams.get('q') === '-in:drafts') {
-      // `users.messages.list` of the newest mail but drafts, newest first (*Follow an email…*, "Mail follow-up: an existing Item can't follow an email", issue 2073).
-      const either = mailbox.threads
-        .flatMap((thread) =>
-          thread.messages
-            .filter((message) => !message.labelIds.includes('DRAFT') && !message.labelIds.includes('SPAM') && !message.labelIds.includes('TRASH'))
-            .map((message) => ({ id: message.id, threadId: thread.id, at: Number(message.internalDate) })),
-        )
-        .sort((a, b) => b.at - a.at)
-        .slice(0, Number(url.searchParams.get('maxResults') ?? 100));
-      return json(response, { messages: either.map(({ id, threadId }) => ({ id, threadId })), resultSizeEstimate: either.length });
-    }
+    // `users.messages.list` and `users.threads.list` with a search: whatever Gmail's search words the mailbox understands (stub-gmail-search.mjs), and an error naming the one it does not.
+    if ((path === 'messages' || path === 'threads') && url.searchParams.has('q')) return listBySearch(mailbox, path, url, response);
     if (path === 'messages' && url.searchParams.get('labelIds') === 'SENT') {
       // `users.messages.list` of the mail sent from the mailbox, newest first as Gmail lists it ("Follow a sent email… in Capture", issue 1710).
       const sent = mailbox.threads
@@ -655,12 +682,80 @@ export async function startStubIssuer({ port, seedPath, reachedAt = null }) {
     const foundEmail = modifiedEmail && findMessage(mailbox, decodeURIComponent(modifiedEmail[1]));
     if (foundEmail && request.method === 'POST') return modifyThread(mailbox, foundEmail.thread, request, response, foundEmail.message);
     const thread = mailbox.threads.find((one) => path === `threads/${one.id}`);
-    if (thread) return json(response, thread);
+    if (thread) return json(response, readThread(mailbox, thread, url));
     // `users.messages.get`: one email, read for the turn it is in a followed conversation (issue 1705).
     const readEmail = path.match(/^messages\/([^/]+)$/);
     const foundRead = readEmail && findMessage(mailbox, decodeURIComponent(readEmail[1]));
-    if (foundRead) return json(response, foundRead.message);
+    if (foundRead) return json(response, readMessage(mailbox, foundRead.message, url));
     json(response, { error: { code: 404, message: 'Requested entity was not found.' } }, 404);
+  }
+
+  /**
+   * `users.messages.list` or `users.threads.list` with `q`, as Gmail answers it
+   * ("Local development: the made-up mailbox has no newsletters…", issue 2440):
+   * the emails the search finds among those carrying every `labelIds` named, newest
+   * first, a page at a time, with spam and the bin left out unless the search or a
+   * label asks for them. A thread is listed when any of its emails is found. Where
+   * nothing is found the list is absent, as Gmail's is. A word the mailbox does not
+   * understand is a 400 in Google's own shape, naming it.
+   */
+  function listBySearch(mailbox, path, url, response) {
+    let tree;
+    try {
+      tree = parseSearch(url.searchParams.get('q') ?? '');
+    } catch (error) {
+      if (!(error instanceof UnsupportedSearch)) throw error;
+      const message = `Invalid search: ${error.message}, which the made-up mailbox does not understand`;
+      return json(response, { error: { code: 400, message, errors: [{ message, domain: 'global', reason: 'invalidArgument' }], status: 'INVALID_ARGUMENT' } }, 400);
+    }
+    const now = Date.now();
+    const labels = url.searchParams.getAll('labelIds');
+    const reachesBin = asksForBin(tree) || labels.includes('SPAM') || labels.includes('TRASH');
+    let order = 0;
+    const found = mailbox.threads
+      .flatMap((thread) => thread.messages.map((message) => ({ thread, message, order: order++ })))
+      .filter(
+        ({ message }) =>
+          labels.every((label) => message.labelIds.includes(label)) &&
+          (reachesBin || !(message.labelIds.includes('SPAM') || message.labelIds.includes('TRASH'))) &&
+          matchesSearch(tree, message, now),
+      )
+      // Newest first; two sent in the same millisecond, the one added later.
+      .sort((a, b) => Number(b.message.internalDate) - Number(a.message.internalDate) || b.order - a.order);
+    const listed =
+      path === 'messages'
+        ? found.map(({ thread, message }) => ({ id: message.id, threadId: thread.id }))
+        : [...new Map(found.map(({ thread }) => [thread.id, { id: thread.id, snippet: '', historyId: String(mailbox.historyId) }])).values()];
+    const from = Number(url.searchParams.get('pageToken') ?? 0);
+    const size = Number(url.searchParams.get('maxResults') ?? 100);
+    const page = listed.slice(from, from + size);
+    return json(response, {
+      ...(page.length > 0 ? { [path]: page } : {}),
+      ...(from + size < listed.length ? { nextPageToken: String(from + size) } : {}),
+      resultSizeEstimate: listed.length,
+    });
+  }
+
+  /**
+   * One email as `format` asks for it: `metadata` is its headers alone (those named
+   * by `metadataHeaders`, any case, or all of them), `minimal` no payload, and any
+   * other the whole email, which counts as read (`/gmail-stub/read`).
+   */
+  function readMessage(mailbox, message, url) {
+    const format = url.searchParams.get('format');
+    if (format === 'minimal') return withoutPayload(message);
+    if (format === 'metadata') {
+      const wanted = url.searchParams.getAll('metadataHeaders').map((name) => name.toLowerCase());
+      const headers = message.payload.headers.filter((one) => wanted.length === 0 || wanted.includes(one.name.toLowerCase()));
+      return { ...withoutPayload(message), payload: { mimeType: message.payload.mimeType, headers } };
+    }
+    if (!mailbox.read.includes(message.id)) mailbox.read.push(message.id);
+    return message;
+  }
+
+  /** A conversation with each of its emails read as `format` asks. */
+  function readThread(mailbox, thread, url) {
+    return { ...thread, messages: thread.messages.map((message) => readMessage(mailbox, message, url)) };
   }
 
   /**
@@ -945,6 +1040,11 @@ function mailboxOf(token, kind) {
   return match ? Buffer.from(match[1], 'base64url').toString('utf8') : null;
 }
 
+/** An email without its payload, which `format=minimal` and `format=metadata` leave out. */
+function withoutPayload({ payload: _held, ...message }) {
+  return message;
+}
+
 /** The email with this id and the conversation it is in, or null. */
 function findMessage(mailbox, id) {
   for (const thread of mailbox.threads) {
@@ -962,9 +1062,10 @@ const COCKPIT_LABEL_ID = 'Label_1001';
  * shaped as Gmail's `threads.get` answers - one plain text, one HTML only,
  * and one with no subject whose labelled message is not its last. An address
  * starting `no-label` has no label called Cockpit at all, which is the row's
- * failing state.
+ * failing state. One starting `newsletters` also holds nine newsletters and four
+ * ordinary emails, dated back from `now` (stub-newsletters.mjs).
  */
-export function stubMailbox(email) {
+export function stubMailbox(email, now) {
   const labels = [
     { id: 'INBOX', name: 'INBOX', type: 'system' },
     ...(email.startsWith('no-label') ? [] : [{ id: COCKPIT_LABEL_ID, name: 'Cockpit', type: 'user' }]),
@@ -987,6 +1088,10 @@ export function stubMailbox(email) {
     history: [],
     // Every path Gmail was asked for, oldest first (`/gmail-stub/asked`).
     asked: [],
+    // The id of every email whose body was handed out, oldest read first (`/gmail-stub/read`).
+    read: [],
+    // The prepared newsletters already delivered, which `/gmail-stub/newsletter` moves on from.
+    delivered: new Set(),
     // Every draft `users.drafts.create` made, oldest first: its id, its message's and its conversation's (`/gmail-stub/drafts`).
     drafts: [],
     threads: [
@@ -1045,6 +1150,7 @@ export function stubMailbox(email) {
         ],
       },
       ...sentThreads(message, text),
+      ...(holdsNewsletters(email) ? newsletterThreads(email, now) : []),
     ],
   };
 }
