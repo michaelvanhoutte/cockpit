@@ -67,6 +67,8 @@ export const STACK = [
   'scripts/lib/processes.mjs',
   'scripts/lib/ports.mjs',
   'scripts/lib/stub-issuer.mjs',
+  'scripts/lib/stub-gmail-search.mjs',
+  'scripts/lib/stub-newsletters.mjs',
   'scripts/lib/stub-graph.mjs',
   'scripts/lib/stack.mjs',
   // The reporters the config and the step name by path.
