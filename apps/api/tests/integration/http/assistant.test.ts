@@ -513,17 +513,13 @@ describe('Assistant', () => {
       expect((await fileOf(reply.id, 1)).headers.get('content-type')).toBe('application/pdf');
     });
 
-    it('takes exactly 10 MB of files together, and refuses one byte over with the reason', async () => {
+    // One byte over is refused by `filesRefusal`, whose limits the shared test proves; the route's use of it is proved by "heavy.png" below.
+    it('takes exactly 10 MB of files together', async () => {
       claudeAnswers({ says: ['Seen.'] });
       const most = CLAUDE_PICTURE_BYTES;
-      const filling = (extra: number) => [aPicture(100, 100, most), aPicture(100, 100, most), aPicture(100, 100, ASSISTANT_FILES_BYTES - 2 * most + extra)];
-      const named = (pictures: Uint8Array[]) => pictures.map((bytes, n) => ({ name: `page ${n}.png`, type: 'image/png', bytes }));
+      const pictures = [aPicture(100, 100, most), aPicture(100, 100, most), aPicture(100, 100, ASSISTANT_FILES_BYTES - 2 * most)];
 
-      expect((await replyIn(await sendWithFiles('', named(filling(0))))).files).toHaveLength(3);
-
-      const over = await sendWithFiles('', named(filling(1)));
-      expect(over.status).toBe(413);
-      expect(await over.json()).toMatchObject({ refused: true });
+      expect((await replyIn(await sendWithFiles('', pictures.map((bytes, n) => ({ name: `page ${n}.png`, type: 'image/png', bytes }))))).files).toHaveLength(3);
       expect(askedOfClaude).toHaveLength(1);
     });
 
