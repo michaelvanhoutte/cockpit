@@ -95,7 +95,9 @@ describe('Harness Monitor', () => {
     it('says which step failed without the App’s token, and without reading what the failure step does not need', () => {
       const failed = job.steps.find((step) => /--failed/.test(step.run ?? ''));
       assert.ok(!JSON.stringify(failed.env).includes('steps.app.outputs'));
-      assert.deepEqual(Object.keys(failed.env).sort(), ['GITHUB_TOKEN', 'SETUP_OUTCOME']);
+      assert.deepEqual(Object.keys(failed.env).sort(), ['DEPENDENCY_FIXES_ERROR_FILE', 'GITHUB_TOKEN', 'SETUP_OUTCOME']);
+      const night = job.steps.find((step) => step.name === 'Apply the fixes');
+      assert.equal(failed.env.DEPENDENCY_FIXES_ERROR_FILE, night.env.DEPENDENCY_FIXES_ERROR_FILE);
     });
 
     it('checks the setup before it asks for the token, so a missing key is said and not a stack trace', () => {
