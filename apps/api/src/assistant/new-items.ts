@@ -13,7 +13,7 @@ import {
 import { ASSISTANT_LIST_LIMIT, type AssistantProposal } from '@cockpit/shared/assistant';
 import { z } from 'zod';
 import type { ChangeAsked } from '../accounts/assistant.js';
-import type { AssistantTool } from '../ai/prompts/assistant.v5.js';
+import type { AssistantTool } from '../ai/prompts/assistant.v6.js';
 import { listItemId } from '../domain/assistant.js';
 import { namedTheSame } from '../domain/names.js';
 import { findPanel, describePanels, panelNamesAllowed } from '../mcp/panels.js';

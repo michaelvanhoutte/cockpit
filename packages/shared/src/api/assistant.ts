@@ -205,6 +205,8 @@ const lookupPartSchema = z.object({
   tool: z.string(),
   state: z.enum(['running', 'done', 'failed']),
 });
+/** The most changes one list of changes to the layout holds, as the structure tools take them. */
+export const ASSISTANT_LAYOUT_LINES_LIMIT = 200;
 /** The most Items one set of cards holds. */
 export const ASSISTANT_CARDS_LIMIT = 40;
 /** The most bars one chart holds. */
@@ -266,7 +268,7 @@ export type AssistantProposal = z.infer<typeof assistantProposalSchema>;
 const changeShape = {
   /** The tool call's id. */
   id: z.string(),
-  what: z.enum(['add', 'change', 'delete', 'restore']),
+  what: z.enum(['add', 'change', 'delete', 'restore', 'layout']),
   itemId: z.string().nullable(),
   workspaceId: z.string().nullable(),
   title: z.string(),
@@ -276,6 +278,8 @@ const changeShape = {
   why: z.string().nullable(),
   /** Set on an Item of a list of proposed Items, which a person edits before it is added. */
   proposal: assistantProposalSchema.optional(),
+  /** Set on a list of changes to Workspaces, Dashboards, Panels or a whiteboard: each change, in Cockpit's words. The title names what the list is about. */
+  lines: z.array(z.string()).max(ASSISTANT_LAYOUT_LINES_LIMIT).optional(),
 };
 export const assistantChangeSchema = z.object(changeShape);
 export type AssistantChange = z.infer<typeof assistantChangeSchema>;

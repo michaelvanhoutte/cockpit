@@ -32,6 +32,13 @@
 - **There is no Undo button.** Ask it to put something back. A removed file cannot be, nor more than the first 3,000 characters of a description.
 - **An open Item follows its changes** in every box you have not typed in. What you typed stays.
 
+## Setting up your layout
+
+- **It makes and changes Workspaces, Dashboards, Panels and whiteboards**: names, colours, order, places and settings, with the same changes a connected app makes. Asked to set up a new Workspace with two Dashboards and a few Panels, it asks for all of it at once.
+- **Every such change waits for *Yes* on a card**, which says in plain words what Yes makes: for a new Workspace, the Dashboards and Panels it ends up with. A long list scrolls inside the card, with the question and the buttons in view. Nothing is made before *Yes*.
+- **It never deletes a Workspace, Dashboard, Section, Panel or whiteboard box.** A list that holds one is refused whole, and the reply says where to delete it: in its own menu. A connected app still can.
+- **A card may stop between two lists.** It then shows which were made, and a second *Yes* makes nothing twice. Something changed since the card was shown (a Dashboard deleted, a name taken) is said on the card, and the lists after it are left.
+
 ## Turning text into Items
 
 - **Pasted notes, a mail, or an open Item to break into steps, come back as a list to edit**, titled *New Items to add*. Nothing is added until you press *Add*. *Turn text into Items* and, with an Item open, *Break it into steps* start one.

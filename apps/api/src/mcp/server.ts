@@ -63,6 +63,7 @@ import { EDIT_WHITEBOARD, describeEdited, describeRefused, editWhiteboardTool, p
 import { MOST_BODY_BYTES, bytesOf, describeAdded, recordFile, resolveRemovals, type FileStored, type FileToAdd } from './files.js';
 import { noteCapture } from './connected-apps.js';
 import { grantHolder } from './grant.js';
+import { deletesOfLayout } from './layout-deletes.js';
 import { MCP_PATH } from '../auth/mcp-paths.js';
 import { attachmentLinkAddress, attachmentLinkKey } from '../auth/attachment-link.js';
 import type { FoundPage } from '../domain/item-search.js';
@@ -136,6 +137,7 @@ export async function answerMcp(request: Request, env: Env, ctx: ProtectedContex
     grantId: grantIdOf(ctx.auth?.token),
     trigger: 'mcp',
     listed: true,
+    deletesLayout: true,
   });
 
   const server = new Server(
@@ -185,6 +187,8 @@ export interface ToolCaller {
   trigger: Trigger;
   /** An app the Connected apps list shows, which notes when it last added an Item. */
   listed: boolean;
+  /** Whether it may delete Workspaces, Dashboards, Sections, Panels and whiteboard boxes. A connected app may; the assistant never does (`mcp/layout-deletes.ts`). */
+  deletesLayout: boolean;
 }
 
 /** What a tool call comes to: its answer, or what was refused, with the Item it added where it added one. */
@@ -224,6 +228,9 @@ export function cockpitTools(
       ];
     },
     async call(name: string, args: unknown): Promise<ToolSaid> {
+      // Refused before anything is read or made, so no path of the assistant's reaches a delete.
+      const deleting = caller.deletesLayout ? null : deletesOfLayout(name, args);
+      if (deleting) return { refusal: deleting.told };
       switch (name) {
         case CREATE_ITEM:
           return capture(env, ctx, account, accountName, caller, args);

@@ -230,7 +230,7 @@ const putBack: (() => void)[] = [];
 const whenTrue = async (flag: () => boolean): Promise<void> => {
   while (!flag()) await new Promise((resolve) => setTimeout(resolve, 1));
 };
-export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft' | 'assistantConversationDeleted', onCall: number, until: Promise<unknown>): Promise<{ reached: Promise<void> }> {
+export async function holdingTheStore(method: 'itemsInFull' | 'assistantMoneyLeft' | 'assistantConversationDeleted' | 'panelCatalogue', onCall: number, until: Promise<unknown>): Promise<{ reached: Promise<void> }> {
   const seen: { reached: boolean; let: boolean; abandoned: boolean; failed?: unknown } = { reached: false, let: false, abandoned: false };
   void until.then(
     () => (seen.let = true),

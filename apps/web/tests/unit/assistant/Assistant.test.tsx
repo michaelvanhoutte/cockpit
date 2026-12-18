@@ -1058,4 +1058,69 @@ describe('Assistant', () => {
       expect(log().queryByRole('button', { name: 'Delete 2 Items' })).toBeNull();
     });
   });
+
+  describe('a card of changes to the layout lists each in plain words, and scrolls inside the card (issue 2412)', () => {
+    type Layout = Extract<AssistantReply['parts'][number], { kind: 'card' }>['changes'][number];
+    const list = (id: string, title: string, lines: string[], state: Layout['state'] = 'asked', why: string | null = null): Layout => ({ id, what: 'layout', itemId: null, workspaceId: null, title, fields: [], lines, state, why });
+    const card = (answer: 'waiting' | 'yes' | 'no', changes: Layout[]): AssistantReply['parts'][number] => ({ kind: 'card', id: 'r1', answer, changes });
+    const SET_UP = (state: Layout['state'] = 'asked') => [
+      list('c1', 'Dashboards', ['Add the Dashboard “Plan” to the Workspace “Rent”'], state),
+      list('c2', 'Panels', ['Add the Panel “Ideas” to the Dashboard “Plan”, at the end', 'Add the Panel “Quotes” to the Dashboard “Plan”, at the end', 'Add the Panel “Decide” to the Dashboard “Plan”, at the end', 'Set the Panel “Ideas”: shown as a board by step'], state),
+    ];
+
+    it('a new Dashboard with three Panels and a setting changed: every change on the card, counted, and Yes makes them', async () => {
+      const stream = aStream();
+      answers = ({ method }) => (method === 'POST' ? stream.response : json(holding(reply({ status: 'waiting', parts: [card('waiting', SET_UP())] }))));
+      const user = openTheChat();
+
+      expect(await log().findByText('Make these 5 changes?')).toBeVisible();
+      for (const line of SET_UP().flatMap((one) => one.lines!)) expect(log().getByText(line)).toBeVisible();
+      expect(log().getByText('Dashboards')).toBeVisible();
+      expect(log().getByText('Panels')).toBeVisible();
+      await user.click(log().getByRole('button', { name: 'Yes, make all 5' }));
+
+      expect(sent()).toEqual([expect.objectContaining({ path: '/v1/assistant/replies/r1/answer', body: { yes: true } })]);
+      await stream.sends({ type: 'reply', reply: reply({ status: 'running', settledAt: null, parts: [card('yes', SET_UP('done'))] }), remembersFrom: null });
+      expect(log().getAllByText(/Changed/)).toHaveLength(2);
+      expect(log().getByText('You said yes')).toBeVisible();
+    });
+
+    it('more changes than fit scroll inside the card, with the question and Yes always in view', async () => {
+      const many = list('c1', 'Panels', Array.from({ length: 60 }, (_, at) => `Add the Panel “Panel ${at + 1}” to the Dashboard “Plan”, at the end`));
+      answers = () => json(holding(reply({ status: 'waiting', parts: [card('waiting', [many])] })));
+      openTheChat();
+
+      const changes = await log().findByRole('list', { name: 'The changes' });
+
+      expect(await log().findByText('Make these 60 changes?')).toBeVisible();
+      expect(within(changes).getAllByRole('listitem').length).toBeGreaterThanOrEqual(60);
+      // The list is what scrolls, and can be reached by keyboard; the question and the buttons are outside it.
+      expect(changes.className).toMatch(/overflow-y-auto/);
+      expect(changes).toHaveAttribute('tabindex', '0');
+      expect(changes.parentElement!.className).toMatch(/max-h-/);
+      expect(changes).not.toContainElement(log().getByRole('button', { name: 'Yes, make all 60' }));
+      expect(changes).not.toContainElement(log().getByText('Make these 60 changes?'));
+    });
+
+    it('a look at how Cockpit is set up is said so, not as a look through Items', async () => {
+      answers = () => json(holding(reply({ status: 'done', parts: [{ kind: 'lookup', id: 'l1', tool: 'read_structure', state: 'done' }] })));
+      openTheChat();
+
+      expect(await log().findByText('Looked at how Cockpit is set up')).toBeVisible();
+      expect(log().queryByText(/Items/)).toBeNull();
+    });
+
+    it('a list refused after the card was shown says why, and what was not made', async () => {
+      const refused = [
+        list('c1', 'Dashboards', ['Add the Dashboard “Plan” to the Workspace “Rent”'], 'refused', 'Something changed after the card was shown, so none of this was made. No Workspace is called “Rent”.'),
+        list('c2', 'Panels', ['Add the Panel “Ideas” to the Dashboard “Plan”, at the end'], 'refused', 'An earlier list on this card was not made, so this one was not made either.'),
+      ];
+      answers = () => json(holding(reply({ status: 'done', parts: [card('yes', refused)] })));
+      openTheChat();
+
+      expect(await log().findByText(/No Workspace is called “Rent”/)).toBeVisible();
+      expect(log().getByText(/earlier list on this card was not made/)).toBeVisible();
+      expect(log().getAllByText(/Couldn't change/)).toHaveLength(2);
+    });
+  });
 });

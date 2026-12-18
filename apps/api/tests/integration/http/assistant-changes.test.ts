@@ -434,7 +434,7 @@ describe('Assistant', () => {
       expect(changesIn((await conversation()).replies[0]!)).toEqual([expect.objectContaining({ state: 'unknown' })]);
       claudeAnswers({ says: ['I will look.'] });
       await replyIn(await sendMessage('Did it work?', { replyId: aReplyId() }));
-      expect(toldToClaude()).toContain('This change was cut off, so it may or may not have been made. Look the Item up before doing it again.');
+      expect(toldToClaude()).toContain('This change was cut off, so it may or may not have been made. Look it up before doing it again.');
     });
   });
 });

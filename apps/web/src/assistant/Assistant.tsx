@@ -480,6 +480,8 @@ const TOOL_WORDS: Record<string, [string, string, string]> = {
   show_items: ['Showing Items', 'Showed Items', "Couldn't show the Items"],
   show_chart: ['Drawing a chart', 'Drew a chart', "Couldn't draw the chart"],
   review_new_items: ['Drafting Items', 'Drafted Items', "Couldn't draft the Items"],
+  read_structure: ['Looking at how Cockpit is set up', 'Looked at how Cockpit is set up', "Couldn't look at how Cockpit is set up"],
+  read_whiteboard: ['Looking at the whiteboard', 'Looked at the whiteboard', "Couldn't look at the whiteboard"],
 };
 const LOOKING: [string, string, string] = ['Looking through your Items', 'Looked through your Items', "Couldn't look through your Items"];
 

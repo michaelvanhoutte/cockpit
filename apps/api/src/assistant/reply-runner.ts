@@ -19,12 +19,13 @@ import { deleteConversationFiles, openAccount, readConversationFile, type Accoun
 import { base64Of } from '../domain/attachments.js';
 import { AssistantBrokeOff, type AssistantAi } from '../ai/assistant-ai.js';
 import { assistantAiFor } from '../ai/index.js';
-import type { SpokenMessage } from '../ai/prompts/assistant.v5.js';
+import type { SpokenMessage } from '../ai/prompts/assistant.v6.js';
 import { asksFirst } from '../domain/assistant-changes.js';
 import { ASSISTANT_DOLLARS_PER_DAY, LOOKUPS_PER_REPLY_CHARACTERS, MADE_ON_YES, filesToSend, fitted, withoutEarlierFiles, isListItem, listOf, listOwnerOf, shownReply, whereOf, type SaidPart } from '../domain/assistant.js';
 import { addedOpening, listResult, type ListRow } from '../domain/assistant-list.js';
 import type { Env } from '../env.js';
 import { CREATE_ITEM } from '../mcp/create-item.js';
+import { EARLIER_NOT_MADE, EARLIER_REFUSED, isLayout, layoutTitle, isStructureRead, readStructureFor, refusedAtYes, wordsOfCard } from './layout.js';
 import { cockpitTools } from '../mcp/server.js';
 import { REVIEW_NEW_ITEMS, addedWith, readProposal, type ProposalRead } from './new-items.js';
 import {
@@ -41,10 +42,13 @@ import {
   type CockpitTools,
 } from './changes.js';
 import type { ReplyRunnerRpc } from './rpc.js';
-import { assistantTools, lookUp } from './tools.js';
+import { assistantTools, lookUp, type LookedUp } from './tools.js';
 
 /** What Claude is told of a change asked for beside a list of new Items. */
 const LIST_FIRST = 'Not made: the list of new Items for the user to review comes first. Ask again after it is answered.';
+
+/** What Claude is offered to call. */
+type AssistantTools = Awaited<ReturnType<typeof assistantTools>>;
 
 /** The most calls to Claude one reply may make. The last is offered no lookup, so it has to answer. */
 export const CALLS_PER_REPLY = 25;
@@ -338,11 +342,19 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
     const cockpit = this.#cockpit(account, accountName);
     const tools = await assistantTools(account, await changeTools(cockpit));
     const results: SaidPart[] = [];
+    /** A list to the layout that was refused: the ones after it on the card may follow it, so they are not made. */
+    let layoutRefused = false;
+    /** Whether a list to the layout came before on the card, so the next was checked only at Yes (as `#answer` read them). */
+    let early = false;
     try {
       for (const change of changes) {
         signal.throwIfAborted();
         const tool = tools.find((one) => one.name === change.tool);
-        const read = await readChange(account, tool, change.tool, change.input);
+        const layout = isLayout(change.tool);
+        // Read against Cockpit as it is now, which the lists before it have made: `early` only decides how a refusal is told.
+        const reread: ChangeRead = layoutRefused && layout ? { ok: false, refusal: EARLIER_NOT_MADE } : await readChange(account, tool, change.tool, change.input);
+        // A list to the layout keeps the words the card showed, which were written for the whole card.
+        const read: ChangeRead = reread.ok && layout ? { ...reread, shown: change.shown } : reread;
         let made: ChangeMade;
         if (read.ok && !(read.before?.dismissed && read.asked.kind !== 'restore')) {
           made = await this.#make(account, cockpit, running, { id: change.toolUseId, name: change.tool, input: change.input, read }, true);
@@ -350,9 +362,13 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
           // Not made: it could not be read again, or its Item was deleted after the card was shown.
           made = read.ok
             ? { status: 'refused', shown: { ...change.shown, fields: [], why: DELETED_SINCE }, told: 'This Item was deleted after the card was shown, so it was left as it is.' }
-            : { status: 'refused', shown: { ...change.shown, fields: [], why: read.refusal }, told: read.refusal };
+            : { status: 'refused', shown: { ...change.shown, fields: [], why: layout && read.refusal !== EARLIER_NOT_MADE ? refusedAtYes(early, read.refusal) : (read.why ?? read.refusal) }, told: read.refusal };
           await account.assistant.changeSettled(running.reply.id, { toolUseId: change.toolUseId, status: made.status, card: true, shown: made.shown });
           this.#showChange(running, change.toolUseId, made.shown, made.status, true);
+        }
+        if (layout) {
+          early = true;
+          if (made.status === 'refused') layoutRefused = true;
         }
         results.push({ type: 'tool_result', toolUseId: change.toolUseId, text: `${MADE_ON_YES} ${made.told}`, failed: made.status === 'refused' });
       }
@@ -361,18 +377,21 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       await this.#saver(account, running)('tools', results).catch(() => {});
       throw error;
     }
-    return this.#reportOn(ai, account, accountName, running, said, results);
+    return this.#reportOn(ai, account, accountName, running, said, results, tools);
   }
 
-  /** Saves what Claude is told of what the user answered, and lets it say what happened in one call that may not look anything up. */
-  async #reportOn(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], results: SaidPart[]): Promise<'done' | 'waiting'> {
+  /**
+   * Saves what Claude is told of what the user answered, and lets it say what happened in one call that may not look anything up.
+   * **`tools` are the ones it was offered before the changes were made**: a Workspace made on Yes changes what the tools list names, and its reasoning, sent back, is bound to the list it was made with.
+   */
+  async #reportOn(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], results: SaidPart[], tools?: AssistantTools): Promise<'done' | 'waiting'> {
     await this.#saver(account, running)('tools', results);
     // Only this reply's own message goes back as sent: thinking is left out of the replies before.
     const asSent = said.map((message): SpokenMessage => {
       const sent = message.replyPosition === running.reply.position ? message.content.find((part) => part.type === 'sent') : undefined;
       return sent?.type === 'sent' ? { ...message, asSent: sent.blocks } : message;
     });
-    return this.#answer(ai, account, accountName, running, [...asSent, { replyPosition: running.reply.position, role: 'tools', content: results }], CALLS_PER_REPLY);
+    return this.#answer(ai, account, accountName, running, [...asSent, { replyPosition: running.reply.position, role: 'tools', content: results }], CALLS_PER_REPLY, tools);
   }
 
   /**
@@ -447,11 +466,11 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
   }
 
   /** Asks Claude, looks up what it asks for and asks again, until it has answered or a card waits. Each message is saved as it ends. */
-  async #answer(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], firstCall = 1): Promise<'done' | 'waiting'> {
+  async #answer(ai: AssistantAi, account: Account, accountName: string, running: Running, said: SpokenMessage[], firstCall = 1, offered?: AssistantTools): Promise<'done' | 'waiting'> {
     const { signal } = running.abort;
     const { position: replyPosition } = running.reply;
     const cockpit = this.#cockpit(account, accountName);
-    const tools = await assistantTools(account, await changeTools(cockpit));
+    const tools = offered ?? (await assistantTools(account, await changeTools(cockpit)));
     const where = whereOf(said, replyPosition);
     said = await this.#withFiles(accountName, said);
     const save = this.#saver(account, running);
@@ -528,9 +547,26 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
       // Every change asked for is read before any is made, so the ones asked together wait on one card together. None is, beside a list: that asks first.
       const reads = new Map<string, ChangeRead>();
       try {
+        // A list to the layout after another may name what that one makes or renames, so Cockpit checks it as Yes is pressed.
+        // Once one is refused, the ones after it are too: one written to follow it would go into what is there instead.
+        let early = false;
+        let layoutRefused = false;
         for (const { id, name, input } of lookups) {
-          if (isChange(name) && list === null) reads.set(id, await readChange(account, tools.find((tool) => tool.name === name), name, input));
+          if (!isChange(name) || list !== null) continue;
+          const read: ChangeRead = isLayout(name) && layoutRefused ? { ok: false, refusal: EARLIER_REFUSED } : await readChange(account, tools.find((tool) => tool.name === name), name, input, early);
+          reads.set(id, read);
+          if (isLayout(name)) {
+            early = true;
+            if (!read.ok) layoutRefused = true;
+          }
         }
+        // The lists of one card are put in the words of the whole card: what a new Workspace or Dashboard ends up holding.
+        const layout = lookups.flatMap(({ id, name, input }) => {
+          const read = reads.get(id);
+          return read?.ok && isLayout(name) ? [{ id, name, input, read, lines: read.shown.lines ?? [] }] : [];
+        });
+        const worded = wordsOfCard(layout);
+        for (const [at, { id, read }] of layout.entries()) reads.set(id, { ...read, shown: { ...read.shown, lines: worded[at]! } });
       } catch (error) {
         // The words that came are on the screen already, so they are kept.
         await save('assistant', answer.content.filter((part) => part.type === 'text'));
@@ -578,7 +614,7 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
           }
           if (list !== null && isChange(name)) {
             // Not made: the list asks first, and a card in the same answer would be a second question.
-            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: '', fields: [], why: LIST_FIRST };
+            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: isLayout(name) ? layoutTitle(name) : '', fields: [], why: LIST_FIRST };
             await account.assistant.changesSaved(running.reply.id, [{ toolUseId: id, status: 'refused', card: false, shown, tool: name, input }]);
             this.#showChange(running, id, shown, 'refused', false);
             results.push({ type: 'tool_result', toolUseId: id, text: LIST_FIRST, failed: true });
@@ -587,7 +623,7 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
           const read = reads.get(id);
           if (read && !read.ok) {
             // Refused before anything was made: it says why, and is not listed as made.
-            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: '', fields: [], why: read.refusal };
+            const shown: ChangeShown = { what: CHANGE_WHAT[name] ?? 'change', itemId: null, workspaceId: null, title: isLayout(name) ? layoutTitle(name) : '', fields: [], why: read.why ?? read.refusal };
             await account.assistant.changesSaved(running.reply.id, [{ toolUseId: id, status: 'refused', card: false, shown, tool: name, input }]);
             this.#showChange(running, id, shown, 'refused', false);
             results.push({ type: 'tool_result', toolUseId: id, text: read.refusal, failed: true });
@@ -617,7 +653,8 @@ export class ReplyRunner extends DurableObject<Env> implements ReplyRunnerRpc {
             continue;
           }
           this.#tell(running, { type: 'part', part: { kind: 'lookup', id, tool: name, state: 'running' } });
-          const found = fitted(await lookUp(account, this.env.APP_ORIGIN, name, input, new Date(), where), left);
+          const looked: LookedUp = isStructureRead(name) ? await readStructureFor(cockpit, name, input) : await lookUp(account, this.env.APP_ORIGIN, name, input, new Date(), where);
+          const found = fitted(looked, left);
           left -= found.text.length;
           const shows = found.failed ? undefined : found.shows;
           const act = found.failed ? undefined : found.act;
