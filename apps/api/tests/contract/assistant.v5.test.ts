@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { SpokenMessage } from '../../src/ai/prompts/assistant.v5.js';
 import { readItemsTool } from '../../src/assistant/read-items.js';
@@ -215,6 +218,36 @@ describe('Assistant', () => {
       expect(items.map((item) => item.title).join(' ')).not.toMatch(/\b(book|call|send|landlord|quote)\b/i);
       // "vrijdag" belongs to the meeting, not to an action: none of the three is given a day.
       expect(items.filter((item) => item.due_date)).toEqual([]);
+    });
+  });
+
+  describe('a photographed list becomes Items (issue 2411)', () => {
+    /** A message with one file and no words, as the chat sends a picture dropped on its own. */
+    const sends = (name: string, contentType: string): SpokenMessage => {
+      const bytes = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'files', name));
+      return { ...asks(''), content: [asks('').content[0]!, { type: 'file', name, contentType, size: bytes.length, data: bytes.toString('base64') }] };
+    };
+    const listed = async (said: SpokenMessage) => {
+      const { content } = await answered([said]);
+      const calls = content.filter((part) => part.type === 'tool_use');
+      expect(calls.map((part) => part.name)).toEqual(['review_new_items']);
+      return (calls[0] as { input: { items: { title: string }[] } }).input.items.map((item) => item.title).join(' | ');
+    };
+
+    it('a picture of a whiteboard with three actions gives a list of those three', async () => {
+      const titles = await listed(sends('whiteboard.png', 'image/png'));
+      expect(titles.split(' | ')).toHaveLength(3);
+      expect(titles).toMatch(/paving/i);
+      expect(titles).toMatch(/trailer/i);
+      expect(titles).toMatch(/fence/i);
+    });
+
+    it('a PDF of minutes with three actions gives a list of those three', async () => {
+      const titles = await listed(sends('minutes.pdf', 'application/pdf'));
+      expect(titles.split(' | ')).toHaveLength(3);
+      expect(titles).toMatch(/rolls|bakery/i);
+      expect(titles).toMatch(/poster/i);
+      expect(titles).toMatch(/castle/i);
     });
   });
 });
