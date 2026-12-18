@@ -1,9 +1,9 @@
 //
 // Unit test over every file in .github/workflows/: GitHub refuses a whole
 // workflow file, and starts no run of it, when an expression uses a value that
-// does not exist yet at that place, such as `runner.temp` for a whole job. It
-// says so only after the merge. Held here are the places a workflow and a job
-// evaluate before a runner exists; a step's own places are not.
+// does not exist yet at that place, such as `runner.temp` for a whole job. No
+// check on the pull request shows it. Held here are the places a workflow and a
+// job evaluate before a runner exists; a step's own places are not.
 //
 // The table is GitHub's "Context availability":
 // https://docs.github.com/en/actions/reference/workflows-and-actions/contexts
