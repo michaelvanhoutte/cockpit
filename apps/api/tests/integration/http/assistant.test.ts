@@ -614,15 +614,10 @@ describe('Assistant', () => {
   });
 
   describe('New conversation and deleting a user take the files along', () => {
-    const anItemsAttachment = async (accountName: string) => {
-      const key = attachmentR2Key(accountName, idOf(1), idOf(2));
-      await env.ATTACHMENTS.put(key, new Uint8Array([1, 2, 3]));
-      return key;
-    };
-
     it('leaves none of the files in storage, and an Item’s own attachment where it was', async () => {
       claudeAnswers({ says: ['Seen.'] });
-      const itemsOwn = await anItemsAttachment(ACCOUNT_NAME);
+      const itemsOwn = attachmentR2Key(ACCOUNT_NAME, idOf(1), idOf(2));
+      await env.ATTACHMENTS.put(itemsOwn, new Uint8Array([1, 2, 3]));
       const { id } = await replyIn(await sendWithFiles('', [{ name: 'a.png', bytes: aPicture(10, 10, 100) }, { name: 'b.pdf', bytes: aPdf(200) }]));
       await replyIn(await sendWithFiles('More', [{ name: 'c.png', bytes: aPicture(10, 10, 100) }]));
       expect(await filesKept(ACCOUNT_NAME)).toHaveLength(3);
