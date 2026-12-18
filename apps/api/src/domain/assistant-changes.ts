@@ -15,8 +15,8 @@ export type AskedChange =
   | { kind: 'change'; itemId: string; removesFiles: boolean }
   | { kind: 'delete'; itemId: string }
   | { kind: 'restore'; itemId: string }
-  /** A list of changes to Workspaces, Dashboards, Panels or a whiteboard (issue 2412). */
-  | { kind: 'layout' };
+  /** A list of changes to Workspaces, Dashboards, Panels or a whiteboard ("Assistant: setting up a Workspace takes a form per Dashboard and Panel"), `early` where a list before it in the same answer meant it was checked only at Yes. */
+  | { kind: 'layout'; early: boolean };
 
 /** How many Items one reply may add or change before it asks. */
 export const ITEMS_BEFORE_ASKING = 5;

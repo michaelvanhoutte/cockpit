@@ -1,6 +1,5 @@
 import { UNTITLED, uuidv7 } from '@cockpit/shared';
 import { NotFoundInAccountError, type Account } from '../accounts/index.js';
-import type { AssistantTool } from '../ai/prompts/assistant.v6.js';
 import { EDIT_DASHBOARDS, planEdit as planDashboards, readEdit as readDashboards } from '../mcp/edit-dashboards.js';
 import { EDIT_PANELS, planEdit as planPanels, readEdit as readPanels } from '../mcp/edit-panels.js';
 import { EDIT_WHITEBOARD, planEdit as planWhiteboard, readEdit as readWhiteboard } from '../mcp/edit-whiteboard.js';
@@ -9,7 +8,9 @@ import { deletesOfLayout } from '../mcp/layout-deletes.js';
 import { READ_STRUCTURE } from '../mcp/structure.js';
 import { CREATE_WHITEBOARD, READ_WHITEBOARD, findDashboard, findWhiteboard, readCreateWhiteboard } from '../mcp/whiteboards.js';
 import type { ChangeRead, ChangeShown, CockpitTools } from './changes.js';
-import { dashboardLines, newWhiteboardLine, panelLines, whiteboardLines, workspaceLines } from './layout-words.js';
+import { cardLines, dashboardLines, newWhiteboardLine, panelLines, whiteboardLines, workspaceLines, type CardList } from './layout-words.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * What the assistant does to the layout ("Assistant: setting up a Workspace takes
@@ -32,23 +33,21 @@ export const isStructureRead = (name: string): boolean => STRUCTURE_READS.includ
 /** What a list to the layout is about, as the chat names it where the list itself could not be read. */
 export const layoutTitle = (name: string): string => ({ [EDIT_WORKSPACES]: 'Workspaces', [EDIT_DASHBOARDS]: 'Dashboards', [EDIT_PANELS]: 'Panels', [CREATE_WHITEBOARD]: 'Whiteboard', [EDIT_WHITEBOARD]: 'Whiteboard' })[name] ?? 'the layout';
 
-/** What the card says of a list that could not be made because of what changed after it was shown. */
-export const CHANGED_AFTER_THE_CARD = 'Something changed after the card was shown, so none of this was made.';
+/**
+ * What the card says of a list refused at Yes, before the tool's own reason. The
+ * first list of an answer was checked against Cockpit before the card, so its
+ * refusal is of what changed since; a later one may name what the lists before it
+ * make, so it could only be checked once they were made.
+ */
+export function refusedAtYes(early: boolean, refusal: string): string {
+  return `${early ? 'None of this was made: Cockpit could check it only once the lists above it were made.' : 'Something changed after the card was shown, so none of this was made.'} ${refusal}`;
+}
 
 /** What the card says of a list left out because an earlier one of the same card was not made. */
-export const EARLIER_NOT_MADE = 'An earlier list on this card was not made, and this one was written to follow it, so it was left as it is.';
+export const EARLIER_NOT_MADE = 'An earlier list on this card was not made, so this one was not made either.';
 
-/**
- * Whether a list adds something a later list of the same answer may name: a
- * Workspace, a Dashboard, a Panel or a whiteboard. A list after it is not
- * checked against Cockpit until Yes, when what it names is there.
- */
-export function makesSomething(name: string, input: unknown): boolean {
-  if (name === CREATE_WHITEBOARD) return true;
-  const makes = { [EDIT_WORKSPACES]: 'create_workspace', [EDIT_DASHBOARDS]: 'add_dashboard', [EDIT_PANELS]: 'add_panel' }[name];
-  const changes = input && typeof input === 'object' ? (input as { changes?: unknown }).changes : undefined;
-  return makes !== undefined && Array.isArray(changes) && changes.some((one) => (one as { kind?: unknown } | null)?.kind === makes);
-}
+/** What Claude is told, and the chat says, of a list after one refused before any card: it may have been written to follow it. */
+export const EARLIER_REFUSED = 'Not made: an earlier list of changes in this answer was refused, and this one may follow it. Ask for this one again once the earlier one can be made.';
 
 const refusal = (text: string): { ok: false; refusal: string } => ({ ok: false, refusal: text });
 const planned = () => ({ newId: uuidv7, at: new Date().toISOString() });
@@ -121,7 +120,8 @@ async function readList(account: Account, name: string, input: unknown, early: b
         if (!plan.ok) return plan;
       }
       const titles = await titlesOf(account, read.changes.flatMap((change) => [change.item, change.from, change.to]));
-      return { ok: true, title: `Whiteboard “${read.whiteboard}”`, lines: whiteboardLines(read.changes, titles) };
+      // A whiteboard named by its id is not shown by it.
+      return { ok: true, title: UUID.test(read.whiteboard) ? 'Whiteboard' : `Whiteboard “${read.whiteboard}”`, lines: whiteboardLines(read.changes, titles) };
     }
     default:
       return refusal(`There is no tool called ${name}.`);
@@ -133,8 +133,9 @@ async function readList(account: Account, name: string, input: unknown, early: b
  * made: **a delete anywhere in it refuses the whole list**, one that cannot be
  * read or that Cockpit would refuse now is refused with the tool's own words, and
  * one that can be made is held for Yes with each change in Cockpit's words.
- * `early` is whether an earlier list of the same answer makes something this one
- * may name, which Cockpit then checks when Yes is pressed and not before.
+ * `early` is whether an earlier list of the same answer comes before it, which
+ * may make or rename what this one names: Cockpit then checks it when Yes is
+ * pressed and not before.
  */
 export async function readLayout(account: Account, name: string, input: unknown, early: boolean): Promise<ChangeRead> {
   const deleting = deletesOfLayout(name, input);
@@ -142,12 +143,25 @@ export async function readLayout(account: Account, name: string, input: unknown,
   const read = await readList(account, name, input, early);
   if (!read.ok) return read;
   const shown: ChangeShown = { what: 'layout', itemId: null, workspaceId: null, title: read.title, fields: [], lines: read.lines, why: null };
-  return { ok: true, asked: { kind: 'layout' }, shown, before: null };
+  return { ok: true, asked: { kind: 'layout', early }, shown, before: null };
 }
 
-/** The tools that change the layout, and the ones that read it, described as `/mcp` lists them. */
-export async function layoutTools(tools: CockpitTools): Promise<AssistantTool[]> {
-  return (await tools.list()).filter((tool) => isLayout(tool.name) || isStructureRead(tool.name)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+/** A list as the card's words read it: the changes of the tools that set up Workspaces, Dashboards and Panels, or the lines already written. */
+function cardListOf(name: string, input: unknown, lines: readonly string[]): CardList {
+  const read = name === EDIT_WORKSPACES ? readWorkspaces(input) : name === EDIT_DASHBOARDS ? readDashboards(input) : name === EDIT_PANELS ? readPanels(input) : null;
+  if (!read?.ok) return { tool: 'other', lines };
+  if (name === EDIT_WORKSPACES) return { tool: 'workspaces', changes: (read as Extract<ReturnType<typeof readWorkspaces>, { ok: true }>).changes };
+  if (name === EDIT_DASHBOARDS) return { tool: 'dashboards', changes: (read as Extract<ReturnType<typeof readDashboards>, { ok: true }>).changes };
+  return { tool: 'panels', changes: (read as Extract<ReturnType<typeof readPanels>, { ok: true }>).changes };
+}
+
+/**
+ * The lists of one card in the words of the whole card (`cardLines`): each list's
+ * lines, in the order given, where a list after one that makes a Workspace or
+ * Dashboard says what that new thing ends up holding.
+ */
+export function wordsOfCard(lists: readonly { name: string; input: unknown; lines: readonly string[] }[]): string[][] {
+  return cardLines(lists.map(({ name, input, lines }) => cardListOf(name, input, lines)));
 }
 
 /** One lookup of how the layout is arranged, answered by the tool `/mcp` has for it. */

@@ -1113,7 +1113,7 @@ describe('Assistant', () => {
     it('a list refused after the card was shown says why, and what was not made', async () => {
       const refused = [
         list('c1', 'Dashboards', ['Add the Dashboard “Plan” to the Workspace “Rent”'], 'refused', 'Something changed after the card was shown, so none of this was made. No Workspace is called “Rent”.'),
-        list('c2', 'Panels', ['Add the Panel “Ideas” to the Dashboard “Plan”, at the end'], 'refused', 'An earlier list on this card was not made, and this one was written to follow it, so it was left as it is.'),
+        list('c2', 'Panels', ['Add the Panel “Ideas” to the Dashboard “Plan”, at the end'], 'refused', 'An earlier list on this card was not made, so this one was not made either.'),
       ];
       answers = () => json(holding(reply({ status: 'done', parts: [card('yes', refused)] })));
       openTheChat();

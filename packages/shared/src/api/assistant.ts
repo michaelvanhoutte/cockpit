@@ -278,7 +278,7 @@ const changeShape = {
   why: z.string().nullable(),
   /** Set on an Item of a list of proposed Items, which a person edits before it is added. */
   proposal: assistantProposalSchema.optional(),
-  /** Set on a list of changes to Workspaces, Dashboards, Panels or a whiteboard (issue 2412): each change, in Cockpit's words. The title names what the list is about. */
+  /** Set on a list of changes to Workspaces, Dashboards, Panels or a whiteboard: each change, in Cockpit's words. The title names what the list is about. */
   lines: z.array(z.string()).max(ASSISTANT_LAYOUT_LINES_LIMIT).optional(),
 };
 export const assistantChangeSchema = z.object(changeShape);

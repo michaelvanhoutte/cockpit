@@ -35,8 +35,8 @@ describe('Assistant', () => {
       { situation: 'one Item deleted', asked: [{ kind: 'delete', itemId: 'i1' } as const], asks: true },
       { situation: 'a file removed', asked: [{ kind: 'change', itemId: 'i1', removesFiles: true } as const], asks: true },
       { situation: 'one Item put back', asked: [{ kind: 'restore', itemId: 'i1' } as const], asks: false },
-      { situation: 'a list of changes to the layout, alone', asked: [{ kind: 'layout' } as const], asks: true },
-      { situation: 'a list of changes to the layout with one Item changed', asked: [{ kind: 'layout' } as const, change('i1')], asks: true },
+      { situation: 'a list of changes to the layout, alone', asked: [{ kind: 'layout', early: false } as const], asks: true },
+      { situation: 'a list of changes to the layout with one Item changed', asked: [{ kind: 'layout', early: false } as const, change('i1')], asks: true },
     ])('$situation: asks first: $asks', ({ asked, asks }) => {
       expect(asksFirst(asked, new Set())).toBe(asks);
     });

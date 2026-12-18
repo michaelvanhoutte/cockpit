@@ -7,7 +7,7 @@ import { CREATE_ITEM } from '../mcp/create-item.js';
 import { DELETE_ITEM, NO_SUCH_ITEM, RESTORE_ITEM, readItemId } from '../mcp/delete-item.js';
 import type { ToolCaller, cockpitTools } from '../mcp/server.js';
 import { UPDATE_ITEM, readUpdate } from '../mcp/update-item.js';
-import { CHANGED_AFTER_THE_CARD, LAYOUT_TOOLS, isLayout, isStructureRead, readLayout } from './layout.js';
+import { LAYOUT_TOOLS, isLayout, isStructureRead, readLayout, refusedAtYes } from './layout.js';
 
 /**
  * What the assistant changes ("Assistant: it can talk about your Items but not
@@ -189,8 +189,8 @@ export async function makeChange(tools: CockpitTools, account: Account, name: st
   const told = (words: string) => [words, moved ? textsReplaced(read.before!, after) : ''].filter(Boolean).join('\n\n');
   if ('refusal' in said) {
     // A change to an Item dismissed since it was asked for, as on a card answered later, is told in Cockpit's words.
-    // A list to the layout is only ever made after its card, so a refusal is of what changed since.
-    const why = read.asked.kind === 'layout' ? `${CHANGED_AFTER_THE_CARD} ${said.refusal}` : after?.dismissed && read.before && !read.before.dismissed && read.asked.kind === 'change' ? DELETED_SINCE : said.refusal;
+    // A list to the layout is only ever made after its card: a refusal is of what changed since, or of what could only be checked then.
+    const why = read.asked.kind === 'layout' ? refusedAtYes(read.asked.early, said.refusal) : after?.dismissed && read.before && !read.before.dismissed && read.asked.kind === 'change' ? DELETED_SINCE : said.refusal;
     return { status: 'refused', shown: { ...read.shown, ...(after ? { itemId, workspaceId: after.workspaceId, title } : {}), fields, why }, told: told(said.refusal) };
   }
   if (!after) return { status: 'done', shown: read.shown, told: said.reply };

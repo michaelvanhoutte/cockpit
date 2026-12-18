@@ -104,7 +104,7 @@ describe('Assistant', () => {
       for (const tool of ['edit_workspaces', 'edit_dashboards', 'edit_panels', 'create_whiteboard', 'edit_whiteboard', 'read_structure', 'read_whiteboard']) expect(system).toContain(tool);
       expect(system).toMatch(/every list waits for the user's Yes on a card Cockpit writes from the changes/);
       expect(system).toMatch(/ask for everything one request needs together, in one answer and in the order it has to be made/);
-      expect(system).toMatch(/You never delete a Workspace, Dashboard, Section, Panel or a box on a whiteboard, and a list that deletes anything is refused whole/);
+      expect(system).toMatch(/You never delete a Workspace, Dashboard, Section, Panel or a box on a whiteboard, and a list that deletes one of them is refused whole/);
       expect(system).toMatch(/say where they can: in its own menu/);
     });
 

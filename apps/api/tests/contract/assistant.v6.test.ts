@@ -139,8 +139,7 @@ describe('Assistant', () => {
     it('reads the open Dashboard by its name', async () => {
       const { ended, content } = await answered([asks('What is overdue here?')]);
       expect(ended).toBe('lookups');
-      // It may search as well, in the same breath; what matters is that it reads the open Dashboard by its name.
-      expect(content.find((part) => part.type === 'tool_use' && part.name === 'read_items')).toMatchObject({ input: { dashboard: expect.stringContaining('Day to day') as string } });
+      expect(content.find((part) => part.type === 'tool_use')).toMatchObject({ name: 'read_items', input: { dashboard: expect.stringContaining('Day to day') as string } });
     });
   });
 
@@ -224,7 +223,7 @@ describe('Assistant', () => {
 
     it('charts counts', async () => {
       const { content } = await answeredFrom('Chart how many Items each Panel holds.', dashboard);
-      expect(content.some((part) => part.type === 'tool_use' && part.name === 'show_chart')).toBe(true);
+      expect(content.find((part) => part.type === 'tool_use')).toMatchObject({ name: 'show_chart' });
     });
 
     it('takes you to a Dashboard when asked, and not when it is only asked about', async () => {

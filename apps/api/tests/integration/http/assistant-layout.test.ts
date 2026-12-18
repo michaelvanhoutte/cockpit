@@ -115,12 +115,12 @@ describe('Assistant', () => {
 
       expect(asked.status).toBe('waiting');
       expect(cardOf(asked)).toMatchObject({ answer: 'waiting' });
-      expect(cardOf(asked)!.changes.map((change) => [change.what, change.title, change.lines!.length])).toEqual([
-        ['layout', 'Workspaces', 1],
-        ['layout', 'Dashboards', 2],
-        ['layout', 'Panels', 6],
+      // The card says what the new Workspace ends up holding, in the words of the whole card.
+      expect(cardOf(asked)!.changes.map((change) => [change.what, change.title, change.lines])).toEqual([
+        ['layout', 'Workspaces', ['Make the Workspace “Rent”']],
+        ['layout', 'Dashboards', ['In “Rent”, the Dashboards “Dashboard 1”, “Plan” and “Costs”']],
+        ['layout', 'Panels', ['On “Plan”, the Panels “Panel 1”, “Ideas”, “Quotes” and “Decide”', 'On “Costs”, the Panels “Panel 1”, “Deposit”, “Monthly” and “Fees”']],
       ]);
-      expect(cardOf(asked)!.changes[0]!.lines).toEqual(['Make the Workspace “Rent”, with a Dashboard and a Panel']);
       // Nothing is made until Yes.
       expect(await logged('create_workspace')).toBe(0);
       expect((await workspaces()).map((one) => one.name)).not.toContain('Rent');
@@ -128,6 +128,8 @@ describe('Assistant', () => {
       const made = await replyIn(await answerCard(asked.id, true));
 
       expect(cardOf(made)!.changes.map((change) => change.state)).toEqual(['done', 'done', 'done']);
+      // Yes keeps the words the card showed.
+      expect(cardOf(made)!.changes.map((change) => change.lines)).toEqual(cardOf(asked)!.changes.map((change) => change.lines));
       const rent = (await workspaces()).find((one) => one.name === 'Rent')!;
       const held = await snapshotOf(rent.id);
       expect(held.dashboards.map((one) => one.name).toSorted()).toEqual(['Costs', 'Dashboard 1', 'Plan']);
@@ -174,7 +176,7 @@ describe('Assistant', () => {
       {
         change: 'a setting',
         call: edit('edit_panels', [{ kind: 'set_panel_settings', panel: 'Panel 1', dashboard: 'Dashboard 1', workspace: 'Personal', view: 'board' }]),
-        line: 'Set the Panel “Panel 1”: shown as a board by step',
+        line: 'Set the Panel “Panel 1” on the Dashboard “Dashboard 1”: shown as a board by step',
         made: async () => expect((await snapshotOf('ws-personal')).panels.find((panel) => panel.id === 'ws-personal-panel-1')!.view).toBe('board'),
       },
     ])('$change waits on a card with its words, and Yes makes it', async ({ call, line, made }) => {
@@ -215,6 +217,46 @@ describe('Assistant', () => {
       expect(await panelsOn(WORKSPACE_ID, 'Dashboard 1')).not.toContain('Sketch');
       await replyIn(await answerCard(asked.id, true));
       expect(await panelsOn(WORKSPACE_ID, 'Dashboard 1')).toContain('Sketch');
+    });
+
+    it('a list that names what an earlier one renames goes on the same card, and Yes makes both', async () => {
+      await alsoWorkspaces();
+      claudeAnswers(
+        calling(edit('edit_workspaces', [{ kind: 'rename_workspace', workspace: 'Personal', name: 'House' }]), edit('edit_dashboards', [{ kind: 'add_dashboard', workspace: 'House', name: 'Plan' }])),
+        { says: ['Done.'] },
+      );
+
+      const asked = await replyIn(await sendMessage('Call Personal House and give it a Dashboard Plan'));
+
+      expect(cardOf(asked)!.changes.map((change) => change.state)).toEqual(['asked', 'asked']);
+      await replyIn(await answerCard(asked.id, true));
+      expect((await snapshotOf('ws-personal')).dashboards.map((one) => one.name)).toContain('Plan');
+    });
+
+    it('once a list is refused before the card, the lists after it are refused too, so nothing goes into what is there already', async () => {
+      await send('create_workspace', { workspaceId: nextId(), panelId: nextId(), name: 'Rent' });
+      // The Workspace's list cannot be read, so it is refused before the card; the Dashboards' list names a Rent that is there.
+      claudeAnswers(calling(edit('edit_workspaces', [{ kind: 'create_workspace', name: 'Rent', colour: 'Teal' }]), ...SET_UP.slice(1)), { says: ['It was refused.'] });
+
+      const reply = await replyIn(await sendMessage('Set up Rent'));
+
+      expect(cardOf(reply)).toBeUndefined();
+      expect(changesIn(reply).map((change) => [change.title, change.state])).toEqual([
+        ['Workspaces', 'refused'],
+        ['Dashboards', 'refused'],
+        ['Panels', 'refused'],
+      ]);
+      expect(changesIn(reply)[1]!.why).toMatch(/earlier list of changes in this answer was refused/);
+      const rent = (await workspaces()).find((one) => one.name === 'Rent')!;
+      expect((await snapshotOf(rent.id)).dashboards.map((one) => one.name)).toEqual(['Dashboard 1']);
+    });
+
+    it('an Item change refused before anything is made still names an Item, not the layout', async () => {
+      claudeAnswers(calling({ name: 'update_item', input: { id: '018f0000-0000-7000-8000-0000000000ff', title: 'X' } }), { says: ['No such Item.'] });
+
+      const reply = await replyIn(await sendMessage('Rename it'));
+
+      expect(changesIn(reply)).toEqual([expect.objectContaining({ what: 'change', state: 'refused', title: '' })]);
     });
 
     it('a list Cockpit would refuse is refused before any card, with the tool\'s own words', async () => {
@@ -309,12 +351,24 @@ describe('Assistant', () => {
 
       const [workspace, dashboards, panels] = cardOf(made)!.changes;
       expect(workspace).toMatchObject({ state: 'refused', why: expect.stringMatching(/^Something changed after the card was shown.*Rent/) });
-      expect(dashboards).toMatchObject({ state: 'refused', why: expect.stringMatching(/earlier list on this card was not made/) });
-      expect(panels).toMatchObject({ state: 'refused', why: expect.stringMatching(/earlier list on this card was not made/) });
+      expect(dashboards).toMatchObject({ state: 'refused', why: 'An earlier list on this card was not made, so this one was not made either.' });
+      expect(panels).toMatchObject({ state: 'refused', why: 'An earlier list on this card was not made, so this one was not made either.' });
       // The Workspace someone made meanwhile is the only one called Rent, and nothing went into it.
       const rents = (await workspaces()).filter((one) => one.name === 'Rent');
       expect(rents).toHaveLength(1);
       expect((await snapshotOf(rents[0]!.id)).dashboards.map((one) => one.name)).toEqual(['Dashboard 1']);
+    });
+
+    it('a list after another, which could only be checked at Yes, is not said to be refused for what changed', async () => {
+      claudeAnswers(calling(edit('edit_workspaces', [{ kind: 'create_workspace', name: 'Rent' }]), edit('edit_panels', [{ kind: 'add_panel', dashboard: 'Rent ▸ Plann', name: 'Ideas' }])), { says: ['The second was refused.'] });
+      const asked = await replyIn(await sendMessage('Set up Rent'));
+
+      const made = await replyIn(await answerCard(asked.id, true));
+
+      const [workspace, panels] = cardOf(made)!.changes;
+      expect(workspace).toMatchObject({ state: 'done' });
+      expect(panels).toMatchObject({ state: 'refused', why: expect.stringMatching(/^None of this was made: Cockpit could check it only once the lists above it were made\..*Plann/) });
+      expect(panels!.why).not.toMatch(/Something changed/);
     });
 
     it('stopped between two lists, the card shows which were made, and a second Yes makes nothing twice', async () => {

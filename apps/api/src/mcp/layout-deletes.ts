@@ -35,9 +35,9 @@ export function deletesOfLayout(tool: string, args: unknown): { told: string; sh
   const changes = (args && typeof args === 'object' ? (args as { changes?: unknown }).changes : undefined) ?? [];
   if (!Array.isArray(changes)) return null;
   const kinds = changes.map((one) => (one && typeof one === 'object' ? (one as { kind?: unknown }).kind : undefined));
-  const deleting = [...new Set(kinds.filter((kind): kind is string => typeof kind === 'string' && kind in DELETES))];
+  const deleting = [...new Set(kinds.filter((kind): kind is string => typeof kind === 'string' && Object.hasOwn(DELETES, kind)))];
   if (deleting.length === 0) return null;
-  const adding = kinds.some((kind) => typeof kind === 'string' && !(kind in DELETES));
+  const adding = kinds.some((kind) => typeof kind === 'string' && !Object.hasOwn(DELETES, kind));
   const never = `The assistant never deletes ${deleting.map((kind) => DELETES[kind]!.what).join(' or ')}, so none of this list was made${adding ? ', its other changes included' : ''}.`;
   const where = deleting.map((kind) => DELETES[kind]!.where).join(' ');
   return {

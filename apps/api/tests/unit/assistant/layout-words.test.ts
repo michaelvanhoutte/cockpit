@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dashboardLines, newWhiteboardLine, panelLines, whiteboardLines, workspaceLines } from '../../../src/assistant/layout-words.js';
+import { cardLines, dashboardLines, newWhiteboardLine, panelLines, whiteboardLines, workspaceLines } from '../../../src/assistant/layout-words.js';
 import { readEdit as readDashboards } from '../../../src/mcp/edit-dashboards.js';
 import { readEdit as readPanels } from '../../../src/mcp/edit-panels.js';
 import { readEdit as readWhiteboard } from '../../../src/mcp/edit-whiteboard.js';
@@ -63,11 +63,16 @@ describe('Assistant', () => {
         ]),
       );
       expect(lines).toEqual([
-        'Set the Panel “Today”: shown as a board by step, wide columns, categories shown',
-        'Sort the Panel “Today” by Due date ascending, then Priority descending',
-        'Give the Panel “Today” the steps “Draft”, “Review”',
-        'Colour the Panel “Today” none',
+        'Set the Panel “Today” on the Dashboard “Home”: shown as a board by step, wide columns, categories shown',
+        'Sort the Panel “Today” on the Dashboard “Home” by Due date ascending, then Priority descending',
+        'Give the Panel “Today” on the Dashboard “Home” the steps “Draft”, “Review”',
+        'Colour the Panel “Today” on the Dashboard “Home” none',
       ]);
+    });
+
+    it('two Panels of one name are told apart by the Dashboard the change names', () => {
+      const lines = panelLines(changesOf(readPanels, [{ kind: 'rename_panel', panel: 'Panel 1', dashboard: 'Plan', name: 'Quotes' }, { kind: 'rename_panel', panel: 'Panel 1', dashboard: 'Costs', name: 'Deposit' }]));
+      expect(lines).toEqual(['Rename the Panel “Panel 1” on the Dashboard “Plan” to “Quotes”', 'Rename the Panel “Panel 1” on the Dashboard “Costs” to “Deposit”']);
     });
 
     it('a whiteboard: a box, a card by the Item\'s title, a link, and a new whiteboard', () => {
@@ -78,6 +83,61 @@ describe('Assistant', () => {
       );
       expect(lines).toEqual(['Draw the box “Now”', 'Put “Pay the rent” on the whiteboard as a card in the box “Now”', 'Link “Pay the rent” to “Pay the rent” as “blocks”']);
       expect(newWhiteboardLine('Sketch', 'Plan')).toBe('Add the whiteboard “Sketch” to the Dashboard “Plan”');
+    });
+  });
+
+  describe('a card that makes a Workspace says what it ends up holding, not the steps', () => {
+    const card = (workspaces: object[], dashboards: object[], panels: object[]) =>
+      cardLines([
+        { tool: 'workspaces', changes: changesOf(readWorkspaces, workspaces) },
+        { tool: 'dashboards', changes: changesOf(readDashboards, dashboards) },
+        { tool: 'panels', changes: changesOf(readPanels, panels) },
+      ]);
+
+    it('Dashboard 1 and Panel 1 renamed and others added: the new Dashboards with their Panels, and no "Panel 1"', () => {
+      const lines = card(
+        [{ kind: 'create_workspace', name: 'Rent' }],
+        [
+          { kind: 'rename_dashboard', dashboard: 'Rent ▸ Dashboard 1', name: 'Plan' },
+          { kind: 'add_dashboard', workspace: 'Rent', name: 'Costs' },
+        ],
+        [
+          { kind: 'rename_panel', panel: 'Panel 1', dashboard: 'Plan', name: 'Quotes' },
+          { kind: 'add_panel', dashboard: 'Plan', name: 'Ideas' },
+          { kind: 'rename_panel', panel: 'Panel 1', dashboard: 'Costs', name: 'Deposit' },
+          { kind: 'add_panel', dashboard: 'Costs', name: 'Fees' },
+        ],
+      );
+      expect(lines).toEqual([['Make the Workspace “Rent”'], ['In “Rent”, the Dashboards “Plan” and “Costs”'], ['On “Plan”, the Panels “Quotes” and “Ideas”', 'On “Costs”, the Panels “Deposit” and “Fees”']]);
+    });
+
+    it('what the card does not rename is named as it will be: Dashboard 1 and Panel 1 stay', () => {
+      const lines = card([{ kind: 'create_workspace', name: 'Rent' }], [{ kind: 'add_dashboard', workspace: 'Rent', name: 'Plan' }], [{ kind: 'add_panel', dashboard: 'Plan', name: 'Ideas' }]);
+      expect(lines).toEqual([['Make the Workspace “Rent”'], ['In “Rent”, the Dashboards “Dashboard 1” and “Plan”'], ['On “Plan”, the Panels “Panel 1” and “Ideas”']]);
+    });
+
+    it('a new Dashboard no later list gives Panels says it comes with one', () => {
+      expect(card([{ kind: 'create_workspace', name: 'Rent' }], [{ kind: 'rename_dashboard', dashboard: 'Dashboard 1', workspace: 'Rent', name: 'Plan' }], [{ kind: 'set_panel_colour', panel: 'Today', colour: 'none' }])).toEqual([
+        ['Make the Workspace “Rent”'],
+        ['In “Rent”, the Dashboard “Plan”, with a Panel'],
+        ['Colour the Panel “Today” none'],
+      ]);
+    });
+
+    it('changes to what is there already, and a Panel given a place, keep their own words', () => {
+      const lines = card(
+        [{ kind: 'create_workspace', name: 'Rent' }, { kind: 'rename_workspace', workspace: 'Home', name: 'House' }],
+        [{ kind: 'add_dashboard', workspace: 'Home', name: 'Plan' }],
+        [
+          { kind: 'add_panel', dashboard: 'Rent ▸ Dashboard 1', name: 'Ideas', as: 'i' },
+          { kind: 'add_panel', dashboard: 'Rent ▸ Dashboard 1', name: 'Quotes', place: { side: 'before', panel: 'i', row: 'same' } },
+        ],
+      );
+      expect(lines).toEqual([
+        ['Make the Workspace “Rent”, with a Dashboard and a Panel', 'Rename the Workspace “Home” to “House”'],
+        ['Add the Dashboard “Plan” to the Workspace “Home”'],
+        ['On “Dashboard 1”, the Panels “Panel 1” and “Ideas”', 'Add the Panel “Quotes” to the Dashboard “Rent ▸ Dashboard 1”, before the Panel “Ideas” in its row'],
+      ]);
     });
   });
 });

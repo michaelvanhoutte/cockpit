@@ -37,6 +37,7 @@ describe('Assistant', () => {
       { situation: 'a tool that takes no list', tool: 'create_whiteboard', args: { dashboard: 'D', name: 'N' } },
       { situation: 'an Item deleted, which asks first on its own card', tool: 'delete_item', args: { id: 'x' } },
       { situation: 'arguments that are no list', tool: 'edit_panels', args: { changes: 'delete_panel' } },
+      { situation: 'a kind every object has, which the tool refuses as no kind', tool: 'edit_panels', args: list('constructor', 'toString') },
     ])('$situation is not a delete', ({ tool, args }) => {
       expect(deletesOfLayout(tool, args)).toBeNull();
     });

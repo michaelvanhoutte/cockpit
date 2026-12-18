@@ -187,7 +187,7 @@ export interface ToolCaller {
   trigger: Trigger;
   /** An app the Connected apps list shows, which notes when it last added an Item. */
   listed: boolean;
-  /** Whether it may delete Workspaces, Dashboards, Sections, Panels and whiteboard boxes. A connected app may; the assistant never does (issue 2412). */
+  /** Whether it may delete Workspaces, Dashboards, Sections, Panels and whiteboard boxes. A connected app may; the assistant never does (`mcp/layout-deletes.ts`). */
   deletesLayout: boolean;
 }
 
