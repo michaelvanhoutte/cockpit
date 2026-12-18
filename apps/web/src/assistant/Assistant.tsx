@@ -238,7 +238,7 @@ export function Assistant({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setFiles((was) => was.filter((_, one) => one !== at))}
+                    onClick={() => setFiles((was) => was.filter((one) => one !== file))}
                     title="Remove"
                     aria-label={`Remove ${file.name}`}
                     className="shrink-0 rounded-md border border-shade/10 px-2 text-sm text-ink-faint hover:border-accent hover:bg-accent-tint hover:text-ink"
