@@ -15,7 +15,7 @@ import { Layout } from '../../../src/pages/Layout';
  * the chat is tests/unit/assistant/Assistant.test.tsx.
  */
 let user: { id: string; name: string; role: string };
-let params: { workspaceId?: string };
+let params: { workspaceId?: string; dashboardId?: string };
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children?: React.ReactNode }) => <a>{children}</a>,
@@ -23,9 +23,17 @@ vi.mock('@tanstack/react-router', () => ({
   useParams: () => params,
   useNavigate: () => () => Promise.resolve(),
   useSearch: () => ({}),
+  // Read by Go to panel to go back over the history entry its moves added.
+  useRouter: () => ({ history: { back: () => undefined } }),
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) => select({ location: { pathname: '/' } }),
 }));
 vi.mock('../../../src/api/useServerEvents', () => ({ useServerEvents: () => undefined }));
+/** The Item the shell is told is docked open, none while the form is closed or centered. */
+let dockedId: string | null = null;
+vi.mock('../../../src/itemForm', async (original) => ({
+  ...(await original<typeof import('../../../src/itemForm')>()),
+  useDockedItem: () => ({ openId: dockedId, show: () => {} }),
+}));
 vi.mock('../../../src/api/queries', () => ({
   useCommand: () => ({ mutate: () => undefined, isPending: false, error: null, reset: () => undefined }),
   refusalFrom: () => null,
@@ -57,6 +65,7 @@ const column = () => screen.queryByRole('complementary', { name: 'Assistant' });
 beforeEach(() => {
   localStorage.clear();
   resetStanding();
+  dockedId = null;
   params = {};
   user = { id: 'user-michael', name: 'Michael', role: 'user' };
 });
@@ -108,6 +117,92 @@ describe('Assistant', () => {
 
       await person.click(screen.getByRole('button', { name: 'Assistant' }));
       expect(inbox()).toHaveStyle({ width: '504px' });
+    });
+  });
+
+  describe('Go to Panel folds to its strip while the assistant and a docked Item are both open, and is then as you left it', () => {
+    const desk = () => vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('768'), addEventListener: () => {}, removeEventListener: () => {} }));
+    const strip = () => screen.queryByRole('button', { name: 'Open Go to panel' });
+    /** The column is shown while it can be hidden. */
+    const list = () => screen.queryByRole('button', { name: 'Hide Go to panel' });
+    /** The shell drawn once more, as it is when the form opens or closes. */
+    const withTheItem = (view: ReturnType<typeof shell>, id: string | null) => {
+      dockedId = id;
+      view.rerender(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <Layout />
+        </QueryClientProvider>,
+      );
+    };
+    beforeEach(() => {
+      desk();
+      params = { workspaceId: 'ws', dashboardId: 'dash' };
+      localStorage.setItem('cockpit.assistant-open', '1');
+      // Left open, which is not what an account that never chose has.
+      localStorage.setItem('cockpit.panel-list-collapsed', '0');
+    });
+
+    it('is its strip beside both, opens by hand meanwhile, and is back as it was once the Item closes, still after a reload', async () => {
+      const view = shell();
+      await screen.findByText('The chat');
+      expect(await screen.findByRole('button', { name: 'Hide Go to panel' })).toBeVisible();
+
+      withTheItem(view, 'item-1');
+      expect(await screen.findByRole('button', { name: 'Open Go to panel' })).toBeVisible();
+      expect(list()).toBeNull();
+
+      await userEvent.setup().click(strip()!);
+      expect(list()).not.toBeNull();
+
+      withTheItem(view, null);
+      expect(list()).not.toBeNull();
+      // Folding and opening it by hand wrote nothing for the device to remember.
+      expect(localStorage.getItem('cockpit.panel-list-collapsed')).toBe('0');
+
+      view.unmount();
+      shell();
+      expect(await screen.findByRole('button', { name: 'Hide Go to panel' })).toBeVisible();
+    });
+
+    it('folds again at the next Item opened after it was opened by hand and the Item closed', async () => {
+      const view = shell();
+      await screen.findByText('The chat');
+      withTheItem(view, 'item-1');
+      await userEvent.setup().click((await screen.findByRole('button', { name: 'Open Go to panel' })));
+      withTheItem(view, null);
+      withTheItem(view, 'item-2');
+      expect(strip()).not.toBeNull();
+      expect(list()).toBeNull();
+    });
+
+    it('leaves a column folded before folded after the Item closes', async () => {
+      localStorage.setItem('cockpit.panel-list-collapsed', '1');
+      const view = shell();
+      await screen.findByText('The chat');
+      expect(strip()).not.toBeNull();
+
+      withTheItem(view, 'item-1');
+      await userEvent.setup().click(strip()!);
+      expect(list()).not.toBeNull();
+      withTheItem(view, null);
+
+      expect(strip()).not.toBeNull();
+      expect(list()).toBeNull();
+    });
+
+    it('is as you left it with the Item centered, or with the assistant closed', async () => {
+      const person = userEvent.setup();
+      const view = shell();
+      await screen.findByText('The chat');
+      // A centered form reports no docked Item, so the column is as it was left.
+      expect(await screen.findByRole('button', { name: 'Hide Go to panel' })).toBeVisible();
+
+      withTheItem(view, 'item-1');
+      expect(strip()).not.toBeNull();
+      await person.click(screen.getByRole('button', { name: 'Assistant' }));
+      expect(column()).toBeNull();
+
+      expect(list()).not.toBeNull();
     });
   });
 

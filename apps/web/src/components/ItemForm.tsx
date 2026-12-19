@@ -84,6 +84,7 @@ import {
   useOpenItem,
   useQuietOpening,
   useReportDocked,
+  useReportUnsaved,
   useSettleQuietOpening,
 } from '../itemForm';
 import { capturingApp, sourceNamed } from '../itemSource';
@@ -508,7 +509,7 @@ function TheForm({
   }, [data, fixedPresentation, setFixedPresentation, openedQuietly]);
   const presentation = fixedPresentation ?? (openedQuietly ? 'docked' : data?.itemFormPresentation ?? DEFAULT_ITEM_FORM_PRESENTATION);
   const chosenDocked = presentation === 'docked';
-  /** The assistant's column is open: the form docks beside it, whatever the account chose, and leaves it its room. */
+  /** What the assistant's column takes, 0 while it is closed: a docked form leaves it that room. */
   const besideTheChat = useContext(AssistantTakes);
   const screenWidth = useScreenWidth();
   /**
@@ -529,7 +530,7 @@ function TheForm({
    * "not drawn", not "renders anyway" at the docked width's own 320px floor,
    * non-modal, with the page behind it still interactive (found in review).
    */
-  const docked = (chosenDocked || besideTheChat > 0) && !onAPage;
+  const docked = chosenDocked && !onAPage;
 
   /**
    * Flips the account's own choice, and this open form along with it.
@@ -1124,7 +1125,7 @@ function TheForm({
 
   /** What the docked presentation is drawn at: the drag's own number while one is running, the stored preference otherwise, both brought inside the window's current bounds. */
   const preferredDockedWidth = dockDragPreview ?? dockedWidth ?? DEFAULT_SIZE.width;
-  // The Dashboard has given way (`pages/Layout.tsx`), so the form keeps what the chat's own width leaves rather than half of it.
+  // The Inbox and Dashboard have given way (`pages/Layout.tsx`), so the form keeps what the chat's own width leaves rather than half of it.
   const dashboardGivesWay = besideTheChat > 0 && screenWidth < DASHBOARD_BESIDE_CHAT_PX;
   const dockedWidthPx = dashboardGivesWay
     ? clampItemFormDockedWidthBesideChat(preferredDockedWidth, screenWidth, besideTheChat)
@@ -1714,6 +1715,22 @@ function TheForm({
   }, [docked, reportDocked]);
   const dockedNow = useRef(docked);
   dockedNow.current = docked;
+  // Tells the shell what to ask before the assistant moves the screen: a centered form
+  // holding changes only Save would write must not be closed or replaced by it. Read from
+  // the refs at that moment, since a render may not have caught up with the last keystroke.
+  const reportUnsaved = useReportUnsaved();
+  const panelsPendingNow = useRef(onPanels.pendingNow);
+  panelsPendingNow.current = onPanels.pendingNow;
+  const onAPageNow = useRef(onAPage);
+  onAPageNow.current = onAPage;
+  useEffect(() => {
+    reportUnsaved(() => {
+      if (dockedNow.current || onAPageNow.current) return false;
+      const held = editingRef.current;
+      return panelsPendingNow.current() || (held !== null && Object.keys(whatChanged(held.was, held.now)).length > 0);
+    });
+    return () => reportUnsaved(null);
+  }, [reportUnsaved]);
   const commitNow = useRef(commitFields);
   commitNow.current = commitFields;
   useEffect(
@@ -2185,16 +2202,14 @@ function TheForm({
                   Copy link
                 </button>
               )}
-              {besideTheChat === 0 && (
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void togglePresentation()}
-                  className={headerButtonClass}
-                >
-                  {chosenDocked ? 'Center' : 'Dock'}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void togglePresentation()}
+                className={headerButtonClass}
+              >
+                {chosenDocked ? 'Center' : 'Dock'}
+              </button>
               {docked && (
                 // Nothing to save and nothing to discard: each field was written
                 // as it was left (`commitFields`), and closing keeps whatever is

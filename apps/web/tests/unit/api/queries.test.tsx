@@ -51,6 +51,7 @@ vi.mock('@tanstack/react-router', () => ({ useParams: () => ({ workspaceId: 'ws-
 vi.mock('../../../src/itemForm', async () => ({
   AssistantTakes: (await import('react')).createContext(0),
   useReportDocked: () => () => {},
+  useReportUnsaved: () => () => {},
   useQuietOpening: () => () => false,
   useSettleQuietOpening: () => () => {},
   useItemForm: () => ({

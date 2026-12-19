@@ -7,11 +7,12 @@ import { meQuery, snapshotQuery } from '../api/queries';
 import { useWorkspaces } from '../api/useWorkspaces';
 import { setDashboardFilter } from '../dashboardFilter';
 import { deviceTimeZone } from '../deviceTimeZone';
-import { useItemForm, useOpenItem } from '../itemForm';
+import { useHoldsUnsavedChanges, useItemForm, useOpenItem } from '../itemForm';
 import { browserStore } from '../lastVisited';
 import { dashboardScope, inboxScope, updateSelection, useSelection } from '../selection';
 import { askToShow } from '../showItem';
 import { Assistant } from './Assistant';
+import type { Performed } from './chat';
 import { OpensFromCards } from './Cards';
 
 export interface AssistantProps {
@@ -49,6 +50,7 @@ export default function AssistantHere(props: AssistantProps) {
   const { data } = useWorkspaces();
   const open = useOpenItem();
   const { openItemId, close } = useItemForm();
+  const holdsUnsaved = useHoldsUnsavedChanges();
   const onDashboard = useSelection(dashboardScope(params.dashboardId ?? '')).picked;
   const inInbox = useSelection(inboxScope(params.workspaceId ?? '')).picked;
   const { data: snapshot } = useQuery({ ...snapshotQuery(params.workspaceId ?? ''), enabled: Boolean(params.workspaceId) });
@@ -72,8 +74,25 @@ export default function AssistantHere(props: AssistantProps) {
     else open(itemId);
   };
 
-  /** Does what the Worker has checked exists. Answers whether it took you somewhere. */
-  const perform = async (act: AssistantAct): Promise<boolean> => {
+  /** Whether the move would close or replace a centered form that holds changes only Save would write. Asked of the form as the move is made. */
+  const wouldLoseTyping = (act: AssistantAct): boolean => {
+    switch (act.kind) {
+      case 'go_to':
+      case 'show_on_dashboard':
+        return holdsUnsaved();
+      case 'open_item':
+        // The Item that is already open is not a loss.
+        return act.itemId !== openItemId && holdsUnsaved();
+      case 'filter_dashboard':
+      case 'pick_items':
+        // On the Dashboard on screen the form stays open; only going to another one closes it.
+        return act.dashboardId !== params.dashboardId && holdsUnsaved();
+    }
+  };
+
+  /** Does what the Worker has checked exists. Answers whether it took you somewhere, or that it did nothing because that would lose typing. */
+  const perform = async (act: AssistantAct): Promise<Performed> => {
+    if (wouldLoseTyping(act)) return 'unsaved';
     switch (act.kind) {
       case 'go_to': {
         const { workspaceId, dashboardId } = act;

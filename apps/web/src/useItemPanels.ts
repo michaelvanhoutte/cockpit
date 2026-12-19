@@ -203,6 +203,8 @@ export function useItemPanels({
     shown,
     /** That something is held for Save to send. */
     pending: hasPanelEdits(edits),
+    /** The same, read now rather than as of the last render. */
+    pendingNow: () => hasPanelEdits(editsRef.current),
     refusal,
     /** Gives up what is held for Save, leaving the Panels as the Item has them. */
     discard: () => {
