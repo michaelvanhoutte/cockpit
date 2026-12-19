@@ -93,6 +93,8 @@ export interface DockedItem {
 const NO_DOCK: DockedItem = { openId: null, show: () => {} };
 export const DockedItemContext = createContext<DockedItem>(NO_DOCK);
 const ReportDocked = createContext<(docked: boolean) => void>(() => {});
+const HoldsUnsaved = createContext<() => boolean>(() => false);
+const ReportUnsaved = createContext<(holds: (() => boolean) | null) => void>(() => {});
 const QuietOpening = createContext<(itemId: string) => boolean>(() => false);
 const SettleQuietOpening = createContext<() => void>(() => {});
 
@@ -112,10 +114,25 @@ export function useSettleQuietOpening(): () => void {
 
 /**
  * How many pixels the assistant's column takes beside the page, 0 while it is
- * closed or on a phone. While it takes any, an Item opens docked beside the
- * chat whatever the account chose, and the form leaves it that room.
+ * closed or on a phone. A docked form leaves it that room; how an Item opens is
+ * the account's choice, the assistant open or not.
  */
 export const AssistantTakes = createContext(0);
+
+/**
+ * Whether a centered form holds changes that only Save would write, read at the
+ * moment it is asked: the assistant refuses a move that would close the form
+ * then. A docked form saves as it goes, and a phone's page is not covered by
+ * the chat, so neither ever answers yes.
+ */
+export function useHoldsUnsavedChanges(): () => boolean {
+  return useContext(HoldsUnsaved);
+}
+
+/** How the form says what to ask it, for as long as it is open; null once it closes. */
+export function useReportUnsaved(): (holds: (() => boolean) | null) => void {
+  return useContext(ReportUnsaved);
+}
 
 /** How the form says it is really docked open, for as long as it is. */
 export function useReportDocked(): (docked: boolean) => void {
@@ -127,6 +144,12 @@ export function OpensItemForms({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as ItemFormSearch;
   const [docked, setDocked] = useState(false);
+  // A ref, not state: it is asked at the moment of a move, and nothing is drawn from it.
+  const holds = useRef<(() => boolean) | null>(null);
+  const reportUnsaved = useCallback((read: (() => boolean) | null) => {
+    holds.current = read;
+  }, []);
+  const holdsUnsaved = useCallback(() => holds.current?.() ?? false, []);
   const quietFor = useRef<string | null>(null);
   const open = useCallback(
     (itemId: string) => {
@@ -161,11 +184,15 @@ export function OpensItemForms({ children }: { children: ReactNode }) {
   return (
     <OpenItem.Provider value={open}>
       <ReportDocked.Provider value={setDocked}>
-        <QuietOpening.Provider value={isQuietOpening}>
-          <SettleQuietOpening.Provider value={settleQuietOpening}>
-            <DockedItemContext.Provider value={dock}>{children}</DockedItemContext.Provider>
-          </SettleQuietOpening.Provider>
-        </QuietOpening.Provider>
+        <ReportUnsaved.Provider value={reportUnsaved}>
+          <HoldsUnsaved.Provider value={holdsUnsaved}>
+            <QuietOpening.Provider value={isQuietOpening}>
+              <SettleQuietOpening.Provider value={settleQuietOpening}>
+                <DockedItemContext.Provider value={dock}>{children}</DockedItemContext.Provider>
+              </SettleQuietOpening.Provider>
+            </QuietOpening.Provider>
+          </HoldsUnsaved.Provider>
+        </ReportUnsaved.Provider>
       </ReportDocked.Provider>
     </OpenItem.Provider>
   );

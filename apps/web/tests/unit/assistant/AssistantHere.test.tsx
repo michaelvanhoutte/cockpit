@@ -22,6 +22,8 @@ let params: { workspaceId?: string; dashboardId?: string };
 const navigate = vi.fn(() => Promise.resolve());
 const open = vi.fn();
 const close = vi.fn();
+/** What the Item form says: which Item is open, and whether it holds changes only Save would write. */
+let formHolds: { openItemId: string | undefined; unsaved: boolean };
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => params,
@@ -30,7 +32,8 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('../../../src/api/useWorkspaces', () => ({ useWorkspaces: () => ({ data: { workspaces: [{ id: 'ws-home', name: 'Home' }] } }) }));
 vi.mock('../../../src/itemForm', () => ({
   useOpenItem: () => open,
-  useItemForm: () => ({ openItemId: undefined, close }),
+  useItemForm: () => ({ openItemId: formHolds.openItemId, close }),
+  useHoldsUnsavedChanges: () => () => formHolds.unsaved,
 }));
 vi.mock('../../../src/api/queries', () => ({
   meQuery: { queryKey: ['me'] },
@@ -63,6 +66,7 @@ const perform = (act: AssistantAct) => acting.perform(act);
 beforeEach(() => {
   localStorage.clear();
   params = { workspaceId: 'ws-home', dashboardId: 'dash-1' };
+  formHolds = { openItemId: undefined, unsaved: false };
   for (const spy of [navigate, open, close, onClose]) spy.mockClear();
 });
 afterEach(() => localStorage.clear());
@@ -126,6 +130,60 @@ describe('Assistant', () => {
       expect(await perform({ kind: 'show_on_dashboard', itemId: 'i1', workspaceId: 'ws-home' })).toBe(true);
       expect(navigate).toHaveBeenCalledWith({ to: '/w/$workspaceId/d/$dashboardId', params: { workspaceId: 'ws-home', dashboardId: 'dash-2' } });
       expect(await perform({ kind: 'show_on_dashboard', itemId: 'gone', workspaceId: 'ws-home' })).toBe(false);
+    });
+  });
+
+  describe('it never closes or replaces a centered Item form that holds unsaved changes', () => {
+    const filter = { text: 'rent', statuses: [], priorities: [], due: null, waiting: false };
+    const moves: { situation: string; act: AssistantAct }[] = [
+      { situation: 'opens another Item', act: { kind: 'open_item', itemId: 'i9', workspaceId: 'ws-home' } },
+      { situation: 'opens an Item in another Workspace', act: { kind: 'open_item', itemId: 'i9', workspaceId: 'ws-work' } },
+      { situation: 'closes the Item', act: { kind: 'open_item', itemId: null, workspaceId: null } },
+      { situation: 'goes to a Dashboard', act: { kind: 'go_to', workspaceId: 'ws-home', page: 'dashboard', dashboardId: 'dash-1' } },
+      { situation: 'goes to the Inbox', act: { kind: 'go_to', workspaceId: 'ws-home', page: 'inbox', dashboardId: null } },
+      { situation: 'shows an Item on its Dashboard', act: { kind: 'show_on_dashboard', itemId: 'i1', workspaceId: 'ws-home' } },
+      { situation: 'filters another Dashboard', act: { kind: 'filter_dashboard', dashboardId: 'dash-2', workspaceId: 'ws-home', filter } },
+      { situation: 'picks rows on another Dashboard', act: { kind: 'pick_items', dashboardId: 'dash-2', workspaceId: 'ws-home', itemIds: ['i1'] } },
+    ];
+
+    it.each(moves)('with text typed, it $situation: nothing moves and the answer says so', async ({ act }) => {
+      formHolds = { openItemId: 'i1', unsaved: true };
+      here();
+
+      expect(await perform(act)).toBe('unsaved');
+
+      for (const spy of [navigate, open, close]) expect(spy).not.toHaveBeenCalled();
+      expect(readDashboardFilter(browserStore(), 'dash-2').text).toBe('');
+      expect([...pickedNow(dashboardScope('dash-2'))]).toEqual([]);
+    });
+
+    it.each(moves)('with nothing typed, it $situation: the move is made', async ({ act }) => {
+      formHolds = { openItemId: 'i1', unsaved: false };
+      here();
+
+      expect(await perform(act)).not.toBe('unsaved');
+
+      expect(navigate.mock.calls.length + open.mock.calls.length + close.mock.calls.length).toBeGreaterThan(0);
+    });
+
+    it('with text typed, it still filters and picks on the Dashboard on screen, since the form stays open', async () => {
+      formHolds = { openItemId: 'i1', unsaved: true };
+      here();
+
+      await perform({ kind: 'filter_dashboard', dashboardId: 'dash-1', workspaceId: 'ws-home', filter });
+      await perform({ kind: 'pick_items', dashboardId: 'dash-1', workspaceId: 'ws-home', itemIds: ['i1'] });
+
+      expect(readDashboardFilter(browserStore(), 'dash-1').text).toBe('rent');
+      expect([...pickedNow(dashboardScope('dash-1'))]).toEqual(['i1']);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('with text typed, opening the Item that is already open loses nothing, so it is made', async () => {
+      formHolds = { openItemId: 'i1', unsaved: true };
+      here();
+
+      expect(await perform({ kind: 'open_item', itemId: 'i1', workspaceId: 'ws-home' })).not.toBe('unsaved');
+      expect(open).toHaveBeenCalledWith('i1');
     });
   });
 

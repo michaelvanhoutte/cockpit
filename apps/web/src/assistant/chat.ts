@@ -38,19 +38,24 @@ export interface Shown {
   remembersFrom: number | null;
   /** Said over the box until the next message. */
   notice: string | null;
+  /** The tool calls whose move this tab refused for unsaved changes. Only this tab knows: the Worker and Claude are not told, and nothing is stored. */
+  refused: readonly string[];
 }
+
+/** What an act came to: `true` it took you somewhere, `false` it did not, `'unsaved'` it was not made because it would have lost typing. */
+export type Performed = boolean | 'unsaved';
 
 /**
  * What the screen does for the assistant: `perform` an act the Worker asked of
- * this tab and say whether it took you somewhere, and `afterMoving`, called
- * once the reply that did has ended.
+ * this tab and say what came of it, and `afterMoving`, called once the reply
+ * that took you somewhere has ended.
  */
 export interface Acting {
-  perform: (act: AssistantAct) => boolean | Promise<boolean>;
+  perform: (act: AssistantAct) => Performed | Promise<Performed>;
   afterMoving: () => void;
 }
 
-const NOTHING: Shown = { standing: 'read', replies: [], earlier: false, remembersFrom: null, notice: null };
+const NOTHING: Shown = { standing: 'read', replies: [], earlier: false, remembersFrom: null, notice: null, refused: [] };
 
 /** When the day's money starts anew after `at`, which is midnight UTC, on this device's clock. */
 export function answersAgainFrom(at: string): string {
@@ -397,7 +402,9 @@ export class Chat {
     this.#done.add(id);
     this.#acts = this.#acts.then(async () => {
       try {
-        if (await this.#acting.perform(act)) this.#moved = true;
+        const came = await this.#acting.perform(act);
+        if (came === 'unsaved') this.#show({ refused: [...this.#shown.refused, id] });
+        else if (came) this.#moved = true;
       } catch {
         // A screen that could not do it stays as it was; the line in the chat still says what was asked.
       }

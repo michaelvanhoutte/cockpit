@@ -352,10 +352,21 @@ function TheShell() {
   const [measureRow, rowWidth] = useMeasuredWidth();
   const screenWidth = useScreenWidth();
   const assistantTakes = assisting.open && hasAssistant && roomForTheInbox ? assistantWidth(screenWidth) : 0;
-  /** An Item is docked open beside the chat, on a screen too small to hold the Dashboard as well: the Dashboard gives way until it is closed. */
+  /** An Item is docked open beside the chat, on a screen too small to hold the Inbox and Dashboard as well: they give way until it is closed. */
   const dockedItem = useDockedItem().openId;
   const dashboardGivesWay = assistantTakes > 0 && dockedItem !== null && screenWidth < DASHBOARD_BESIDE_CHAT_PX;
   const keepsPlace = useKeepsScroll(dashboardGivesWay);
+  /**
+   * Beside the chat and a docked Item, Go to Panel folds to its strip, whatever it was left as. It is
+   * folded in memory only, so the remembered choice never changes and comes back when either closes;
+   * a press on the strip opens it until then.
+   */
+  const besideBoth = assistantTakes > 0 && dockedItem !== null;
+  const [panelListOpenedByHand, setPanelListOpenedByHand] = useState(false);
+  useEffect(() => {
+    if (!besideBoth) setPanelListOpenedByHand(false);
+  }, [besideBoth]);
+  const foldPanelListBesideBoth = useCallback((collapsed: boolean) => setPanelListOpenedByHand(!collapsed), []);
   const availableRowWidth = (rowWidth ?? screenWidth) - assistantTakes;
   /**
    * The same number, in a ref that is always this render's - read by the
@@ -1257,8 +1268,8 @@ function TheShell() {
           <Suspense fallback={null}>
             <PanelList
               listing={panelListing}
-              collapsed={panelListCollapsed}
-              onCollapse={collapsePanelList}
+              collapsed={besideBoth ? !panelListOpenedByHand : panelListCollapsed}
+              onCollapse={besideBoth ? foldPanelListBesideBoth : collapsePanelList}
               rowWidth={availableRowWidth}
             />
           </Suspense>

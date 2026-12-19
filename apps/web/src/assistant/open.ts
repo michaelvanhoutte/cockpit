@@ -33,8 +33,8 @@ export function writeAssistantOpen(store: Storage | undefined, open: boolean): v
 /** How wide the column is beside the Dashboard, in pixels: `md:w-96 xl:w-105` in `Column.tsx`. */
 export const assistantWidth = (screenWidth: number): number => (screenWidth >= 1280 ? 420 : 384);
 
-/** From this width up, the Dashboard stays beside the chat and a docked Item; below it, the Dashboard gives way until the Item is closed. */
-export const DASHBOARD_BESIDE_CHAT_PX = 1920;
+/** From this width up, the Inbox and Dashboard stay beside the chat and a docked Item; below it, they give way until the Item is closed. */
+export const DASHBOARD_BESIDE_CHAT_PX = 1600;
 
 /** Whether a key press opens or closes it: never with a modifier held, so Ctrl+A still selects everything. */
 export function togglesTheAssistant(press: KeyPress & { shiftKey: boolean }, covered: boolean): boolean {

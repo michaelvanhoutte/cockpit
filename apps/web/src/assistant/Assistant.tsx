@@ -159,6 +159,7 @@ export function Assistant({
             )}
             <Reply
               reply={reply}
+              refused={shown.refused}
               onAgain={
                 offline || running || gettingBack
                   ? undefined
@@ -354,7 +355,7 @@ function suggestionsFor(where: Place): { label: string; asks: string }[] {
   ];
 }
 
-function Reply({ reply, onAgain, onAnswer, onList }: { reply: ShownReply; onAgain: (() => void) | undefined; onAnswer: ((yes: boolean) => void) | undefined; onList: ListAnswer | undefined }) {
+function Reply({ reply, refused, onAgain, onAnswer, onList }: { reply: ShownReply; refused: readonly string[]; onAgain: (() => void) | undefined; onAnswer: ((yes: boolean) => void) | undefined; onList: ListAnswer | undefined }) {
   const last = reply.parts.at(-1);
   const { says, again, label } = troubleWith(reply);
   return (
@@ -364,7 +365,7 @@ function Reply({ reply, onAgain, onAnswer, onList }: { reply: ShownReply; onAgai
         <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-accent-tint px-3 py-2 wrap-anywhere">{reply.asked}</p>
       )}
       {reply.parts.map((part) => (
-        <Part key={part.id} part={part} running={reply.status === 'running'} onAnswer={onAnswer} onList={onList} />
+        <Part key={part.id} part={part} running={reply.status === 'running'} unsaved={refused.includes(part.id)} onAnswer={onAnswer} onList={onList} />
       ))}
       {reply.status === 'running' && !(last?.kind === 'lookup' && last.state === 'running') && (
         <p className="text-xs text-ink-faint">
@@ -483,9 +484,17 @@ const TOOL_WORDS: Record<string, [string, string, string]> = {
   read_structure: ['Looking at how Cockpit is set up', 'Looked at how Cockpit is set up', "Couldn't look at how Cockpit is set up"],
   read_whiteboard: ['Looking at the whiteboard', 'Looked at the whiteboard', "Couldn't look at the whiteboard"],
 };
+/** What a move says when this tab did not make it because the Item form holds changes that are not saved. */
+const NOT_MADE: Record<string, string> = {
+  go_to: 'Not gone there',
+  open_item: 'Not opened',
+  show_on_dashboard: 'Not shown on the Dashboard',
+  filter_dashboard: 'Not filtered',
+  pick_items: 'Not picked',
+};
 const LOOKING: [string, string, string] = ['Looking through your Items', 'Looked through your Items', "Couldn't look through your Items"];
 
-function Part({ part, running, onAnswer, onList }: { part: AssistantPart; running: boolean; onAnswer: ((yes: boolean) => void) | undefined; onList: ListAnswer | undefined }) {
+function Part({ part, running, unsaved, onAnswer, onList }: { part: AssistantPart; running: boolean; unsaved: boolean; onAnswer: ((yes: boolean) => void) | undefined; onList: ListAnswer | undefined }) {
   if (part.kind === 'words') return <Words text={part.text} />;
   if (part.kind === 'items') return <ItemCards title={part.title} ids={part.ids} />;
   if (part.kind === 'chart') return <Chart title={part.title} unit={part.unit} data={part.data} />;
@@ -494,6 +503,14 @@ function Part({ part, running, onAnswer, onList }: { part: AssistantPart; runnin
   if (part.kind === 'list') return <ListCard list={part} answer={onList} adding={running} />;
   const looking = part.state === 'running' && running;
   const [doing, did, couldNot] = TOOL_WORDS[part.tool] ?? LOOKING;
+  const notMade = unsaved && part.state === 'done' ? NOT_MADE[part.tool] : undefined;
+  if (notMade) {
+    return (
+      <p className="text-xs text-ink-faint">
+        <span aria-hidden="true">✕</span> {notMade}: you have unsaved changes
+      </p>
+    );
+  }
   return (
     <p className="text-xs text-ink-faint">
       <span aria-hidden="true">{looking ? '●' : part.state === 'done' ? '✓' : '✕'}</span> {looking ? `${doing}…` : part.state === 'done' ? did : couldNot}

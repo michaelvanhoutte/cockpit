@@ -87,7 +87,7 @@ afterEach(() => {
 });
 
 let person = 0;
-function openTheChat({ moved = true, onClose = () => {} }: { moved?: boolean; onClose?: () => void } = {}) {
+function openTheChat({ moved = true, onClose = () => {} }: { moved?: boolean | 'unsaved'; onClose?: () => void } = {}) {
   render(
     <QueryClientProvider client={client}>
       <OpensFromCards.Provider value={(itemId, workspaceId) => opened.push([itemId, workspaceId])}>
@@ -281,6 +281,35 @@ describe('Assistant', () => {
       await stream.sends({ type: 'settled', status: 'done', reason: null, settledAt: A_TIME });
 
       await waitFor(() => expect(said).toHaveLength(1));
+      expect(moves).toBe(0);
+    });
+
+    it.each([
+      { tool: 'open_item', act: { kind: 'open_item', itemId: 'i9', workspaceId: null } as AssistantAct, line: 'Not opened: you have unsaved changes', other: 'Went there' },
+      { tool: 'go_to', act: goTo, line: 'Not gone there: you have unsaved changes', other: 'Opened it' },
+      { tool: 'show_on_dashboard', act: { kind: 'show_on_dashboard', itemId: 'i9', workspaceId: 'ws-work' } as AssistantAct, line: 'Not shown on the Dashboard: you have unsaved changes', other: 'Went there' },
+      { tool: 'filter_dashboard', act: { kind: 'filter_dashboard', dashboardId: 'd', workspaceId: 'ws-work', filter: { text: '', statuses: [], priorities: [], due: null, waiting: false } } as AssistantAct, line: 'Not filtered: you have unsaved changes', other: 'Went there' },
+      { tool: 'pick_items', act: { kind: 'pick_items', dashboardId: 'd', workspaceId: 'ws-work', itemIds: ['w'] } as AssistantAct, line: 'Not picked: you have unsaved changes', other: 'Went there' },
+    ])('says $tool was not made, where the screen refused it for unsaved changes, and only that one', async ({ tool, act, line, other }) => {
+      const user = openTheChat({ moved: 'unsaved' });
+      // The parts are drawn on the reply the tab sent, so its id is read off the message.
+      let replyId = '';
+      vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
+        if (init.method === 'POST' && typeof init.body === 'string') replyId = (JSON.parse(init.body) as { replyId: string }).replyId;
+        return answers({ method: init.method ?? 'GET', path });
+      });
+      const stream = aStream();
+      answers = ({ method }) => (method === 'POST' ? stream.response : json(nothingYet));
+      await user.type(await screen.findByRole('textbox', { name: 'Message to the assistant' }), 'Open it{Enter}');
+      await stream.sends({ type: 'reply', reply: reply({ id: replyId, status: 'running', settledAt: null }), remembersFrom: null });
+      await stream.sends({ type: 'part', part: { kind: 'lookup', id: 'a1', tool, state: 'done' } });
+      await stream.sends({ type: 'part', part: { kind: 'lookup', id: 'a2', tool: tool === 'go_to' ? 'open_item' : 'go_to', state: 'done' } });
+      await stream.sends({ type: 'act', id: 'a1', act });
+      await waitFor(() => expect(log().getByText(line)).toBeVisible());
+      await stream.sends({ type: 'settled', status: 'done', reason: null, settledAt: A_TIME });
+
+      // The part on which no move was refused still says what it says, and a refused move does not close the chat on a phone.
+      expect(log().getByText(other)).toBeVisible();
       expect(moves).toBe(0);
     });
   });

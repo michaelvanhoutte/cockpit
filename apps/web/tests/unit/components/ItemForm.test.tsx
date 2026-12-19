@@ -28,6 +28,7 @@ import { makeADraft } from '../../../src/api/drafts';
 import { askToFollowAnEmail } from '../../../src/followEmailAsk';
 import { dateTimeLabel, momentDateLabel, timeOfDayLabel, weekdayDayYearLabel } from '../../../src/dateFormat';
 import { ItemForm, changesOnThePage, whatChanged } from '../../../src/components/ItemForm';
+import { AssistantTakes } from '../../../src/itemForm';
 import { openItemPage } from '../../../src/phoneItemPage';
 import { DESCRIPTION_TEXT_CLASS } from '../../../src/description/textClass';
 import { DEADLINE_PILLS, dueDateLabel } from '../../../src/dueDate';
@@ -108,6 +109,10 @@ const held = vi.hoisted(() => ({
   open: vi.fn(),
   show: vi.fn(),
   reportDocked: vi.fn(),
+  /** What the form tells the shell to ask it before the assistant moves the screen. */
+  reportUnsaved: vi.fn(),
+  /** What the assistant's column takes beside the page, 0 while it is closed. */
+  chatTakes: 0,
   quietly: false,
   /** Holds every read of the snapshot until it settles, where a test needs one still in flight. */
   gate: undefined as Promise<void> | undefined,
@@ -132,6 +137,7 @@ vi.mock('../../../src/itemForm', async () => ({
   useOpenItem: () => held.open,
   useDockedItem: () => ({ openId: null, show: held.show }),
   useReportDocked: () => held.reportDocked,
+  useReportUnsaved: () => held.reportUnsaved,
   useQuietOpening: () => () => held.quietly,
   useSettleQuietOpening: () => held.settleQuiet,
 }));
@@ -383,9 +389,11 @@ async function theForm(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   theClient = client;
   const tree = (
-    <QueryClientProvider client={client}>
-      <ItemForm />
-    </QueryClientProvider>
+    <AssistantTakes.Provider value={held.chatTakes}>
+      <QueryClientProvider client={client}>
+        <ItemForm />
+      </QueryClientProvider>
+    </AssistantTakes.Provider>
   );
   render(withUndo ? <UndoWhatJustHappened>{tree}</UndoWhatJustHappened> : tree);
   await screen.findByLabelText('Title');
@@ -504,6 +512,8 @@ beforeEach(() => {
   held.open.mockClear();
   held.show.mockClear();
   held.reportDocked.mockClear();
+  held.reportUnsaved.mockClear();
+  held.chatTakes = 0;
   held.quietly = false;
   held.gate = undefined;
   held.filings = [];
@@ -2003,6 +2013,19 @@ describe('Item editing', () => {
 
         expect(held.send).not.toHaveBeenCalled();
         expect(held.close).toHaveBeenCalled();
+      });
+
+      it('counts a Panel held for Save as a change only Save would write, for the assistant to ask about', async () => {
+        filedOn();
+        const user = await theForm();
+        const holds = () => (held.reportUnsaved.mock.calls.findLast(([read]) => read !== null)![0] as () => boolean)();
+        expect(holds()).toBe(false);
+
+        await pick(user, 'atl', /Atlas/);
+        expect(holds()).toBe(true);
+
+        await user.click(onPanels().getByRole('button', { name: 'Remove from Atlas' }));
+        expect(holds()).toBe(false);
       });
 
       it('writes the title edit and then the Panel on Save', async () => {
@@ -4336,6 +4359,90 @@ describe('Item editing', () => {
 
       expect(dockButton()).toBeVisible();
       expect(screen.getByRole('dialog')).toHaveClass('left-1/2');
+    });
+
+    // The assistant's column being open does not change how an Item opens: the account's choice is the form's, and Center and Dock are offered.
+    it.each([
+      { situation: 'the account docks', presentation: 'docked', offers: 'Center', hasSave: false },
+      { situation: 'the account centers', presentation: 'centered', offers: 'Dock', hasSave: true },
+    ] as const)('with the assistant open, an Item opens as the account chose: $situation', async ({ presentation, offers, hasSave }) => {
+      held.chatTakes = 420;
+      held.itemFormPresentation = presentation;
+      await theForm();
+
+      expect(screen.getByRole('button', { name: offers })).toBeVisible();
+      expect(screen.queryByRole('button', { name: offers === 'Dock' ? 'Center' : 'Dock' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Save' }) !== null).toBe(hasSave);
+      expect(held.reportDocked).toHaveBeenLastCalledWith(presentation === 'docked');
+    });
+
+    it('with the assistant open, Center draws the form centered at once and sends the choice for the account', async () => {
+      held.chatTakes = 420;
+      held.itemFormPresentation = 'docked';
+      const user = await theForm();
+
+      await user.click(screen.getByRole('button', { name: 'Center' }));
+
+      expect(screen.getByRole('button', { name: 'Dock' })).toBeVisible();
+      expect(screen.getByRole('dialog')).toHaveClass('left-1/2');
+      await waitFor(() => expect(sent().map((change) => change.name)).toEqual(['set_item_form_presentation']));
+      expect(sent()[0]).toMatchObject({ payload: { presentation: 'centered' } });
+    });
+
+    // "Assistant: ... take you there" (issue 2408): the assistant refuses a move that would lose what a centered form holds, and asks the form at the moment of the move.
+    describe('says whether it holds changes only Save would write, for the assistant to ask before it moves the screen', () => {
+      const holds = () => (held.reportUnsaved.mock.calls.findLast(([read]) => read !== null)![0] as () => boolean)();
+
+      it.each([
+        { situation: 'centered, nothing typed', presentation: 'centered', typed: false, holding: false },
+        { situation: 'centered, a title typed', presentation: 'centered', typed: true, holding: true },
+        { situation: 'docked, a title typed, which is saved as it goes', presentation: 'docked', typed: true, holding: false },
+      ] as const)('$situation: $holding', async ({ presentation, typed, holding }) => {
+        held.chatTakes = 420;
+        held.itemFormPresentation = presentation;
+        const user = await theForm();
+        expect(holds()).toBe(false);
+
+        if (typed) await user.type(titleBox(), ' now');
+
+        expect(holds()).toBe(holding);
+      });
+
+      it('is asked at the moment, not as of the last render, and is no longer so once typed back', async () => {
+        const user = await theForm();
+
+        await user.type(titleBox(), 'x');
+        expect(holds()).toBe(true);
+        await user.type(titleBox(), '{Backspace}');
+
+        expect(holds()).toBe(false);
+      });
+
+      it('is no longer so once the form is Docked, which saves what was typed', async () => {
+        const user = await theForm();
+        await user.type(titleBox(), ' now');
+        expect(holds()).toBe(true);
+
+        await user.click(screen.getByRole('button', { name: 'Dock' }));
+
+        await waitFor(() => expect(holds()).toBe(false));
+      });
+
+      it('is never so on a phone, whose page the chat does not cover', async () => {
+        await atWidth(500, async () => {
+          const user = await thePhonePage();
+          await user.type(titleBox(), ' now');
+          expect(holds()).toBe(false);
+        });
+      });
+
+      it('stops being asked once the form is gone', async () => {
+        await theForm();
+
+        cleanup();
+
+        expect(held.reportUnsaved).toHaveBeenLastCalledWith(null);
+      });
     });
 
     // "Let the item's form dock to the side of the screen instead of opening as a dialog" (issue 481): the rows
