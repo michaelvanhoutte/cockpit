@@ -2,9 +2,9 @@ import { TITLE_LENGTH } from '@cockpit/shared';
 
 /**
  * A story's words as they become an Item's ("Reading digest: nothing reads the newsletters you added…", issue 2446). A newsletter is
- * written by a stranger and Claude copies from it, so a title or summary may hold formatting or a link. **They are drawn as plain
- * text**: every character Markdown reads is escaped, and a web address is broken after its scheme so no part of it becomes a link.
- * The story keeps its words as Claude gave them; only the Item's copy is escaped.
+ * written by a stranger and Claude copies from it, so a title or summary may hold formatting or a link. **The summary is drawn as
+ * plain text**: every character Markdown reads is escaped, and a web address is broken after its scheme so no part of it becomes a
+ * link. A title is plain text already. The story keeps its words as Claude gave them; only the Item's copy is escaped.
  */
 
 /** What the story's summary is cut to, in characters, before it is escaped. */
@@ -28,18 +28,11 @@ export function escapedWords(text: string): string {
 }
 
 /**
- * An Item's title from a story's: escaped, and cut so that it, escapes and all, is at most the length an Item's title may be. It is
- * cut between characters, never between an escape and the character it escapes.
+ * An Item's title from a story's: one line, cut to the length an Item's title may be. **Not escaped**: a title is drawn as plain
+ * text everywhere (a card, the form, a heading), so an escape would show as a backslash, and a link in it is only text.
  */
 export function itemTitleOf(title: string): string {
-  const characters = [...title.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()];
-  let kept = '';
-  for (const [at, character] of characters.entries()) {
-    const written = escapedCharacter(character, characters[at + 1], characters[at + 2]);
-    if (kept.length + written.length > TITLE_LENGTH) break;
-    kept += written;
-  }
-  return kept.trim();
+  return [...title.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()].slice(0, TITLE_LENGTH).join('').trim();
 }
 
 /** An Item's description from a story's summary: cut to `SUMMARY_LENGTH` characters, then escaped. */

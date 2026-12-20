@@ -155,13 +155,14 @@ describe('Reading digest', () => {
       expect(JSON.stringify(held.commands)).not.toContain('datanotes');
     });
 
-    it('escapes what a story says, so no link or markup in a title or summary is live', async () => {
+    it('keeps a title as plain text, and a summary escaped as the unit test for story text holds', async () => {
       await digestIsOn([newsletter('n1', 'Data Notes <news@datanotes.example>', 1, '**Read** [this](https://evil.example/x)')]);
 
       await runsTheDigest();
 
       const [item] = (await facts()).items;
-      expect(item!.title).toBe('\\*\\*Read\\*\\* \\[this\\]\\(https\\://evil\\.example/x\\)');
+      expect(item!.title).toBe('**Read** [this](https://evil.example/x)');
+      expect(item!.description).toBe('The text of n1\\.');
     });
   });
 
