@@ -17,7 +17,7 @@ import {
   underWay,
   type ConnectorFacts,
 } from './digest.js';
-import { tasteForTheChoice } from './digest-stories.js';
+import { dismissOldStories, tasteForTheChoice } from './digest-stories.js';
 import type { Taste } from '../domain/digest-taste.js';
 import { getItem, getWorkspace, listPanelsInWorkspace, listWorkspaces } from './repo.js';
 import { commands, connectorAccounts, digestEditions, digestMailboxes, digestRuns, digests, digestStories, digestSources } from './schema.js';
@@ -111,6 +111,10 @@ export function startDigestRun(
     if (!row || row.turnedOnAt === null) return { started: false, why: 'The digest is off' };
     if (!panelIsLive(inside, tenantId, workspaceId, row.panelId)) return { started: false, why: 'The digest’s Panel is gone' };
     if (readingConnections(inside, tenantId, workspaceId, connectors).length === 0) return { started: false, why: 'No mailbox that reads newsletters is connected' };
+    // Stories left where the digest put them for 5 days go first, whether or not this morning brings any mail ("Reading digest: unread
+    // stories pile up…", issue 2448). Not while the digest is off or paused, which returned above; one made again is found already done.
+    const dismissed = dismissOldStories(inside, tenantId, workspaceId, row.timeZone, now);
+    if (dismissed > 0) logRun(tx, tenantId, workspaceId, { dismissed }, now);
     if (addedSourcesOf(inside, tenantId, workspaceId) === 0) return { started: false, why: 'No newsletter is added' };
     if (openRunOf(tx, tenantId, workspaceId)) return { started: false, why: 'A digest is being made already' };
     const runId = crypto.randomUUID();

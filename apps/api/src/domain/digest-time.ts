@@ -59,3 +59,16 @@ export function nextDigestStart(now: Date, zone: string): Date {
   // Unreachable: a day later always has a 05:00 after `now`.
   return new Date(now.getTime() + 24 * 3_600_000);
 }
+
+/** How many calendar days a story the digest made stays where it was put, unless it was changed or moved. A guess, and not a setting. */
+export const STORY_KEPT_DAYS = 5;
+
+/**
+ * How many calendar days lie between the day `from` fell on and the day `to` falls on, on the clock of `zone` (one made on Monday is 5
+ * days old on Saturday, at any hour of either). A zone this runtime does not know counts as UTC.
+ */
+export function calendarDaysBetween(from: Date, to: Date, zone: string): number {
+  const known = isTimeZone(zone) ? zone : 'UTC';
+  const dayOf = (at: Date) => Math.floor(wallClockAsUtc(at.getTime(), known) / 86_400_000);
+  return dayOf(to) - dayOf(from);
+}

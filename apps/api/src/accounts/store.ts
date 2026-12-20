@@ -131,6 +131,7 @@ import {
 } from './digest-run.js';
 import type { DigestPage } from '@cockpit/shared/digest';
 import { digestPanelIdOf, storiesInWorkspace } from './digest-stories.js';
+import { itemsAMoveNames, ownAmong, unreadAmong } from './digest-own.js';
 import { digestCanRead } from '../gateway/environment.js';
 import {
   deleteAllRows,
@@ -1508,9 +1509,16 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     name: N,
     payload: CommandPayload<N>,
   ): Promise<Answer<CommandResult>> {
-    const answer = this.#answer(accountName, (db) =>
-      runCommand(db, accountName, name, payload, { mirroring: this.mirroringConnectorIds() }),
-    );
+    const answer = this.#answer(accountName, (db) => {
+      // Stories the digest still holds that this change may take off its Panel: once moved they are read for what they mean,
+      // as a new capture is, which is what duplicates and similar notes work from ("Reading digest: unread stories pile up…", issue 2448).
+      const held = ownAmong(db, itemsAMoveNames(name, payload));
+      const result = runCommand(db, accountName, name, payload, { mirroring: this.mirroringConnectorIds() });
+      if (held.length === 0 || !result.applied) return result;
+      const still = new Set(ownAmong(db, held));
+      const moved = unreadAmong(db, held.filter((id) => !still.has(id)));
+      return moved.length === 0 ? result : { ...result, storiesMoved: moved };
+    });
     if (answer.status === 'ok' && CHANGES_THE_ALARM.has(name)) await this.#arm(accountName);
     // A pulled source that mirrors has its check made due now, and the alarm
     // set for it, so a person's change reaches it within seconds rather than

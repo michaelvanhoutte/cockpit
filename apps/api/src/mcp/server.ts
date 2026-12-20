@@ -594,6 +594,8 @@ async function update(
   // What a change asks Claude to write, as the app's own route asks it (`change`, http/app.ts).
   for (const result of applied.results) {
     for (const itemId of result.mergeRewriteOf ?? []) ctx.waitUntil(enqueueMergeRewrite(env, accountName, itemId));
+    // A reading digest story the call moved off its Panel is read for what it means, as the app's own move is ("Reading digest: unread stories pile up…", issue 2448).
+    for (const itemId of result.storiesMoved ?? []) ctx.waitUntil(enqueueReadingItsMeaning(env, accountName, itemId, 'item-changed'));
   }
   // A text written here is queued for the same follow-up work the form's edit
   // queues (duplicate mark, meaning, Claude's proposal), once it was applied.

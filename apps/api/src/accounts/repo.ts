@@ -44,6 +44,7 @@ import {
   type Workspace,
 } from '@cockpit/shared';
 import type { AccountDb } from './client.js';
+import { isNotStillTheDigests } from './digest-own.js';
 import { statusBeforeDraftIn } from '../domain/conversations.js';
 import type { AttachmentForDownload, AttachmentRow } from '../domain/attachments.js';
 import { inGroupsOf } from '../domain/attachments.js';
@@ -2686,7 +2687,8 @@ export function filingContextFor(
       db
         .all<{ id: string; category: string }>(
           // Dismissed only before the moment is gone from it: one dismissed after still sat there.
-          sql`SELECT id, category FROM items WHERE tenant_id = ${tenantId} AND (deleted_at IS NULL OR deleted_at > ${asOf!}) AND category IS NOT NULL AND id <> ${note.id}`,
+          sql`SELECT id, category FROM items WHERE tenant_id = ${tenantId} AND (deleted_at IS NULL OR deleted_at > ${asOf!}) AND category IS NOT NULL AND id <> ${note.id}
+                AND ${isNotStillTheDigests(sql.raw('items.id'))}`,
         )
         .map((row) => [row.id, row.category]),
     );
@@ -2710,7 +2712,7 @@ export function filingContextFor(
     const rows = db.all<{ category: string }>(
       sql`SELECT i.category AS category FROM panel_items f JOIN items i ON i.id = f.item_id AND i.tenant_id = f.tenant_id
           WHERE f.tenant_id = ${tenantId} AND f.panel_id = ${panel.id} AND i.deleted_at IS NULL AND i.category IS NOT NULL
-            AND i.id <> ${note.id}
+            AND i.id <> ${note.id} AND ${isNotStillTheDigests(sql.raw('i.id'))}
           GROUP BY i.category ORDER BY count(*) DESC, i.category LIMIT ${CATEGORIES_LISTED_PER_PANEL}`,
     );
     headings.set(panel.id, rows.map((row) => row.category));
@@ -2744,6 +2746,8 @@ export function filingContextFor(
         eq(items.tenantId, tenantId),
         eq(items.workspaceId, note.workspaceId),
         ne(items.id, note.id),
+        // Not a story the digest still holds: never offered as a parent or a merge, or read for what it is like.
+        isNotStillTheDigests(items.id),
         // Open now, or - where a replay names the moment - open then: made by it and not finished or dismissed by it.
         ...(asOf === undefined
           ? [isNull(items.completedAt), isNull(items.deletedAt)]
@@ -2823,6 +2827,8 @@ export function filingContextFor(
         and(
           eq(items.tenantId, tenantId),
           inArray(items.id, ids),
+          // A story the digest still holds is not among a Panel's newest titles, nor among the notes compared.
+          isNotStillTheDigests(items.id),
           // Dismissed is gone, finished is not; dismissed only after the moment still sat there then.
           asOf === undefined ? isNull(items.deletedAt) : or(isNull(items.deletedAt), gt(items.deletedAt, asOf)),
         ),
@@ -3905,6 +3911,9 @@ export function listDuplicatesInWorkspace(
         eq(itemDuplicates.tenantId, tenantId),
         thisWorkspaceCouldActOn(one, tenantId, workspaceId),
         thisWorkspaceCouldActOn(other, tenantId, workspaceId),
+        // A story the digest still holds is marked a duplicate of nothing, and nothing of it, until it is moved.
+        isNotStillTheDigests(one.id),
+        isNotStillTheDigests(other.id),
         notSettledAsNotADuplicate(db, tenantId),
       ),
     )
@@ -4044,6 +4053,8 @@ export function itemsToRead(
     .where(
       and(
         couldStillBeActedOn(items, tenantId),
+        // A story the digest still holds is read when it is moved, not before.
+        isNotStillTheDigests(items.id),
         after === null ? undefined : gt(items.id, after),
         nothingHasReadIt,
       ),

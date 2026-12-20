@@ -463,6 +463,7 @@
         "apps/web/src/api/digest.ts",
         "apps/web/src/components/ManageReadingDigest.tsx",
         "apps/api/src/accounts/digest-stories.ts",
+        "apps/api/src/accounts/digest-own.ts",
         "apps/api/src/domain/digest-taste.ts",
         "packages/shared/src/domain/digest-story.ts",
         "apps/web/src/components/StoryThumbs.tsx",

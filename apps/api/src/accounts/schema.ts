@@ -3378,8 +3378,8 @@ export const digestEditions = sqliteTable(
  * Its id comes from its email and its place in it, so splitting an email twice writes the same rows. `same_as_id` is the first
  * story it repeats. `placed_panel_id` and `left_at` say where the digest put the Item and when it last touched it ("the 5 days");
  * `rating` and `rated_at` are the thumb ("Reading digest: a story does not show its article or newsletters…", issue 2447); `left_at`
- * is set with the Item and moved only with a thumb's dismissal and its Undo, the 5 days (the next ticket) reading it.
- * **A story made before the thumbs has a null `left_at`, meaning unknown**: nothing backfills it, and a reader treats null as "not known to be untouched".
+ * is set with the Item and moved only with a thumb's dismissal and its Undo, the 5 days (`dismissOldStories`, issue 2448) reading it.
+ * **A story made before the thumbs has a null `left_at`, meaning unknown**: nothing backfills it, and a reader treats null as "not known to be untouched": the 5 days never dismiss such a story.
  */
 export const digestStories = sqliteTable(
   'digest_stories',
