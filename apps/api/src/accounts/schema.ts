@@ -3379,7 +3379,7 @@ export const digestEditions = sqliteTable(
  * story it repeats. `placed_panel_id` and `left_at` say where the digest put the Item and when it last touched it ("the 5 days");
  * `rating` and `rated_at` are the thumb ("Reading digest: a story does not show its article or newsletters…", issue 2447); `left_at`
  * is set with the Item and moved only with a thumb's dismissal and its Undo, the 5 days (the next ticket) reading it.
- * **A story made before issue 2447 has a null `left_at`, meaning unknown**: nothing backfills it, and a reader treats null as "not known to be untouched".
+ * **A story made before the thumbs has a null `left_at`, meaning unknown**: nothing backfills it, and a reader treats null as "not known to be untouched".
  */
 export const digestStories = sqliteTable(
   'digest_stories',

@@ -128,6 +128,30 @@ describe('Reading digest', () => {
       expect((await snapshot()).items.some((one) => one.id === first.id)).toBe(true);
     });
 
+    it('ends the Claude run the Item is on with a down, and has it back with the Undo that names it', async () => {
+      await digestHolds([newsletter('n1', 'A <a@a.example>', 2, 'Story one')]);
+      const first = await itemNamed('Story one');
+      const runId = nextId();
+      await inTheStore((sql) =>
+        sql.exec(
+          `INSERT INTO agent_runs (id, tenant_id, workspace_id, item_id, agent_id, status, started_at, destination, stage)
+           VALUES (?, ?, ?, ?, '', 'working', ?, 'code', 'on_it')`,
+          runId,
+          ACCOUNT_NAME,
+          WORKSPACE_ID,
+          first.id,
+          later(0),
+        ),
+      );
+      const endedAt = () => inTheStore((sql) => sql.exec<{ ended_at: string | null }>('SELECT ended_at FROM agent_runs WHERE id = ?', runId).one().ended_at);
+
+      expect((await rate(first.id, 'down', { issuedAt: later(1) })).status).toBe(200);
+      expect(await endedAt()).not.toBeNull();
+
+      expect((await rate(first.id, null, { issuedAt: later(2), bringsBack: true, reopensRunId: runId })).status).toBe(200);
+      expect(await endedAt()).toBeNull();
+    });
+
     it('takes the thumb off and brings the Item back when Undo of a down on a story with no thumb is sent', async () => {
       await digestHolds([newsletter('n1', 'A <a@a.example>', 2, 'Story one')]);
       const first = await itemNamed('Story one');

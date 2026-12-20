@@ -649,7 +649,8 @@ export function PanelCard({
                       {items.length}
                     </span>
                   )}
-                  {/* The way to the digest's own page in Settings, on the one Panel the digest files its stories on (issue 2447). */}
+                  {/* The way to the digest's own page in Settings, on the one Panel the digest files its stories on (issue 2447). It reads whole or
+                      not at all: the name gives way while the controls show, and below the width where the controls' reserve shrinks it goes. */}
                   {openDigest && data?.digestPanelId === panel.id && (
                     <button
                       type="button"
@@ -660,7 +661,7 @@ export function PanelCard({
                         event.stopPropagation();
                         openDigest();
                       }}
-                      className="shrink-0 whitespace-nowrap text-[13px] font-medium text-accent-deep hover:underline @max-[200px]:hidden"
+                      className="shrink-0 whitespace-nowrap text-[13px] font-medium text-accent-deep hover:underline @max-[420px]:hidden"
                     >
                       Reading digest
                     </button>

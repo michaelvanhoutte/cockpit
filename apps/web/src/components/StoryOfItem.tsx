@@ -19,7 +19,7 @@ export function mailOpensAt(mail: StoryMail, phone: DeclaredPhoneLinks): string 
 }
 
 /** `onDismissed` closes the form: once its Item is dismissed it has nothing left to show. */
-export function StoryOfItem({ workspaceId, item, story, phoneLinks, onDismissed }: { workspaceId: string; item: Item; story: DigestStory; phoneLinks: DeclaredPhoneLinks; onDismissed: () => void }) {
+export function StoryOfItem({ workspaceId, item, story, phoneLinks, openRunId, onDismissed }: { workspaceId: string; item: Item; story: DigestStory; phoneLinks: DeclaredPhoneLinks; openRunId: string | undefined; onDismissed: () => void }) {
   const site = siteOf(story.link);
   const noArticle = site === null || story.link === null;
   return (
@@ -37,7 +37,7 @@ export function StoryOfItem({ workspaceId, item, story, phoneLinks, onDismissed 
           </a>
         )}
         <span className="ml-auto">
-          <StoryThumbs workspaceId={workspaceId} item={item} story={story} onDismissed={onDismissed} />
+          <StoryThumbs workspaceId={workspaceId} item={item} story={story} openRunId={openRunId} onDismissed={onDismissed} />
         </span>
       </div>
       <div data-story-mails className="overflow-hidden rounded-lg border border-shade/10">

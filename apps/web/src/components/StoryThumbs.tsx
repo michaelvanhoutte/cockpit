@@ -1,6 +1,5 @@
 import { uuidv7, itemLabel, type DigestStory, type Item, type StoryRating } from '@cockpit/shared';
 import { useSendCommand, whyNotDone } from '../api/queries';
-import { useSnapshot } from '../api/useSnapshot';
 import { useUndo } from '../undo';
 
 /**
@@ -8,15 +7,14 @@ import { useUndo } from '../undo';
  * newsletters and teaches nothing…", issue 2447). Up says it was interesting; down says it was not and dismisses the Item, with Undo.
  * Pressing the thumb that is on takes it off. Drawn at once (`drawnAhead`), settled by the one command (`rate_story`).
  */
-export function useRateStory(workspaceId: string, item: Pick<Item, 'id' | 'title'>, story: Pick<DigestStory, 'rating'>, onDismissed?: () => void) {
+export function useRateStory(workspaceId: string, item: Pick<Item, 'id' | 'title'>, story: Pick<DigestStory, 'rating'>, onDismissed?: () => void, openRunId?: string) {
   const send = useSendCommand();
   const offerToUndo = useUndo();
-  const { data } = useSnapshot(workspaceId);
   return (pressed: StoryRating) => {
     const was = story.rating;
     const rating: StoryRating | null = was === pressed ? null : pressed;
     // A down ends the Item's open run, as any dismissal does; the Undo names it, to have it back.
-    const endedRunId = rating === 'down' ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
+    const endedRunId = rating === 'down' ? openRunId : undefined;
     if (rating === 'down') onDismissed?.();
     const answer = send({
       name: 'rate_story',
@@ -52,8 +50,8 @@ const ON = 'border-accent bg-accent text-on-accent';
 const OFF = 'border-shade/20 bg-transparent text-ink-soft hover:bg-accent-tint hover:text-accent-deep';
 
 /** The two buttons. Not part of the row's own click: a press here neither picks the row nor opens its form. */
-export function StoryThumbs({ workspaceId, item, story, onDismissed }: { workspaceId: string; item: Item; story: DigestStory; onDismissed?: () => void }) {
-  const rate = useRateStory(workspaceId, item, story, onDismissed);
+export function StoryThumbs({ workspaceId, item, story, onDismissed, openRunId }: { workspaceId: string; item: Item; story: DigestStory; onDismissed?: () => void; openRunId?: string | undefined }) {
+  const rate = useRateStory(workspaceId, item, story, onDismissed, openRunId);
   return (
     <span data-story-thumbs className="flex shrink-0 items-center gap-1 self-center">
       <button

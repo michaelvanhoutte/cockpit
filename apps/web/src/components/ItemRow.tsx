@@ -1866,7 +1866,7 @@ ${latestText(shownConversation) ?? ''}`}
           )}
         </span>
 
-        {story && <StoryThumbs workspaceId={workspaceId} item={item} story={story.story} />}
+        {story && <StoryThumbs workspaceId={workspaceId} item={item} story={story.story} openRunId={run?.id} />}
 
         {/* When it is due, as one coloured word: red once passed, amber within a week, plain beyond it. The date itself is the hover. */}
         {dueWord && (

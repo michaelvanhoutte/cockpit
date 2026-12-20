@@ -55,7 +55,7 @@ const held = vi.hoisted(() => ({
   stories: [] as DigestStory[],
   digestPanelId: null as string | null,
   /** The Claude runs open on Items, which a dismissal ends and its Undo names. */
-  agentRuns: [] as { id: string; itemId: string }[],
+  agentRuns: [] as NonNullable<WorkspaceSnapshot['agentRuns']>,
   /** The whiteboards' cards, which file an Item without a filing of their own. */
   cards: [] as { id: string; panelId: string; itemId: string; boxId: string | null; x: number; y: number }[],
   /** Every workspace of the account, which the picker offers as Inboxes. */
@@ -186,7 +186,7 @@ vi.mock('../../../src/api/queries', async () => {
         digestPanelId: held.digestPanelId,
         agentRuns: held.agentRuns,
         generatedAt: '2026-08-31T09:00:00.000Z',
-      } as unknown as WorkspaceSnapshot),
+      } as WorkspaceSnapshot),
     }),
   };
 });
@@ -7469,7 +7469,7 @@ describe('Reading digest', () => {
     });
 
     it('dismisses with a down, and offers Undo, which sends the thumb there was, brings the Item back and has its Claude run back', async () => {
-      held.agentRuns = [{ id: '33333333-3333-7333-8333-000000000001', itemId: AGENTS.id }];
+      held.agentRuns = [{ id: '33333333-3333-7333-8333-000000000001', itemId: AGENTS.id } as (typeof held.agentRuns)[number]];
       const user = await show();
 
       await user.click(within(rowOf(AGENTS)).getByRole('button', { name: 'Not interesting, dismiss' }));
@@ -7478,6 +7478,24 @@ describe('Reading digest', () => {
 
       expect(held.send).toHaveBeenNthCalledWith(1, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: AGENTS.id, rating: 'down' }) }));
       expect(held.send).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: AGENTS.id, rating: 'up', bringsBack: true, reopensRunId: '33333333-3333-7333-8333-000000000001' }) }));
+    });
+
+    it('names no run in the Undo of a down on an Item with none', async () => {
+      const user = await show();
+
+      await user.click(within(rowOf(AGENTS)).getByRole('button', { name: 'Not interesting, dismiss' }));
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+
+      expect(held.send).toHaveBeenNthCalledWith(2, expect.objectContaining({ payload: expect.not.objectContaining({ reopensRunId: expect.anything() }) }));
+    });
+
+    it('says so when a down is refused', async () => {
+      held.send = vi.fn(() => Promise.reject(new Error('Offline')));
+      const user = await show();
+
+      await user.click(within(rowOf(RUST)).getByRole('button', { name: 'Not interesting, dismiss' }));
+
+      expect(await screen.findByText('“Rust async, one year on” was not dismissed. That did not reach the server. Try again.')).toBeInTheDocument();
     });
   });
 });

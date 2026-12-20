@@ -54,8 +54,14 @@ test.describe("Reading digest", () => {
       const link = page.locator("[data-panel-cell]").getByRole("button", { name: "Reading digest", exact: true });
       await expect(link).toBeVisible();
       await link.hover();
-      const drawn = await link.evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, inside: el.getBoundingClientRect().right <= el.closest("[data-panel-cell]")!.getBoundingClientRect().right }));
-      expect(drawn).toEqual({ cut: false, inside: true });
+      const drawn = await link.evaluate((el) => {
+        const group = el.closest("[data-panel-cell]")!.querySelector('[aria-label="Group by"]')!;
+        return { cut: el.scrollWidth > el.clientWidth, clearOfControls: el.getBoundingClientRect().right <= group.getBoundingClientRect().left };
+      });
+      expect(drawn).toEqual({ cut: false, clearOfControls: true });
+      // A Panel too narrow for it has none, rather than a cut one.
+      await page.setViewportSize({ width: 1000, height: 720 });
+      await expect(link).toBeHidden();
 
       const changed = (await (await fetch(`${issuer}/gmail-stub/modified?email=${MAILBOX}`)).json()) as { message?: string; removeLabelIds?: string[]; addLabelIds?: string[] }[];
       expect(changed.length).toBeGreaterThan(0);
