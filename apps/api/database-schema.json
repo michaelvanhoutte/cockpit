@@ -3872,6 +3872,135 @@
           "indexes": []
         },
         {
+          "name": "digest_runs",
+          "strict": true,
+          "queriedAs": "digestRuns",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "workspace_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "workspaces",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "workspaceId"
+            },
+            {
+              "name": "reason",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "reason"
+            },
+            {
+              "name": "step",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "step"
+            },
+            {
+              "name": "started_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "startedAt"
+            },
+            {
+              "name": "lease_until",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "leaseUntil"
+            },
+            {
+              "name": "ended_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "endedAt"
+            },
+            {
+              "name": "failure",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "failure"
+            },
+            {
+              "name": "picked",
+              "type": "INTEGER",
+              "required": true,
+              "default": "0",
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "picked"
+            },
+            {
+              "name": "newsletters",
+              "type": "INTEGER",
+              "required": true,
+              "default": "0",
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "newsletters"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "digest_runs_one_open",
+              "unique": true,
+              "columns": [
+                "workspace_id"
+              ],
+              "where": "ended_at IS NULL"
+            },
+            {
+              "name": "digest_runs_workspace_started",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "workspace_id",
+                "started_at"
+              ]
+            }
+          ]
+        },
+        {
           "name": "digest_sources",
           "strict": true,
           "queriedAs": "digestSources",
@@ -3999,6 +4128,243 @@
                 "external_account_key",
                 "address",
                 "name"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "digest_stories",
+          "strict": true,
+          "queriedAs": "digestStories",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "workspace_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "workspaces",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "workspaceId"
+            },
+            {
+              "name": "edition_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "digest_editions",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "editionId"
+            },
+            {
+              "name": "position",
+              "type": "INTEGER",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "position"
+            },
+            {
+              "name": "title",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "title"
+            },
+            {
+              "name": "summary",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "summary"
+            },
+            {
+              "name": "link",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "link"
+            },
+            {
+              "name": "advertisement",
+              "type": "INTEGER",
+              "required": true,
+              "default": "false",
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "advertisement"
+            },
+            {
+              "name": "pick",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "pick"
+            },
+            {
+              "name": "category",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "category"
+            },
+            {
+              "name": "chosen_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "chosenAt"
+            },
+            {
+              "name": "same_as_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "digest_stories",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "sameAsId"
+            },
+            {
+              "name": "item_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "itemId"
+            },
+            {
+              "name": "placed_panel_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "placedPanelId"
+            },
+            {
+              "name": "left_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "leftAt"
+            },
+            {
+              "name": "rating",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "rating"
+            },
+            {
+              "name": "rated_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "ratedAt"
+            },
+            {
+              "name": "created_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "createdAt"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "digest_stories_item",
+              "unique": true,
+              "columns": [
+                "item_id"
+              ],
+              "where": "item_id IS NOT NULL"
+            },
+            {
+              "name": "digest_stories_rated",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "workspace_id",
+                "rated_at"
+              ],
+              "where": "rated_at IS NOT NULL"
+            },
+            {
+              "name": "digest_stories_same_as",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "same_as_id"
+              ],
+              "where": "same_as_id IS NOT NULL"
+            },
+            {
+              "name": "digest_stories_waiting",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "workspace_id"
+              ],
+              "where": "chosen_at IS NULL"
+            },
+            {
+              "name": "digest_stories_workspace_created",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "workspace_id",
+                "created_at"
               ]
             }
           ]

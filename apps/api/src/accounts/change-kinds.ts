@@ -11,6 +11,10 @@ export const CHANGES_THE_ALARM: ReadonlySet<CommandName> = new Set<CommandName>(
   'connect_source_account',
   'disconnect_source_account',
   'delete_workspace',
+  // A digest turned on is started by the timer at once, and one turned off or moved to another zone changes when it next wakes (issue 2446).
+  'turn_on_digest',
+  'set_digest_settings',
+  'turn_off_digest',
 ]);
 
 /**

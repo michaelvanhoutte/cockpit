@@ -28,10 +28,17 @@ export const CLAUDE_CODE_NAME = 'Claude Code';
  */
 export const WEB = 'web';
 
+/**
+ * An Item the reading digest made of a story ("Reading digest: nothing reads the newsletters you added…", issue 2446). Not a
+ * connector: it is finished here, as a note is, so a Merge does not refuse it.
+ */
+export const READING_DIGEST = 'reading-digest';
+
 /** Each by what it is called on screen, as a registered connector's manifest says it of itself. */
 export const NAMED_SOURCES: Readonly<Record<string, string>> = {
   [CLAUDE_CODE]: CLAUDE_CODE_NAME,
   [WEB]: 'Web',
+  [READING_DIGEST]: 'Reading digest',
   // A chat screenshot read as a chat app: no connection behind it and nothing to open at the app ("Capture: a captured chat
   // screenshot is never seen by the reading", issue 2149). The closed list is `CHAT_APPS`, in the shared contract.
   ...CHAT_SOURCE_NAMES,

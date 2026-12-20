@@ -67,7 +67,7 @@ export default function SettingsWindow({
   returnFocusTo?: HTMLElement | null | undefined;
 }) {
   const kind = kindOfDevice(device);
-  // Offered only where the server says so (the stand-in switch is set), never to the guest, whom it refuses.
+  // Offered where the server says so: to everyone but the guest, whom it refuses.
   const { data: digestOffered } = useQuery({ ...digestOfferedQuery, enabled: !guest && !onAPhone });
   const appearance = { key: 'appearance', label: 'Appearance', content: <ManageAppearance /> };
   const connections = {

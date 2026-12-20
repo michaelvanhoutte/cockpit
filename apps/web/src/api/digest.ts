@@ -11,7 +11,7 @@ import { api, refusal } from './client';
  * from the server each time and gone with the tab.
  */
 
-/** Whether this visitor is offered the section: where the switch is set, and not the guest. */
+/** Whether this visitor is offered the section: everyone but the guest. */
 export const digestOfferedQuery = {
   queryKey: ['digest-offered'] as const,
   queryFn: async (): Promise<boolean> => {

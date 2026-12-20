@@ -51,3 +51,14 @@ export function hasClaudeKey(
 ): boolean {
   return Boolean(env.ANTHROPIC_API_KEY) && canRecord(env);
 }
+
+/**
+ * Whether this environment can read newsletters for the reading digest: it holds a key for Claude it may spend, or the stand-in that
+ * answers in its place (`DIGEST_STAND_IN`, "Reading digest: nothing reads the newsletters you added…", issue 2446). Where it is
+ * false, *Turn on* is off with the reason and nothing is looked through or read.
+ */
+export function digestCanRead(
+  env: Pick<Env, 'ENVIRONMENT' | 'USAGE_RECORDING_TOKEN' | 'USAGE_RECORDING_URL' | 'ANTHROPIC_API_KEY' | 'DIGEST_STAND_IN'>,
+): boolean {
+  return env.DIGEST_STAND_IN === 'true' || hasClaudeKey(env);
+}

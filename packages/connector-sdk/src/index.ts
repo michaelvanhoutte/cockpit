@@ -657,6 +657,13 @@ export interface NewsletterContent {
   text: string | null;
 }
 
+/**
+ * What marking one email as read came to (`markNewslettersRead`): `done` where the source holds it as read now, or no longer holds
+ * the email; `later` where it did not answer this time and asking again may work; `refused` where it refused in a way asking
+ * again will not change.
+ */
+export type NewsletterMarked = 'done' | 'later' | 'refused';
+
 /** A draft an open Item still waits on: its conversation, its id, and the time after which a message of yours means it was sent. */
 export interface DraftWaiting {
   conversationId: string;
@@ -1093,4 +1100,13 @@ export interface Connector {
    * throws `SourceError` as `listNewsletterEmails` does. Changes nothing at the source.
    */
   readNewsletterEmail?(host: OnDemandHost, id: string): Promise<NewsletterContent | null>;
+
+  /**
+   * Marks these emails as read at the source, each alone and never its conversation, at most four at once ('Reading digest:
+   * nothing reads the newsletters you added…', issue 2446). For a connector whose manifest `readsNewsletters`. Says per id whether
+   * that is done, to be tried later or refused (`NewsletterMarked`); throws `SourceError` only where nothing could be asked, as
+   * a sign-in the source no longer accepts. It is a request of its own, apart from the marks a connection follows, so it never
+   * finishes or reopens an Item.
+   */
+  markNewslettersRead?(host: OnDemandHost, ids: readonly string[]): Promise<Record<string, NewsletterMarked>>;
 }

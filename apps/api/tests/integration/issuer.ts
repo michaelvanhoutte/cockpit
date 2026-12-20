@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 // The Gmail connector's own recorded shapes, which its contract suite keeps
 // true to Gmail (packages/connectors/gmail/tests/contract).
-import { modifyAnswer } from '../../../../packages/connectors/gmail/tests/gmail-payloads.js';
+import { messageModifyAnswer, modifyAnswer } from '../../../../packages/connectors/gmail/tests/gmail-payloads.js';
 import { GRAPH_API, graphAnswer, graphIsEmpty } from './graph.js';
 
 /**
@@ -277,6 +277,9 @@ export const gmailCalls: string[] = [];
 /** Every change to a conversation's labels Gmail was asked for (`users.threads.modify`), oldest first. */
 export const gmailModifies: { threadId: string; addLabelIds?: string[]; removeLabelIds?: string[] }[] = [];
 
+/** Every change to one email's labels Gmail was asked for (`users.messages.modify`), oldest first: what a digest does to the emails it went through. */
+export const gmailMessageModifies: { id: string; addLabelIds?: string[]; removeLabelIds?: string[] }[] = [];
+
 /** A conversation as `threads.get` answers it, with these labels added to and taken off every message, as `threads.modify` does. */
 function labelsChanged(answer: unknown, change: { addLabelIds?: string[]; removeLabelIds?: string[] }): unknown {
   const thread = answer as { messages?: { labelIds?: string[] }[] };
@@ -500,6 +503,7 @@ let meanwhile: { when: (call: string) => boolean; action: () => Promise<void> } 
 export function gmailIsEmpty(): void {
   mailbox = { labels: { labels: [] }, historyId: '1', threads: [], history: [], historyLapsed: false };
   gmailCalls.length = 0;
+  gmailMessageModifies.length = 0;
   gmailModifies.length = 0;
   gmailDrafts.length = 0;
   gmailDraftsUpdated.length = 0;
@@ -696,6 +700,20 @@ async function answered(url: URL, init?: RequestInit): Promise<Response> {
       .sort((a, b) => b.at - a.at)
       .slice(0, Number(url.searchParams.get('maxResults') ?? 100));
     return Response.json({ messages: sent.map(({ id, threadId }) => ({ id, threadId })), resultSizeEstimate: sent.length });
+  }
+  const messageChange = /^messages\/([^/]+)\/modify$/.exec(path);
+  if (messageChange && init?.method === 'POST') {
+    const id = decodeURIComponent(messageChange[1]!);
+    const change = JSON.parse(String(init.body)) as { addLabelIds?: string[]; removeLabelIds?: string[] };
+    for (const one of mailbox.threads) {
+      const held = one.answer as { messages?: { id: string; threadId: string; labelIds?: string[] }[] };
+      const email = (held.messages ?? []).find((message) => message.id === id);
+      if (!email) continue;
+      gmailMessageModifies.push({ id, ...change });
+      email.labelIds = [...new Set([...(email.labelIds ?? []), ...(change.addLabelIds ?? [])])].filter((label) => !(change.removeLabelIds ?? []).includes(label));
+      return Response.json(messageModifyAnswer({ id, threadId: email.threadId, labelIds: email.labelIds }));
+    }
+    return Response.json({ error: { code: 404, message: 'Requested entity was not found.' } }, { status: 404 });
   }
   const modified = mailbox.threads.find((one) => path === `threads/${one.id}/modify`);
   if (modified && init?.method === 'POST') {

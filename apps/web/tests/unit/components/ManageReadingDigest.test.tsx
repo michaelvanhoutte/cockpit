@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { DigestPage } from '@cockpit/shared/digest';
 import { hasCheck } from '../../../src/savedReads';
-import ManageReadingDigest from '../../../src/components/ManageReadingDigest';
+import ManageReadingDigest, { lastDigestLine } from '../../../src/components/ManageReadingDigest';
 
 /**
  * F1: what Settings › Reading digest draws and what it asks to send ("Reading digest: there is nowhere to say what to read…",
@@ -52,6 +52,7 @@ const aPage = (over: Partial<DigestPage> = {}): DigestPage => ({
     { id: ID(2), name: 'Daily Dev', address: 'daily@example.test', account: 'newsletters@example.test', latestSubject: null, latestAt: null, added: true },
   ],
   hasConnection: true,
+  canRead: true,
   ...over,
 });
 const turnedOn = (over: Partial<NonNullable<DigestPage['digest']>> = {}): DigestPage['digest'] => ({
@@ -64,6 +65,7 @@ const turnedOn = (over: Partial<NonNullable<DigestPage['digest']>> = {}): Digest
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   on: true,
   paused: null,
+  last: null,
   ...over,
 });
 
@@ -300,6 +302,68 @@ describe('Reading digest', () => {
       open();
 
       expect(await screen.findByText('The Panel was deleted. Choose another.')).toBeVisible();
+    });
+  });
+
+  describe('Settings › Reading digest says what became of the last digest', () => {
+    const last = (over: Partial<NonNullable<NonNullable<DigestPage['digest']>['last']>>) => ({
+      state: 'made' as const,
+      first: false,
+      at: new Date().toISOString(), // clock-ok: the page says today from the real clock
+      stories: 3,
+      newsletters: 1,
+      failure: null,
+      missed: 0,
+      ...over,
+    });
+    const now = new Date(2026, 11, 20, 9, 30);
+    const at = (day: number) => new Date(2026, 11, day, 5, 40).toISOString();
+
+    it('says the first digest is being made from the last 7 days', async () => {
+      held.page.current = aPage({ digest: turnedOn({ last: last({ state: 'making', first: true, stories: 0, newsletters: 0 }) }) });
+      open();
+
+      expect(await screen.findByText('The first digest is being made from the last 7 days')).toBeVisible();
+    });
+
+    it('says a digest made today, with its stories and newsletters counted', async () => {
+      const today = new Date().toISOString(); // clock-ok: the page says today from the real clock
+      held.page.current = aPage({ digest: turnedOn({ last: last({ at: today }) }) });
+      open();
+
+      expect(await screen.findByText('Last digest: today, 3 stories from 1 newsletter.')).toBeVisible();
+    });
+
+    it.each([
+      ['made yesterday', last({ at: at(19) }), 'Last digest: yesterday, 3 stories from 1 newsletter.'],
+      ['made today, one story', last({ at: at(20), stories: 1 }), 'Last digest: today, 1 story from 1 newsletter.'],
+      ['with no stories', last({ at: at(20), stories: 0, newsletters: 0 }), 'Last digest: today, no stories.'],
+      ['two newsletters', last({ at: at(20), stories: 5, newsletters: 2 }), 'Last digest: today, 5 stories from 2 newsletters.'],
+      ['a morning that failed', last({ state: 'failed', at: at(20), failure: 'Your mailboxes could not be looked through' }), 'This morning’s digest could not be made: Your mailboxes could not be looked through.'],
+      ['a morning that failed yesterday', last({ state: 'failed', at: at(19), failure: 'Claude could not choose.' }), 'The digest of yesterday could not be made: Claude could not choose.'],
+      ['one mailbox missed', last({ at: at(20), missed: 1 }), 'Last digest: today, 3 stories from 1 newsletter. 1 mailbox could not be looked through.'],
+    ])('says it for %s', (_case, digest, line) => {
+      expect(lastDigestLine(digest, now)).toBe(line);
+    });
+
+    it('says nothing under On before any digest was made', async () => {
+      held.page.current = aPage({ digest: turnedOn({ last: null }) });
+      open();
+
+      await screen.findByText('On.');
+      expect(screen.queryByText(/Last digest|is being made|could not be made/)).toBeNull();
+    });
+  });
+
+  describe('Settings › Reading digest cannot be turned on where nothing can read newsletters', () => {
+    it('leaves Turn on off with the reason, and asks for no look', async () => {
+      held.page.current = aPage({ canRead: false });
+      open();
+
+      expect(await screen.findByRole('button', { name: 'Turn on' })).toBeDisabled();
+      expect(screen.getByText('Newsletters cannot be read here: this environment has no key for Claude')).toBeVisible();
+      expect(screen.getByText('Nothing is looked through here: this environment has no key for Claude.')).toBeVisible();
+      expect(held.look).not.toHaveBeenCalled();
     });
   });
 

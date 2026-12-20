@@ -268,6 +268,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     ASSISTANT_CONVERSATION,
     PANEL_GROUPED_BY,
     READING_DIGEST,
+    READING_DIGEST_STORIES,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3332,6 +3333,84 @@ const READING_DIGEST: Change = {
     { sql: 'CREATE INDEX IF NOT EXISTS `digest_editions_workspace_received` ON `digest_editions` (`tenant_id`,`workspace_id`,`received_at`)' },
     { sql: 'CREATE INDEX IF NOT EXISTS `digest_editions_run` ON `digest_editions` (`tenant_id`,`run_id`) WHERE run_id IS NOT NULL' },
     { sql: "CREATE INDEX IF NOT EXISTS `digest_editions_due` ON `digest_editions` (`tenant_id`,`workspace_id`) WHERE read_state = 'due'" },
+  ],
+};
+
+/**
+ * The reading digest's stories and runs ("Reading digest: nothing reads the newsletters you added…", issue 2446):
+ * `digest_stories` and `digest_runs` with their indexes; `schema.ts` says what each carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: `CREATE` statements only, and no statement reads or writes a
+ *   row. The tables start empty, so no row can break a rule.
+ * - **If it stops halfway, or runs twice:** the statements and the record that they ran commit in one transaction, so a
+ *   store has both tables or none; once recorded it never runs again, and each statement is `IF NOT EXISTS`.
+ * - **Rolled back after it has run:** an older release never names the tables and never starts a digest, so a digest
+ *   turned on waits until the release returns; the stories and runs written meanwhile stay.
+ * - **A backup restored from before it:** the restore replays the recorded changes, so this one applies the next time
+ *   the account is opened.
+ */
+const READING_DIGEST_STORIES: Change = {
+  name: '0156-reading-digest-stories',
+  statements: [
+    {
+      sql: `CREATE TABLE IF NOT EXISTS \`digest_runs\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`reason\` text NOT NULL,
+	\`step\` text NOT NULL,
+	\`started_at\` text NOT NULL,
+	\`lease_until\` text NOT NULL,
+	\`ended_at\` text,
+	\`failure\` text,
+	\`picked\` integer DEFAULT 0 NOT NULL,
+	\`newsletters\` integer DEFAULT 0 NOT NULL,
+	FOREIGN KEY (\`workspace_id\`) REFERENCES \`workspaces\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "digest_runs_step_is_known" CHECK(step IN ('look', 'split', 'choose')),
+	${timestampCheck('digest_runs', 'started_at')},
+	${timestampCheck('digest_runs', 'lease_until')},
+	${timestampCheck('digest_runs', 'ended_at')}
+) STRICT`,
+    },
+    { sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `digest_runs_one_open` ON `digest_runs` (`workspace_id`) WHERE ended_at IS NULL' },
+    { sql: 'CREATE INDEX IF NOT EXISTS `digest_runs_workspace_started` ON `digest_runs` (`tenant_id`,`workspace_id`,`started_at`)' },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS \`digest_stories\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`edition_id\` text NOT NULL,
+	\`position\` integer NOT NULL,
+	\`title\` text NOT NULL,
+	\`summary\` text NOT NULL,
+	\`link\` text,
+	\`advertisement\` integer DEFAULT false NOT NULL,
+	\`pick\` text,
+	\`category\` text,
+	\`chosen_at\` text,
+	\`same_as_id\` text,
+	\`item_id\` text,
+	\`placed_panel_id\` text,
+	\`left_at\` text,
+	\`rating\` text,
+	\`rated_at\` text,
+	\`created_at\` text NOT NULL,
+	FOREIGN KEY (\`workspace_id\`) REFERENCES \`workspaces\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`edition_id\`) REFERENCES \`digest_editions\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	FOREIGN KEY (\`same_as_id\`) REFERENCES \`digest_stories\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "digest_stories_pick_is_known" CHECK(pick IS NULL OR pick IN ('fits', 'outside', 'no')),
+	CONSTRAINT "digest_stories_rating_is_known" CHECK(rating IS NULL OR rating IN ('up', 'down')),
+	${timestampCheck('digest_stories', 'chosen_at')},
+	${timestampCheck('digest_stories', 'left_at')},
+	${timestampCheck('digest_stories', 'rated_at')},
+	${timestampCheck('digest_stories', 'created_at')}
+) STRICT`,
+    },
+    { sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `digest_stories_item` ON `digest_stories` (`item_id`) WHERE item_id IS NOT NULL' },
+    { sql: 'CREATE INDEX IF NOT EXISTS `digest_stories_same_as` ON `digest_stories` (`tenant_id`,`same_as_id`) WHERE same_as_id IS NOT NULL' },
+    { sql: 'CREATE INDEX IF NOT EXISTS `digest_stories_workspace_created` ON `digest_stories` (`tenant_id`,`workspace_id`,`created_at`)' },
+    { sql: 'CREATE INDEX IF NOT EXISTS `digest_stories_waiting` ON `digest_stories` (`tenant_id`,`workspace_id`) WHERE chosen_at IS NULL' },
+    { sql: 'CREATE INDEX IF NOT EXISTS `digest_stories_rated` ON `digest_stories` (`tenant_id`,`workspace_id`,`rated_at`) WHERE rated_at IS NOT NULL' },
   ],
 };
 

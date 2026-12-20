@@ -304,18 +304,35 @@ describe('Reading digest', () => {
     });
   });
 
-  describe('The reading digest is offered only where it is switched on, and never to the guest', () => {
-    it('refuses its page, its look and its changes where the switch is not set', async () => {
+  describe('The reading digest is offered everywhere but to the guest', () => {
+    it('is offered to a signed-in visitor, with or without the switch', async () => {
+      expect(((await (await asUser('http://cockpit.test/v1/digest/offered')).json()) as { offered: boolean }).offered).toBe(true);
+
       env.DIGEST_STAND_IN = '';
 
-      expect((await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/digest`)).status).toBe(403);
-      expect((await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/digest/look`, { method: 'POST' })).status).toBe(403);
-      expect((await post('turn_off_digest', {})).status).toBe(403);
-      expect(((await (await asUser('http://cockpit.test/v1/digest/offered')).json()) as { offered: boolean }).offered).toBe(false);
+      expect(((await (await asUser('http://cockpit.test/v1/digest/offered')).json()) as { offered: boolean }).offered).toBe(true);
+      expect((await pageOf()).status).toBe(200);
     });
 
-    it('is offered to a signed-in visitor where the switch is set', async () => {
-      expect(((await (await asUser('http://cockpit.test/v1/digest/offered')).json()) as { offered: boolean }).offered).toBe(true);
+    it('says it cannot read newsletters where there is no key and no stand-in, and looks through nothing', async () => {
+      await connectGmail();
+      mailboxHolds([newsletter('n1', 'Data Notes <news@datanotes.example>')]);
+      env.DIGEST_STAND_IN = '';
+      const gmailBefore = gmailCalls.length;
+
+      const look = await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/digest/look`, { method: 'POST' });
+      const turnOn = await post('turn_on_digest', { wants: 'agents', most: 10, outside: 2, categories: [], timeZone: 'UTC', panel: { kind: 'new-dashboard', panelId: nextId(), dashboardId: nextId(), dashboardName: 'Reading' } });
+      await looksRun();
+
+      expect([look.status, turnOn.status]).toEqual([409, 409]);
+      expect((await pageOf()).body.canRead).toBe(false);
+      expect(queuedLooks()).toEqual([]);
+      expect(gmailCalls.length).toBe(gmailBefore);
+      expect(await counts()).toEqual({ sources: 0, editions: 0 });
+    });
+
+    it('says it can read newsletters where the stand-in is set', async () => {
+      expect((await pageOf()).body.canRead).toBe(true);
     });
 
     it('refuses the guest everything, though the switch is set, and stores nothing', async () => {

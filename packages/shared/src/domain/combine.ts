@@ -138,5 +138,5 @@ export function panelTheFirstIsOn(
 /** The Item among these that comes from a source, which a Merge refuses: it is finished at its source, not here. */
 export function itemFromASource<T extends Pick<Item, 'source'>>(items: readonly T[]): T | undefined {
   // A capture over MCP (`mcp`), a note read as a web page (`web`) and a read chat screenshot have no source they finish at, so they merge as a note does.
-  return items.find((item) => item.source !== 'internal' && item.source !== 'mcp' && item.source !== 'web' && !isChatSource(item.source));
+  return items.find((item) => item.source !== 'internal' && item.source !== 'mcp' && item.source !== 'web' && item.source !== 'reading-digest' && !isChatSource(item.source));
 }

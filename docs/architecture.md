@@ -405,6 +405,7 @@ The contract is [packages/connector-sdk](../packages/connector-sdk/src/index.ts)
 | State | keeps its place in a private state | stores it per connection, never reads it |
 | Panels | reports the labels a person gave at the source | decides which Panel each names, and files |
 | Status, due date | reports who wrote last, or the day the source gives | decides what that does to the Item |
+| Newsletters | lists and reads an email, takes UNREAD off one | decides which emails and when, and asks Claude |
 | Claude | never calls it | calls it through the gateway |
 
 **Status, due dates and filing are decided by the core**, so one rule holds for every source.
@@ -494,6 +495,8 @@ Everything else reads Cockpit's own copy or goes to the queue. Drafting and list
 - **Each nightly step is safe to run twice and is caught on its own**, so one failing costs only itself. Staging runs the same schedule.
 
 **A connection's schedule is an alarm in its account's own store, not a cron.** The cost then grows with each account, instead of with one central run that has to reach them all. The alarm is set only while the account holds a pulled connection, and the nightly run sets again any that was lost.
+
+**The same alarm starts each Workspace's digest at 05:00 where its person is**, and wakes again 20 minutes into a run to queue a step that stalled.
 
 **Repeating Items need no clock:** the next one is made when the last is finished or dismissed.
 
@@ -718,6 +721,8 @@ These hold for every row:
 | Restating an Item for *Send to Claude…* | its title and description; over 12,000 characters nothing is sent | when the window opens | past prompts, folders |
 | Picking a saved start, in the same call | the Item's Panels; up to 10 starts, each with its 8 latest Items' titles and Panels, from any Workspace | if starts exist and the Item was never sent | descriptions of those Items |
 | Naming what a send asked | the line typed above the Item, 1,500 characters of title and description, labels already used | after Claude has opened, for a send without a start | Workspace, Panels, folders |
+| A newsletter's stories: the split | the newsletter's name, subject and text (at most 60,000 characters) with its links numbered | each morning, for each email of a newsletter you added, without a press; never for the guest | other mail, your words |
+| A newsletter's stories: the choice | your words about what to read, the two numbers, your categories, the titles of up to 300 stories of the last 14 days, and the titles and summaries of up to 400 new ones | each morning, once | the emails themselves |
 | *Draft with Claude* | title, 2,000 characters of description, your points, the last 10 messages with sender, time and 4,000 characters each | when pressed, never for the guest | the emails each message quotes |
 | *Split…* | title, and the first 40 blocks at 1,000 characters each, added emails and file names included | when opened on two or more blocks | what is in the files |
 | Text for merged Items | title, the originals' words (at most 50, 1,000 characters each), 2,000 characters of the present description | after a merge into a new Item; not if an original is longer | files |
@@ -748,7 +753,7 @@ These hold for every row:
 | Cloudflare Workers AI, for meaning | an Item's title and description, up to 8,000 characters | at capture and whenever they change | files |
 | Cloudflare Workers AI, for dictation | the recording | when the person dictates | anything else; the audio is stored nowhere |
 | YouTube, Vimeo, Spotify, TikTok | the pasted link | when a note of your own links there | the note; any credential |
-| Gmail, Outlook | marks on and off; for a draft, the title as subject, or the thread, and Claude's text if asked | Done and reopen; *Email…* and *Reply…* | a sent email: Cockpit only makes drafts |
+| Gmail, Outlook | marks on and off; for a draft, the title as subject, or the thread, and Claude's text if asked; for Gmail, UNREAD taken off a digest's emails | Done and reopen; *Email…* and *Reply…*; after a digest | a sent email: Cockpit only makes drafts |
 | Microsoft Teams | which message a pasted link names | when a note holds a Teams link | the note |
 | Your own Claude app | the prompt you reviewed, with sender and source, and links to its files | when you press send | anything, before you press |
 | Apps you allowed (MCP, the Android widget) | what the consent page lists: for MCP, every Item whole with one-hour links to its files, whiteboards, and how Cockpit is arranged, Panel settings included; for the widget, Panels | whenever the app asks | other accounts, connections, account settings |
@@ -758,7 +763,7 @@ These hold for every row:
 
 - **A link to a file opens it for one hour without a sign-in**, because a Claude session cannot sign in. Whoever holds the link can open the file. It is sealed, so it cannot be changed or read.
 - **Four fixed addresses answer for the video sites, and no redirect is followed**, so a pasted link can never choose where the server goes. What they answer is accepted only as plain text.
-- **Cockpit limits itself in a mailbox.** The permission covers reading and changing all mail, because neither provider offers less that can change a mark. The connector changes only the marks it follows and its own drafts.
+- **Cockpit limits itself in a mailbox.** The permission covers reading and changing all mail, because neither provider offers less that can change a mark. The connector changes only the marks it follows, its own drafts and, in Gmail, UNREAD on the emails of newsletters you added that a digest went through.
 - **Each call to a paid model is recorded for 12 months**, also after the user is deleted: purpose, account, user, Item, model, tokens and cost. Never the words sent or answered ("AI layer").
 
 #### Risks accepted

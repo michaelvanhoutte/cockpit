@@ -1,15 +1,17 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { panelTakesItems, type CommandPayload } from '@cockpit/shared';
 import {
   DIGEST_LOOK_DAYS,
   DIGEST_LOOK_EMAILS,
   DIGEST_SOURCES_SHOWN,
+  type DigestLast,
   type DigestMailbox,
   type DigestPage,
   type DigestSource,
 } from '@cockpit/shared/digest';
 import type { DigestPanelChoiceCommand } from '@cockpit/shared/digest-commands';
 import { panelNamed } from '../domain/panels.js';
+import { nextDigestStart } from '../domain/digest-time.js';
 import type { AccountDb } from './client.js';
 import {
   dashboardTheChangeIsAbout,
@@ -18,7 +20,7 @@ import {
   WorkspaceNotFoundError,
 } from './command-service.js';
 import { getPanel, getSourceAccount, getWorkspace, listDashboards, listPanels, panelNamesTaken } from './repo.js';
-import { commands, connectorAccounts, digestEditions, digestMailboxes, digests, digestSources } from './schema.js';
+import { commands, connectorAccounts, digestEditions, digestMailboxes, digestRuns, digests, digestSources } from './schema.js';
 
 /**
  * The reading digest's page, its settings and its look through the mailboxes ("Reading digest: there is nowhere to say what
@@ -84,7 +86,7 @@ export function digestForTheLog(payload: object): object {
 
 // --- the page ---------------------------------------------------------------
 
-interface Connection {
+export interface Connection {
   id: string;
   connectorId: string;
   externalAccountKey: string;
@@ -92,7 +94,7 @@ interface Connection {
 }
 
 /** The connections of the Workspace whose connector reads newsletters, oldest first. */
-function readingConnections(db: AccountDb, tenantId: string, workspaceId: string, connectors: ConnectorFacts): Connection[] {
+export function readingConnections(db: AccountDb, tenantId: string, workspaceId: string, connectors: ConnectorFacts): Connection[] {
   return db
     .select({
       id: connectorAccounts.id,
@@ -107,7 +109,7 @@ function readingConnections(db: AccountDb, tenantId: string, workspaceId: string
     .filter((one) => connectors[one.connectorId]?.reads === true);
 }
 
-interface Cursor {
+export interface Cursor {
   lookId: string;
   from: string;
   until: string;
@@ -117,7 +119,7 @@ interface Cursor {
   at: string;
 }
 
-function cursorOf(stored: string | null): Cursor | null {
+export function cursorOf(stored: string | null): Cursor | null {
   if (stored === null) return null;
   try {
     const parsed = JSON.parse(stored) as Partial<Cursor> | null;
@@ -139,11 +141,11 @@ function cursorOf(stored: string | null): Cursor | null {
 }
 
 /** A look under way that something stepped lately. */
-function underWay(cursor: Cursor | null, now: Date): cursor is Cursor {
+export function underWay(cursor: Cursor | null, now: Date): cursor is Cursor {
   return cursor !== null && now.getTime() - Date.parse(cursor.at) < LOOK_STALE;
 }
 
-function categoriesOf(stored: string): string[] {
+export function categoriesOf(stored: string): string[] {
   try {
     const parsed: unknown = JSON.parse(stored);
     return Array.isArray(parsed) ? parsed.filter((one): one is string => typeof one === 'string') : [];
@@ -157,7 +159,7 @@ function categoriesOf(stored: string): string[] {
  * read newsletters and how their last look went, and the newest newsletters found in them. Newsletters of a connection that
  * is gone are kept and not listed. A digest whose Panel is gone, or with no mailbox left, is paused.
  */
-export function digestPage(db: AccountDb, tenantId: string, workspaceId: string, connectors: ConnectorFacts, now: Date): DigestPage {
+export function digestPage(db: AccountDb, tenantId: string, workspaceId: string, connectors: ConnectorFacts, now: Date): Omit<DigestPage, 'canRead'> {
   if (!getWorkspace(db, tenantId, workspaceId)) throw new WorkspaceNotFoundError(workspaceId);
   const row = db
     .select()
@@ -237,6 +239,7 @@ export function digestPage(db: AccountDb, tenantId: string, workspaceId: string,
           timeZone: row.timeZone,
           on,
           paused: !on ? null : !panelThere ? 'panel-deleted' : connections.length === 0 ? 'no-mailbox' : null,
+          last: on ? lastDigest(db, tenantId, workspaceId, mailboxes.filter((one) => one.failure !== null).length) : null,
         }
       : null,
     panels: panelChoices,
@@ -246,6 +249,35 @@ export function digestPage(db: AccountDb, tenantId: string, workspaceId: string,
     hasConnection: connections.length > 0,
   };
 }
+
+/**
+ * How the last digest went, for the line under *On*: the one under way, else the last that ended, a morning stopped by turning
+ * the digest off or losing its Panel counted for none. `first` is true while no digest has been made yet.
+ */
+function lastDigest(db: AccountDb, tenantId: string, workspaceId: string, missed: number): DigestLast | null {
+  const mine = and(eq(digestRuns.tenantId, tenantId), eq(digestRuns.workspaceId, workspaceId), or(isNull(digestRuns.failure), ne(digestRuns.failure, STOPPED)));
+  const newest = (...more: SQL[]) =>
+    db.select().from(digestRuns).where(and(mine, ...more)).orderBy(desc(digestRuns.startedAt), desc(digestRuns.id)).limit(1).get();
+  const open = newest(isNull(digestRuns.endedAt));
+  if (open) {
+    const made = db.select({ id: digestRuns.id }).from(digestRuns).where(and(mine, isNotNull(digestRuns.endedAt), isNull(digestRuns.failure))).limit(1).get();
+    return { state: 'making', first: made === undefined, at: open.startedAt, stories: 0, newsletters: 0, failure: null, missed };
+  }
+  const ended = newest();
+  if (!ended) return null;
+  return {
+    state: ended.failure === null ? 'made' : 'failed',
+    first: false,
+    at: ended.endedAt,
+    stories: ended.picked,
+    newsletters: ended.newsletters,
+    failure: ended.failure,
+    missed,
+  };
+}
+
+/** What a run that was stopped, by the digest turned off or its Panel or Workspace gone, says in place of a reason. No page shows it. */
+export const STOPPED = 'stopped';
 
 // --- the commands -----------------------------------------------------------
 
@@ -277,13 +309,15 @@ export function runDigestCommand(
         const held = digestRow(database, tenantId, cmd.workspaceId);
         const values = { panelId, wants, most: cmd.most, outside: cmd.outside, categories: JSON.stringify(cmd.categories), timeZone: cmd.timeZone };
         if (held) {
+          // Turned on again, or the zone changed while it is on: the first digest is made at once, and the next start follows the zone.
+          const nextAt = held.turnedOnAt === null ? at : held.timeZone !== cmd.timeZone ? nextDigestStart(new Date(at), cmd.timeZone).toISOString() : held.nextAt;
           tx.update(digests)
-            .set({ ...values, turnedOnAt: held.turnedOnAt ?? at, updatedAt: at })
+            .set({ ...values, turnedOnAt: held.turnedOnAt ?? at, nextAt, updatedAt: at })
             .where(and(eq(digests.tenantId, tenantId), eq(digests.id, held.id)))
             .run();
         } else {
           tx.insert(digests)
-            .values({ id: crypto.randomUUID(), tenantId, workspaceId: cmd.workspaceId, ...values, turnedOnAt: at, nextAt: null, createdAt: at, updatedAt: at })
+            .values({ id: crypto.randomUUID(), tenantId, workspaceId: cmd.workspaceId, ...values, turnedOnAt: at, nextAt: at, createdAt: at, updatedAt: at })
             .run();
         }
         tx.insert(commands).values(commandRow).run();
@@ -305,6 +339,10 @@ export function runDigestCommand(
         if (cmd.timeZone !== undefined) {
           if (!validTimeZone(cmd.timeZone)) throw new DigestRefusedError('That time zone is not one Cockpit knows');
           set.timeZone = cmd.timeZone;
+          // A start waiting follows the zone; one already due is left, for the timer to take.
+          if (held.turnedOnAt !== null && held.timeZone !== cmd.timeZone && (held.nextAt === null || held.nextAt > at)) {
+            set.nextAt = nextDigestStart(new Date(at), cmd.timeZone).toISOString();
+          }
         }
         // The second number is never above the first: lowering the first lowers both, and raising the second past it is refused.
         const most = cmd.most ?? held.most;
@@ -330,7 +368,7 @@ export function runDigestCommand(
         const held = digestRow(tx as unknown as AccountDb, tenantId, cmd.workspaceId);
         if (!held) throw new DigestNotFoundError('This Workspace has no reading digest yet');
         tx.update(digests)
-          .set({ turnedOnAt: null, updatedAt: at })
+          .set({ turnedOnAt: null, nextAt: null, updatedAt: at })
           .where(and(eq(digests.tenantId, tenantId), eq(digests.id, held.id)))
           .run();
         tx.insert(commands).values(commandRow).run();
@@ -357,7 +395,7 @@ export function runDigestCommand(
   }
 }
 
-function digestRow(db: AccountDb, tenantId: string, workspaceId: string) {
+export function digestRow(db: AccountDb, tenantId: string, workspaceId: string) {
   return db
     .select()
     .from(digests)
@@ -375,7 +413,7 @@ function validTimeZone(zone: string): boolean {
 }
 
 /** The newsletters added to what is read, in mailboxes this Workspace still has connected. */
-function addedSourcesOf(db: AccountDb, tenantId: string, workspaceId: string): number {
+export function addedSourcesOf(db: AccountDb, tenantId: string, workspaceId: string): number {
   return db
     .select({ id: digestSources.id })
     .from(digestSources)
@@ -445,7 +483,7 @@ function resolvePanel(db: AccountDb, tenantId: string, workspaceId: string, choi
 /** A Workspace deleted turns its digest off and keeps it, as it keeps everything else it held. */
 export function turnDigestOffWithWorkspace(tx: InATransaction, tenantId: string, workspaceId: string, at: string): void {
   tx.update(digests)
-    .set({ turnedOnAt: null, updatedAt: at })
+    .set({ turnedOnAt: null, nextAt: null, updatedAt: at })
     .where(and(eq(digests.tenantId, tenantId), eq(digests.workspaceId, workspaceId), isNotNull(digests.turnedOnAt)))
     .run();
 }
@@ -464,7 +502,15 @@ export interface LookStarted {
  * ended, and not before 30 days ago. A mailbox that failed is looked through again after a minute, from where the last
  * finished.
  */
-export function startLooks(db: AccountDb, tenantId: string, workspaceId: string, connectors: ConnectorFacts, now: Date): LookStarted[] {
+export function startLooks(
+  db: AccountDb,
+  tenantId: string,
+  workspaceId: string,
+  connectors: ConnectorFacts,
+  now: Date,
+  // A morning's digest looks through every mailbox that is not being looked through, however lately it was.
+  { again = false }: { again?: boolean } = {},
+): LookStarted[] {
   if (!getWorkspace(db, tenantId, workspaceId)) throw new WorkspaceNotFoundError(workspaceId);
   const started: LookStarted[] = [];
   const reach = now.getTime() - DIGEST_LOOK_DAYS * DAY;
@@ -482,7 +528,7 @@ export function startLooks(db: AccountDb, tenantId: string, workspaceId: string,
         )
         .get();
       if (underWay(cursorOf(kept?.cursor ?? null), now)) continue;
-      if (kept?.lookedAt != null) {
+      if (!again && kept?.lookedAt != null) {
         const since = now.getTime() - Date.parse(kept.lookedAt);
         if (since < (kept.failure === null ? LOOK_AGAIN : RETRY_AFTER_FAILURE)) continue;
       }

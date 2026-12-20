@@ -114,8 +114,9 @@ Copy `backup-tokens.example.json` to `backup-tokens.json`, which git ignores, an
 | `pnpm guest:reset --env production` | puts the shared guest account back to its demonstration now, not tonight |
 | `pnpm duplicates:backfill --env local` | looks for duplicates among older notes; it never changes a note |
 | `pnpm filings:score --user <account>` | scores the filing suggestion, locally only, on a restored backup; costs about 60 cents |
+| `pnpm digest:start --user <address>` | starts the reading digest now for that person, locally only; add `--workspace <name>` for one |
 
-Their flags are in "Migrations and rollback" in [docs/deployment.md](docs/deployment.md), or, for the last, in `scripts/score-filings.mjs`.
+Their flags are in "Migrations and rollback" in [docs/deployment.md](docs/deployment.md), or, for the last two, in `scripts/score-filings.mjs` and `scripts/digest-start.mjs`.
 
 ## Development automation
 

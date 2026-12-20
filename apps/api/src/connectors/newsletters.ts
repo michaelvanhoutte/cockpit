@@ -22,11 +22,6 @@ export function digestConnectorFacts(env: Env): ConnectorFacts {
   );
 }
 
-/** Whether the reading digest is offered: only where its switch is set (`DIGEST_STAND_IN`). The guest is refused at the route. */
-export function digestIsOffered(env: Env): boolean {
-  return env.DIGEST_STAND_IN === 'true';
-}
-
 /** One step of a look: the job's own words. */
 export interface LookStepJob {
   accountName: string;

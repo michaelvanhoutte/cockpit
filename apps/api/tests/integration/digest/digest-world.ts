@@ -70,6 +70,41 @@ export async function looksRun(): Promise<number> {
   }
 }
 
+/** Every job queued and not yet delivered, oldest first. */
+export const queuedJobs = (): EnrichmentJob[] => [...held];
+
+/** Drops what is queued, as a queue that lost it would. */
+export function dropsTheQueue(kind?: EnrichmentJob['kind']): void {
+  held = kind === undefined ? [] : held.filter((job) => job.kind !== kind);
+}
+
+/**
+ * Delivers every job queued, and what each queues after it, oldest first, until none is left or `until` says stop. Jobs of a kind in
+ * `holding` stay queued. Answers the kinds delivered, in order.
+ */
+export async function deliversEverything({ holding = [], until }: { holding?: readonly EnrichmentJob['kind'][]; until?: (kind: EnrichmentJob['kind']) => boolean } = {}): Promise<EnrichmentJob['kind'][]> {
+  const delivered: EnrichmentJob['kind'][] = [];
+  for (;;) {
+    const next = held.find((job) => !holding.includes(job.kind));
+    if (!next || delivered.length > 500) return delivered;
+    if (until?.(next.kind)) return delivered;
+    held = held.filter((job) => job !== next);
+    await deliver(next);
+    delivered.push(next.kind);
+  }
+}
+
+/** Delivers every job queued, each one twice before the next, as a queue that delivers a message again does. */
+export async function deliversEveryJobTwice(): Promise<void> {
+  for (let step = 0; step < 500; step += 1) {
+    const next = held[0];
+    if (!next) return;
+    held = held.slice(1);
+    await deliver(next);
+    await deliver(next);
+  }
+}
+
 /** A Gmail connection of the Workspace, its credential sealed as the host seals one, holding no expiry so no refresh is asked. */
 export async function connectGmail(address = 'anna@example.com', workspaceId = WORKSPACE_ID): Promise<string> {
   const key = await sealingKey(env.CONNECTOR_CREDENTIAL_KEY);
@@ -102,22 +137,30 @@ export interface Mail {
   newsletter?: boolean;
   /** Sent from the mailbox, which a look never reads. */
   sent?: boolean;
+  /** The conversation it belongs to: its own id unless said. */
+  thread?: string;
+  /** What its text says: `The text of <id>.` unless said. */
+  plain?: string;
 }
 
 /** What the mailbox holds: one conversation for each email, newsletters carrying the header. */
 export function mailboxHolds(mails: readonly Mail[]): void {
-  const threads = mails.map((one) => {
-    const email = message(one.id, {
-      id: one.id,
-      sentAt: one.at,
-      from: one.from,
-      ...(one.subject === undefined ? {} : { subject: one.subject }),
-      plain: `The text of ${one.id}.`,
-      labelled: false,
-      ...(one.newsletter ? { unsubscribe: '<https://example.com/unsubscribe>' } : {}),
-      ...(one.sent ? { sent: true } : {}),
-    });
-    return { id: one.id, labelled: false, answer: threadAnswer(one.id, [email]) };
+  const conversations = new Map<string, Mail[]>();
+  for (const one of mails) conversations.set(one.thread ?? one.id, [...(conversations.get(one.thread ?? one.id) ?? []), one]);
+  const threads = [...conversations].map(([threadId, inIt]) => {
+    const emails = inIt.map((one) =>
+      message(threadId, {
+        id: one.id,
+        sentAt: one.at,
+        from: one.from,
+        ...(one.subject === undefined ? {} : { subject: one.subject }),
+        plain: one.plain ?? `The text of ${one.id}.`,
+        labelled: false,
+        ...(one.newsletter ? { unsubscribe: '<https://example.com/unsubscribe>' } : {}),
+        ...(one.sent ? { sent: true } : {}),
+      }),
+    );
+    return { id: threadId, labelled: false, answer: threadAnswer(threadId, emails) };
   });
   gmailHolds({ labels: labelsAnswer(), historyId: '100', threads, history: [], historyLapsed: false });
 }

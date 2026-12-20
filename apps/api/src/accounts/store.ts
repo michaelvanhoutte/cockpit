@@ -106,7 +106,31 @@ import type {
 import { dropDraft, recordDraft, resealCredential, wantDraft, type DraftClick, type DraftWantedAnswer } from './drafts.js';
 import { followSentEmail, listingAsk, type ListingAsk, type SentPick } from './sent.js';
 import { DigestNotFoundError, DigestRefusedError, digestPage, lookStepAsk, recordLookFailure, recordLookStep, startLooks, type ConnectorFacts, type LookStarted, type LookStep } from './digest.js';
+import {
+  afterALook,
+  choiceAsk,
+  digestTimerWork,
+  digestWakesAt,
+  failTheRun,
+  giveUpAnEdition,
+  markAsk,
+  recordChoice,
+  recordMarked,
+  recordSplit,
+  splitAsk,
+  startDigestRun,
+  workspacesWithADigestOn,
+  type ChoiceAsk,
+  type DigestMessage,
+  type DigestStart,
+  type ItemToMake,
+  type MarkAsk,
+  type SplitAsk,
+  type StorySettledToStore,
+  type StoryToStore,
+} from './digest-run.js';
 import type { DigestPage } from '@cockpit/shared/digest';
+import { digestCanRead } from '../gateway/environment.js';
 import {
   deleteAllRows,
   dropAccountTables,
@@ -337,6 +361,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   protected abstract pulledConnectorIds(): readonly string[];
   /** Which connectors mirror an Item's open state back to their source - the registry's to say (issue 893). */
   protected abstract mirroringConnectorIds(): readonly string[];
+  /** What each connector is called and whether it reads newsletters, which the reading digest asks and the store may not read off the registry (issue 2446). */
+  protected abstract digestConnectorFacts(): ConnectorFacts;
 
   #db: AccountDb | null = null;
   #upToDate = false;
@@ -1633,7 +1659,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   async keepTheAlarmArmed(accountName: string): Promise<Answer<'armed' | 'already armed' | 'nothing to arm'>> {
     const wanted = this.#answer(
       accountName,
-      (db) => schedulePulledChecks(db, accountName, this.pulledConnectorIds(), new Date()) !== null,
+      (db) =>
+        schedulePulledChecks(db, accountName, this.pulledConnectorIds(), new Date()) !== null ||
+        digestWakesAt(db, accountName, this.#digestCanRead()) !== null,
     );
     if (wanted.status !== 'ok') return wanted;
     if (!wanted.value) return { status: 'ok', value: 'nothing to arm' };
@@ -1741,7 +1769,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /** What *Settings › Reading digest* draws for one Workspace (issue 2445). */
-  digestPage(accountName: string, workspaceId: string, connectors: ConnectorFacts): Answer<DigestPage> {
+  digestPage(accountName: string, workspaceId: string, connectors: ConnectorFacts): Answer<Omit<DigestPage, 'canRead'>> {
     return this.#answer(accountName, (db) => digestPage(db, accountName, workspaceId, connectors, new Date()));
   }
 
@@ -1782,6 +1810,115 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
       recordLookFailure(db, accountName, workspaceId, sourceAccountId, lookId, why, new Date());
       return null;
     });
+  }
+
+  /**
+   * Starts a Workspace's digest now, through the start the timer uses, and arms the timer for its 20 minutes. Queues the looks that start it.
+   * The local address and the timer both come here (issue 2446).
+   */
+  async startDigestRun(accountName: string, workspaceId: string, reason: 'morning' | 'by-hand'): Promise<Answer<DigestStart>> {
+    const answer = this.#answer(accountName, (db) => startDigestRun(db, accountName, workspaceId, this.digestConnectorFacts(), reason, new Date()));
+    if (answer.status === 'ok' && answer.value.started) {
+      await this.#arm(accountName);
+      await this.#queueDigest(accountName, workspaceId, answer.value.messages);
+    }
+    return answer;
+  }
+
+  /** The Workspaces whose digest is on, by name, for the local address that starts them (issue 2446). */
+  digestsOn(accountName: string): Answer<{ workspaceId: string; name: string }[]> {
+    return this.#answer(accountName, (db) => workspacesWithADigestOn(db, accountName));
+  }
+
+  /** A look ended: what the run waiting on it queues next, which is queued here too, so the Worker has nothing to send (issue 2446). */
+  async afterDigestLook(accountName: string, workspaceId: string): Promise<Answer<DigestMessage[]>> {
+    const answer = this.#answer(accountName, (db) => afterALook(db, accountName, workspaceId, this.digestConnectorFacts(), new Date()));
+    return this.#thenQueue(accountName, workspaceId, answer);
+  }
+
+  /** The email to split, with what opens its connection (issue 2446). */
+  digestSplitAsk(accountName: string, workspaceId: string, runId: string, editionId: string): Answer<{ ask: SplitAsk; connection: ListingAsk } | 'skip' | null> {
+    return this.#answer(accountName, (db) => {
+      const asked = splitAsk(db, accountName, workspaceId, runId, editionId, new Date());
+      if (asked === null || asked === 'skip') return asked;
+      return { ask: asked.ask, connection: listingAsk(db, accountName, workspaceId, asked.ask.sourceAccountId) };
+    });
+  }
+
+  /** Stores an email's stories, and queues the choice where this was the last split (issue 2446). */
+  async recordDigestSplit(accountName: string, workspaceId: string, runId: string, editionId: string, stories: StoryToStore[]): Promise<Answer<DigestMessage[]>> {
+    return this.#thenQueue(accountName, workspaceId, this.#answer(accountName, (db) => recordSplit(db, accountName, workspaceId, runId, editionId, stories, new Date())));
+  }
+
+  /** Gives an email up for the day (issue 2446). */
+  async giveUpDigestEdition(accountName: string, workspaceId: string, runId: string, editionId: string, counts: boolean): Promise<Answer<DigestMessage[]>> {
+    return this.#thenQueue(accountName, workspaceId, this.#answer(accountName, (db) => giveUpAnEdition(db, accountName, workspaceId, runId, editionId, counts, new Date())));
+  }
+
+  /** Ends a run the Worker cannot go on with (issue 2446). */
+  failDigestRun(accountName: string, workspaceId: string, runId: string, why: string): Answer<null> {
+    return this.#answer(accountName, (db) => {
+      failTheRun(db, accountName, workspaceId, runId, why, new Date());
+      return null;
+    });
+  }
+
+  /** What the choice is shown (issue 2446). */
+  digestChoiceAsk(accountName: string, workspaceId: string, runId: string): Answer<ChoiceAsk | null> {
+    return this.#answer(accountName, (db) => choiceAsk(db, accountName, workspaceId, runId, new Date()));
+  }
+
+  /** Stores the choice and makes its Items in one transaction, then queues the marking of the emails the digest went through (issue 2446). */
+  async recordDigestChoice(accountName: string, workspaceId: string, runId: string, settled: StorySettledToStore[], items: ItemToMake[]): Promise<Answer<DigestMessage[]>> {
+    return this.#thenQueue(accountName, workspaceId, this.#answer(accountName, (db) => recordChoice(db, accountName, workspaceId, runId, settled, items, new Date())));
+  }
+
+  /** The emails of one connection due to be marked as read, with what opens it (issue 2446). */
+  digestMarkAsk(accountName: string, workspaceId: string, sourceAccountId: string): Answer<{ ask: MarkAsk; connection: ListingAsk } | null> {
+    return this.#answer(accountName, (db) => {
+      const ask = markAsk(db, accountName, workspaceId, sourceAccountId);
+      return ask === null ? null : { ask, connection: listingAsk(db, accountName, workspaceId, sourceAccountId) };
+    });
+  }
+
+  /** Notes what the mailbox did with each email (issue 2446). */
+  async recordDigestMarked(accountName: string, workspaceId: string, sourceAccountId: string, outcomes: Record<string, 'done' | 'later' | 'refused'>): Promise<Answer<boolean>> {
+    const answer = this.#answer(accountName, (db) => recordMarked(db, accountName, workspaceId, sourceAccountId, outcomes, new Date()));
+    // More are due than one message holds: the next is queued here, as every step's is.
+    if (answer.status === 'ok' && answer.value) await this.#queueDigest(accountName, workspaceId, [{ kind: 'mark-newsletters-read', workspaceId, sourceAccountId }]);
+    return answer;
+  }
+
+  /**
+   * Queues what a step of a digest's run says is next, naming the account and the run and never a word of an email, and arms the timer for
+   * the run's 20 minutes. A split or choice the queue will not take is queued again when the run's 20 minutes run out; a look is not, and a marking waits for the next morning's.
+   */
+  async #thenQueue(accountName: string, workspaceId: string, answer: Answer<DigestMessage[]>): Promise<Answer<DigestMessage[]>> {
+    if (answer.status !== 'ok') return answer;
+    await this.#arm(accountName);
+    await this.#queueDigest(accountName, workspaceId, answer.value);
+    return answer;
+  }
+
+  async #queueDigest(accountName: string, workspaceId: string, messages: readonly DigestMessage[]): Promise<void> {
+    for (const message of messages) {
+      try {
+        await this.env.ENRICHMENT.send({ accountName, ...message });
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            message: `a step of the reading digest of workspace ${workspaceId} was not queued, and is when the run's lease runs out`,
+            cause: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      }
+    }
+  }
+
+  /** Whether this environment can read newsletters: it holds a key for Claude, or the stand-in that answers in its place (issue 2446). */
+  #digestCanRead(): boolean {
+    return digestCanRead(this.env);
   }
 
   /** The drafts this connection's open Items still wait on, for the run holding it (issue 1708). */
@@ -2005,7 +2142,29 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     const setFor = this.ctx.storage.kv.get<number>(ALARM_SET_FOR);
     const dueBy = new Date(Math.max(Date.now(), setFor ?? 0));
     await this.#queueDuePulledChecks(accountName, dueBy);
+    await this.#doDigestWork(accountName);
     await this.#arm(accountName);
+  }
+
+  /**
+   * What the reading digest needs of the timer: queues again the step of a run whose 20 minutes ran out, ends one open for 3 hours,
+   * and starts the digests that are due (issue 2446). **It opens no credential and reads no mail**: the Worker's consumer does.
+   */
+  async #doDigestWork(accountName: string): Promise<void> {
+    let work: { workspaceId: string; message: DigestMessage }[] = [];
+    try {
+      this.#bringUpToDate(accountName);
+      work = digestTimerWork(this.#database(), accountName, this.digestConnectorFacts(), this.#digestCanRead(), new Date());
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          message: `the reading digests of account ${accountName} were not looked at, and are next time`,
+          cause: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
+    for (const one of work) await this.#queueDigest(accountName, one.workspaceId, [one.message]);
   }
 
   /**
@@ -2055,7 +2214,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     try {
       this.#bringUpToDate(accountName);
       const pulledDue = schedulePulledChecks(this.#database(), accountName, this.pulledConnectorIds(), new Date());
-      next = pulledDue === null ? null : Date.parse(pulledDue);
+      const digestAt = digestWakesAt(this.#database(), accountName, this.#digestCanRead());
+      // One timer serves both: the earlier of the next check and the next thing a digest waits on.
+      next = pulledDue === null ? digestAt : digestAt === null ? Date.parse(pulledDue) : Math.min(Date.parse(pulledDue), digestAt);
     } catch {
       next = Date.now() + PULLED_CHECK_EVERY_MS;
     }

@@ -1,4 +1,5 @@
 import {
+  type AnySQLiteColumn,
   check,
   index,
   integer,
@@ -3367,6 +3368,95 @@ export const digestEditions = sqliteTable(
     check('digest_editions_received_at_is_timestamp', isTimestamp('received_at')),
     check('digest_editions_split_at_is_timestamp', isTimestamp('split_at')),
     check('digest_editions_created_at_is_timestamp', isTimestamp('created_at')),
+  ],
+);
+
+/**
+ * One story of one email ("Reading digest: nothing reads the newsletters you added…", issue 2446), stored whether or not it was
+ * picked. **An email's text is never stored**, only what Claude made of it: a title, a summary and the address of the article, which
+ * is one of the email's own links. `pick` is null until the choice has been made; a story picked has an Item, which is `item_id`.
+ * Its id comes from its email and its place in it, so splitting an email twice writes the same rows. `same_as_id` is the first
+ * story it repeats. `placed_panel_id` and `left_at` say where the digest put the Item and when it last touched it ("the 5 days");
+ * `rating` and `rated_at` are the thumb. All of those are the next tickets', and null here.
+ */
+export const digestStories = sqliteTable(
+  'digest_stories',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    editionId: text('edition_id')
+      .notNull()
+      .references(() => digestEditions.id, { onDelete: 'restrict' }),
+    /** Its place in its email, from 0. */
+    position: integer('position').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary').notNull(),
+    /** The address of the article, one of the email's own links, or null where it has none (the Item then links to the email). */
+    link: text('link'),
+    advertisement: integer('advertisement', { mode: 'boolean' }).notNull().default(false),
+    /** `fits`, `outside` or `no`, or null before the choice. */
+    pick: text('pick'),
+    category: text('category'),
+    chosenAt: text('chosen_at'),
+    /** The first story it repeats; a repeat has no Item of its own. */
+    sameAsId: text('same_as_id').references((): AnySQLiteColumn => digestStories.id, { onDelete: 'restrict' }),
+    /** The Item made of it. No foreign key: an Item that goes leaves the story as it was. */
+    itemId: text('item_id'),
+    placedPanelId: text('placed_panel_id'),
+    leftAt: text('left_at'),
+    rating: text('rating'),
+    ratedAt: text('rated_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('digest_stories_item').on(t.itemId).where(sql`item_id IS NOT NULL`),
+    index('digest_stories_same_as').on(t.tenantId, t.sameAsId).where(sql`same_as_id IS NOT NULL`),
+    index('digest_stories_workspace_created').on(t.tenantId, t.workspaceId, t.createdAt),
+    index('digest_stories_waiting').on(t.tenantId, t.workspaceId).where(sql`chosen_at IS NULL`),
+    index('digest_stories_rated').on(t.tenantId, t.workspaceId, t.ratedAt).where(sql`rated_at IS NOT NULL`),
+    check('digest_stories_pick_is_known', sql.raw("pick IS NULL OR pick IN ('fits', 'outside', 'no')")),
+    check('digest_stories_rating_is_known', sql.raw("rating IS NULL OR rating IN ('up', 'down')")),
+    check('digest_stories_chosen_at_is_timestamp', isTimestamp('chosen_at')),
+    check('digest_stories_left_at_is_timestamp', isTimestamp('left_at')),
+    check('digest_stories_rated_at_is_timestamp', isTimestamp('rated_at')),
+    check('digest_stories_created_at_is_timestamp', isTimestamp('created_at')),
+  ],
+);
+
+/**
+ * One make of a digest ("Reading digest: nothing reads the newsletters you added…", issue 2446). `step` is where it is: `look`,
+ * `split` or `choose`. `lease_until` is when the account's timer takes it for lost and queues its step again. It ends at
+ * `ended_at`, with `picked` stories from `newsletters` newsletters, or with `failure`, in words for a person. A digest turned off
+ * while it is made ends with the failure `stopped`, which no page says. Only one is open for a Workspace at a time.
+ */
+export const digestRuns = sqliteTable(
+  'digest_runs',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    /** What started it: `morning` (the timer, which also starts the first digest after turning on) or `by-hand` (the local address). */
+    reason: text('reason').notNull(),
+    step: text('step').notNull(),
+    startedAt: text('started_at').notNull(),
+    leaseUntil: text('lease_until').notNull(),
+    endedAt: text('ended_at'),
+    failure: text('failure'),
+    picked: integer('picked').notNull().default(0),
+    newsletters: integer('newsletters').notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex('digest_runs_one_open').on(t.workspaceId).where(sql`ended_at IS NULL`),
+    index('digest_runs_workspace_started').on(t.tenantId, t.workspaceId, t.startedAt),
+    check('digest_runs_step_is_known', sql.raw("step IN ('look', 'split', 'choose')")),
+    check('digest_runs_started_at_is_timestamp', isTimestamp('started_at')),
+    check('digest_runs_lease_until_is_timestamp', isTimestamp('lease_until')),
+    check('digest_runs_ended_at_is_timestamp', isTimestamp('ended_at')),
   ],
 );
 

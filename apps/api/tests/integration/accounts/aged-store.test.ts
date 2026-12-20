@@ -114,7 +114,7 @@ const withoutTheLink = ({ series_id: _seriesId, ...row }: Record<string, SqlStor
 
 /**
  * An account without the tables the changes after a case's own add on the same open, all empty: the three `0153-assistant-conversation`
- * adds and the four `0155-reading-digest` adds.
+ * adds, the four `0155-reading-digest` adds and the two `0156-reading-digest-stories` adds.
  */
 const withoutTheLaterTables = <T extends Record<string, unknown>>(kept: T): T => {
   const {
@@ -125,6 +125,8 @@ const withoutTheLaterTables = <T extends Record<string, unknown>>(kept: T): T =>
     digest_mailboxes: _mailboxes,
     digest_sources: _sources,
     digest_editions: _editions,
+    digest_stories: _stories,
+    digest_runs: _runs,
     ...rest
   } = kept;
   return rest as T;
@@ -4357,10 +4359,40 @@ describe('Triage', () => {
       expect([countsAfter.digests, countsAfter.digest_mailboxes, countsAfter.digest_sources, countsAfter.digest_editions]).toEqual([0, 0, 0, 0]);
       const { account_changes: _ranBefore, ...othersBefore } = countsBefore;
       const { account_changes: _ranAfter, ...othersAfter } = countsAfter;
-      const { digests: _a, digest_mailboxes: _b, digest_sources: _c, digest_editions: _d, ...kept } = othersAfter;
+      const { digests: _a, digest_mailboxes: _b, digest_sources: _c, digest_editions: _d, digest_stories: _e, digest_runs: _f, ...kept } = othersAfter;
       expect(kept).toEqual(othersBefore);
       const page = await storeNamed(name).digestPage(name, 'ws-before', {});
       expect(page).toMatchObject({ status: 'ok', value: { digest: null, sources: [], mailboxes: [], hasConnection: false } });
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await inStoreAsItIs(name, (sql) => rowCountsOf(sql))).toEqual(countsAfter);
+    });
+  });
+
+  /**
+   * "Reading digest: nothing reads the newsletters you added…" (issue 2446): an account from before it gains two empty tables and their
+   * indexes, no row is touched, and it holds no story and no run.
+   */
+  describe('an account already in use holds no story and no run once the digest can make them, and keeps everything it held', () => {
+    const READING_DIGEST_STORIES = '0156-reading-digest-stories';
+
+    it('adds the tables empty, touches no row, and changes nothing the second time it is opened', async () => {
+      const name = 'aged-store-before-reading-digest-stories';
+      await agedTo(name, justBefore(READING_DIGEST_STORIES));
+      await fillWithWhatIsAlreadyThere(name);
+      const countsBefore = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
+      expect(countsBefore).not.toHaveProperty('digest_stories');
+      expect(countsBefore).not.toHaveProperty('digest_runs');
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const countsAfter = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
+      expect([countsAfter.digest_stories, countsAfter.digest_runs]).toEqual([0, 0]);
+      const { account_changes: _ranBefore, ...othersBefore } = countsBefore;
+      const { account_changes: _ranAfter, digest_stories: _a, digest_runs: _b, ...othersAfter } = countsAfter;
+      expect(othersAfter).toEqual(othersBefore);
 
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();

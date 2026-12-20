@@ -48,6 +48,7 @@ import type { CheckedNow, PulledRunBegun } from './pulled.js';
 import type { DraftClick, DraftWantedAnswer } from './drafts.js';
 import type { ListingAsk, SentPick } from './sent.js';
 import type { ConnectorFacts, FoundNewsletterEmail, LookStarted, LookStep } from './digest.js';
+import type { ChoiceAsk, DigestMessage, DigestStart, ItemToMake, MarkAsk, SplitAsk, StorySettledToStore, StoryToStore } from './digest-run.js';
 import type { DigestPage } from '@cockpit/shared/digest';
 import type { CheckDid } from '../domain/connection-history.js';
 import type { ReadableWorkspaceWithStages, StructureRead } from '../domain/structure-read.js';
@@ -618,7 +619,7 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   /** A sent email picked: the Item that follows its conversation, Waiting for reply (issue 1710). */
   followSentEmail(accountName: string, pick: SentPick): Awaitable<Answer<{ itemId: string; made: boolean }>>;
   /** What *Settings › Reading digest* draws for one Workspace (issue 2445). */
-  digestPage(accountName: string, workspaceId: string, connectors: ConnectorFacts): Awaitable<Answer<DigestPage>>;
+  digestPage(accountName: string, workspaceId: string, connectors: ConnectorFacts): Awaitable<Answer<Omit<DigestPage, 'canRead'>>>;
   /** Starts a look through each mailbox of the Workspace that is not being looked through (issue 2445). */
   startDigestLooks(accountName: string, workspaceId: string, connectors: ConnectorFacts): Awaitable<Answer<LookStarted[]>>;
   /** What one step of a look asks of its connection, or null where the step is not the one to take (issue 2445). */
@@ -640,6 +641,28 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   ): Awaitable<Answer<{ next: string | null }>>;
   /** Ends a look that failed, keeping why (issue 2445). */
   recordDigestLookFailure(accountName: string, workspaceId: string, sourceAccountId: string, lookId: string, why: string): Awaitable<Answer<null>>;
+  /** Starts a Workspace's digest now, as the timer does (issue 2446). */
+  startDigestRun(accountName: string, workspaceId: string, reason: 'morning' | 'by-hand'): Awaitable<Answer<DigestStart>>;
+  /** The Workspaces of the account whose digest is on, by name (issue 2446). */
+  digestsOn(accountName: string): Awaitable<Answer<{ workspaceId: string; name: string }[]>>;
+  /** A look ended: what the run waiting on it queues next (issue 2446). */
+  afterDigestLook(accountName: string, workspaceId: string): Awaitable<Answer<DigestMessage[]>>;
+  /** The email to split, with what opens its connection, or `skip`, or null where this delivery is not the one to take (issue 2446). */
+  digestSplitAsk(accountName: string, workspaceId: string, runId: string, editionId: string): Awaitable<Answer<{ ask: SplitAsk; connection: ListingAsk } | 'skip' | null>>;
+  /** Stores an email's stories; returns the choice where this was the last split (issue 2446). */
+  recordDigestSplit(accountName: string, workspaceId: string, runId: string, editionId: string, stories: StoryToStore[]): Awaitable<Answer<DigestMessage[]>>;
+  /** Gives an email up for the day (issue 2446). */
+  giveUpDigestEdition(accountName: string, workspaceId: string, runId: string, editionId: string, counts: boolean): Awaitable<Answer<DigestMessage[]>>;
+  /** Ends a run the Worker cannot go on with, in words for a person (issue 2446). */
+  failDigestRun(accountName: string, workspaceId: string, runId: string, why: string): Awaitable<Answer<null>>;
+  /** What the choice is shown, or null where this delivery is not the one to take (issue 2446). */
+  digestChoiceAsk(accountName: string, workspaceId: string, runId: string): Awaitable<Answer<ChoiceAsk | null>>;
+  /** Stores the choice, makes its Items and ends the run (issue 2446). */
+  recordDigestChoice(accountName: string, workspaceId: string, runId: string, settled: StorySettledToStore[], items: ItemToMake[]): Awaitable<Answer<DigestMessage[]>>;
+  /** The emails of one connection due to be marked as read, with what opens it (issue 2446). */
+  digestMarkAsk(accountName: string, workspaceId: string, sourceAccountId: string): Awaitable<Answer<{ ask: MarkAsk; connection: ListingAsk } | null>>;
+  /** Notes what the mailbox did with each email; whether another marking is to follow (issue 2446). */
+  recordDigestMarked(accountName: string, workspaceId: string, sourceAccountId: string, outcomes: Record<string, 'done' | 'later' | 'refused'>): Awaitable<Answer<boolean>>;
   resealCredential(
     accountName: string,
     sourceAccountId: string,
