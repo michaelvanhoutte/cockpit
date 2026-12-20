@@ -266,6 +266,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANEL_CARD_SIZE,
     DELETES_KEEP_WHAT_THEY_CLEARED,
     ASSISTANT_CONVERSATION,
+    PANEL_GROUPED_BY,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3202,6 +3203,25 @@ const PANEL_NEW_SECTIONS_AT: Change = {
 const PANEL_SHOW_CATEGORIES: Change = {
   name: '0131-panel-show-categories',
   statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `show_categories` integer' }],
+};
+
+/**
+ * How a Panel of items puts its rows under headings ("Reading digest: a Panel can't show which day its Items came in…", issue
+ * 2444): `panels.grouped_by`; `schema.ts` says what it carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: one `ADD COLUMN`, nullable with no default, and no statement that
+ *   reads or writes a row. Every Panel reads as null, which takes the answer from `show_categories`, so each draws as it did.
+ *   `show_categories` is not dropped or rewritten here: it is still written for one release, for a tab on the older release.
+ * - **If it stops halfway, or runs twice:** one statement, committed with its record in one transaction, and once recorded
+ *   never runs again.
+ * - **Rolled back after it has run:** an older release never names the column, so a Panel grouped by date draws as its
+ *   switch says there (on for category, off otherwise) and by date again when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded changes, so this one applies the next time the
+ *   account is opened.
+ */
+const PANEL_GROUPED_BY: Change = {
+  name: '0154-panel-grouped-by',
+  statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `grouped_by` text' }],
 };
 
 /**

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, Priority } from '../../../src/domain/item.js';
 import type { Panel, PanelSort } from '../../../src/domain/panel.js';
-import { categoriesDrawn, groupedByCategory, inSortOrder, orderOf, sortOf } from '../../../src/domain/sorting.js';
+import { categoriesDrawn, datesDrawn, groupedByCategory, groupingOf, inSortOrder, orderOf, sortOf } from '../../../src/domain/sorting.js';
 
 /**
  * L1: the order a sorted Panel draws its rows in is worked out from what it
@@ -229,6 +229,31 @@ describe('Panels', () => {
       { situation: 'a copy from before the switch, sorted by Due date', over: { sort: due }, drawn: false },
     ])('is drawn under headings when $situation: $drawn', ({ over, drawn }) => {
       expect(categoriesDrawn(panel(over))).toBe(drawn);
+    });
+
+    it.each([
+      { situation: 'grouped by date and sorted', over: { groupedBy: 'date' as const, sort: due }, dates: true, categories: false },
+      { situation: 'grouped by date under Manual, where days need no sort', over: { groupedBy: 'date' as const, sort: null }, dates: true, categories: false },
+      { situation: 'grouped by category and sorted', over: { groupedBy: 'category' as const, sort: due }, dates: false, categories: true },
+      { situation: 'grouped by category under Manual, which draws none', over: { groupedBy: 'category' as const, sort: null }, dates: false, categories: false },
+      { situation: 'grouped by nothing, though the older switch says on', over: { groupedBy: 'none' as const, showCategories: true, sort: due }, dates: false, categories: false },
+      { situation: 'a Filter, whatever it holds', over: { kind: 'filter' as const, groupedBy: 'date' as const, sort: due }, dates: false, categories: false },
+      { situation: 'a copy from before the choice, switched on', over: { showCategories: true, sort: due }, dates: false, categories: true },
+    ])('draws the headings of one grouping at most when $situation', ({ over, dates, categories }) => {
+      expect(datesDrawn(panel(over))).toBe(dates);
+      expect(categoriesDrawn(panel(over))).toBe(categories);
+    });
+
+    it('reads one grouping from the choice, else from the older switch, else from the sort', () => {
+      expect(groupingOf(panel({ groupedBy: 'date', showCategories: true }))).toBe('date');
+      expect(groupingOf(panel({ showCategories: true }))).toBe('category');
+      expect(groupingOf(panel({ sort: [{ field: 'category', direction: 'asc' }, ...due] as PanelSort }))).toBe('category');
+      expect(groupingOf(panel({ sort: due }))).toBe('none');
+    });
+
+    it('leaves the rows in the order the Panel holds under a date grouping', () => {
+      const order = orderOf(panel({ groupedBy: 'date', sort: due }));
+      expect(ids(inSortOrder(rows, order))).toEqual(['wiskunde', 'none', 'natuur-soon', 'natuur-late']);
     });
 
     it('runs the headings A to Z with No category last, and each heading in the Panel sort', () => {

@@ -4241,7 +4241,7 @@ describe('Triage', () => {
       // The Panels it already had: its whiteboard's content gets a Panel of its own on the same open (`0123-whiteboards-belong-to-panels`).
       const after = (await panelsIn(name)).filter((row) => before.some((one) => one.id === row.id));
       expect(after.map((row) => row.view)).toEqual(before.map(() => null));
-      expect(after.map(({ view: _view, new_sections_at: _at, show_categories: _on, card_size: _size, deleted_place: _place, ...row }) => kindAsBefore(row))).toEqual(before);
+      expect(after.map(({ view: _view, new_sections_at: _at, show_categories: _on, card_size: _size, grouped_by: _grouped, deleted_place: _place, ...row }) => kindAsBefore(row))).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBeGreaterThan(0);
@@ -4280,11 +4280,43 @@ describe('Triage', () => {
 
       const after = await panelsIn(name);
       expect(after.map((row) => row.show_categories)).toEqual(before.map(() => null));
-      expect(after.map(({ show_categories: _on, card_size: _size, deleted_place: _place, ...row }) => row)).toEqual(before);
+      expect(after.map(({ show_categories: _on, card_size: _size, grouped_by: _grouped, deleted_place: _place, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBeGreaterThan(0);
       expect(read.map((panel) => panel.showCategories)).toEqual(read.map(() => false));
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await panelsIn(name)).toEqual(after);
+    });
+  });
+
+  /**
+   * "Reading digest: a Panel can't show which day its Items came in…" (issue 2444): an account from before it gains a nullable
+   * column on its Panels, and each Panel reads as it did: its categories on or off by its switch, or by its sort.
+   */
+  describe('every Panel an account already had is grouped as it was once a Panel can be grouped by date', () => {
+    const PANEL_GROUPED_BY = '0154-panel-grouped-by';
+    const panelsIn = (name: string) => inStoreAsItIs(name, (sql) => sql.exec('SELECT * FROM panels ORDER BY id').toArray());
+
+    it('adds the column, leaves every Panel as it was, and reads each by its categories as before', async () => {
+      const name = 'aged-store-before-panel-grouped-by';
+      await agedTo(name, justBefore(PANEL_GROUPED_BY));
+      await fillWithWhatIsAlreadyThere(name);
+      const before = await panelsIn(name);
+      expect(before.length).toBeGreaterThan(0);
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const after = await panelsIn(name);
+      expect(after.map((row) => row.grouped_by)).toEqual(before.map(() => null));
+      expect(after.map(({ grouped_by: _grouped, ...row }) => row)).toEqual(before);
+      const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
+      const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
+      expect(read.length).toBeGreaterThan(0);
+      expect(read.map((panel) => [panel.groupedBy, panel.showCategories])).toEqual(read.map((panel) => [panel.showCategories ? 'category' : 'none', panel.showCategories]));
 
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();
@@ -4318,7 +4350,7 @@ describe('Triage', () => {
 
       const after = await panelsIn(name);
       expect(after.map((row) => row.card_size)).toEqual(before.map(() => null));
-      expect(after.map(({ card_size: _size, deleted_place: _place, ...row }) => row)).toEqual(before);
+      expect(after.map(({ card_size: _size, grouped_by: _grouped, deleted_place: _place, ...row }) => row)).toEqual(before);
       // Every table holds as many rows as it did, but the records of the changes run on this opening.
       const { account_changes: _ranBefore, ...othersBefore } = countsBefore;
       const { account_changes: _ranAfter, ...othersAfter } = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
@@ -4364,7 +4396,7 @@ describe('Triage', () => {
       const after = await rowsIn(name);
       expect(after.panels.map((row) => row.deleted_place)).toEqual(before.panels.map(() => null));
       expect(after.items.map((row) => [row.stage_before_delete, row.stage_cleared_by])).toEqual(before.items.map(() => [null, null]));
-      expect(after.panels.map(({ deleted_place: _place, ...row }) => row)).toEqual(before.panels);
+      expect(after.panels.map(({ deleted_place: _place, grouped_by: _grouped, ...row }) => row)).toEqual(before.panels);
       expect(after.items.map(withoutTheDeleteRecord)).toEqual(before.items);
       expect(after.index).toHaveLength(1);
       // Every table holds as many rows as it did, but the records of the changes run on this opening.
@@ -4394,7 +4426,7 @@ describe('Triage', () => {
 
       const after = await panelsIn(name);
       expect(after.map((row) => row.new_sections_at)).toEqual(before.map(() => null));
-      expect(after.map(({ new_sections_at: _at, show_categories: _on, card_size: _size, deleted_place: _place, ...row }) => row)).toEqual(before);
+      expect(after.map(({ new_sections_at: _at, show_categories: _on, card_size: _size, grouped_by: _grouped, deleted_place: _place, ...row }) => row)).toEqual(before);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBeGreaterThan(0);
@@ -4460,7 +4492,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     items: rows('items')
       .filter((row) => !panelIds.has(row.id))
       .map(({ children_count: _count, children_done: _done, merged_into_id: _into, keeps_story: _story, story_proposal: _proposal, story_proposed_at: _proposedAt, thumbnail_attachment_id: _thumbnail, stage_id: _stage, ending_id: _ending, category: _category, filing_suggestions: _filingSuggestions, colour: _colour, addresses: _addresses, repeat_frequency: _repeatFrequency, repeat_anchor_on: _repeatAnchorOn, repeat_time_zone: _repeatTimeZone, stage_before_delete: _stageBeforeDelete, stage_cleared_by: _stageClearedBy, ...row }) => row),
-    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, new_sections_at: _newSectionsAt, show_categories: _showCategories, card_size: _cardSize, deleted_place: _deletedPlace, ...row }) => kindAsBefore(row)),
+    panels: rows('panels').map(({ item_id: _itemId, colour: _colour, stage_list_id: _stageList, view: _view, new_sections_at: _newSectionsAt, show_categories: _showCategories, card_size: _cardSize, grouped_by: _groupedBy, deleted_place: _deletedPlace, ...row }) => kindAsBefore(row)),
     // `0111-merge-trail`'s columns, null on every row an account already had.
     ...(kept.item_additions ? { item_additions: rows('item_additions').map(({ from_item_id: _from, ...row }) => row) } : {}),
     ...(kept.attachments ? { attachments: rows('attachments').map(({ moved_from_item_id: _from, ...row }) => row) } : {}),
@@ -5769,7 +5801,7 @@ describe('Panels', () => {
 
       const after = await shapeOfPanels(name);
       // With the columns `0119-stage-lists`, `0121-panel-view` and `0126-panel-new-sections-at`, applied on the same open, add.
-      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view', 'new_sections_at', 'show_categories', 'card_size', 'deleted_place']);
+      expect(after.columns).toEqual([...before.columns.filter((column) => column !== 'item_id'), 'stage_list_id', 'view', 'new_sections_at', 'show_categories', 'card_size', 'deleted_place', 'grouped_by']);
       expect(after.indexes).toEqual(before.indexes.filter((index) => index !== 'panels_item'));
     });
 
@@ -6483,7 +6515,7 @@ describe('Accounts', () => {
       expect(
         {
           ...withoutTheAssistant(othersAfter),
-          panels: panelsAfter!.map((row) => { const { card_size: _size, deleted_place: _place, ...rest } = row as Record<string, unknown>; return rest; }),
+          panels: panelsAfter!.map((row) => { const { card_size: _size, grouped_by: _grouped, deleted_place: _place, ...rest } = row as Record<string, unknown>; return rest; }),
           ...(itemsAfter ? { items: itemsAfter.map((row) => withoutTheDeleteRecord(row as Record<string, SqlStorageValue>)) } : {}),
         },
       ).toEqual(withoutTheOldRecurringItems(keptBefore));

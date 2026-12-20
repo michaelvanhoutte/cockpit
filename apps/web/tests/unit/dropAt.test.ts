@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeAfterMoving, placeAmongHeld, placeSeveralAmongHeld, whereItWouldLand } from '../../src/dropAt';
+import { placeAfterMoving, placeAmongDay, placeAmongHeld, placeSeveralAmongHeld, whereItWouldLand } from '../../src/dropAt';
 
 /**
  * F1, and this is where the arithmetic lives rather than in the handler that
@@ -108,6 +108,28 @@ describe('Panels', () => {
 
     it('lands last when the panel draws nothing', () => {
       expect(placeSeveralAmongHeld(['finished'], [], ['x', 'y'], 0)).toBe(1);
+    });
+  });
+});
+
+describe('Panels', () => {
+  describe('a row moved within its day keeps every other day’s rows where they were ("Reading digest: a Panel can\'t show which day its Items came in…", issue 2444)', () => {
+    // The Panel holds Monday and Saturday rows mixed; Monday is drawn first, with its rows in the order held.
+    const held = ['mon-a', 'sat-x', 'mon-b', 'sat-y', 'mon-c'];
+    const monday = ['mon-a', 'mon-b', 'mon-c'];
+
+    it.each([
+      { situation: 'to the top of its day', moving: 'mon-c', place: 0, order: ['mon-c', 'mon-a', 'sat-x', 'mon-b', 'sat-y'] },
+      { situation: 'between two of its day', moving: 'mon-a', place: 1, order: ['sat-x', 'mon-b', 'sat-y', 'mon-a', 'mon-c'] },
+      { situation: 'to the end of its day, after its last row and not at the end of the Panel', moving: 'mon-a', place: 2, order: ['sat-x', 'mon-b', 'sat-y', 'mon-c', 'mon-a'] },
+    ])('puts it $situation', ({ moving, place, order }) => {
+      const at = placeAmongDay(held, monday, moving, place);
+      const without = held.filter((id) => id !== moving);
+      expect([...without.slice(0, at), moving, ...without.slice(at)]).toEqual(order);
+    });
+
+    it('leaves a row alone in its day where it is', () => {
+      expect(placeAmongDay(held, ['sat-x'], 'sat-x', 0)).toBe(1);
     });
   });
 });

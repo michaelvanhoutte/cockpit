@@ -101,6 +101,7 @@ function settingsWords(settings: NonNullable<PanelChange['settings']>): string {
   const said: string[] = [];
   if (settings.view !== undefined) said.push(`shown as ${VIEWS[settings.view] ?? settings.view}`);
   if (settings.columns !== undefined) said.push(settings.columns === null ? 'one list' : `${settings.columns} columns`);
+  if (settings.groupedBy !== undefined) said.push(settings.groupedBy === 'none' ? 'not grouped' : `grouped by ${settings.groupedBy}`);
   if (settings.showCategories !== undefined) said.push(settings.showCategories ? 'categories shown' : 'categories hidden');
   if (settings.suggestInInbox !== undefined) said.push(`Suggest in the Inbox ${settings.suggestInInbox ? 'on' : 'off'}`);
   if (settings.newSectionsAt !== undefined) said.push(`new note sections at the ${settings.newSectionsAt}`);

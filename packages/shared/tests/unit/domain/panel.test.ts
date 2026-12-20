@@ -8,6 +8,7 @@ import {
   panelSortAsStored,
   panelSortFrom,
   panelCategoriesAndSortFrom,
+  panelGroupingAndSortFrom,
   panelPlace,
   panelSchema,
   panelTakesItems,
@@ -302,6 +303,35 @@ describe('Panels', () => {
         showCategories: false,
         sort: [{ field: 'category', direction: 'asc' }, DUE],
       });
+    });
+  });
+
+  describe('a Panel has one grouping: none, category or date, kept beside the older switch for categories', () => {
+    const DUE_SORT = panelSortAsStored([{ field: 'dueDate', direction: 'asc' }]);
+    const CATEGORY_FIRST = panelSortAsStored([{ field: 'category', direction: 'asc' }, { field: 'dueDate', direction: 'asc' }]);
+
+    it.each([
+      { situation: 'grouped by date', switched: 0, grouped: 'date', by: 'date', shows: false },
+      { situation: 'grouped by category', switched: 0, grouped: 'category', by: 'category', shows: true },
+      { situation: 'grouped by nothing, though the old switch says on', switched: 1, grouped: 'none', by: 'none', shows: false },
+      { situation: 'from before the choice, the switch on', switched: 1, grouped: null, by: 'category', shows: true },
+      { situation: 'from before the choice, the switch off', switched: 0, grouped: null, by: 'none', shows: false },
+      { situation: 'from before the choice, never switched, sorted by Category first', switched: null, grouped: null, by: 'category', shows: true },
+      { situation: 'from before the choice, never switched, sorted by Due date', switched: null, grouped: null, by: 'none', shows: false, plain: true },
+      { situation: 'a word this release has never heard of', switched: 1, grouped: 'by-colour', by: 'none', shows: false },
+    ])('reads $situation', ({ switched, grouped, by, shows, plain }) => {
+      const stored = switched === null && plain !== true ? CATEGORY_FIRST : DUE_SORT;
+      expect(panelGroupingAndSortFrom(stored, switched, grouped)).toMatchObject({ groupedBy: by, showCategories: shows });
+    });
+
+    it('reads a Filter as not grouped, whatever was stored, since it draws no headings', () => {
+      expect(panelGroupingAndSortFrom(DUE_SORT, 1, 'date', false)).toMatchObject({ groupedBy: 'none', showCategories: false });
+    });
+
+    it('reads a copy from before the choice as having none and a word it cannot read as none', () => {
+      expect(panelSchema.shape.groupedBy.parse(undefined)).toBeUndefined();
+      expect(panelSchema.shape.groupedBy.parse('by-colour')).toBe('none');
+      expect(panelSchema.shape.groupedBy.parse('date')).toBe('date');
     });
   });
 

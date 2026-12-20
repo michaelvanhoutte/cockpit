@@ -108,3 +108,24 @@ export function placeSeveralAmongHeld(
   const at = withoutThem.indexOf(anchor);
   return at === -1 ? withoutThem.length : at;
 }
+
+/**
+ * Where a row moved *within its day* lands in the order a Panel grouped by date holds ("Reading digest: a Panel can't
+ * show which day its Items came in…", issue 2444).
+ *
+ * The rows are drawn a day at a time, so a place among what is drawn is not a place among what is held, and the row after
+ * the last of a day is a row of another day. It works by anchor inside the day alone: the row goes immediately before the
+ * row of its day it was dropped above, and immediately after the last of its day when it was dropped past it, so
+ * the day's other rows keep their order and no row of another day is passed. `dayIds` are the rows of the day in the
+ * order they are drawn, and `placeAmongDay` is the place among them once the row has been taken out (`placeAfterMoving`).
+ * Returns the index among the held rows without the item, which is what `orderWithItemAt` takes.
+ */
+export function placeAmongDay(held: readonly string[], dayIds: readonly string[], itemId: string, placeAmongDay: number): number {
+  const withoutIt = held.filter((id) => id !== itemId);
+  const others = dayIds.filter((id) => id !== itemId);
+  if (others.length === 0) return held.indexOf(itemId) === -1 ? withoutIt.length : held.indexOf(itemId);
+  const before = placeAmongDay < others.length ? withoutIt.indexOf(others[placeAmongDay]!) : -1;
+  if (before !== -1) return before;
+  const after = withoutIt.indexOf(others[others.length - 1]!);
+  return after === -1 ? withoutIt.length : after + 1;
+}

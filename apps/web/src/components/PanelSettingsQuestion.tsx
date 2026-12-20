@@ -2,12 +2,15 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'rea
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   PANEL_COLUMN_WIDTHS,
+  groupingOf,
   panelGathers,
   panelHoldsRows,
   panelIsAWhiteboard,
+  panelIsDueBoard,
   panelTakesItems,
   type Panel,
   type PanelColumns,
+  type PanelGrouping,
   type PanelSort,
 } from '@cockpit/shared';
 import type { Swatch } from '@cockpit/shared/board';
@@ -33,6 +36,8 @@ export interface PanelSettingsChanges {
   colour?: Swatch | null;
   /** Where *New section* goes in the description of an Item on it: `top`, or null for the bottom. */
   newSectionsAt?: 'top' | null;
+  /** How its rows go under headings: none, per category or per day they were created (issue 2444). */
+  groupedBy?: PanelGrouping;
   /** The filings the stages save takes off other Panels, named so the store takes only those ("One flow per Item", issue 1994). Sent with the stages. */
   takesOff?: { itemId: string; panelId: string }[];
 }
@@ -143,12 +148,18 @@ function PanelSettingsQuestion({
   const [colour, setColour] = useState(colourOpened);
   const [newSectionsAtOpened] = useState<'top' | 'bottom'>(panel.newSectionsAt === 'top' ? 'top' : 'bottom');
   const [newSectionsAt, setNewSectionsAt] = useState(newSectionsAtOpened);
+  const [groupedOpened] = useState<PanelGrouping>(groupingOf(panel));
+  const [grouped, setGrouped] = useState(groupedOpened);
   const tabs = tabsOf(panel);
   const [shown, setShown] = useState<TabKey>(tabs[0]!);
   const tabButtons = useRef(new Map<TabKey, HTMLButtonElement>());
   const ids = useId();
 
   const items = panelTakesItems(panel);
+  /** Whether it can be grouped: a Panel of items that is not a board by due date, which draws no headings. */
+  const groups = items && !panelIsDueBoard(panel);
+  /** That its sort is Manual as the form stands, which has no order to put category headings in. */
+  const manual = sortOfState(sort) === null;
   const gathers = panelGathers(panel);
   /** Whether it has rows to lay out, sort and stage: not a whiteboard, nor one of a kind this release cannot draw. */
   const rows = panelHoldsRows(panel);
@@ -180,6 +191,7 @@ function PanelSettingsQuestion({
     if (sortEdited) changes.sort = sortOfState(sort);
     if (colour !== colourOpened) changes.colour = colour;
     if (items && newSectionsAt !== newSectionsAtOpened) changes.newSectionsAt = newSectionsAt === 'top' ? 'top' : null;
+    if (groups && grouped !== groupedOpened) changes.groupedBy = grouped;
     if (Object.keys(changes).length === 0) onCancel();
     else afterAsking([taking?.question, stagesNow && stageLossLine?.(stagesNow)].filter(Boolean).join(' ') || null, () => onSave(changes));
   };
@@ -229,6 +241,36 @@ function PanelSettingsQuestion({
             hint="Items read left to right, then down"
           />
         </fieldset>
+        {groups && (
+          <fieldset className="flex flex-col gap-2.5">
+            <legend className="pb-2.5 text-ink-soft">Group the items</legend>
+            <Choice
+              type="radio"
+              name={`${ids}-grouped`}
+              checked={grouped === 'none'}
+              onChange={() => setGrouped('none')}
+              label="Not grouped"
+              hint="One list, in the panel's order"
+            />
+            <Choice
+              type="radio"
+              name={`${ids}-grouped`}
+              checked={grouped === 'date'}
+              onChange={() => setGrouped('date')}
+              label="By date"
+              hint="A heading for each day an item was created, newest first"
+            />
+            <Choice
+              type="radio"
+              name={`${ids}-grouped`}
+              checked={grouped === 'category'}
+              onChange={() => setGrouped('category')}
+              label="By category"
+              hint={manual ? 'Needs a sort: choose one under Sort' : 'A heading for each category, in the panel\'s sort'}
+              disabled={manual && grouped !== 'category'}
+            />
+          </fieldset>
+        )}
         {split && (
           <fieldset className="ml-6 flex flex-col gap-1.5">
             <legend className="pb-1.5 text-ink-soft">Make each column at least</legend>
@@ -441,6 +483,7 @@ function Choice({
   onChange,
   label,
   hint,
+  disabled = false,
 }: {
   type: 'radio' | 'checkbox';
   name?: string;
@@ -448,15 +491,17 @@ function Choice({
   onChange: (checked: boolean) => void;
   label: string;
   hint: string;
+  disabled?: boolean;
 }) {
   const labelId = useId();
   const hintId = useId();
   return (
-    <label className="flex items-start gap-2.5">
+    <label className={`flex items-start gap-2.5 ${disabled ? 'opacity-60' : ''}`}>
       <input
         type={type}
         name={name}
         checked={checked}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
         // Named by the label alone, the hint describing it: wrapped in one
         // label, both would be read as its name.

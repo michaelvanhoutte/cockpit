@@ -1,6 +1,7 @@
 import {
   CARD_WIDTHS,
   drawnRows,
+  groupingOf,
   orderedAsDrawn,
   panelGathers,
   panelIsAWhiteboard,
@@ -217,7 +218,7 @@ export function describePanel(panel: Panel, w: Pick<ReadableWorkspace, 'dashboar
     settings.push(`view ${VIEW_LABEL[panel.view ?? 'list']}`);
     settings.push(panel.columns ? `columns ${panel.columns}` : 'one list');
     if (panelTakesItems(panel)) {
-      settings.push(`categories ${panel.showCategories ? 'shown' : 'not shown'}`);
+      settings.push(groupingOf(panel) === 'none' ? 'not grouped' : `grouped by ${groupingOf(panel)}`);
       settings.push(`Suggest in the Inbox ${panel.neverPropose ? 'off' : 'on'}`);
       settings.push(`new note sections go at the ${panel.newSectionsAt === 'top' ? 'top' : 'bottom'}`);
     }

@@ -310,6 +310,7 @@ async function showList({
   gathered = false,
   sorted = false,
   categoryHeaded = false,
+  dateHeaded = false,
   groups = undefined as FilterGroup[] | undefined,
   groupByProposal = false,
   columns = null as PanelColumns | null,
@@ -330,6 +331,7 @@ async function showList({
   gathered?: boolean;
   sorted?: boolean;
   categoryHeaded?: boolean;
+  dateHeaded?: boolean;
   groups?: FilterGroup[] | undefined;
 } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -346,6 +348,7 @@ async function showList({
           gathered={gathered}
           sorted={sorted}
           categoryHeaded={categoryHeaded}
+          dateHeaded={dateHeaded}
           groups={groups}
           groupByProposal={groupByProposal}
           columns={columns}
@@ -1380,6 +1383,102 @@ describe('Panels', () => {
    * the fields you choose", issue 526). That a real drag gets there is the walk
    * in tests/e2e/filing.test.ts.
    */
+  describe('a row under day headings is let go within its day, and goes back when let go on another ("Reading digest: a Panel can\'t show which day its Items came in…", issue 2444)', () => {
+    const madeOn = (item: Item, day: string): Item => ({ ...item, createdAt: `${day}T12:00:00.000Z` });
+    const first = madeOn(anItem('11111111-1111-7111-8111-0000000000d1', 'Spiegel'), '2024-03-04');
+    const second = madeOn(anItem('11111111-1111-7111-8111-0000000000d2', 'Gewoon'), '2024-03-04');
+    const older = madeOn(anItem('11111111-1111-7111-8111-0000000000d3', 'Hagel'), '2024-03-02');
+    beforeEach(landItem);
+
+    /** Monday 0-110 (heading, Spiegel, Gewoon), Saturday 110-180 (heading, Hagel): laid out by hand, which jsdom does not. */
+    function layOut() {
+      let top = 0;
+      document.querySelectorAll<HTMLElement>('[data-day-group]').forEach((group) => {
+        const groupTop = top;
+        group.querySelectorAll<HTMLElement>('[data-day-heading],[data-item-row]').forEach((element) => {
+          const height = element.hasAttribute('data-day-heading') ? 30 : 40;
+          const from = top;
+          top += height;
+          element.getBoundingClientRect = () => ({ top: from, height, bottom: from + height }) as DOMRect;
+        });
+        const bottom = top;
+        group.getBoundingClientRect = () => ({ top: groupTop, height: bottom - groupTop, bottom }) as DOMRect;
+      });
+    }
+    async function letGoAt(itemId: string, y: number, from: string | null = 'p-falcon') {
+      liftItem(itemId, from);
+      const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => itemId, setData: vi.fn(), dropEffect: '' };
+      const box = document.querySelector('[data-day-group]')!.closest('ul')!.parentElement!;
+      const over = createEvent.dragOver(box, { dataTransfer });
+      Object.defineProperty(over, 'clientY', { value: y });
+      Object.defineProperty(over, 'clientX', { value: 150 });
+      const taken = !fireEvent(box, over);
+      if (taken) {
+        const drop = createEvent.drop(box, { dataTransfer });
+        Object.defineProperty(drop, 'clientY', { value: y });
+        Object.defineProperty(drop, 'clientX', { value: 150 });
+        fireEvent(box, drop);
+      }
+      await act(async () => {});
+      return taken;
+    }
+    async function showDays() {
+      held.items = [first, older, second];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: first.id, position: 0 },
+        { panelId: 'p-falcon', itemId: older.id, position: 1 },
+        { panelId: 'p-falcon', itemId: second.id, position: 2 },
+      ];
+      // The rows as the Panel draws them: a day at a time, newest first.
+      await showList({ items: [first, second, older], openDashboardId: TODAY.id, panelId: 'p-falcon', dateHeaded: true });
+      layOut();
+    }
+
+    it('heads each day, newest first, with the rows under it in the order they came', async () => {
+      await showDays();
+
+      expect([...document.querySelectorAll('[data-day-heading]')].map((one) => one.textContent)).toEqual(['Monday 4 March 20242', 'Saturday 2 March 20241']);
+      expect([...document.querySelectorAll('[data-item-row]')].map((row) => (row as HTMLElement).dataset.itemId)).toEqual([first.id, second.id, older.id]);
+    });
+
+    it('sends the new order of the whole Panel when a row is let go lower within its own day, the other day’s row keeping its place', async () => {
+      await showDays();
+
+      // Spiegel let go below Gewoon, still inside Monday (30 + 40 + 40 = 110).
+      await letGoAt(first.id, 105);
+
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'add_item_to_panel', payload: expect.objectContaining({ panelId: 'p-falcon', itemId: first.id, order: [older.id, second.id, first.id] }) }),
+      );
+    });
+
+    it('sends nothing, and the row goes back, when it is let go on another day', async () => {
+      await showDays();
+
+      await letGoAt(first.id, 150);
+
+      expect(held.mutate).not.toHaveBeenCalled();
+    });
+
+    it('files a row arriving from elsewhere at the top, wherever it is let go', async () => {
+      const arriving = anItem('11111111-1111-7111-8111-0000000000d4', 'Apply the patch');
+      held.items = [first, older, second, arriving];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: first.id, position: 0 },
+        { panelId: 'p-falcon', itemId: older.id, position: 1 },
+        { panelId: 'p-falcon', itemId: second.id, position: 2 },
+      ];
+      await showList({ items: [first, second, older], openDashboardId: TODAY.id, panelId: 'p-falcon', dateHeaded: true });
+      layOut();
+
+      await letGoAt(arriving.id, 105, null);
+
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'move_item_to_panel', payload: expect.objectContaining({ panelId: 'p-falcon', order: [arriving.id, first.id, older.id, second.id] }) }),
+      );
+    });
+  });
+
   describe('a sorted panel takes no row it already holds, and files one arriving at the top of the order you set', () => {
     const other = anItem('11111111-1111-7111-8111-000000000005', 'Renew the domain');
 

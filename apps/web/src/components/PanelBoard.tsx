@@ -1608,10 +1608,10 @@ export function PanelBoard({
                               `“${panel.name}” was not switched to a ${view === 'due' ? 'board by due date' : view}.`,
                             )
                           }
-                          onCategories={(showCategories) =>
+                          onGroup={(groupedBy) =>
                             sendAhead(
-                              { name: 'set_panel_settings', payload: { ...envelope(), panelId: panel.id, showCategories } },
-                              `“${panel.name}” was not switched to ${showCategories ? 'show' : 'hide'} categories.`,
+                              { name: 'set_panel_settings', payload: { ...envelope(), panelId: panel.id, groupedBy } },
+                              `“${panel.name}” was not ${groupedBy === 'none' ? 'ungrouped' : `grouped by ${groupedBy}`}.`,
                             )
                           }
                           lifted={

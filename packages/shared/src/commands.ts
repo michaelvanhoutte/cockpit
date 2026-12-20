@@ -49,6 +49,7 @@ import {
   filterGroupingSchema,
   panelSortSchema,
   panelColumnsSchema,
+  panelGroupingSchema,
   panelViewSchema,
   panelNewSectionsAtSchema,
   panelCardSizeSchema,
@@ -225,6 +226,10 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
     view: panelViewSchema.nullable().optional(),
     /** A Panel of items only. Whether its rows go under a heading per category: on or off, never back to taking it from the sort ("Item categories: showing them is a Sort criterion you have to edit the sort for…", issue 2017). */
     showCategories: z.boolean().optional(),
+    /**
+     * A Panel of items only. How it puts its rows under headings: none, per category or per day it was created ("Reading digest: a Panel can't show which day its Items came in…", issue 2444). Sent beside `showCategories` by no tab of this release; a tab on the older release sends the switch alone, which sets category or none. Where both come, this one is kept and the switch is written to agree with it.
+     */
+    groupedBy: panelGroupingSchema.optional(),
     /** A Panel of items only. Where *New section* goes in an Item's description; null is the bottom ("Description notebook: today's notes need a heading typed by hand", issue 1959). */
     newSectionsAt: panelNewSectionsAtSchema.nullable().optional(),
     /** A whiteboard only. How wide its cards are drawn; null is Standard ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302). */
@@ -237,6 +242,7 @@ export const setPanelSettingsSchema = commandEnvelopeSchema
       cmd.columns !== undefined ||
       cmd.view !== undefined ||
       cmd.showCategories !== undefined ||
+      cmd.groupedBy !== undefined ||
       cmd.newSectionsAt !== undefined ||
       cmd.cardSize !== undefined,
     { message: 'a save with nothing changed is not a command', path: ['name'] },

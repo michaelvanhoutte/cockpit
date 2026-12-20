@@ -108,7 +108,7 @@ describe('MCP connections', () => {
       endings: [{ id: 'e1', name: 'Shipped', deleted: false }],
     };
 
-    it('tells a Panel of items with colour, sort, stages shared with another Panel, board by due date, columns, categories and Suggest in the Inbox off', () => {
+    it('tells a Panel of items with colour, sort, stages shared with another Panel, board by due date, columns, grouping and Suggest in the Inbox off', () => {
       const w = read([
         panel('a', 'Admin', {
           colour: 'teal',
@@ -126,15 +126,25 @@ describe('MCP connections', () => {
       const admin = where(w, [list]).split('\n').find((line) => line.includes('"Admin"'))!;
 
       expect(admin).toBe(
-        '- Panel of items "Admin", id a: colour teal; sort Priority descending, then Due date ascending; stages "Draft", "Review"; endings "Shipped"; the same list as "Calls"; view a board by due date; columns medium; categories shown; Suggest in the Inbox off; new note sections go at the top',
+        '- Panel of items "Admin", id a: colour teal; sort Priority descending, then Due date ascending; stages "Draft", "Review"; endings "Shipped"; the same list as "Calls"; view a board by due date; columns medium; grouped by category; Suggest in the Inbox off; new note sections go at the top',
       );
     });
 
-    it('tells a Panel with no settings as the defaults: manual, no stages, a list, one list, no categories, Suggest on, notes at the bottom', () => {
+    it.each([
+      { situation: 'by date', groupedBy: 'date' as const, said: 'grouped by date' },
+      { situation: 'by category', groupedBy: 'category' as const, said: 'grouped by category' },
+      { situation: 'by nothing', groupedBy: 'none' as const, said: 'not grouped' },
+    ])('tells a Panel grouped $situation as it is saved', ({ groupedBy, said }) => {
+      const line = where(read([panel('a', 'Admin', { groupedBy })])).split('\n').find((one) => one.includes('"Admin"'))!;
+
+      expect(line).toContain(`one list; ${said}; Suggest in the Inbox on`);
+    });
+
+    it('tells a Panel with no settings as the defaults: manual, no stages, a list, one list, not grouped, Suggest on, notes at the bottom', () => {
       const bare = where(read([panel('a', 'Admin')])).split('\n').find((line) => line.includes('"Admin"'))!;
 
       expect(bare).toBe(
-        '- Panel of items "Admin", id a: colour none; sort Manual; stages none (one In progress column); view a list; one list; categories not shown; Suggest in the Inbox on; new note sections go at the bottom',
+        '- Panel of items "Admin", id a: colour none; sort Manual; stages none (one In progress column); view a list; one list; not grouped; Suggest in the Inbox on; new note sections go at the bottom',
       );
     });
 

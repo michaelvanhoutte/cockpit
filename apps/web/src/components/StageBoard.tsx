@@ -8,6 +8,7 @@ import {
   finishedRows,
   filingsThatFile,
   groupedByCategory,
+  groupedByDay,
   isFiltering,
   categoryKey,
   itemLabel,
@@ -117,6 +118,7 @@ export default function StageBoard({
   rows,
   sorted,
   categoryHeaded = false,
+  dateHeaded = false,
   gathered,
   contents,
   hidden = false,
@@ -131,6 +133,11 @@ export default function StageBoard({
   sorted: boolean;
   /** That categories are shown (issue 2017): each column draws a heading per category it holds, and a card says nothing of its own. A card let go under another heading takes its category (issue 2018). */
   categoryHeaded?: boolean;
+  /**
+   * That the Panel is grouped by date (issue 2444): each column draws a heading per day its cards were created, newest first, as it draws
+   * categories. `rows` are already in that order. No card is let go to a new place within its column, since where it lands is its day's.
+   */
+  dateHeaded?: boolean;
   /** That the Panel gathers what is filed elsewhere (a Filter), where nothing is reordered. */
   gathered: boolean;
   /**
@@ -252,7 +259,7 @@ export default function StageBoard({
   /** No drag to move a card with: a phone, and a finger on a screen wide enough for a desk (a tablet). */
   const coarse = useCoarsePointer();
   const noDrag = onAPhone || coarse;
-  const reorderable = !sorted && !gathered;
+  const reorderable = !sorted && !gathered && !dateHeaded;
 
   /** The tab chosen for this Panel on this device, which names no column once its stage is deleted, or once Unsupported has emptied. */
   const [chosen, choose] = useState(() => readBoardTab(browserStore(), panel.id));
@@ -384,6 +391,10 @@ export default function StageBoard({
   /** The headings a column draws over its cards where categories are shown and it holds a category; none in a closed column. */
   const headingsOf = (column: BoardColumn) =>
     categoryHeaded && !isClosedKind(column.kind) ? groupedByCategory(column.cards.map((card) => card.item)) : null;
+
+  /** The headings a column draws over its cards where the Panel is grouped by date, one per day; none in a closed column. */
+  const daysOf = (column: BoardColumn) =>
+    dateHeaded && !isClosedKind(column.kind) && !categoryHeaded ? groupedByDay(column.cards.map((card) => card.item), new Date()) : null;
 
   /** The heading the pointer is over (`headingUnder`), read off the column's list: each heading's room runs from its own top to the bottom of its last card. */
   const aimIn = (list: HTMLElement, y: number): Aim | null => {
@@ -664,12 +675,34 @@ export default function StageBoard({
   /** A column's cards and what it says about itself: the same list wide and one at a time. */
   const cardsOf = (column: BoardColumn, rowFor: (item: Item, headed?: boolean) => React.ReactNode) => {
     const headed = headingsOf(column);
+    const days = daysOf(column);
     return (
     <>
       {column.kind === 'done' && <p className="px-1 text-[11px] text-ink-faint">Last day</p>}
       {column.kind === 'unsupported' && <p className="px-1 text-[11px] text-ink-faint">Not a stage of this Panel</p>}
       <ul data-cards data-drag-scroll="panel" className={`flex min-h-0 flex-1 flex-col overflow-y-auto p-0.5 ${onAPhone ? 'gap-2.5' : 'gap-2'}`}>
-        {headed
+        {days
+          ? days.map((group) => (
+              <Fragment key={group.key}>
+                {/* The day its cards were created, and how many of this column's cards carry it. */}
+                <li
+                  data-day-heading={group.key}
+                  className="mt-2 flex items-baseline gap-1.5 border-b border-accent-deep/55 px-0.5 pb-[3px] text-[11px] text-ink-soft first:mt-0"
+                >
+                  <span className="min-w-0 truncate font-semibold text-accent-deep">{group.heading}</span>
+                  <span className="shrink-0 tabular-nums">{group.items.length}</span>
+                </li>
+                {group.items.map((item) => {
+                  const card = column.cards.find((one) => one.item.id === item.id)!;
+                  return (
+                    <CardFrame key={item.id} item={item} has={card.has} done={column.kind === 'done'} phone={onAPhone} lineAbove={false}>
+                      {rowFor(item)}
+                    </CardFrame>
+                  );
+                })}
+              </Fragment>
+            ))
+          : headed
           ? headed.map((group) => {
               const key = group.key ?? '';
               /** The heading a card in the air would take the category of, which is where the pointer is. */
@@ -723,7 +756,7 @@ export default function StageBoard({
                 {rowFor(card.item)}
               </CardFrame>
             ))}
-        {!headed && over?.key === column.key && over.at !== null && over.at >= column.cards.filter((card) => card.item.id !== itemInTheAir()).length && (
+        {!headed && !days && over?.key === column.key && over.at !== null && over.at >= column.cards.filter((card) => card.item.id !== itemInTheAir()).length && (
           <li aria-hidden="true" className="h-0.5 shrink-0 rounded bg-accent" />
         )}
         {column.cards.length === 0 && column.kind !== 'unsupported' && (
@@ -861,6 +894,7 @@ export default function StageBoard({
         hidden={hidden}
         sorted={sorted}
         categoryHeaded={categoryHeaded}
+        dateHeaded={dateHeaded}
         endingHeaded={closed !== undefined}
         emptyMessage=""
         arranged={(rowFor, handed) => {

@@ -77,6 +77,8 @@ export function firstPanelFor(
     newSectionsAt: null,
     // Taken from the sort until somebody switches it on the Panel's header.
     showCategories: null,
+    // Taken from the switch for categories until somebody groups it.
+    groupedBy: null,
     // Standard, and not a whiteboard.
     cardSize: null,
     createdAt: dashboard.createdAt,
@@ -171,6 +173,8 @@ export interface PanelRow {
   newSectionsAt: string | null;
   /** 1 on, 0 off, or null for what its sort says. */
   showCategories: number | null;
+  /** `none`, `category` or `date`, or null for what `showCategories` says. */
+  groupedBy: string | null;
   /** `wide`, or null for Standard. */
   cardSize: string | null;
   createdAt: string;
@@ -204,6 +208,7 @@ export function panelFromCommand(cmd: AddPanelCommand, tenantId: string): PanelR
     view: null,
     newSectionsAt: null,
     showCategories: null,
+    groupedBy: null,
     // A new whiteboard starts Standard.
     cardSize: null,
     // Proposed like any other until somebody says otherwise from its menu.

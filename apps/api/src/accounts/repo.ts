@@ -17,7 +17,7 @@ import {
   panelGathers,
   panelTakesItems,
   showsCategories,
-  panelCategoriesAndSortFrom,
+  panelGroupingAndSortFrom,
   themeOf,
   type Addition,
   type AgentRun,
@@ -383,6 +383,8 @@ const panelColumns = {
   newSectionsAt: panels.newSectionsAt,
   // Whether it draws a heading per category, or null for what its stored sort says.
   showCategories: panels.showCategories,
+  // How it groups its rows, or null for what its switch for categories says.
+  groupedBy: panels.groupedBy,
   // How wide a whiteboard's cards are drawn, or null for Standard.
   cardSize: panels.cardSize,
 };
@@ -398,11 +400,12 @@ const panelColumns = {
  * `text` never reaches here (`panelIsLive`).
  */
 function panelAsRead(row: PanelRowRead): Panel {
-  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, newSectionsAt: storedNewSectionsAt, showCategories: storedShowCategories, cardSize: storedCardSize, ...rest } = row;
+  const { filterConditions, sortCriteria, columns: storedColumns, colour: storedColour, view: storedView, newSectionsAt: storedNewSectionsAt, showCategories: storedShowCategories, groupedBy: storedGroupedBy, cardSize: storedCardSize, ...rest } = row;
   // Only a Filter has conditions to read.
   const filter = panelGathers(rest) ? (panelFilterFrom(filterConditions) ?? NO_CONDITIONS) : null;
   // The sort without Category, and whether categories show: read from both columns together, nothing rewritten (issue 2017).
-  const { sort, showCategories } = panelCategoriesAndSortFrom(sortCriteria, storedShowCategories, panelTakesItems(rest));
+  // How it groups: the new column where it is set, the switch for categories where it is not (issue 2444).
+  const { sort, showCategories, groupedBy } = panelGroupingAndSortFrom(sortCriteria, storedShowCategories, storedGroupedBy, panelTakesItems(rest));
   // A name this release cannot read is one list, as a sort it cannot read is Manual.
   const columns = panelColumnsSchema.safeParse(storedColumns).data ?? null;
   // Likewise a colour this release has no swatch for is None.
@@ -413,11 +416,11 @@ function panelAsRead(row: PanelRowRead): Panel {
   const newSectionsAt = panelNewSectionsAtSchema.safeParse(storedNewSectionsAt).data ?? null;
   // And a card size it cannot read is Standard ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302).
   const cardSize = panelCardSizeSchema.safeParse(storedCardSize).data ?? null;
-  return { ...rest, filter, sort, showCategories, columns, colour, view, newSectionsAt, cardSize };
+  return { ...rest, filter, sort, showCategories, groupedBy, columns, colour, view, newSectionsAt, cardSize };
 }
 
 /** What `panelColumns` selects, before `panelAsRead` turns it into a `Panel`. */
-type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view' | 'newSectionsAt' | 'showCategories' | 'cardSize'> & {
+type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour' | 'view' | 'newSectionsAt' | 'showCategories' | 'groupedBy' | 'cardSize'> & {
   kind: StoredPanelKind;
   filterConditions: string | null;
   sortCriteria: string | null;
@@ -426,6 +429,7 @@ type PanelRowRead = Omit<Panel, 'kind' | 'filter' | 'sort' | 'columns' | 'colour
   view: string | null;
   newSectionsAt: string | null;
   showCategories: number | null;
+  groupedBy: string | null;
   cardSize: string | null;
 };
 

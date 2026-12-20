@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { A_DESK, A_PHONE, onAScreen } from '../onAScreen';
-import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -287,7 +287,8 @@ function showBoard({
     return { ok: true as const, applied: true };
   });
   mockUseSendCommand.mockReturnValue(mutate as never);
-  mockUseCommand.mockReturnValue({ mutate, reset: vi.fn(), isPending: false, error: null, variables: undefined } as never);  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // A filing the list sends itself (a row let go in its Panel) is handed to the same mock as the board's own changes.
+  mockUseCommand.mockReturnValue({ mutate, mutateAsync: (args: unknown) => { mutate(args); return Promise.resolve(); }, reset: vi.fn(), isPending: false, error: null, variables: undefined } as never);  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const board = (
     drawing: Panel[],
     drawnItems: Item[] = items,
@@ -990,9 +991,9 @@ describe('Panels', () => {
 
         expect(screen.queryByRole('menuitem', { name: new RegExp(`^${gone}`) })).toBeNull();
         // And the count, so they cannot come back under other words: select
-        // all, settings, show as board, show as board by due date, move to
-        // another dashboard, delete.
-        expect(screen.getAllByRole('menuitem')).toHaveLength(6);
+        // all, settings, show as board, show as board by due date, group by
+        // date, group by category, move to another dashboard, delete.
+        expect(screen.getAllByRole('menuitem')).toHaveLength(8);
       },
     );
   });
@@ -1863,6 +1864,42 @@ describe('Panels', () => {
       await openSettings(user, 'What matters');
 
       expect(screen.queryByRole('tab', { name: 'Notes' })).toBeNull();
+    });
+  });
+
+  describe('the How it looks section groups the items by date or by category, or not at all ("Reading digest: a Panel can\'t show which day its Items came in…", issue 2444)', () => {
+    it('opens on the grouping the Panel has, and sends the one chosen, and only that', async () => {
+      const { mutate, user } = showBoard({ panels: [{ ...aPanel('falcon', 'Project Falcon'), sort: [{ field: 'title', direction: 'asc' as const }], groupedBy: 'category' as const }] });
+      const form = await openSettings(user, 'Project Falcon');
+      expect(within(form).getByRole('radio', { name: 'By category' })).toBeChecked();
+
+      await user.click(within(form).getByRole('radio', { name: 'By date' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      const [asked] = mutate.mock.calls[0]!;
+      expect(asked.name).toBe('set_panel_settings');
+      expect(asked.payload).toEqual(expect.objectContaining({ panelId: 'falcon', groupedBy: 'date' }));
+      expect(asked.payload).not.toHaveProperty('name');
+    });
+
+    it('greys By category under Manual, which has no order to put the headings in, while By date is offered', async () => {
+      const { user } = showBoard();
+      const form = await openSettings(user, 'Project Falcon');
+
+      expect(within(form).getByRole('radio', { name: 'By category' })).toBeDisabled();
+      expect(within(form).getByRole('radio', { name: 'By date' })).toBeEnabled();
+      expect(within(form).getByRole('radio', { name: 'Not grouped' })).toBeChecked();
+    });
+
+    it('is not offered on a Filter, which draws no headings, nor on a board by due date', async () => {
+      const filter = showBoard({ panels: [aFilter('due', 'What matters')] });
+      const form = await openSettings(filter.user, 'What matters');
+      expect(within(form).queryByRole('radio', { name: 'By date' })).toBeNull();
+      filter.unmount();
+
+      const { user } = showBoard({ panels: [{ ...aPanel('falcon', 'Project Falcon'), view: 'due' as const }] });
+      const dueForm = await openSettings(user, 'Project Falcon');
+      expect(within(dueForm).queryByRole('radio', { name: 'By date' })).toBeNull();
     });
   });
 
@@ -5330,7 +5367,7 @@ describe('Panels', () => {
     });
   });
 
-  describe('categories are switched on a Panel of items from its header, and only where an Item has one ("Item categories: showing them is a Sort criterion you have to edit the sort for…", issue 2017)', () => {
+  describe('a Panel of items is grouped by date or by category from its header, its menu and its settings, and only where it can be ("Item categories: showing them is a Sort criterion you have to edit the sort for…", issue 2017, and "Reading digest: a Panel can\'t show which day its Items came in…", issue 2444)', () => {
     const REASON = 'Categories need a sort: choose one in Settings › Sort.';
     const natuur = { ...anItem('11111111-1111-7111-8111-0000000000c1', 'Hagel'), category: 'Natuur' };
     const muziek = { ...anItem('11111111-1111-7111-8111-0000000000c2', 'Spiegel'), category: 'Muziek' };
@@ -5340,80 +5377,143 @@ describe('Panels', () => {
       filings: items.map((item, position) => ({ panelId: 'jobs', itemId: item.id, position })),
     });
     const sorted = (over: Partial<Panel> = {}): Panel => ({ ...aPanel('jobs', 'Job search'), sort: [{ field: 'title', direction: 'asc' }], ...over });
-    const toggle = () => screen.queryByRole('button', { name: 'Show categories in Job search' });
+    const byCategory = () => screen.queryByRole('button', { name: 'Group Job search by category' });
+    const byDate = () => screen.queryByRole('button', { name: 'Group Job search by date' });
+    /** An Item created on a day long past, at midday so no time zone moves it a day. */
+    const madeOn = (item: Item, day: string): Item => ({ ...item, createdAt: `${day}T12:00:00.000Z` });
+    const monday = (item: Item) => madeOn(item, '2024-03-04');
+    const saturday = (item: Item) => madeOn(item, '2024-03-02');
 
-    it('offers neither the toggle nor the menu entry where no Item has a category', async () => {
+    it('offers neither button where no Item has a category and it is not grouped, and the choice is in its menu', async () => {
       const { user } = showBoard({ panels: [sorted()], ...filed(plain) });
 
-      expect(toggle()).toBeNull();
+      expect(byCategory()).toBeNull();
+      expect(byDate()).toBeNull();
       openMenu('Job search');
-      await screen.findByRole('menuitem', { name: 'Settings…' });
-      expect(screen.queryByRole('menuitem', { name: /categories/ })).toBeNull();
+      expect(await screen.findByRole('menuitem', { name: 'Group by date' })).toBeVisible();
+      expect(screen.getByRole('menuitem', { name: 'Group by category' })).toBeVisible();
       await user.keyboard('{Escape}');
     });
 
-    it('offers the toggle beside list and board, and sends the switch when it is pressed', async () => {
+    it('offers both buttons where an Item has a category, and sends the choice of the one pressed', async () => {
       const { user, mutate } = showBoard({ panels: [sorted()], ...filed(natuur, plain) });
-      expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+      expect(byCategory()).toHaveAttribute('aria-pressed', 'false');
+      expect(byDate()).toHaveAttribute('aria-pressed', 'false');
 
-      await user.click(toggle()!);
+      await user.click(byDate()!);
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', groupedBy: 'date' } });
 
-      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', showCategories: true } });
+      await user.click(byCategory()!);
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', groupedBy: 'category' } });
     });
 
-    it('draws the headings, pressed, and the menu then says Hide categories', async () => {
+    it('offers both buttons on a Panel grouped by date though no Item has a category, the pressed one shown pressed, and pressing it turns grouping off', async () => {
+      const { user, mutate } = showBoard({ panels: [sorted({ groupedBy: 'date' })], ...filed(plain) });
+
+      expect(byDate()).toHaveAttribute('aria-pressed', 'true');
+      expect(byCategory()).toHaveAttribute('aria-pressed', 'false');
+      await user.click(byDate()!);
+
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', groupedBy: 'none' } });
+    });
+
+    it('draws the category headings, pressed, and the menu then says Stop grouping by category', async () => {
       const { user, mutate } = showBoard({ panels: [sorted({ showCategories: true })], ...filed(natuur, muziek, plain) });
 
-      expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+      expect(byCategory()).toHaveAttribute('aria-pressed', 'true');
       const headings = within(screen.getByRole('region', { name: 'Job search' })).getAllByText(/^(Muziek|Natuur|No category)$/);
       expect(headings.map((heading) => heading.textContent)).toEqual(['Muziek', 'Natuur', 'No category']);
 
-      await choose(user, 'Job search', 'Hide categories');
-      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', showCategories: false } });
+      await choose(user, 'Job search', 'Stop grouping by category');
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', groupedBy: 'none' } });
     });
 
-    it('switches from the menu where the header has no room for the toggle', async () => {
+    it('groups from the menu where the header has no room for the buttons', async () => {
       const { user, mutate } = showBoard({ panels: [sorted()], ...filed(natuur) });
 
-      await choose(user, 'Job search', 'Show categories');
+      await choose(user, 'Job search', 'Group by date');
 
-      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', showCategories: true } });
+      expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ name: 'set_panel_settings', payload: { panelId: 'jobs', groupedBy: 'date' } });
     });
 
-    it('greys the toggle under Manual, says why on hover and when tapped, and sends nothing', async () => {
+    it('greys By category under Manual, says why on hover and when tapped, and sends nothing, while By date is not greyed', async () => {
       const { user, mutate } = showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), showCategories: true }], ...filed(natuur) });
 
-      expect(toggle()).toHaveAttribute('aria-disabled', 'true');
-      expect(toggle()).toHaveAttribute('title', REASON);
-      await user.click(toggle()!);
+      expect(byDate()).not.toHaveAttribute('aria-disabled', 'true');
+      expect(byCategory()).toHaveAttribute('aria-disabled', 'true');
+      expect(byCategory()).toHaveAttribute('title', REASON);
+      await user.click(byCategory()!);
 
       expect(await screen.findByRole('status')).toHaveTextContent(REASON);
       expect(mutate).not.toHaveBeenCalled();
     });
 
-    it('says the same reason in the menu under Manual, and does not send', async () => {
+    it('says the same reason in the menu under Manual, and does not send, while Group by date is offered', async () => {
       const { user, mutate } = showBoard({ panels: [aPanel('jobs', 'Job search')], ...filed(natuur) });
 
       openMenu('Job search');
-      const entry = await screen.findByRole('menuitem', { name: /Show categories/ });
+      const entry = await screen.findByRole('menuitem', { name: /Group by category/ });
       expect(entry).toHaveAttribute('aria-disabled', 'true');
       expect(entry).toHaveTextContent(REASON);
+      expect(screen.getByRole('menuitem', { name: 'Group by date' })).not.toHaveAttribute('aria-disabled', 'true');
       await user.click(entry);
       expect(mutate).not.toHaveBeenCalled();
     });
 
-    it('offers neither on a Filter', async () => {
+    it('offers no grouping on a Filter, nor on a board by due date', async () => {
       showBoard({ panels: [{ ...aFilter('soon', 'Soon'), sort: [{ field: 'title', direction: 'asc' }] }], items: [natuur] });
+      expect(screen.queryByRole('button', { name: 'Group Soon by category' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Group Soon by date' })).toBeNull();
 
-      expect(screen.queryByRole('button', { name: 'Show categories in Soon' })).toBeNull();
+      cleanup();
+      const { user } = showBoard({ panels: [sorted({ view: 'due', groupedBy: 'date' })], ...filed(natuur) });
+      expect(byDate()).toBeNull();
+      expect(byCategory()).toBeNull();
+      openMenu('Job search');
+      await screen.findByRole('menuitem', { name: 'Settings…' });
+      expect(screen.queryByRole('menuitem', { name: /Group by/ })).toBeNull();
+      await user.keyboard('{Escape}');
     });
 
     it('puts the headings back and says why when the server refuses', async () => {
       const { user } = showBoard({ panels: [sorted()], ...filed(natuur), withUndoBar: true, error: new Error('Nope') });
 
-      await user.click(toggle()!);
+      await user.click(byCategory()!);
 
-      expect(await screen.findByText(/was not switched to show categories/)).toBeVisible();
+      expect(await screen.findByText(/was not grouped by category/)).toBeVisible();
+    });
+
+    describe('a Panel grouped by date draws a heading per day its Items were created, newest day first', () => {
+      const headings = () => within(screen.getByRole('region', { name: 'Job search' })).getAllByText(/^(Monday 4 March 2024|Saturday 2 March 2024)$/).map((one) => one.textContent);
+
+      it('draws each Item under its day, the days newest first whatever order the Panel holds', () => {
+        showBoard({ panels: [sorted({ groupedBy: 'date' })], ...filed(saturday(natuur), monday(muziek), monday(plain)) });
+
+        expect(headings()).toEqual(['Monday 4 March 2024', 'Saturday 2 March 2024']);
+        const rows = within(screen.getByRole('region', { name: 'Job search' })).getAllByText(/^(Hagel|Spiegel|Gewoon)$/);
+        // The Panel is sorted by title, which orders the rows inside a day.
+        expect(rows.map((row) => row.textContent)).toEqual(['Gewoon', 'Spiegel', 'Hagel']);
+      });
+
+      it('draws them under Manual too, each day in the order the Panel holds', () => {
+        showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), groupedBy: 'date' }], ...filed(monday(natuur), saturday(muziek), monday(plain)) });
+
+        expect(headings()).toEqual(['Monday 4 March 2024', 'Saturday 2 March 2024']);
+        const rows = within(screen.getByRole('region', { name: 'Job search' })).getAllByText(/^(Hagel|Spiegel|Gewoon)$/);
+        expect(rows.map((row) => row.textContent)).toEqual(['Hagel', 'Gewoon', 'Spiegel']);
+      });
+
+      it('draws the day headings in the columns of a board by step, as it does categories', () => {
+        showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), view: 'board', groupedBy: 'date' }], ...filed(saturday(natuur), monday(muziek)) });
+
+        return waitFor(() => expect(headings()).toEqual(['Monday 4 March 2024', 'Saturday 2 March 2024']));
+      });
+
+      it('draws none on a board by due date', () => {
+        showBoard({ panels: [{ ...aPanel('jobs', 'Job search'), view: 'due', groupedBy: 'date' }], ...filed(saturday(natuur), monday(muziek)) });
+
+        expect(within(screen.getByRole('region', { name: 'Job search' })).queryByText(/March 2024/)).toBeNull();
+      });
     });
 
     describe('a row is let go under another heading and takes that category, whatever else the Panel is doing ("Item categories: a card can\'t be dragged to another category on a sorted Panel…", issue 2018)', () => {
