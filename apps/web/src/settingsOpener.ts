@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { GUEST_USER_ID } from '@cockpit/shared';
 import { meQuery } from './api/queries';
+import { useRoomForTheInbox } from './roomForTheInbox';
 
 /**
  * How the Inbox reaches one connection's history in Settings › Connections
@@ -36,5 +37,6 @@ export const ReadingDigestOpener = createContext<(() => void) | null>(null);
 export function useOpenReadingDigest(): (() => void) | null {
   const { data: me } = useQuery(meQuery);
   const open = useContext(ReadingDigestOpener);
-  return me?.user.id === GUEST_USER_ID ? null : open;
+  const atADesk = useRoomForTheInbox();
+  return me?.user.id === GUEST_USER_ID || !atADesk ? null : open;
 }

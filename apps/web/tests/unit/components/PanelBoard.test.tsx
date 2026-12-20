@@ -41,6 +41,7 @@ import { UndoWhatJustHappened } from '../../../src/undo';
 import { ITEM_BEING_DRAGGED } from '../../../src/dropAt';
 import { landItem, liftItem } from '../../../src/itemInTheAir';
 import { setPhoneFocus } from '../../../src/phoneFocus';
+import { ReadingDigestOpener } from '../../../src/settingsOpener';
 import { forgetEveryLaterShown, isLaterShown, setLaterShown } from '../../../src/laterItems';
 import { dashboardScope, shownOn } from '../../../src/selection';
 import { useCommand, useSendCommand } from '../../../src/api/queries';
@@ -261,6 +262,9 @@ function showBoard({
   withUndoBar = false,
   /** The Workspace's stage lists, which Panel settings and the questions about stages read. */
   stageLists,
+  /** The Panel the Workspace's digest files its stories on, and what opens Settings > Reading digest (issue 2447). */
+  digestPanelId,
+  opensTheDigest,
 }: {
   panels?: Panel[];
   panelsInWorkspace?: Panel[];
@@ -276,6 +280,8 @@ function showBoard({
   opensCapture?: OpenCaptureOn;
   withUndoBar?: boolean;
   stageLists?: StageList[];
+  digestPanelId?: string;
+  opensTheDigest?: () => void;
 } = {}) {
   // The board never waits on the answer: a refusal comes back as a rejection, which it says in the undo bar.
   const mutate = vi.fn(async (_args, options?: { onSuccess?: () => void; onError?: (error: Error) => void }) => {
@@ -297,6 +303,7 @@ function showBoard({
   ) => {
     const drawn = (
     <QueryClientProvider client={client}>
+      <ReadingDigestOpener.Provider value={opensTheDigest ?? null}>
       <CaptureOpenerContext.Provider value={opensCapture ?? null}>
         <PanelBoard
           workspaceId="ws-work"
@@ -314,10 +321,12 @@ function showBoard({
           boardCards={boardCards}
         />
       </CaptureOpenerContext.Provider>
+      </ReadingDigestOpener.Provider>
     </QueryClientProvider>
     );
     return withUndoBar ? <UndoWhatJustHappened>{drawn}</UndoWhatJustHappened> : drawn;
   };
+  if (digestPanelId) client.setQueryData(['snapshot', 'ws-work'], { digestPanelId, items: [], filings: [], panels, dashboards });
   const { unmount, rerender } = render(board(panels));
   // `redrawnWith` is the next
   // snapshot arriving under a board already on screen - a change made on
@@ -5756,6 +5765,45 @@ describe('Panels', () => {
       expect(within(settings).queryByText(/stages/i)).toBeNull();
       expect(within(settings).queryByRole('tablist')).toBeNull();
       expect(within(settings).getByRole('radiogroup', { name: 'Colour' })).toBeVisible();
+    });
+  });
+});
+
+describe('Reading digest', () => {
+  describe('the digest’s Panel has a link in its header to the digest’s settings (issue 2447)', () => {
+    const link = (panel: string) => within(handleOf(panel)).queryByRole('button', { name: 'Reading digest' });
+    const stories = [aPanel('falcon', 'Project Falcon'), aPanel('reading', 'To read')];
+
+    it('is on the digest’s Panel only, and opens the digest’s settings', async () => {
+      const opened = vi.fn();
+      onAScreen(A_DESK);
+      const { user } = showBoard({ panels: stories, digestPanelId: 'reading', opensTheDigest: opened });
+
+      await waitFor(() => expect(link('To read')).not.toBeNull());
+      expect(link('Project Falcon')).toBeNull();
+      await user.click(link('To read')!);
+
+      expect(opened).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not on a phone, where Settings holds no such page', async () => {
+      onAScreen(A_PHONE);
+      showBoard({ panels: stories, digestPanelId: 'reading', opensTheDigest: vi.fn() });
+      await act(async () => {});
+
+      expect(link('To read')).toBeNull();
+    });
+
+    it('is not on a Panel once the digest files its stories on another, nor where nothing can open Settings', async () => {
+      onAScreen(A_DESK);
+      showBoard({ panels: stories, digestPanelId: 'falcon', opensTheDigest: vi.fn() });
+      await waitFor(() => expect(link('Project Falcon')).not.toBeNull());
+      expect(link('To read')).toBeNull();
+      cleanup();
+
+      showBoard({ panels: stories, digestPanelId: 'falcon' });
+      await act(async () => {});
+      expect(link('Project Falcon')).toBeNull();
     });
   });
 });

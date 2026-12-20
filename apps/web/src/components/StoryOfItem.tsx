@@ -1,4 +1,5 @@
 import { isWebAddress, phoneAddress, siteOf, type DeclaredPhoneLinks, type DigestStory, type Item, type StoryMail } from '@cockpit/shared';
+import { momentDayMonthLabel, timeOfDayLabel } from '../dateFormat';
 import { StoryThumbs } from './StoryThumbs';
 
 /**
@@ -8,9 +9,7 @@ import { StoryThumbs } from './StoryThumbs';
  */
 
 /** The moment as the device shows it: `16 Dec, 15:04`. */
-function momentOf(instant: string): string {
-  return new Date(instant).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
-}
+const momentOf = (instant: string): string => `${momentDayMonthLabel(instant, new Date())}, ${timeOfDayLabel(instant)}`;
 
 /** Where an email opens: as its connector declares on a phone, else the address stored with it; null without a web address. */
 export function mailOpensAt(mail: StoryMail, phone: DeclaredPhoneLinks): string | null {

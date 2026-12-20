@@ -2061,3 +2061,37 @@ describe('Capture', () => {
     });
   });
 });
+
+describe('Reading digest', () => {
+  describe('a thumb on a story shows the moment it is pressed (issue 2447)', () => {
+    const story = (itemId: string, rating: 'up' | 'down' | null = null) => ({ itemId, rating, link: null, mails: [] });
+    const withStories = () => ({ ...workspace([anItem(BART), anItem(LISA)]), stories: [story(BART), story(LISA, 'up')] }) as unknown as WorkspaceSnapshot;
+    const rate = (itemId: string, rating: 'up' | 'down' | null) => ({ name: 'rate_story', payload: { ...envelope(itemId), rating } }) as CommandArgs;
+
+    it('draws up and taking it off on the story alone, leaving the Item', () => {
+      const up = drawnAhead(withStories(), rate(BART, 'up'));
+      expect(up.stories?.find((one) => one.itemId === BART)?.rating).toBe('up');
+      expect(up.items.map((item) => item.id)).toEqual([BART, LISA]);
+
+      const off = drawnAhead(up, rate(BART, null));
+      expect(off.stories?.find((one) => one.itemId === BART)?.rating).toBeNull();
+    });
+
+    it('takes the Item off the Panel with a down, as dismissing it does, and keeps the other story as it was', () => {
+      const down = drawnAhead(withStories(), rate(BART, 'down'));
+
+      expect(down.items.map((item) => item.id)).toEqual([LISA]);
+      expect(down.stories?.find((one) => one.itemId === LISA)?.rating).toBe('up');
+    });
+
+    it('draws nothing for a thumb on an Item that is no story', () => {
+      const copy = withStories();
+
+      expect(drawnAhead(copy, rate('99999999-9999-7999-8999-999999999999', 'up'))).toEqual(copy);
+    });
+
+    it('is kept drawn until a read covers it', () => {
+      expect(DRAWN_AHEAD.has('rate_story')).toBe(true);
+    });
+  });
+});

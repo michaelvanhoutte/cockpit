@@ -9,6 +9,7 @@ import type {
   ChildRow,
   Attachment,
   Conversation,
+  DigestStory,
   Mailbox,
   Filing,
   Item,
@@ -96,6 +97,8 @@ const held = vi.hoisted(() => ({
   additions: [] as Addition[],
   conversations: [] as Conversation[],
   mailboxes: [] as Mailbox[],
+  /** The reading digest's stories, found by Item id (issue 2447). */
+  stories: [] as DigestStory[],
   /** How the Workspace's sources want an address on a phone, where a case needs it (issue 1837). */
   phoneLinks: undefined as Record<string, unknown> | undefined,
   /** Sources the Workspace names beyond the usual three, where a case needs one. */
@@ -289,6 +292,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
       held.additions,
       held.conversations,
       held.mailboxes,
+      held.stories,
       held.itemFormPresentation,
       held.whiteboards,
       held.stageLists,
@@ -307,6 +311,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         additions: held.additions,
         conversations: held.conversations,
         mailboxes: held.mailboxes,
+        stories: held.stories,
         agentRuns: held.agentRuns,
         itemFormPresentation: held.itemFormPresentation,
         followUpDays: held.followUpDays,
@@ -532,6 +537,7 @@ beforeEach(() => {
   held.mailboxes = [];
   held.alsoNamed = {};
   held.phoneLinks = undefined;
+  held.stories = [];
   held.itemFormPresentation = 'centered';
   held.openItemId = 'item-1';
   held.params = { workspaceId: 'ws-work' };
@@ -7141,6 +7147,93 @@ describe('Item editing', () => {
       await user.click(within(within(relations).getByRole('heading', { name: 'Comes from' }).nextElementSibling as HTMLElement).getByRole('button', { name: 'Mentor' }));
 
       expect(held.open).toHaveBeenCalledWith(MENTOR.id);
+    });
+  });
+});
+
+describe('Reading digest', () => {
+  describe('an Item’s form says where its story came from, on any Panel', () => {
+    const mail = (name: string, subject: string, ref: string, link: string | null = `https://mail.google.com/mail/?authuser=anna%40example.com#all/${ref}`) => ({
+      name,
+      subject,
+      receivedAt: '2026-12-16T15:04:00.000Z',
+      link,
+      connectorId: 'gmail',
+      sourceRef: ref,
+    });
+    const aStory = (over: Partial<DigestStory> = {}): DigestStory => ({
+      itemId: 'item-1',
+      rating: null,
+      link: 'https://www.example.com/a/1',
+      mails: [mail('Data Notes', 'Issue 12', 't1')],
+      ...over,
+    });
+
+    it('offers Read on the article’s site, and each newsletter with its subject, time and Open email', async () => {
+      held.stories = [aStory({ mails: [mail('Data Notes', 'Issue 12', 't1'), mail('Weekly', 'Week 51', 't2')] })];
+      await theForm();
+
+      const story = within(screen.getByRole('region', { name: 'Story' }));
+      expect(story.getByRole('link', { name: 'Read on example.com' })).toHaveAttribute('href', 'https://www.example.com/a/1');
+      const came = within(story.getByRole('heading', { name: 'Where it came from' }).closest('div')!);
+      expect(came.getAllByRole('listitem')).toHaveLength(2);
+      expect(came.getByText('Data Notes')).toBeVisible();
+      // The day and time are the device's own (`dateFormat.ts`), so only that both are there is asked.
+      expect(came.getByText(/^“Week 51”, .*Dec.*\d:\d\d/)).toBeVisible();
+      expect(came.getAllByRole('link', { name: 'Open email' })[0]).toHaveAttribute('href', 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t1');
+    });
+
+    it('says the whole story is in the email, and offers no Read on, where the story links to no article', async () => {
+      held.stories = [aStory({ link: null })];
+      await theForm();
+
+      const story = within(screen.getByRole('region', { name: 'Story' }));
+      expect(story.getByText('The whole story is in the email. It links to no article.')).toBeVisible();
+      expect(story.queryByRole('link', { name: /^Read on/ })).toBeNull();
+      expect(story.getAllByRole('listitem')).toHaveLength(1);
+    });
+
+    it('opens an article that is no web address as nothing at all', async () => {
+      held.stories = [aStory({ link: 'javascript:alert(1)', mails: [mail('Data Notes', 'Issue 12', 't1', 'javascript:alert(2)')] })];
+      await theForm();
+
+      const story = within(screen.getByRole('region', { name: 'Story' }));
+      expect(story.queryByRole('link')).toBeNull();
+      expect(story.getByText('The whole story is in the email. It links to no article.')).toBeVisible();
+    });
+
+    it('opens the email on a phone as its connector declares, and on a computer as it was stored', async () => {
+      held.phoneLinks = {
+        gmail: { host: 'mail.google.com', path: '/mail/mu/mp/', mailboxParam: 'authuser', conversationFragment: 'cv/All Mail/', draftsFragment: 'tl/Drafts', notAConversationPrefix: 'message:' },
+      };
+      held.stories = [aStory()];
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/126.0 Mobile Safari/537.36');
+      await theForm();
+      expect(screen.getByRole('link', { name: 'Open email' })).toHaveAttribute('href', 'https://mail.google.com/mail/mu/mp/?authuser=anna%40example.com#cv/All%20Mail/t1');
+      vi.restoreAllMocks();
+      cleanup();
+
+      await theForm();
+      expect(screen.getByRole('link', { name: 'Open email' })).toHaveAttribute('href', 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t1');
+    });
+
+    it('has both thumbs, the one on pressed, and sends a thumb', async () => {
+      held.stories = [aStory({ rating: 'down' })];
+      const user = await theForm();
+
+      const story = within(screen.getByRole('region', { name: 'Story' }));
+      expect(story.getByRole('button', { name: 'Not interesting, dismiss' })).toHaveAttribute('aria-pressed', 'true');
+      await user.click(story.getByRole('button', { name: 'Interesting' }));
+
+      expect(sent()).toContainEqual(expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: 'item-1', rating: 'up' }) }));
+    });
+
+    it('draws no story for an Item that is no story', async () => {
+      held.stories = [aStory({ itemId: 'item-2' })];
+      await theForm();
+
+      expect(screen.queryByRole('region', { name: 'Story' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Interesting' })).toBeNull();
     });
   });
 });

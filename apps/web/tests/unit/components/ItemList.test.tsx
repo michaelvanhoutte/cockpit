@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
   ChildRow,
   Dashboard,
+  DigestStory,
   Filing,
   FilingSuggestion,
   FilterGroup,
@@ -28,7 +29,7 @@ import { forgetStageQuestion } from '../../../src/stageQuestion';
 import { loadNestingDrag } from '../../../src/components/useNestingDrop';
 import { foldEveryParent } from '../../../src/unfoldedParents';
 import { UndoWhatJustHappened } from '../../../src/undo';
-import { A_PHONE, onAScreen } from '../onAScreen';
+import { A_DESK, A_PHONE, onAScreen } from '../onAScreen';
 import { extraInfoFor, subTaskOf, taskOn } from '../support/suggestions';
 import { settleTheShowRequest, useShowRequest } from '../../../src/showItem';
 
@@ -50,6 +51,9 @@ const held = vi.hoisted(() => ({
   /** The Workspace's stage lists (issue 1895). */
   stageLists: [] as { id: string; stages: { id: string; name: string; deleted: boolean }[] }[],
   duplicates: [] as PossibleDuplicate[],
+  /** The reading digest's stories, and the Panel it files them on (issue 2447). */
+  stories: [] as DigestStory[],
+  digestPanelId: null as string | null,
   /** The whiteboards' cards, which file an Item without a filing of their own. */
   cards: [] as { id: string; panelId: string; itemId: string; boxId: string | null; x: number; y: number }[],
   /** Every workspace of the account, which the picker offers as Inboxes. */
@@ -176,6 +180,8 @@ vi.mock('../../../src/api/queries', async () => {
         filings: held.filings,
         children: held.children,
         stageLists: held.stageLists,
+        stories: held.stories,
+        digestPanelId: held.digestPanelId,
         agentRuns: [],
         generatedAt: '2026-08-31T09:00:00.000Z',
       } as WorkspaceSnapshot),
@@ -465,6 +471,8 @@ beforeEach(() => {
   ];
   held.workspaces = [aWorkspace('ws-work', 'Work'), aWorkspace('ws-home', 'Home')];
   held.duplicates = [];
+  held.stories = [];
+  held.digestPanelId = null;
   held.cards = [];
   held.error = null;
   held.variables = { payload: { itemId: BART.id } };
@@ -7363,6 +7371,109 @@ describe('Panels', () => {
 
       await showList({ ...headed, categoryHeaded: false });
       expect(document.querySelector('[data-category-heading]')).toBeNull();
+    });
+  });
+});
+
+describe('Reading digest', () => {
+  describe('a story looks like one wherever it is', () => {
+    const RUST = { ...anItem('22222222-2222-7222-8222-000000000001', 'Rust async, one year on'), category: 'Rust', createdAt: '2026-08-31T08:00:00.000Z' };
+    const AGENTS = { ...anItem('22222222-2222-7222-8222-000000000002', 'Agents that test themselves'), createdAt: '2026-08-31T09:00:00.000Z' };
+    const mail = (name: string, id: string) => ({ name, subject: 'Issue', receivedAt: '2026-08-31T07:00:00.000Z', link: null, connectorId: 'gmail', sourceRef: id });
+    const rustStory: DigestStory = { itemId: RUST.id, rating: null, link: null, mails: [mail('Data Notes', 'a'), mail('Weekly', 'b'), mail('Data Notes', 'c')] };
+    const agentsStory: DigestStory = { itemId: AGENTS.id, rating: 'up', link: null, mails: [mail('Weekly', 'd')] };
+
+    beforeEach(() => {
+      // The day a row names is counted from now, which is fixed here so the year is left out.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-09-02T09:00:00.000Z'));
+      held.stories = [rustStory, agentsStory];
+      held.digestPanelId = 'p-falcon';
+      held.items = [RUST, AGENTS];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: RUST.id, position: 0 },
+        { panelId: 'p-falcon', itemId: AGENTS.id, position: 1 },
+      ];
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    const rowOf = (item: Item) => document.querySelector<HTMLElement>(`[data-item-row][data-item-id="${item.id}"]`)!;
+    const lineOf = (item: Item) => rowOf(item).querySelector('[data-story-line]')?.textContent;
+    const show = (more: Parameters<typeof showList>[0] = {}) => showList({ items: [RUST, AGENTS], openDashboardId: TODAY.id, panelId: 'p-falcon', ...more });
+
+    it('names the newsletters, once each, and the day it came in, when the Panel is not grouped', async () => {
+      await show();
+
+      expect(lineOf(RUST)).toBe('Data Notes, Weekly · Monday 31 August');
+      expect(lineOf(AGENTS)).toBe('Weekly · Monday 31 August');
+    });
+
+    it('names the category instead of the day where the Panel is grouped by date, and none for an Item with none', async () => {
+      await show({ dateHeaded: true });
+
+      expect(lineOf(RUST)).toBe('Data Notes, Weekly · Rust');
+      expect(lineOf(AGENTS)).toBe('Weekly');
+      expect(rowOf(RUST).querySelector('[title="Category: Rust"]')).toBeNull();
+    });
+
+    it('names the day again where the Panel is grouped by category, whose heading already says the category', async () => {
+      await show({ categoryHeaded: true, sorted: true });
+
+      expect(lineOf(RUST)).toBe('Data Notes, Weekly · Monday 31 August');
+    });
+
+    it('draws both thumbs on every row, the one on shown pressed, on a desk and on a phone', async () => {
+      for (const width of [A_DESK, A_PHONE]) {
+        onAScreen(width);
+        await show();
+
+        for (const item of [RUST, AGENTS]) {
+          expect(within(rowOf(item)).getByRole('button', { name: 'Interesting' })).toHaveAttribute('aria-pressed', String(item === AGENTS));
+          expect(within(rowOf(item)).getByRole('button', { name: 'Not interesting, dismiss' })).toHaveAttribute('aria-pressed', 'false');
+        }
+        cleanup();
+      }
+    });
+
+    it('draws no thumb and no newsletter line on a row of another Panel, nor on an Item that is no story', async () => {
+      held.filings = [{ panelId: 'p-anna', itemId: RUST.id, position: 0 }];
+      await showList({ items: [RUST, BART], openDashboardId: TODAY.id, panelId: 'p-anna' });
+
+      expect(screen.queryByRole('button', { name: 'Interesting' })).toBeNull();
+      expect(document.querySelector('[data-story-line]')).toBeNull();
+    });
+
+    it('leaves the rows behind with no thumbs once the digest files its stories on another Panel', async () => {
+      held.digestPanelId = 'p-anna';
+
+      await show();
+
+      expect(screen.queryByRole('button', { name: 'Interesting' })).toBeNull();
+      expect(lineOf(RUST)).toBeUndefined();
+    });
+
+    it('sends a thumb, and the same press again takes it off', async () => {
+      const user = await show();
+
+      await user.click(within(rowOf(RUST)).getByRole('button', { name: 'Interesting' }));
+      await user.click(within(rowOf(AGENTS)).getByRole('button', { name: 'Interesting' }));
+
+      expect(held.send).toHaveBeenNthCalledWith(1, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: RUST.id, rating: 'up' }) }));
+      expect(held.send).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: AGENTS.id, rating: null }) }));
+    });
+
+    it('dismisses with a down, and offers Undo, which sends the thumb there was and brings the Item back', async () => {
+      const user = await show();
+
+      await user.click(within(rowOf(AGENTS)).getByRole('button', { name: 'Not interesting, dismiss' }));
+      expect(await screen.findByRole('status')).toHaveTextContent('“Agents that test themselves” dismissed');
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+
+      expect(held.send).toHaveBeenNthCalledWith(1, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: AGENTS.id, rating: 'down' }) }));
+      expect(held.send).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: AGENTS.id, rating: 'up', bringsBack: true }) }));
     });
   });
 });

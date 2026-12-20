@@ -779,7 +779,7 @@ function TheShell() {
   return (
     <CaptureOpenerContext.Provider value={openCaptureOn}>
     <ConnectionHistoryOpener.Provider value={openConnectionHistory}>
-    <ReadingDigestOpener.Provider value={roomForTheInbox ? openReadingDigest : null}>
+    <ReadingDigestOpener.Provider value={openReadingDigest}>
     <div
       className="flex h-dvh flex-col"
       // A click anywhere in the shell, asked whether it landed on a control

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../../../src/domain/item.js';
-import { dayKeyOf, groupedByDay, inDayOrder } from '../../../src/domain/day-groups.js';
+import { dayKeyOf, dayNameOf, groupedByDay, inDayOrder } from '../../../src/domain/day-groups.js';
 
 /**
  * L1: which day an Item stands under, and what the heading says, are decisions over a value. That a Panel keeps its
@@ -73,6 +73,23 @@ describe('Panels', () => {
     it('keeps a row whose time cannot be read, last, rather than losing it', () => {
       const groups = groupedByDay([anItem('odd', 'not a time'), anItem('ok', '2026-12-18T09:00:00.000Z')], NOW, BRUSSELS);
       expect(groups.map((group) => group.heading)).toEqual(['Today, Friday 18 December', 'No date']);
+    });
+  });
+
+  describe('a row of a Panel not grouped by date names its day', () => {
+    it('says the weekday, day and month without Today or Yesterday, and the year where it is not this one', () => {
+      expect(dayNameOf('2026-12-18T07:00:00.000Z', BRUSSELS, NOW)).toBe('Friday 18 December');
+      expect(dayNameOf('2026-12-17T09:00:00.000Z', BRUSSELS, NOW)).toBe('Thursday 17 December');
+      expect(dayNameOf('2025-12-18T09:00:00.000Z', BRUSSELS, NOW)).toBe('Thursday 18 December 2025');
+    });
+
+    it('says the day of the device’s zone, either side of midnight', () => {
+      expect(dayNameOf('2026-12-17T23:30:00.000Z', 'Europe/Brussels', NOW)).toBe('Friday 18 December');
+      expect(dayNameOf('2026-12-17T23:30:00.000Z', 'Europe/London', NOW)).toBe('Thursday 17 December');
+    });
+
+    it('says nothing for a moment that is not one', () => {
+      expect(dayNameOf('not a time', BRUSSELS, NOW)).toBe('');
     });
   });
 });
