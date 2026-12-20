@@ -2526,7 +2526,7 @@ function TheForm({
                     </div>
                   )}
 
-                  {story && item && <StoryOfItem workspaceId={workspaceId} item={item} story={story} phoneLinks={phoneLinksOnThisDevice(data?.phoneLinks)} />}
+                  {story && item && <StoryOfItem workspaceId={workspaceId} item={item} story={story} phoneLinks={phoneLinksOnThisDevice(data?.phoneLinks)} onDismissed={onClose} />}
 
                   {/* The fields, the description and the files' line stacked
                     in one column at every width, the description taking the

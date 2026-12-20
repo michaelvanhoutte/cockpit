@@ -47,7 +47,7 @@ test.describe("Reading digest", () => {
 
       // Items arrive on the Panel without a reload, one of them with its story's words.
       await expect(page.getByText("Open-source toolkit gives AI agents a sandboxed shell", { exact: true })).toBeVisible();
-      await expect(page.getByText("Reading digest · The Daily Sample").first()).toBeVisible();
+      await expect(page.locator("[data-story-line]", { hasText: "The Daily Sample" }).first()).toBeVisible();
 
       const changed = (await (await fetch(`${issuer}/gmail-stub/modified?email=${MAILBOX}`)).json()) as { message?: string; removeLabelIds?: string[]; addLabelIds?: string[] }[];
       expect(changed.length).toBeGreaterThan(0);

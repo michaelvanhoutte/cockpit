@@ -7,12 +7,13 @@ import { useUndo } from '../undo';
  * newsletters and teaches nothing…", issue 2447). Up says it was interesting; down says it was not and dismisses the Item, with Undo.
  * Pressing the thumb that is on takes it off. Drawn at once (`drawnAhead`), settled by the one command (`rate_story`).
  */
-export function useRateStory(workspaceId: string, item: Pick<Item, 'id' | 'title'>, story: Pick<DigestStory, 'rating'>) {
+export function useRateStory(workspaceId: string, item: Pick<Item, 'id' | 'title'>, story: Pick<DigestStory, 'rating'>, onDismissed?: () => void) {
   const send = useSendCommand();
   const offerToUndo = useUndo();
   return (pressed: StoryRating) => {
     const was = story.rating;
     const rating: StoryRating | null = was === pressed ? null : pressed;
+    if (rating === 'down') onDismissed?.();
     const answer = send({
       name: 'rate_story',
       payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, rating },
@@ -36,9 +37,8 @@ export function useRateStory(workspaceId: string, item: Pick<Item, 'id' | 'title
 
 const THUMB = (
   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M7 10v11" />
-    <path d="M7 10l4-7a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2.3l-1.3 7A2 2 0 0 1 17.7 21H7" />
-    <path d="M3 10h4v11H3z" />
+    <path d="M7 10v11H3V10z" />
+    <path d="M7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.3 7.5a2 2 0 0 1-2 1.7H7" />
   </svg>
 );
 
@@ -47,8 +47,8 @@ const ON = 'border-accent bg-accent text-on-accent';
 const OFF = 'border-shade/20 bg-transparent text-ink-soft hover:bg-accent-tint hover:text-accent-deep';
 
 /** The two buttons. Not part of the row's own click: a press here neither picks the row nor opens its form. */
-export function StoryThumbs({ workspaceId, item, story }: { workspaceId: string; item: Item; story: DigestStory }) {
-  const rate = useRateStory(workspaceId, item, story);
+export function StoryThumbs({ workspaceId, item, story, onDismissed }: { workspaceId: string; item: Item; story: DigestStory; onDismissed?: () => void }) {
+  const rate = useRateStory(workspaceId, item, story, onDismissed);
   return (
     <span data-story-thumbs className="flex shrink-0 items-center gap-1 self-center">
       <button

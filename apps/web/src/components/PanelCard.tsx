@@ -660,7 +660,7 @@ export function PanelCard({
                         event.stopPropagation();
                         openDigest();
                       }}
-                      className="shrink-0 text-xs text-accent-deep underline @max-[420px]:hidden"
+                      className="min-w-0 shrink-[8] truncate text-[13px] font-medium text-accent-deep hover:underline @max-[200px]:hidden"
                     >
                       Reading digest
                     </button>

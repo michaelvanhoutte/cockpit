@@ -7228,6 +7228,19 @@ describe('Reading digest', () => {
       expect(sent()).toContainEqual(expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: 'item-1', rating: 'up' }) }));
     });
 
+    it('closes the form on a thumb down, since the Item is dismissed, and not on a thumb up', async () => {
+      held.stories = [aStory()];
+      const user = await theForm();
+      const story = within(screen.getByRole('region', { name: 'Story' }));
+
+      await user.click(story.getByRole('button', { name: 'Interesting' }));
+      expect(held.close).not.toHaveBeenCalled();
+      await user.click(story.getByRole('button', { name: 'Not interesting, dismiss' }));
+
+      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
+      expect(sent()).toContainEqual(expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ rating: 'down' }) }));
+    });
+
     it('draws no story for an Item that is no story', async () => {
       held.stories = [aStory({ itemId: 'item-2' })];
       await theForm();
