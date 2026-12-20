@@ -75,6 +75,7 @@ import {
   openAccount,
   serveAttachment,
   addUser,
+  accountOfPersonWithAddress,
   changeUser,
   deleteUser,
   nobodyHere,
@@ -3173,9 +3174,9 @@ app.post('/v1/operator/digest/start', async (c) => {
   }
   const address = (c.req.query('user') ?? '').trim().toLowerCase();
   if (address === '') return c.json({ error: 'say whose digest to start, by the address they sign in with' }, 400);
-  const person = (await registeredUsers(c.env)).find((one) => (one.email ?? '').toLowerCase() === address);
-  if (!person) return c.json({ error: 'nobody here signs in with that address' }, 404);
-  const account = await openAccount(c.env, person.accountName);
+  const accountName = await accountOfPersonWithAddress(c.env, address);
+  if (accountName === null) return c.json({ error: 'nobody here signs in with that address' }, 404);
+  const account = await openAccount(c.env, accountName);
   const named = (c.req.query('workspace') ?? '').trim().toLowerCase();
   const workspaces = (await account.digestsOn()).filter((one) => named === '' || one.name.toLowerCase() === named);
   if (workspaces.length === 0) {

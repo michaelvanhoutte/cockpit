@@ -32,6 +32,18 @@ export async function accountIsRegistered(env: Env, accountName: string): Promis
 }
 
 /**
+ * The account a person signs in to, found by the address they sign in with, for the local address that starts a digest by hand. It
+ * answers the id a store is reached by, which `registeredUsers` leaves out for the account's name. Null where nobody has it.
+ */
+export async function accountOfPersonWithAddress(env: Env, address: string): Promise<string | null> {
+  const rows = await createDb(env.DB)
+    .select({ accountId: users.accountId })
+    .from(users)
+    .where(and(sql`lower(${users.email}) = ${foldAddress(address)}`, isNull(users.disabledAt)));
+  return rows[0]?.accountId ?? null;
+}
+
+/**
  * Everyone this Cockpit knows, for the admin pages.
  *
  * **It crosses every account on purpose**, which nothing else in the product

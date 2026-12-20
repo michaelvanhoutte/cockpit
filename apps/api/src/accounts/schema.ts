@@ -3394,7 +3394,7 @@ export const digestStories = sqliteTable(
     position: integer('position').notNull(),
     title: text('title').notNull(),
     summary: text('summary').notNull(),
-    /** The address of the article, one of the email's own links, or the email's where it has none. */
+    /** The address of the article, one of the email's own links, or null where it has none (the Item then links to the email). */
     link: text('link'),
     advertisement: integer('advertisement', { mode: 'boolean' }).notNull().default(false),
     /** `fits`, `outside` or `no`, or null before the choice. */

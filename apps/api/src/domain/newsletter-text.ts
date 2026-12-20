@@ -216,9 +216,12 @@ function fromText(text: string): NewsletterWords {
     const at = found.index ?? 0;
     words.add(text.slice(last, at));
     last = at + found[0].length;
-    const address = webAddress(found[0].replace(/^<|>$|[.,;:!?]+$/g, ''));
+    const bare = found[0].replace(/^<|>$/g, '');
+    // Punctuation that ends a sentence is not part of the address, and stays where it stood.
+    const trailing = /[.,;:!?]+$/.exec(bare)?.[0] ?? '';
+    const address = webAddress(trailing === '' ? bare : bare.slice(0, -trailing.length));
     const number = address === null ? null : words.number(address);
-    words.add(number === null ? '' : `[${number}]`);
+    words.add(number === null ? trailing : `[${number}]${trailing}`);
   }
   words.add(text.slice(last));
   return words.result();
