@@ -2359,7 +2359,7 @@ export function runCommand<N extends CommandName>(
       // turn them off without anyone having asked, so the answer is written as it
       // was read: on.
       const before = db
-        .select({ sortCriteria: panels.sortCriteria, showCategories: panels.showCategories })
+        .select({ sortCriteria: panels.sortCriteria, showCategories: panels.showCategories, groupedBy: panels.groupedBy })
         .from(panels)
         .where(and(eq(panels.tenantId, tenantId), eq(panels.id, cmd.panelId)))
         .get();
@@ -2367,6 +2367,7 @@ export function runCommand<N extends CommandName>(
         panelTakesItems(panel) &&
         before !== undefined &&
         before.showCategories === null &&
+        before.groupedBy === null &&
         startsWithCategory(panelSortFrom(before.sortCriteria)) &&
         !startsWithCategory(cmd.sort);
       db.transaction((tx) => {
@@ -2439,7 +2440,10 @@ export function runCommand<N extends CommandName>(
       const panel = panelTheChangeIsAbout(db, tenantId, cmd.workspaceId, cmd.panelId);
       // Every refusal is decided before the transaction opens, so a refused
       // field writes none of the others.
-      if (cmd.neverPropose !== undefined || cmd.newSectionsAt !== undefined || cmd.showCategories !== undefined) refuseAPanelNothingIsFiledOn(panel);
+      if (cmd.neverPropose !== undefined || cmd.newSectionsAt !== undefined || cmd.showCategories !== undefined || cmd.groupedBy !== undefined) refuseAPanelNothingIsFiledOn(panel);
+      // One grouping, three values (issue 2444). A tab on the older release sends its switch alone, which is category or none; a command with the choice
+      // keeps it and writes the switch to agree, so the older tab reads the same Panel.
+      const grouping = cmd.groupedBy ?? (cmd.showCategories === undefined ? undefined : cmd.showCategories ? 'category' : 'none');
       // Only items and Filters draw rows to split; not a kind this release cannot draw.
       if (cmd.columns !== undefined && !panelHoldsRows(panel)) {
         throw new PanelHoldsSomethingElseError(`${panel.name} has no rows to split into columns`);
@@ -2471,7 +2475,7 @@ export function runCommand<N extends CommandName>(
             ...(cmd.view !== undefined ? { view: cmd.view === 'board' || cmd.view === 'due' ? cmd.view : null } : {}),
             // Null is the bottom; stored as null rather than the word, like `view`.
             // On or off, 1 or 0: never null, which only a Panel nobody has switched is.
-            ...(cmd.showCategories !== undefined ? { showCategories: cmd.showCategories ? 1 : 0 } : {}),
+            ...(grouping !== undefined ? { groupedBy: grouping, showCategories: grouping === 'category' ? 1 : 0 } : {}),
             ...(cmd.newSectionsAt !== undefined ? { newSectionsAt: cmd.newSectionsAt === 'top' ? 'top' : null } : {}),
             // Null is Standard, like `view`; the board's cards and boxes are not touched, since switching size moves nothing.
             ...(cmd.cardSize !== undefined ? { cardSize: cmd.cardSize === 'wide' ? 'wide' : null } : {}),

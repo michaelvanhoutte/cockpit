@@ -355,9 +355,20 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
     case 'add_panel':
       return panelAdded(snapshot, change.payload);
     case 'set_panel_settings': {
-      const { name, neverPropose, columns, view, newSectionsAt, showCategories, cardSize } = change.payload;
+      const { name, neverPropose, columns, view, newSectionsAt, showCategories, groupedBy, cardSize } = change.payload;
+      // One grouping, as the store keeps it (issue 2444): the choice where it came, else what the older switch says, and the switch to agree with it.
+      const grouping = groupedBy ?? (showCategories === undefined ? undefined : showCategories ? 'category' : 'none');
       // A whiteboard's card size moves no card: only the Panel changes, and every card is drawn at its width (issue 2302).
-      const set = { name, neverPropose, columns, view, newSectionsAt, showCategories, cardSize };
+      const set = {
+        name,
+        neverPropose,
+        columns,
+        view,
+        newSectionsAt,
+        showCategories: grouping === undefined ? undefined : grouping === 'category',
+        groupedBy: grouping,
+        cardSize,
+      };
       return onPanel(snapshot, change.payload, Object.fromEntries(Object.entries(set).filter(([, value]) => value !== undefined)));
     }
     case 'set_panel_filter':

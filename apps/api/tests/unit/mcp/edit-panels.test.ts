@@ -224,6 +224,8 @@ describe('MCP connections', () => {
       { situation: 'a settings change that sets nothing', change: { kind: 'set_panel_settings', panel: 'Deals' }, refusal: /set_panel_settings needs at least one of view, columns/ },
       { situation: 'a view the Panel settings form has none of', change: { kind: 'set_panel_settings', panel: 'Deals', view: 'calendar' }, refusal: /view must be one of list, board, due/ },
       { situation: 'a column width the form does not offer', change: { kind: 'set_panel_settings', panel: 'Deals', columns: 'huge' }, refusal: /columns must be one of none, narrow, medium, wide/ },
+      { situation: 'a grouping nothing offers', change: { kind: 'set_panel_settings', panel: 'Deals', grouped_by: 'colour' }, refusal: /grouped_by must be one of none, category, date/ },
+      { situation: 'a grouping and the older switch for categories together', change: { kind: 'set_panel_settings', panel: 'Deals', grouped_by: 'date', show_categories: true }, refusal: /give grouped_by or show_categories, not both/ },
       { situation: 'categories given as a word', change: { kind: 'set_panel_settings', panel: 'Deals', show_categories: 'yes' }, refusal: /show_categories must be true or false/ },
       { situation: 'a card size outside Standard and Wide', change: { kind: 'set_panel_settings', panel: 'Deals', card_size: 'huge' }, refusal: /card_size must be standard or wide/ },
       { situation: 'a setting the kind does not take', change: { kind: 'set_panel_settings', panel: 'Deals', sets: [] }, refusal: /set_panel_settings does not take sets/ },
@@ -270,6 +272,14 @@ describe('MCP connections', () => {
       expect(steps[1]!.payload).toMatchObject({ panelId: 'p-board', cardSize: 'wide' });
       expect(steps[1]!.payload).not.toHaveProperty('view');
       expect(steps[2]!.payload).toMatchObject({ columns: null, view: 'list', neverPropose: false });
+    });
+
+    it('sends the grouping as the choice, and tells it', () => {
+      const answer = planned([{ kind: 'set_panel_settings', panel: 'Deals', grouped_by: 'date' }]);
+      if (!answer.ok) throw new Error(answer.refusal);
+
+      expect(stepsOf([{ kind: 'set_panel_settings', panel: 'Deals', grouped_by: 'date' }])[0]!.payload).toMatchObject({ panelId: 'p-deals', groupedBy: 'date' });
+      expect(answer.plan.outcomes[0]).toBe('Set the Panel "Deals" of the Dashboard "Sales": grouped by date.');
     });
 
     it('tells each setting as it comes to be', () => {

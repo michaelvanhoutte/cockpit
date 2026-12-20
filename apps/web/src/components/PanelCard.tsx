@@ -15,8 +15,11 @@ import {
   type Panel,
   sortOf,
   categoriesDrawn,
+  datesDrawn,
+  groupingOf,
+  inDayOrder,
   itemsOnPanel,
-  showsCategories,
+  type PanelGrouping,
 } from '@cockpit/shared';
 import type { FilterGroup } from '@cockpit/shared';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
@@ -106,7 +109,7 @@ export interface PanelCardProps {
   panel: Panel;
   /** Which workspace's items these are, which every change to one has to name. */
   workspaceId: string;
-  /** What is filed on this panel, in order. */
+  /** What is filed on this panel, in order. Where it is grouped by date, drawn a day at a time, newest first, each day in this order (`datesDrawn`). */
   items: readonly Item[];
   /**
    * A Filter's rows under a heading each, when it is grouped ("Group a Filter
@@ -147,12 +150,11 @@ export interface PanelCardProps {
    */
   onView?: (view: PanelView) => void;
   /**
-   * Asked to show or hide the category headings, saved on the Panel ("Item
-   * categories: showing them is a Sort criterion you have to edit the sort
-   * for…", issue 2017). Offered only on a Panel of items where an Item has a
-   * category.
+   * Asked to group the Panel by category, by date or by neither, saved on the Panel ("Reading digest: a Panel can't show which day its Items came
+   * in…", issue 2444, after "Item categories: showing them is a Sort criterion you have to edit the sort for…", issue 2017). Offered on a
+   * Panel of items that is not a board by due date.
    */
-  onCategories?: (on: boolean) => void;
+  onGroup?: (grouping: PanelGrouping) => void;
   /** What a board's Done is worked out from, which the board itself reads (`finishedRows`); only a board uses it. */
   contents: PanelContents;
   /**
@@ -185,7 +187,7 @@ export interface PanelCardProps {
 export function PanelCard({
   panel,
   workspaceId,
-  items,
+  items: itemsAsGiven,
   groups,
   later = 0,
   laterShown = false,
@@ -198,7 +200,7 @@ export function PanelCard({
   onMoveToAnotherDashboard,
   onFilter,
   onView,
-  onCategories,
+  onGroup,
   contents,
   lifted,
   collapsed = false,
@@ -234,15 +236,21 @@ export function PanelCard({
   const sortedAs = sort ? saysHowItIsSorted(sort) : null;
   /** Whether its rows go under a heading per category (issues 1998 and 2017): switched on, and sorted so each heading has an order. A Filter files nothing, so it draws none. */
   const headed = categoriesDrawn(panel);
-  /** The category switch is there where it can do something: a Panel of items with an Item that has a category. */
-  const categoriesOn = showsCategories(panel);
-  /** Whether it is drawn as a board with a column per due date, which draws no category headings: a card names its category as a label. */
+  /** How it groups its rows: by category, by the day they were created, or not (issue 2444). */
+  const grouping = groupingOf(panel);
+  /** Whether it is drawn as a board with a column per due date, which draws no headings: a card names its category as a label. */
   const byDue = panelIsDueBoard(panel);
+  /** Whether its rows go under a heading per day they were created, which a board by due date does not draw. */
+  const dated = datesDrawn(panel) && !byDue;
+  /** The rows as they are drawn: a day at a time, newest day first, where grouped by date. */
+  const items = dated ? inDayOrder(itemsAsGiven, new Date()) : itemsAsGiven;
+  /** Whether the Panel can be grouped at all, which its menu offers: a Panel of items that is not a board by due date. */
+  const canGroup = onGroup !== undefined && !byDue && panelTakesItems(panel);
+  /** The two buttons on the header stand only where the Panel is grouped or holds a category (issue 2444). */
   const canSwitchCategories =
-    onCategories !== undefined &&
-    !byDue &&
-    panelTakesItems(panel) &&
-    itemsOnPanel(contents.items, contents.filings, panel.id).some((item) => (item.category?.trim() ?? '') !== '');
+    canGroup &&
+    (grouping !== 'none' ||
+      itemsOnPanel(contents.items, contents.filings, panel.id).some((item) => (item.category?.trim() ?? '') !== ''));
   /** Why the switch is greyed: a heading has no order to stand in under Manual. */
   const needsASort = sort === null ? CATEGORIES_NEED_A_SORT : null;
   /** The line a tap on the greyed switch says, where hovering cannot (a phone). */
@@ -311,6 +319,7 @@ export function PanelCard({
       // dragged to a new place in it.
       sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
       categoryHeaded={headed}
+      dateHeaded={dated}
       emptyMessage={
         filter
           ? filter.sets.length === 0
@@ -401,13 +410,17 @@ export function PanelCard({
             ...(switchesView
               ? VIEWS.filter((view) => view !== drawnAs).map((view) => ({ label: `Show as ${VIEW_NAMES[view]}`, onSelect: () => switchTo(view) }))
               : []),
-            // The category headings by another door, for a keyboard and where the header has no room for the switch (issue 2017).
-            ...(canSwitchCategories
+            // The grouping by another door, for a keyboard and where the header has no room for the buttons (issues 2017 and 2444). One choice: picking one replaces the other.
+            ...(canGroup
               ? [
                   {
-                    label: categoriesOn ? 'Hide categories' : 'Show categories',
+                    label: grouping === 'date' ? 'Stop grouping by date' : 'Group by date',
+                    onSelect: () => onGroup(grouping === 'date' ? 'none' : 'date'),
+                  },
+                  {
+                    label: grouping === 'category' ? 'Stop grouping by category' : 'Group by category',
                     unavailable: needsASort ?? undefined,
-                    onSelect: () => onCategories(!categoriesOn),
+                    onSelect: () => onGroup(grouping === 'category' ? 'none' : 'category'),
                   },
                 ]
               : []),
@@ -545,8 +558,8 @@ export function PanelCard({
                     switchesView
                       ? canSwitchCategories
                         ? addHere
-                          ? 'pr-[208px] @max-[200px]:pr-11'
-                          : 'pr-[176px] @max-[200px]:pr-11'
+                          ? 'pr-[352px] @max-[420px]:pr-[172px] @max-[200px]:pr-11'
+                          : 'pr-[318px] @max-[420px]:pr-[140px] @max-[200px]:pr-11'
                         : addHere
                           ? 'pr-[172px] @max-[200px]:pr-11'
                           : 'pr-[140px] @max-[200px]:pr-11' : addHere ? 'pr-20 @max-[200px]:pr-11' : open ? 'pr-28' : 'pr-11'
@@ -667,37 +680,49 @@ export function PanelCard({
                   label={`Actions for ${panel.name}`}
                   className={`absolute top-1/2 right-2 -translate-y-1/2 ${SHOWN_UNDER_THE_POINTER} ${OVER_THE_TITLE}`}
                 />
-                {/* The category headings, a switch beside the list/board control and
-                    pressed while they show (issue 2017). Greyed under Manual, which
-                    has no order to put the headings in, and says so on hover and,
-                    where there is no hover, when tapped. */}
+                {/* How the rows are grouped, two buttons beside the list/board control, as drawn under "D: Items on a Panel"
+                    in "Reading digest" (issue 2444): *By date* and *By category*, the pressed one shown pressed, and pressing it
+                    again turns grouping off. Only where the Panel is grouped or holds a category; the menu offers both always.
+                    *By category* is greyed under Manual, which has no order to put the headings in, and says so on hover and,
+                    where there is no hover, when tapped. Hidden where the header has no room, the menu keeping the choice. */}
                 {switchesView && canSwitchCategories && (
-                  <button
-                    type="button"
-                    aria-label={`Show categories in ${panel.name}`}
-                    aria-pressed={categoriesOn}
-                    aria-disabled={needsASort !== null}
-                    title={needsASort ?? (categoriesOn ? 'Hide categories' : 'Show categories')}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
-                    }}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (needsASort !== null) say(needsASort);
-                      else onCategories(!categoriesOn);
-                    }}
-                    className={`absolute top-1/2 ${addHere ? 'right-[168px]' : 'right-[132px]'} -translate-y-1/2 rounded-md border border-shade/25 px-1.5 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent @max-[200px]:hidden ${SHOWN_UNDER_THE_POINTER} ${
-                      needsASort !== null
-                        ? `cursor-not-allowed text-ink-faint opacity-50 ${OVER_THE_TITLE}`
-                        : categoriesOn
-                          ? 'bg-accent text-on-accent'
-                          : `text-ink-soft hover:bg-row-hover ${OVER_THE_TITLE}`
-                    }`}
+                  <div
+                    role="group"
+                    aria-label="Group by"
+                    className={`absolute top-1/2 ${addHere ? 'right-[168px]' : 'right-[132px]'} flex -translate-y-1/2 overflow-hidden rounded-md border border-shade/25 @max-[420px]:hidden ${SHOWN_UNDER_THE_POINTER} ${OVER_THE_TITLE}`}
                   >
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                      <path d="M2 3h5M4 6h10M2 9.5h5M4 12.5h10" />
-                    </svg>
-                  </button>
+                    {(['date', 'category'] as const).map((choice) => {
+                      const pressed = grouping === choice;
+                      const grey = choice === 'category' && needsASort !== null;
+                      return (
+                        <button
+                          key={choice}
+                          type="button"
+                          aria-label={`Group ${panel.name} by ${choice}`}
+                          aria-pressed={pressed}
+                          aria-disabled={grey}
+                          title={grey ? needsASort! : pressed ? `Stop grouping by ${choice}` : `Group by ${choice}`}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+                          }}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (grey) say(needsASort!);
+                            else onGroup!(pressed ? 'none' : choice);
+                          }}
+                          className={`px-2 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+                            grey
+                              ? 'cursor-not-allowed text-ink-faint opacity-50'
+                              : pressed
+                                ? 'bg-accent text-on-accent'
+                                : 'text-ink-soft hover:bg-row-hover'
+                          }`}
+                        >
+                          {choice === 'date' ? 'By date' : 'By category'}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
                 {/* The list/board switch, saved on the Panel and the same on every
                     device ("Board view: a Panel can only be a list", issue 1896): beside the +, positioned the same way for
@@ -894,6 +919,7 @@ export function PanelCard({
                   rows={items}
                   sorted={(sortedAs !== null || dashboardFiltered) && filter === null}
                   categoryHeaded={headed}
+                  dateHeaded={dated}
                   gathered={filter !== null}
                   hidden={collapsed}
                   contents={contents}

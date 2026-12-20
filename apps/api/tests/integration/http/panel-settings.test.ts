@@ -385,6 +385,92 @@ describe('Panels', () => {
     });
   });
 
+  describe('a Panel has one grouping, the same on every device ("Reading digest: a Panel can\'t show which day its Items came in…", issue 2444)', () => {
+    const stored = (panelId: string) =>
+      inTheStore((sql) => {
+        const row = sql.exec('SELECT grouped_by AS g, show_categories AS c FROM panels WHERE id = ?', panelId).one();
+        return { grouped_by: row.g, show_categories: row.c };
+      });
+
+    it('is replaced by each choice and read back at once: date, then category, then nothing', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Digest');
+      expect(await panelNow(panelId)).toMatchObject({ groupedBy: 'none', showCategories: false });
+
+      expect((await settings(panelId, { groupedBy: 'date' })).status).toBe(200);
+      expect(await panelNow(panelId)).toMatchObject({ groupedBy: 'date', showCategories: false });
+
+      expect((await settings(panelId, { groupedBy: 'category' })).status).toBe(200);
+      expect(await panelNow(panelId)).toMatchObject({ groupedBy: 'category', showCategories: true });
+
+      expect((await settings(panelId, { groupedBy: 'none' })).status).toBe(200);
+      expect(await panelNow(panelId)).toMatchObject({ groupedBy: 'none', showCategories: false });
+    });
+
+    it('writes the older switch beside it, on for category and off otherwise, for a tab on the older release', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Digest');
+
+      await settings(panelId, { groupedBy: 'category' });
+      expect(await stored(panelId)).toEqual({ grouped_by: 'category', show_categories: 1 });
+      await settings(panelId, { groupedBy: 'date' });
+      expect(await stored(panelId)).toEqual({ grouped_by: 'date', show_categories: 0 });
+    });
+
+    it('takes the older release\'s switch, sent alone, as category or none, and reads right after a choice of date', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Digest');
+      await settings(panelId, { groupedBy: 'date' });
+
+      expect((await settings(panelId, { showCategories: true })).status).toBe(200);
+      expect(await panelNow(panelId)).toMatchObject({ groupedBy: 'category', showCategories: true });
+
+      await settings(panelId, { groupedBy: 'date' });
+      expect((await settings(panelId, { showCategories: false })).status).toBe(200);
+      expect(await panelNow(panelId)).toMatchObject({ groupedBy: 'none', showCategories: false });
+    });
+
+    it('keeps what a Panel from before the choice showed: its switch on or off, or its sort', async () => {
+      const dashboardId = await aDashboard();
+      const switchedOn = await aPanel(dashboardId, 'On');
+      const switchedOff = await aPanel(dashboardId, 'Off');
+      const sortedByCategory = await aPanel(dashboardId, 'Sorted');
+      await inTheStore((sql) => {
+        sql.exec('UPDATE panels SET show_categories = 1, grouped_by = NULL WHERE id = ?', switchedOn);
+        sql.exec('UPDATE panels SET show_categories = 0, grouped_by = NULL WHERE id = ?', switchedOff);
+      });
+      await send('set_panel_sort', { workspaceId: WORKSPACE_ID, panelId: sortedByCategory, sort: [{ field: 'category', direction: 'asc' }, { field: 'dueDate', direction: 'asc' }] });
+
+      expect(await panelNow(switchedOn)).toMatchObject({ groupedBy: 'category', showCategories: true });
+      expect(await panelNow(switchedOff)).toMatchObject({ groupedBy: 'none', showCategories: false });
+      expect(await panelNow(sortedByCategory)).toMatchObject({ groupedBy: 'category', showCategories: true });
+    });
+
+    it('reads a word it cannot read as none', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Digest');
+      await inTheStore((sql) => sql.exec("UPDATE panels SET grouped_by = 'by-colour', show_categories = 1 WHERE id = ?", panelId));
+
+      expect(await panelNow(panelId)).toMatchObject({ groupedBy: 'none', showCategories: false });
+    });
+
+    it('is refused on a Filter, which gathers rather than holds, and on a grouping nothing offers', async () => {
+      const dashboardId = await aDashboard();
+      const filterId = await aPanel(dashboardId, 'Due soon', 'filter');
+      const itemsId = await aPanel(dashboardId, 'Digest');
+
+      expect((await settings(filterId, { groupedBy: 'date' })).status).toBe(400);
+      expect((await settings(itemsId, { groupedBy: 'colour' })).status).toBe(400);
+
+      expect(await panelNow(itemsId)).toMatchObject({ groupedBy: 'none' });
+    });
+
+    it('is not kept by a sort chosen afterwards, which turns nothing off', async () => {
+      const panelId = await aPanel(await aDashboard(), 'Digest');
+      await settings(panelId, { groupedBy: 'date' });
+
+      await send('set_panel_sort', { workspaceId: WORKSPACE_ID, panelId, sort: [{ field: 'title', direction: 'asc' }] });
+
+      expect(await panelNow(panelId)).toMatchObject({ groupedBy: 'date' });
+    });
+  });
+
   describe('a whiteboard keeps its card size, the same on every device, and only a whiteboard has one ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302)', () => {
     it('reads back Wide once set, then Standard once set back, and Standard on a whiteboard never set', async () => {
       const boardId = await aPanel(await aDashboard(), 'Plot', 'whiteboard');

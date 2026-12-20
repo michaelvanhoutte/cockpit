@@ -6,6 +6,7 @@ import {
   panelCardSizeSchema,
   panelColumnsSchema,
   panelNewSectionsAtSchema,
+  panelGroupingSchema,
   panelViewSchema,
   prioritySchema,
   type DueWindow,
@@ -18,7 +19,7 @@ import { withoutNulls } from './edit-dashboards.js';
 /**
  * How `edit_panels` reads the rest of *Panel settings* ("MCP structure tools: a
  * connected app can't set a Panel's stages, view or filter", issue 2316): the
- * view, columns, categories, *Suggest in the Inbox*, where new note sections go
+ * view, columns, grouping, *Suggest in the Inbox*, where new note sections go
  * and a whiteboard's card size; the stages; and a Filter panel's conditions. Each
  * is read for its shape and limits alone, without the account: what names a Panel
  * or a Dashboard is turned into an id by `planEdit`, which holds what was read.
@@ -26,6 +27,8 @@ import { withoutNulls } from './edit-dashboards.js';
  */
 
 export const VIEWS = panelViewSchema.options;
+/** What `grouped_by` takes: how a Panel of items puts its rows under headings (issue 2444). */
+export const GROUPINGS = panelGroupingSchema.options;
 /** What `columns` takes: a width, or none for one list. */
 export const COLUMN_CHOICES = ['none', ...panelColumnsSchema.options] as const;
 export const NEW_SECTION_PLACES = panelNewSectionsAtSchema.options;
@@ -36,7 +39,7 @@ const STATUSES = ['to_do', 'in_progress'] as const;
 const CONDITION_FIELDS = ['dueDate', 'priority', 'panel', 'dashboard', 'status', 'agent', 'waiting'] as const;
 
 /** What each field of a setting change is, beside its Panel. */
-export const SETTING_FIELDS = ['view', 'columns', 'show_categories', 'suggest_in_inbox', 'new_sections_at', 'card_size'] as const;
+export const SETTING_FIELDS = ['view', 'columns', 'grouped_by', 'show_categories', 'suggest_in_inbox', 'new_sections_at', 'card_size'] as const;
 
 /** A condition as given, with the Panels and Dashboards it names still by name or id. */
 export type GivenCondition =
@@ -54,6 +57,7 @@ export interface GivenSettings {
   /** A width, or null for one list. */
   columns?: 'narrow' | 'medium' | 'wide' | null;
   showCategories?: boolean;
+  groupedBy?: (typeof GROUPINGS)[number];
   suggestInInbox?: boolean;
   newSectionsAt?: (typeof NEW_SECTION_PLACES)[number];
   cardSize?: (typeof CARD_SIZES)[number];
@@ -87,6 +91,11 @@ export function readSettings(given: Record<string, unknown>, kind: string): Give
   if (given.columns !== undefined) {
     if (!oneOf(COLUMN_CHOICES, given.columns)) return `${kind}: columns must be one of ${COLUMN_CHOICES.join(', ')}; none is one list.`;
     settings.columns = given.columns === 'none' ? null : given.columns;
+  }
+  if (given.grouped_by !== undefined) {
+    if (!oneOf(GROUPINGS, given.grouped_by)) return `${kind}: grouped_by must be one of ${GROUPINGS.join(', ')}: no headings, a heading per category, or a heading per day the Items were created.`;
+    if (given.show_categories !== undefined) return `${kind}: give grouped_by or show_categories, not both: grouping is one choice.`;
+    settings.groupedBy = given.grouped_by;
   }
   if (given.show_categories !== undefined) {
     if (typeof given.show_categories !== 'boolean') return `${kind}: show_categories must be true or false.`;

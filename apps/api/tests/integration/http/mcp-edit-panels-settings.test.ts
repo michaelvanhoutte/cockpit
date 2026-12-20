@@ -130,7 +130,21 @@ describe('MCP connections', () => {
       expect(await panelNamed('Research')).toMatchObject({ view: 'due', columns: 'wide', showCategories: true, neverPropose: true, newSectionsAt: 'top' });
       expect((await heardSince(before)).map((one) => one.type)).toEqual(['snapshot_invalidated']);
       const read = await call(token, 'read_structure', { scope: 'Dashboard 1' });
-      expect(textOf(read)).toContain('view a board by due date; columns wide; categories shown; Suggest in the Inbox off; new note sections go at the top');
+      expect(textOf(read)).toContain('view a board by due date; columns wide; grouped by category; Suggest in the Inbox off; new note sections go at the top');
+    });
+
+    it('sets a Panel of items to be grouped by date, replacing categories, and reads it back', async () => {
+      const { token } = await connected();
+      await aPanel('Research');
+      await edit(token, [{ kind: 'set_panel_settings', panel: 'Research', grouped_by: 'category' }]);
+      expect(await panelNamed('Research')).toMatchObject({ groupedBy: 'category', showCategories: true });
+
+      const said = await edit(token, [{ kind: 'set_panel_settings', panel: 'Research', grouped_by: 'date' }]);
+
+      expect(said.isError, textOf(said)).toBeFalsy();
+      expect(await panelNamed('Research')).toMatchObject({ groupedBy: 'date', showCategories: false });
+      const read = await call(token, 'read_structure', { scope: 'Dashboard 1' });
+      expect(textOf(read)).toContain('grouped by date; Suggest in the Inbox on');
     });
 
     it('takes a board back to a list in one column, and switches Suggest in the Inbox and the sections back on', async () => {

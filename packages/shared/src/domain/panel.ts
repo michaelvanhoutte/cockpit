@@ -613,6 +613,24 @@ export function panelCategoriesAndSortFrom(
 }
 
 /**
+ * What a Panel's three stored columns say together: how it groups its rows, whether it shows categories (what a tab on the
+ * older release reads) and its sort. **`grouped_by` wins where it is set; where it is null the switch for categories and the
+ * sort say it** (`panelCategoriesAndSortFrom`), so a Panel from before the column keeps its categories, on or off. Only a
+ * Panel of items groups; nothing stored is rewritten.
+ */
+export function panelGroupingAndSortFrom(
+  storedSort: string | null,
+  storedSwitch: number | boolean | null,
+  storedGroupedBy: string | null,
+  takesItems = true,
+): { groupedBy: PanelGrouping; showCategories: boolean; sort: PanelSort | null } {
+  const { showCategories: switched, sort } = panelCategoriesAndSortFrom(storedSort, storedSwitch, takesItems);
+  if (!takesItems) return { groupedBy: 'none', showCategories: false, sort };
+  const groupedBy = panelGroupingFromStored(storedGroupedBy) ?? (switched ? 'category' : 'none');
+  return { groupedBy, showCategories: groupedBy === 'category', sort };
+}
+
+/**
  * What a sort is stored as — the one writer, and null for Manual. An object
  * rather than the bare list, so a sort can grow a setting of its own without
  * every stored one being re-read as something else.
@@ -642,6 +660,26 @@ export const PANEL_COLUMN_GAP = 24;
  */
 export const panelViewSchema = z.enum(['list', 'board', 'due']);
 export type PanelView = z.infer<typeof panelViewSchema>;
+
+/**
+ * How a Panel of items puts its rows under headings ("Reading digest: a Panel can't show which day its Items came in…",
+ * issue 2444): one setting with three values, in place of the on and off switch for categories (`showCategories`), which
+ * is still written for a tab on the older release. `none` has no headings, `category` one per category, and `date` one per
+ * day the Items were created, newest first. Choosing one replaces the other.
+ */
+export const PANEL_GROUPINGS = ['none', 'category', 'date'] as const;
+export const panelGroupingSchema = z.enum(PANEL_GROUPINGS);
+export type PanelGrouping = z.infer<typeof panelGroupingSchema>;
+
+/**
+ * What a stored `grouped_by` says: a word this release knows, **null for a Panel nobody has grouped since the column
+ * came** (which reads its switch for categories, `panelGroupingAndSortFrom`), and `none` for a word it has never heard of.
+ */
+export function panelGroupingFromStored(stored: string | null): PanelGrouping | null {
+  if (stored === null) return null;
+  const known = panelGroupingSchema.safeParse(stored);
+  return known.success ? known.data : 'none';
+}
 
 /**
  * Where *New section* puts the heading in the description of an Item whose
@@ -753,6 +791,13 @@ export const panelSchema = z.object({
    * existed has none, and reads it from its own sort (`showsCategories`).
    */
   showCategories: z.boolean().catch(false).meta(described('boolean')).optional(),
+  /**
+   * How the Panel puts its rows under headings: none, per category or per day (`PANEL_GROUPINGS`), which the Worker works out
+   * from the stored column, the switch and the sort (`panelGroupingAndSortFrom`). Optional and permissive like `view`: a copy
+   * from before this existed has none and reads it from `showCategories` (`groupingOf`), and a word this release has
+   * never heard of is none.
+   */
+  groupedBy: panelGroupingSchema.catch('none').meta(described('string')).optional(),
   /**
    * Where *New section* goes in the description of an Item on this Panel, `top`,
    * or null for the bottom ("Description notebook: today's notes need a heading

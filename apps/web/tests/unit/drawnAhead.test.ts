@@ -946,6 +946,26 @@ describe('Panels', () => {
       expect(wide.whiteboards?.cards).toEqual(cards);
     });
 
+    it('draws the grouping the moment it is chosen, one at a time, with the older switch agreeing with it ("Reading digest: a Panel can\'t show which day its Items came in…", issue 2444)', () => {
+      const date = drawnAhead(withPanels(), { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, groupedBy: 'date' } });
+      const category = drawnAhead(date, { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, groupedBy: 'category' } });
+      const none = drawnAhead(category, { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, groupedBy: 'none' } });
+
+      expect(panelOf(date, PANEL_A)).toMatchObject({ groupedBy: 'date', showCategories: false });
+      expect(panelOf(category, PANEL_A)).toMatchObject({ groupedBy: 'category', showCategories: true });
+      expect(panelOf(none, PANEL_A)).toMatchObject({ groupedBy: 'none', showCategories: false });
+      expect(panelOf(date, PANEL_B)?.groupedBy).toBeUndefined();
+    });
+
+    it('draws the older switch alone as category or none, replacing a grouping by date', () => {
+      const date = drawnAhead(withPanels(), { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, groupedBy: 'date' } });
+      const on = drawnAhead(date, { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, showCategories: true } });
+      const off = drawnAhead(on, { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, showCategories: false } });
+
+      expect(panelOf(on, PANEL_A)).toMatchObject({ groupedBy: 'category', showCategories: true });
+      expect(panelOf(off, PANEL_A)).toMatchObject({ groupedBy: 'none', showCategories: false });
+    });
+
     it('draws where New section goes the moment it is set ("Description notebook: today\u2019s notes need a heading typed by hand", issue 1959)', () => {
       const drawn = drawnAhead(withPanels(), { name: 'set_panel_settings', payload: { ...panelEnvelope(), panelId: PANEL_A, newSectionsAt: 'top' } });
 

@@ -310,6 +310,7 @@ async function showList({
   gathered = false,
   sorted = false,
   categoryHeaded = false,
+  dateHeaded = false,
   groups = undefined as FilterGroup[] | undefined,
   groupByProposal = false,
   columns = null as PanelColumns | null,
@@ -330,6 +331,7 @@ async function showList({
   gathered?: boolean;
   sorted?: boolean;
   categoryHeaded?: boolean;
+  dateHeaded?: boolean;
   groups?: FilterGroup[] | undefined;
 } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -346,6 +348,7 @@ async function showList({
           gathered={gathered}
           sorted={sorted}
           categoryHeaded={categoryHeaded}
+          dateHeaded={dateHeaded}
           groups={groups}
           groupByProposal={groupByProposal}
           columns={columns}
@@ -1370,6 +1373,183 @@ describe('Panels', () => {
         expect.objectContaining({
           payload: expect.objectContaining({ order: [finished.id, other.id, BART.id] }),
         }),
+      );
+    });
+  });
+
+  describe('a row under day headings is let go within its day, and goes back when let go on another ("Reading digest: a Panel can\'t show which day its Items came in…", issue 2444)', () => {
+    const madeOn = (item: Item, day: string): Item => ({ ...item, createdAt: `${day}T12:00:00.000Z` });
+    const first = madeOn(anItem('11111111-1111-7111-8111-0000000000d1', 'Spiegel'), '2024-03-04');
+    const second = madeOn(anItem('11111111-1111-7111-8111-0000000000d2', 'Gewoon'), '2024-03-04');
+    const older = madeOn(anItem('11111111-1111-7111-8111-0000000000d3', 'Hagel'), '2024-03-02');
+    beforeEach(landItem);
+
+    /** Monday 0-110 (heading, Spiegel, Gewoon), Saturday 110-180 (heading, Hagel): laid out by hand, which jsdom does not. */
+    function layOut() {
+      let top = 0;
+      document.querySelectorAll<HTMLElement>('[data-day-group]').forEach((group) => {
+        const groupTop = top;
+        group.querySelectorAll<HTMLElement>('[data-day-heading],[data-item-row]').forEach((element) => {
+          const height = element.hasAttribute('data-day-heading') ? 30 : 40;
+          const from = top;
+          top += height;
+          element.getBoundingClientRect = () => ({ top: from, height, bottom: from + height }) as DOMRect;
+        });
+        const bottom = top;
+        group.getBoundingClientRect = () => ({ top: groupTop, height: bottom - groupTop, bottom }) as DOMRect;
+      });
+    }
+    async function letGoAt(itemId: string, y: number, from: string | null = 'p-falcon') {
+      liftItem(itemId, from);
+      const dataTransfer = { types: [ITEM_BEING_DRAGGED], getData: () => itemId, setData: vi.fn(), dropEffect: '' };
+      const box = document.querySelector('[data-day-group]')!.closest('ul')!.parentElement!;
+      const over = createEvent.dragOver(box, { dataTransfer });
+      Object.defineProperty(over, 'clientY', { value: y });
+      Object.defineProperty(over, 'clientX', { value: 150 });
+      const taken = !fireEvent(box, over);
+      if (taken) {
+        const drop = createEvent.drop(box, { dataTransfer });
+        Object.defineProperty(drop, 'clientY', { value: y });
+        Object.defineProperty(drop, 'clientX', { value: 150 });
+        fireEvent(box, drop);
+      }
+      await act(async () => {});
+      return taken;
+    }
+    async function showDays() {
+      held.items = [first, older, second];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: first.id, position: 0 },
+        { panelId: 'p-falcon', itemId: older.id, position: 1 },
+        { panelId: 'p-falcon', itemId: second.id, position: 2 },
+      ];
+      // The rows as the Panel draws them: a day at a time, newest first.
+      await showList({ items: [first, second, older], openDashboardId: TODAY.id, panelId: 'p-falcon', dateHeaded: true });
+      layOut();
+    }
+
+    it('heads each day, newest first, with the rows under it in the order they came', async () => {
+      await showDays();
+
+      expect([...document.querySelectorAll('[data-day-heading]')].map((one) => one.textContent)).toEqual(['Monday 4 March 20242', 'Saturday 2 March 20241']);
+      expect([...document.querySelectorAll('[data-item-row]')].map((row) => (row as HTMLElement).dataset.itemId)).toEqual([first.id, second.id, older.id]);
+    });
+
+    it('sends the new order of the whole Panel when a row is let go lower within its own day, the other day’s row keeping its place', async () => {
+      await showDays();
+
+      // Spiegel let go below Gewoon, still inside Monday (30 + 40 + 40 = 110).
+      await letGoAt(first.id, 105);
+
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'add_item_to_panel', payload: expect.objectContaining({ panelId: 'p-falcon', itemId: first.id, order: [older.id, second.id, first.id] }) }),
+      );
+    });
+
+    it('draws the line only within its own day, and takes it away over another', async () => {
+      await showDays();
+      const lineDrawn = () => document.querySelectorAll('li[aria-hidden="true"].bg-accent').length;
+
+      liftItem(first.id, 'p-falcon');
+      const box = document.querySelector('[data-day-group]')!.closest('ul')!.parentElement!;
+      const hover = (y: number) => {
+        const over = createEvent.dragOver(box, { dataTransfer: { types: [ITEM_BEING_DRAGGED], getData: () => first.id, setData: vi.fn(), dropEffect: '' } });
+        Object.defineProperty(over, 'clientY', { value: y });
+        Object.defineProperty(over, 'clientX', { value: 150 });
+        fireEvent(box, over);
+      };
+      hover(105);
+      expect(lineDrawn()).toBe(1);
+      hover(150);
+      expect(lineDrawn()).toBe(0);
+    });
+
+    it('sends nothing, and the row goes back, when it is let go on another day', async () => {
+      await showDays();
+
+      // Not prevented is the pointer saying no.
+      expect(await letGoAt(first.id, 150)).toBe(false);
+
+      expect(held.mutate).not.toHaveBeenCalled();
+    });
+
+    describe('in columns, the days are dealt across them one at a time', () => {
+      const third = madeOn(anItem('11111111-1111-7111-8111-0000000000d5', 'Donder'), '2024-03-04');
+
+      /** Monday: Spiegel and Donder in the left column, Gewoon in the right (30-110); Saturday: Hagel on the left (140-180). */
+      function layOutColumns() {
+        const boxes: Record<string, [number, number]> = {
+          [first.id]: [0, 30],
+          [third.id]: [0, 70],
+          [second.id]: [100, 30],
+          [older.id]: [0, 140],
+        };
+        document.querySelectorAll<HTMLElement>('[data-day-group]').forEach((group) => {
+          const heading = group.querySelector<HTMLElement>('[data-day-heading]')!;
+          const rowsOfIt = [...group.querySelectorAll<HTMLElement>('[data-item-row]')];
+          const top = Math.min(...rowsOfIt.map((row) => boxes[row.dataset.itemId!]![1])) - 30;
+          heading.getBoundingClientRect = () => ({ top, height: 30, bottom: top + 30 }) as DOMRect;
+          rowsOfIt.forEach((row) => {
+            const [left, from] = boxes[row.dataset.itemId!]!;
+            row.getBoundingClientRect = () => ({ left, top: from, width: 100, height: 40, bottom: from + 40 }) as DOMRect;
+          });
+          const bottom = Math.max(...rowsOfIt.map((row) => boxes[row.dataset.itemId!]![1] + 40));
+          group.getBoundingClientRect = () => ({ top, height: bottom - top, bottom }) as DOMRect;
+        });
+      }
+      async function showDaysInColumns() {
+        held.items = [first, older, second, third];
+        held.filings = [first, older, second, third].map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+        await showList({ items: [first, second, third, older], openDashboardId: TODAY.id, panelId: 'p-falcon', dateHeaded: true, columns: 'medium' });
+        layOutColumns();
+      }
+
+      it('sends the new order when a row is let go on the right half of the row beside it, within its own day', async () => {
+        const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        try {
+          await showDaysInColumns();
+          expect(document.querySelectorAll('[data-column-stack]').length).toBeGreaterThan(1);
+
+          // Spiegel let go on the right half of Gewoon, which is after it: Spiegel, Gewoon, Donder become Gewoon, Spiegel, Donder.
+          await letGoAt(first.id, 50);
+
+          expect(held.mutate).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'add_item_to_panel', payload: expect.objectContaining({ itemId: first.id, order: [older.id, second.id, first.id, third.id] }) }),
+          );
+        } finally {
+          width.mockRestore();
+        }
+      });
+
+      it('sends nothing, and says no, when it is let go on another day', async () => {
+        const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        try {
+          await showDaysInColumns();
+
+          expect(await letGoAt(first.id, 150)).toBe(false);
+
+          expect(held.mutate).not.toHaveBeenCalled();
+        } finally {
+          width.mockRestore();
+        }
+      });
+    });
+
+    it('files a row arriving from elsewhere at the top, wherever it is let go', async () => {
+      const arriving = anItem('11111111-1111-7111-8111-0000000000d4', 'Apply the patch');
+      held.items = [first, older, second, arriving];
+      held.filings = [
+        { panelId: 'p-falcon', itemId: first.id, position: 0 },
+        { panelId: 'p-falcon', itemId: older.id, position: 1 },
+        { panelId: 'p-falcon', itemId: second.id, position: 2 },
+      ];
+      await showList({ items: [first, second, older], openDashboardId: TODAY.id, panelId: 'p-falcon', dateHeaded: true });
+      layOut();
+
+      await letGoAt(arriving.id, 105, null);
+
+      expect(held.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'move_item_to_panel', payload: expect.objectContaining({ panelId: 'p-falcon', order: [arriving.id, first.id, older.id, second.id] }) }),
       );
     });
   });

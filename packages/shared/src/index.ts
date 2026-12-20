@@ -39,6 +39,7 @@ export * from './domain/share.js';
 export * from './domain/swatches.js';
 export * from './domain/panel.js';
 export * from './domain/panel-board.js';
+export * from './domain/day-groups.js';
 export * from './domain/panel-contents.js';
 export * from './domain/panel-read.js';
 export * from './domain/rewrite-history.js';

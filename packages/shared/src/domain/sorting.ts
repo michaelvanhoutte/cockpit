@@ -1,7 +1,7 @@
 import { categoryKey } from './item.js';
 import type { Item, Priority } from './item.js';
 import { panelTakesItems, startsWithCategory, withoutCategory } from './panel.js';
-import type { Panel, PanelSort, SortField } from './panel.js';
+import type { Panel, PanelGrouping, PanelSort, SortField } from './panel.js';
 
 /**
  * How a sorted Panel of items orders its rows ("Sort a panel of items by the
@@ -104,7 +104,27 @@ export function sortOf(panel: Panel): PanelSort | null {
  * Category first means on.
  */
 export function showsCategories(panel: Panel): boolean {
-  return panel.showCategories ?? startsWithCategory(panel.sort);
+  return groupingOf(panel) === 'category';
+}
+
+/**
+ * How a Panel groups its rows ("Reading digest: a Panel can't show which day its Items came in…", issue 2444): what the
+ * Worker sent, or, for a copy kept from before it did, what its switch for categories or its own sort says
+ * (`panelGroupingAndSortFrom`). Whether anything is drawn under it also depends on the kind of Panel and its sort:
+ * `categoriesDrawn` and `datesDrawn`.
+ */
+export function groupingOf(panel: Panel): PanelGrouping {
+  if (panel.groupedBy !== undefined) return panel.groupedBy;
+  return (panel.showCategories ?? startsWithCategory(panel.sort)) ? 'category' : 'none';
+}
+
+/**
+ * Whether a Panel draws its rows under a heading per day they were created, newest day first: a Panel of items grouped by
+ * date, **under any sort and under Manual too**, since days need no order of their own and the rows keep the Panel's order
+ * inside a day. Never on a Filter.
+ */
+export function datesDrawn(panel: Panel): boolean {
+  return panelTakesItems(panel) && groupingOf(panel) === 'date';
 }
 
 /**

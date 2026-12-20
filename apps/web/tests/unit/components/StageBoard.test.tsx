@@ -189,7 +189,7 @@ const KATROL = anItem('katrol', 'Katrol', { startedAt: '2026-11-20T09:00:00.000Z
 const SLOOP = anItem('sloop', 'Sloop');
 const BRUG = anItem('brug', 'Brug', { startedAt: '2026-11-20T09:00:00.000Z' });
 
-async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; categoryHeaded?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[]; elsewhereList?: string; capture?: ((opening: CaptureOpening) => void) | undefined } = {}) {
+async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[]; sorted?: boolean; categoryHeaded?: boolean; dateHeaded?: boolean; gathered?: boolean; oneColumn?: boolean; elsewhere?: Item[]; elsewhereList?: string; capture?: ((opening: CaptureOpening) => void) | undefined } = {}) {
   const rows = over.rows ?? [NORTHWIND, ACME];
   const elsewhere = over.elsewhere ?? [];
   held.items = [...(over.items ?? rows), ...elsewhere];
@@ -206,6 +206,7 @@ async function showBoard(over: { finished?: Item[]; rows?: Item[]; items?: Item[
           rows={shown}
           sorted={over.sorted ?? false}
           categoryHeaded={over.categoryHeaded ?? false}
+          dateHeaded={over.dateHeaded ?? false}
           gathered={gathered}
           contents={contentsOf(JOBS_PANEL, [...shown, ...(over.finished ?? [])])}
         />
@@ -475,6 +476,81 @@ describe('Panels', () => {
 
       const lineBefore = document.querySelector('[data-column="to_do"] li[aria-hidden="true"]')!.nextElementSibling!;
       expect(lineBefore.getAttribute('data-card')).toBe(before);
+    });
+
+    describe('under day headings a card is reordered within its own day and nowhere else ("Reading digest: a Panel can\'t show which day its Items came in…", issue 2444)', () => {
+      const monday = { createdAt: '2024-03-04T12:00:00.000Z' };
+      const saturday = { createdAt: '2024-03-02T12:00:00.000Z' };
+      const days = [anItem('a', 'First', monday), anItem('c', 'Third', saturday), anItem('b', 'Second', monday)];
+
+      /** Monday 0-110 (heading, First, Second), Saturday 110-180 (heading, Third): laid out by hand, which jsdom does not. */
+      async function showDays() {
+        await showBoard({ rows: days, dateHeaded: true });
+        let top = 0;
+        for (const element of column('To do').querySelectorAll<HTMLElement>('[data-day-heading],[data-card]')) {
+          const height = element.hasAttribute('data-day-heading') ? 30 : 40;
+          const from = top;
+          top += height;
+          element.getBoundingClientRect = () => ({ top: from, height, bottom: from + height }) as DOMRect;
+        }
+      }
+      async function letGoAt(title: string, y: number, onto = 'To do') {
+        const carried = dataTransfer();
+        fireEvent.dragStart(rowOf(title), { dataTransfer: carried });
+        const over = createEvent.dragOver(column(onto), { dataTransfer: carried });
+        Object.defineProperty(over, 'clientY', { value: y });
+        const taken = !fireEvent(column(onto), over);
+        const letGo = createEvent.drop(column(onto), { dataTransfer: carried });
+        Object.defineProperty(letGo, 'clientY', { value: y });
+        fireEvent(column(onto), letGo);
+        await act(async () => {});
+        return taken;
+      }
+
+      it('sends the new order of the whole Panel when a card is let go lower within its day, the other day’s card keeping its place', async () => {
+        await showDays();
+
+        expect(await letGoAt('First', 105)).toBe(true);
+        await waitFor(() => expect(sent()).toHaveLength(1));
+
+        expect(sent()[0]).toMatchObject({ name: 'add_item_to_panel', payload: { itemId: 'a', panelId: 'jobs-panel', order: ['c', 'b', 'a'] } });
+      });
+
+      it('draws the landing line in its own day only', async () => {
+        await showDays();
+        const carried = dataTransfer();
+        fireEvent.dragStart(rowOf('First'), { dataTransfer: carried });
+        const hover = (y: number) => {
+          const over = createEvent.dragOver(column('To do'), { dataTransfer: carried });
+          Object.defineProperty(over, 'clientY', { value: y });
+          return !fireEvent(column('To do'), over);
+        };
+        const lines = () => column('To do').querySelectorAll('li[aria-hidden="true"].bg-accent').length;
+
+        expect(hover(105)).toBe(true);
+        expect(lines()).toBe(1);
+        // Below Second, the last card of its own day.
+        expect(column('To do').querySelector('li[aria-hidden="true"].bg-accent')!.previousElementSibling!.getAttribute('data-card')).toBe('b');
+        expect(hover(150)).toBe(false);
+        expect(lines()).toBe(0);
+      });
+
+      it('sends nothing, and says no, when it is let go on another day', async () => {
+        await showDays();
+
+        expect(await letGoAt('First', 150)).toBe(false);
+
+        expect(sent()).toEqual([]);
+      });
+
+      it('sends no order when it is let go on another column, which changes its status', async () => {
+        await showDays();
+
+        await letGoAt('First', 150, 'Applied');
+
+        expect(sent().length).toBeGreaterThan(0);
+        expect(sent().map(({ name }) => name)).not.toContain('add_item_to_panel');
+      });
     });
 
     it('does not reorder Done, which is always newest finished first', async () => {

@@ -179,7 +179,7 @@ describe('MCP connections', () => {
   });
 
   describe('an app reading a Panel is told every setting as saved, one Panel of each kind', () => {
-    it('tells a Panel of items with colour, sort, stages shared with another Panel, board by due date, columns, categories and Suggest in the Inbox off', async () => {
+    it('tells a Panel of items with colour, sort, stages shared with another Panel, board by due date, columns, grouping and Suggest in the Inbox off', async () => {
       const { token } = await connected();
       const admin = await aPanel('Admin');
       const calls = await aPanel('Calls');
@@ -196,7 +196,7 @@ describe('MCP connections', () => {
 
       // Wording is proved at L1; here only that what the store holds arrives.
       expect(lineWith(said, 'Admin')).toContain('colour rose; sort Due date ascending, then Title descending; stages "Draft", "Review"; endings "Shipped"; the same list as "Calls"');
-      expect(lineWith(said, 'Admin')).toContain('view a board by due date; columns wide; categories shown; Suggest in the Inbox off; new note sections go at the top');
+      expect(lineWith(said, 'Admin')).toContain('view a board by due date; columns wide; grouped by category; Suggest in the Inbox off; new note sections go at the top');
       expect(lineWith(said, 'Calls')).toContain('the same list as "Admin"');
     });
 

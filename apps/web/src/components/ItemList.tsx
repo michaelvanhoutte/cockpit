@@ -24,6 +24,8 @@ import {
   stageChoicesOf,
   stageNamed,
   groupedByCategory,
+  groupedByDay,
+  dayKeyOf,
   categoryKey,
   cardIdFor,
 } from '@cockpit/shared';
@@ -42,6 +44,7 @@ import { itemsThatMayBeDuplicates, possibleDuplicatesOf } from '../duplicates';
 import {
   ITEM_BEING_DRAGGED,
   placeAfterMoving,
+  placeAmongDay,
   placeAmongHeld,
   placeSeveralAmongHeld,
   whereItWouldLand,
@@ -173,6 +176,7 @@ export function ItemList({
   hidden = false,
   sorted = false,
   categoryHeaded = false,
+  dateHeaded = false,
   endingHeaded = false,
   groups,
   /** What the list says when it holds nothing. */
@@ -274,6 +278,12 @@ export function ItemList({
    * another heading to take that category, with one Undo, the sort deciding where under it (issue 2018).
    */
   categoryHeaded?: boolean;
+  /**
+   * That the Panel is grouped by date ("Reading digest: a Panel can't show which day its Items came in…", issue 2444): the rows are drawn under a
+   * heading per day they were created, newest day first, in the order `items` has them inside a day. Under Manual a row is let go within its day, which
+   * sends the new order, and never on another day, where it goes back. A row from elsewhere arrives at the top, as on a sorted Panel.
+   */
+  dateHeaded?: boolean;
   /** A board whose closed cards each sit under the row of their ending (its Closed column), so a card does not name it again. */
   endingHeaded?: boolean;
   /**
@@ -966,9 +976,9 @@ export function ItemList({
    * it. Adding it to a panel it is already on writes that panel's order and
    * touches nothing else, which is exactly what a reorder is.
    */
-  const reorder = (item: Item, panelId: string, atAmongDrawn: number) => {
+  const reorder = (item: Item, panelId: string, atAmongDrawn: number, orderGiven?: string[]) => {
     const before = filedOrderOnPanel(data?.filings ?? [], panelId);
-    const order = orderFor(panelId, item, atAmongDrawn);
+    const order = orderGiven ?? orderFor(panelId, item, atAmongDrawn);
     if (order.join() === before.join()) return;
 
     const answer = file({
@@ -1160,6 +1170,14 @@ export function ItemList({
   const columnCount = columns === null || measuredWidth === null ? 1 : columnsThatFit(measuredWidth, PANEL_COLUMN_WIDTHS[columns]);
   /** The rows under a heading per category, where categories are shown and any row has one. */
   const byCategory = categoryHeaded && !gathered && !heldBy && !arranged ? groupedByCategory(items) : null;
+  /** The rows under a heading per day, where the Panel is grouped by date. */
+  const byDay = dateHeaded && !gathered && !heldBy && !arranged ? groupedByDay(items, new Date()) : null;
+  /** That a row of its own can be let go within its day: grouped by date and in the Panel's hand-set order. */
+  const dayReorder = byDay !== null && !sorted && panelId !== null;
+  /** That no place among the rows is aimed at: a sort decides it, or the days do, so a row from elsewhere arrives at the top. */
+  const unplaced = sorted || byDay !== null;
+  /** The day a row in the air is over, which is drawn with the line it would land at. */
+  const [landingDay, setLandingDay] = useState<string | null>(null);
   /** Whether a row of its own can be let go under a heading to take its category: categories shown on a sorted Panel, in one column. */
   const headingsDraggable = categoryHeaded && sorted && byCategory !== null && columnCount === 1 && panelId !== null;
   /** The heading a row dragged over the headings would take the category of, which is drawn highlighted. */
@@ -1258,10 +1276,26 @@ export function ItemList({
     return headingUnder(headings, y);
   };
 
+  /** The day the pointer is over, among this list's day headings (`headingUnder`), read off the screen as `aimUnder` reads categories. */
+  const dayUnder = (y: number): string | null => {
+    const list = rows.current;
+    if (!list) return null;
+    const days = [...list.querySelectorAll<HTMLElement>('[data-day-group]')].map((group) => ({
+      key: group.dataset.dayGroup ?? '',
+      top: (group.querySelector<HTMLElement>('[data-day-heading]') ?? group).getBoundingClientRect().top,
+      bottom: group.getBoundingClientRect().bottom,
+    }));
+    return headingUnder(days, y)?.key ?? null;
+  };
+
+  /** Whether this list says no to what is carried: a row it holds under a sort, or under day headings anywhere but its own day. */
   const alreadyHeldWhileSorted = (y?: number) => {
     // A selection is held when it holds every one of its rows already.
     const selection = selectionCarried();
-    if (sorted && selection) return selection.ids.every((id) => items.some((item) => item.id === id));
+    if (unplaced && selection) return selection.ids.every((id) => items.some((item) => item.id === id));
+    // Under day headings a row of its own goes only to a place in its own day: elsewhere the list says no.
+    const inDays = byDay !== null ? rowOfHereInTheAir() : null;
+    if (inDays !== null) return !dayReorder || y === undefined || dayUnder(y) !== (dayKeyOf(inDays.createdAt) ?? '');
     const carried = itemInTheAir();
     if (!sorted || carried === null || !items.some((item) => item.id === carried)) return false;
     // One lifted from another Panel is asked, move or add, so it is taken.
@@ -1287,6 +1321,24 @@ export function ItemList({
     if (category === undefined) return;
     const named = byCategory.find((group) => group.key === aim.key)?.name ?? 'No category';
     sendHeadingDrop({ send, offerToUndo, workspaceId, item, category, what: `“${itemLabel(item)}” moved under ${named}` });
+  };
+
+  /**
+   * A row of this Panel let go under its day headings: within its own day it takes the place aimed at, as the new order
+   * with one Undo (`reorder`); on another day, or off the days, nothing is sent and it goes back. The other days' rows keep
+   * their places (`placeAmongDay`).
+   */
+  const dropWithinDay = (item: Item, event: React.DragEvent) => {
+    if (!byDay || !panelId) return;
+    const day = dayKeyOf(item.createdAt) ?? '';
+    if (dayUnder(event.clientY) !== day) return;
+    const group = byDay.find((one) => one.key === day);
+    if (!group) return;
+    const wasIn = group.items.findIndex((one) => one.id === item.id);
+    const gapInDay = Math.max(0, Math.min(landingInDay(group, event.clientX, event.clientY).gap, group.items.length));
+    const held = filedOrderOnPanel(data?.filings ?? [], panelId);
+    const at = placeAmongDay(held, group.items.map((one) => one.id), item.id, placeAfterMoving(gapInDay, wasIn === -1 ? null : wasIn));
+    reorder(item, panelId, 0, orderWithItemAt(held, item.id, at));
   };
 
   /**
@@ -1325,6 +1377,19 @@ export function ItemList({
     };
   };
   const gapUnder = (x: number, y: number): number => landingUnder(x, y).gap;
+
+  /**
+   * The gap among the rows of one day only, as they are drawn: a day's rows are dealt across the columns on their own, so the
+   * rows of the other days are left out of the count ("Reading digest: a Panel can't show which day its Items came in…", issue 2444).
+   */
+  const landingInDay = (group: { items: readonly Item[] }, x: number, y: number): { gap: number; after: boolean } => {
+    const boxes = group.items.flatMap((item) => {
+      const row = rows.current?.querySelector<HTMLElement>('[data-item-row][data-item-id="' + item.id + '"]');
+      return row ? [row.getBoundingClientRect()] : [];
+    });
+    if (columnCount > 1) return landingOnRow(boxes, columnCount, x, y);
+    return { gap: whereItWouldLand(boxes.map((box) => box.top + box.height / 2), y), after: false };
+  };
 
   /**
    * A selection let go over this list ("Drag a selection, and drop it on the
@@ -1367,13 +1432,13 @@ export function ItemList({
     }
     // A sorted Panel keeps what it holds where the sort puts it, and takes the
     // rest at the top of the order you set.
-    if (sorted) chosen = chosen.filter((item) => !items.some((row) => row.id === item.id));
+    if (unplaced) chosen = chosen.filter((item) => !items.some((row) => row.id === item.id));
     if (chosen.length === 0) return leave();
 
     const ids = chosen.map((item) => item.id);
     const held = filedOrderOnPanel(data?.filings ?? [], panelId);
     const drawn = items.map((item) => item.id);
-    const at = sorted ? 0 : placeSeveralAmongHeld(held, drawn, ids, gapUnder(x, y));
+    const at = unplaced ? 0 : placeSeveralAmongHeld(held, drawn, ids, gapUnder(x, y));
     // Asked only of rows with a Panel to leave that this one does not hold: an
     // Inbox row has no answer that leaves it there, and a row already here is
     // being reordered.
@@ -1493,7 +1558,7 @@ export function ItemList({
     const outOf = heldBy ? null : parentLiftedFrom(itemId);
     if (outOf !== null) {
       const child = data?.items.find((one) => one.id === itemId);
-      if (child) dragOut(child, outOf, keys, sorted ? 0 : placeAfterMoving(gapUnder(event.clientX, event.clientY), wasAt === -1 ? null : wasAt));
+      if (child) dragOut(child, outOf, keys, unplaced ? 0 : placeAfterMoving(gapUnder(event.clientX, event.clientY), wasAt === -1 ? null : wasAt));
       return;
     }
     // A sorted Panel has no place to aim at: a row already on it stays where
@@ -1509,8 +1574,14 @@ export function ItemList({
       dropAmongHeadings(items[wasAt]!, event.clientY);
       return;
     }
+    // Grouped by date, a row of its own is let go within its day or goes back with nothing sent (issue 2444).
+    if (byDay !== null && wasAt !== -1 && !fromAnotherPanel) {
+      setLandingDay(null);
+      if (dayReorder) dropWithinDay(items[wasAt]!, event);
+      return;
+    }
     if (sorted && wasAt !== -1 && !fromAnotherPanel) return;
-    const gap = sorted ? 0 : placeAfterMoving(gapUnder(event.clientX, event.clientY), wasAt === -1 ? null : wasAt);
+    const gap = unplaced ? 0 : placeAfterMoving(gapUnder(event.clientX, event.clientY), wasAt === -1 ? null : wasAt);
 
     // Dropped exactly where it started changes nothing, and sending it would
     // put a change in the undo bar that undoes to the same place.
@@ -1728,7 +1799,7 @@ export function ItemList({
   // Measured on whichever element holds the rows, which is another element in
   // each shape the list is drawn in (and whether it is in columns), so it is
   // measured again as the shape changes, and as the Panel is resized.
-  const shape = `${columns === null}|${items.length === 0 ? 'empty' : proposalGroups ? 'proposals' : byCategory ? 'headings' : groups && groups.length > 0 ? 'groups' : 'plain'}`;
+  const shape = `${columns === null}|${items.length === 0 ? 'empty' : proposalGroups ? 'proposals' : byCategory || byDay ? 'headings' : groups && groups.length > 0 ? 'groups' : 'plain'}`;
   useLayoutEffect(() => {
     const list = rows.current;
     if (columns === null || !list) {
@@ -1869,7 +1940,7 @@ export function ItemList({
             event.dataTransfer.dropEffect = 'move';
             setFilingHere(true);
             // None on a sorted Panel, where a row arriving is put where the sort puts it.
-            setLandingAt(sorted ? null : landingUnder(event.clientX, event.clientY).gap);
+            setLandingAt(unplaced ? null : landingUnder(event.clientX, event.clientY).gap);
             return;
           }
           // A gathered list takes no drop, so it must not say it would: no
@@ -1880,6 +1951,9 @@ export function ItemList({
           if (gathered || alreadyHeldWhileSorted(event.clientY)) {
             setFilingHere(false);
             setLandingIn(null);
+            // Moving off the row's own day takes the line it drew there away.
+            setLandingAt(null);
+            setLandingDay(null);
             return;
           }
           // What a held key makes letting go here do, said at the pointer; a browser repeats this event while the pointer is still.
@@ -1898,7 +1972,19 @@ export function ItemList({
           // cannot happen. A drop is still accepted here, because arriving
           // from a panel means being taken off it. None on a sorted Panel
           // either, for the same reason.
-          if (panelId && !sorted) {
+          if (dayReorder && rowOfHereInTheAir() !== null) {
+            // Only within the row's own day is there a place (`alreadyHeldWhileSorted` has said no to the rest).
+            const day = dayKeyOf(rowOfHereInTheAir()!.createdAt) ?? '';
+            const group = byDay!.find((one) => one.key === day);
+            if (group) {
+              const start = byDay!.slice(0, byDay!.indexOf(group)).reduce((count, earlier) => count + earlier.items.length, 0);
+              const over = landingInDay(group, event.clientX, event.clientY);
+              setLandingDay(day);
+              setLandingAt(start + over.gap);
+              setLandingAfter(over.after);
+            }
+            setFilingHere(false);
+          } else if (panelId && !unplaced) {
             const over = landingUnder(event.clientX, event.clientY);
             setLandingAt(over.gap);
             setLandingAfter(over.after);
@@ -1923,6 +2009,7 @@ export function ItemList({
         onDragLeave={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
             setLandingAt(null);
+            setLandingDay(null);
             setLandingIn(null);
             setFilingHere(false);
             nesting.leave();
@@ -2034,6 +2121,53 @@ export function ItemList({
                 </ul>
               </li>
             )}
+          </ul>
+        ) : byDay ? (
+          // One heading per day the Items were created, newest first, each Item under the day it was created (issue 2444). A row says nothing of its own day.
+          <ul ref={holdRows}>
+            {byDay.map((group, groupAt) => {
+              const first = byDay.slice(0, groupAt).reduce((count, earlier) => count + earlier.items.length, 0);
+              return (
+                <li key={group.key} data-day-group={group.key}>
+                  <h4
+                    data-day-heading={group.key}
+                    className="sticky top-0 z-[1] flex items-baseline gap-1.5 border-b border-shade/8 bg-card px-4 pb-[3px] pt-3 text-[12.5px] text-ink-faint"
+                  >
+                    <span className="min-w-0 truncate font-semibold text-ink-soft">{group.heading}</span>
+                    <span className="shrink-0 tabular-nums">{group.items.length}</span>
+                  </h4>
+                  {columnCount > 1 ? (
+                    // A line takes a place of its own in a column, so the row it lands before or after wears an edge instead.
+                    drawnInColumns(group.items, (item, at) => {
+                      const here = landingDay === group.key && landingAt !== null ? landingAt - first : null;
+                      return rowFor(
+                        item,
+                        undefined,
+                        here === null
+                          ? undefined
+                          : landingAfter && here === at + 1
+                            ? 'after'
+                            : here === at && !landingAfter
+                              ? 'before'
+                              : here === group.items.length && at === group.items.length - 1
+                                ? 'after'
+                                : undefined,
+                      );
+                    })
+                  ) : (
+                    <ul role="list">
+                      {group.items.map((item, at) => (
+                        <Fragment key={item.id}>
+                          {landingDay === group.key && landingAt === first + at && <Landing />}
+                          {rowFor(item)}
+                        </Fragment>
+                      ))}
+                      {landingDay === group.key && landingAt === first + group.items.length && <Landing />}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         ) : byCategory ? (
           // One heading per category, in the order the sort gave them, *No category* last and grey. The heading sits inside

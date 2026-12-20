@@ -558,6 +558,11 @@ describe('Panels', () => {
       { situation: 'a whiteboard\'s cards Standard', changes: { cardSize: 'standard' }, accepted: true },
       { situation: 'a card size nothing offers', changes: { cardSize: 'huge' }, accepted: false },
       { situation: 'a card size in pixels', changes: { cardSize: 340 }, accepted: false },
+      { situation: 'grouping by date, alone', changes: { groupedBy: 'date' }, accepted: true },
+      { situation: 'grouping by category, alone', changes: { groupedBy: 'category' }, accepted: true },
+      { situation: 'no grouping, said as none', changes: { groupedBy: 'none' }, accepted: true },
+      { situation: 'a grouping nothing offers', changes: { groupedBy: 'colour' }, accepted: false },
+      { situation: 'the older switch for categories, from a tab on the older release', changes: { showCategories: true }, accepted: true },
       { situation: 'nothing at all', changes: {}, accepted: false },
     ])('$situation', ({ changes, accepted }) => {
       expect(setPanelSettingsSchema.safeParse({ ...base, ...changes }).success).toBe(accepted);

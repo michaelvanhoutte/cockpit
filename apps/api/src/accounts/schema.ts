@@ -572,6 +572,15 @@ export const panels = sqliteTable(
      */
     showCategories: integer('show_categories'),
     /**
+     * How a Panel of items puts its rows under headings ("Reading digest: a Panel can't show which day its Items came in…", issue 2444):
+     * `none`, `category` or `date`, and NULL for a Panel nobody has grouped since the column came, which reads
+     * `show_categories` (`panelGroupingAndSortFrom`). A word this release cannot read is `none`. **No CHECK**, for the reason `view`
+     * has none: `set_panel_settings`' schema is the one writer. `show_categories` is still written beside it, on for `category` and off
+     * otherwise, for a tab on the older release, and is dropped in a later release. Read with the Panel row and never filtered
+     * on, so no index.
+     */
+    groupedBy: text('grouped_by'),
+    /**
      * How wide every card on a whiteboard is drawn ("Whiteboard cards: long titles are cut off at a fixed 220 px…", issue 2302):
      * `wide`, and NULL for *Standard*, which every board was. **No CHECK**, for the reason `view` has none: `set_panel_settings`'
      * schema is the one writer, and a value this release cannot read is Standard. Read with the Panel row, and by its primary key
