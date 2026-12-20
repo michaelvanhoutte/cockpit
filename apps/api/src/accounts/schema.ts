@@ -3258,7 +3258,7 @@ export const digests = sqliteTable(
     timeZone: text('time_zone').notNull(),
     /** When it was turned on; null is off. */
     turnedOnAt: text('turned_on_at'),
-    /** When the next digest is made. Written by the timer (issue 2446), never by the page. */
+    /** When the next digest is made. Written by the timer ("Reading digest: nothing reads the newsletters you added…", issue 2446), never by the page. */
     nextAt: text('next_at'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
@@ -3336,7 +3336,7 @@ export const digestSources = sqliteTable(
 );
 
 /**
- * One email of a newsletter that was found, kept until it is split into stories (issue 2446) or is older than 30 days.
+ * One email of a newsletter that was found, kept until it is split into stories ("Reading digest: nothing reads the newsletters you added…", issue 2446) or is older than 30 days.
  * Its id is derived from the mailbox and the email, so finding it twice is one row.
  */
 export const digestEditions = sqliteTable(
@@ -3356,7 +3356,7 @@ export const digestEditions = sqliteTable(
     runId: text('run_id'),
     splitAt: text('split_at'),
     tries: integer('tries').notNull().default(0),
-    /** null, `due`, `done` or `refused`: whether it is to be marked read in the mailbox (issue 2446). */
+    /** null, `due`, `done` or `refused`: whether it is to be marked read in the mailbox ("Reading digest: nothing reads the newsletters you added…", issue 2446). */
     readState: text('read_state'),
     createdAt: text('created_at').notNull(),
   },

@@ -128,6 +128,43 @@ describe('Reading digest', () => {
       expect(within(list).getByRole('button', { name: 'Add The Weekly' })).not.toHaveClass('bg-accent');
     });
 
+    it('says nothing was found only once the look is answered, and not beside a mailbox that failed', async () => {
+      let answer: (reply: Response) => void = () => undefined;
+      held.look.mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)));
+      held.page.current = aPage({ sources: [] });
+      open();
+
+      expect(await screen.findByText('Looking through your mail…')).toBeVisible();
+      expect(screen.queryByText(/No newsletters were found/)).toBeNull();
+      answer(new Response('{}', { status: 200 }));
+      expect(await screen.findByText('No newsletters were found in the last 30 days.')).toBeVisible();
+    });
+
+    it('does not say nothing was found where the mailbox could not be looked through', async () => {
+      held.page.current = aPage({
+        sources: [],
+        mailboxes: [{ connectorId: 'gmail', externalAccountKey: 'a', connectorName: 'Gmail', account: 'a@example.test', looking: false, failure: 'Connect again.' }],
+      });
+      open();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Connect again.');
+      await waitFor(() => expect(held.look).toHaveBeenCalled());
+      expect(screen.queryByText(/No newsletters were found/)).toBeNull();
+    });
+
+    it('names the account of each newsletter where the Workspace has several mailboxes, and lists every one found', async () => {
+      const mailbox = (key: string) => ({ connectorId: 'gmail', externalAccountKey: key, connectorName: 'Gmail', account: `${key}@example.test`, looking: false, failure: null });
+      held.page.current = aPage({
+        mailboxes: [mailbox('a'), mailbox('b')],
+        sources: Array.from({ length: 6 }, (_, n) => ({ id: ID(n + 1), name: `News ${n}`, address: `n${n}@example.test`, account: n % 2 === 0 ? 'a@example.test' : 'b@example.test', latestSubject: `Issue ${n}`, latestAt: null, added: false })),
+      });
+      open();
+
+      const list = await screen.findByRole('list', { name: 'Newsletters' });
+      expect(within(list).getAllByRole('listitem')).toHaveLength(6);
+      expect(within(list).getAllByText('b@example.test')).toHaveLength(3);
+    });
+
     it('says a mailbox is being looked through, and what went wrong with one that failed', async () => {
       held.page.current = aPage({
         mailboxes: [{ connectorId: 'gmail', externalAccountKey: 'a', connectorName: 'Gmail', account: 'a@example.test', looking: true, failure: 'Connect again.' }],
@@ -321,6 +358,19 @@ describe('Reading digest', () => {
       unmount();
 
       expect(sent()).toHaveLength(0);
+    });
+  });
+
+  describe('Settings › Reading digest shows the digest of the Workspace that is picked', () => {
+    it('draws the other Workspace’s words once it is picked', async () => {
+      held.page.current = aPage({ digest: turnedOn({ wants: 'coding agents' }) });
+      const { switchTo } = open();
+      expect(await screen.findByRole('textbox', { name: /What you want to read/ })).toHaveValue('coding agents');
+
+      held.page.current = aPage({ digest: turnedOn({ wants: 'gardening' }) });
+      switchTo('ws-2');
+
+      await waitFor(() => expect(screen.getByRole('textbox', { name: /What you want to read/ })).toHaveValue('gardening'));
     });
   });
 

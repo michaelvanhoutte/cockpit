@@ -182,8 +182,10 @@ describe('Reading digest', () => {
       const onAFilter = await turnOn({ kind: 'existing', panelId: filter });
       const onAnotherPanel = await turnOn({ kind: 'existing', panelId: elsewhere });
       const onAnotherDashboard = await turnOn({ kind: 'new', panelId: nextId(), dashboardId: 'ws-atlas-dashboard-1' });
+      // A Filter named as the id of the Panel to make is not a way round it.
+      const filterAsNew = await turnOn({ kind: 'new', panelId: filter, dashboardId: DASHBOARD_ID });
 
-      expect([onAFilter.status, onAnotherPanel.status, onAnotherDashboard.status]).toEqual([400, 404, 404]);
+      expect([onAFilter.status, onAnotherPanel.status, onAnotherDashboard.status, filterAsNew.status]).toEqual([400, 404, 404, 400]);
       await nothingMade(before);
     });
 

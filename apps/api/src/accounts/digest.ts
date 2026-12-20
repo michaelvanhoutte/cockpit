@@ -297,7 +297,10 @@ export function runDigestCommand(
         const held = digestRow(database, tenantId, cmd.workspaceId);
         if (!held) throw new DigestNotFoundError('This Workspace has no reading digest yet');
         const set: Partial<typeof digests.$inferInsert> = {};
-        if (cmd.wants !== undefined) set.wants = cmd.wants.trim();
+        if (cmd.wants !== undefined) {
+          set.wants = cmd.wants.trim();
+          if (set.wants === '') throw new DigestRefusedError('Say what you want to read first');
+        }
         if (cmd.categories !== undefined) set.categories = JSON.stringify(cmd.categories);
         if (cmd.timeZone !== undefined) {
           if (!validTimeZone(cmd.timeZone)) throw new DigestRefusedError('That time zone is not one Cockpit knows');
@@ -410,6 +413,7 @@ function resolvePanel(db: AccountDb, tenantId: string, workspaceId: string, choi
   }
   if (getPanel(db, tenantId, choice.panelId)) {
     const made = panelTheChangeIsAbout(db, tenantId, workspaceId, choice.panelId);
+    if (!panelTakesItems(made)) throw new DigestRefusedError(`${made.name} is not a Panel of Items`);
     return made.id;
   }
   if (choice.kind === 'new') {
@@ -560,7 +564,7 @@ export interface LookStep {
  * Writes what one step found, in one transaction, and moves the look on: to the page the connector named, or to its end.
  * Newsletters and emails are written where they are not yet, and a newsletter's latest subject only where this email is
  * newer, so a step delivered twice writes the same rows. Nothing is written where the look was replaced or ended, or where the
- * connection has gone meanwhile. A look ends at the last page or after 1,000 emails looked at; it then forgets the emails
+ * connection has gone meanwhile. A look ends at the last page, or a first look after 1,000 emails looked at; it then forgets the emails
  * older than 30 days that were never split.
  *
  * Returns the page the next step asks for, or null where there is none.
@@ -625,7 +629,9 @@ export function recordLookStep(
 
     const seen = cursor.seen + step.looked;
     const found = cursor.found + step.emails.length;
-    const goesOn = step.next !== null && seen < DIGEST_LOOK_EMAILS;
+    // The first look stops after 1,000 emails; a later one only covers what came in since, so it runs to its end.
+    const firstLook = kept.lookedUntil === null;
+    const goesOn = step.next !== null && (!firstLook || seen < DIGEST_LOOK_EMAILS);
     if (goesOn) {
       const moved: Cursor = { ...cursor, page: step.next, seen, found, at: stamp };
       tx.update(digestMailboxes)

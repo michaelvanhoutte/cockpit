@@ -32,11 +32,16 @@ export default function ManageReadingDigest({ workspaceId, picker }: { workspace
   const offline = useIsOffline();
   const page = useDigestPage(workspaceId);
   const askForALook = useAskForALook(workspaceId);
+  /** Whether the look this opening asked for has been answered, so a page read before it is not taken for a mailbox with nothing in it. */
+  const [asked, setAsked] = useState(false);
 
   // Opening the page, or another Workspace's, asks for a look through each mailbox not looked through this hour.
   useEffect(() => {
     if (offline) return;
-    void askForALook().catch(() => undefined);
+    setAsked(false);
+    void askForALook()
+      .catch(() => undefined)
+      .finally(() => setAsked(true));
   }, [askForALook, offline]);
 
   return (
@@ -48,7 +53,7 @@ export default function ManageReadingDigest({ workspaceId, picker }: { workspace
       {offline ? (
         <p className="mt-3 text-sm text-ink-soft">The reading digest needs a connection. Go online to change it.</p>
       ) : page.data ? (
-        <Form key={workspaceId} workspaceId={workspaceId} page={page.data} />
+        <Form key={workspaceId} workspaceId={workspaceId} page={page.data} asked={asked} />
       ) : page.isError ? (
         <p role="alert" className="mt-3 text-sm text-over-ink">
           The reading digest could not be read. Try again in a moment.
@@ -89,7 +94,7 @@ function useDraft<T>(saved: T, same: (a: T, b: T) => boolean = (a, b) => a === b
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((one, at) => one === b[at]);
 
-function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) {
+function Form({ workspaceId, page, asked }: { workspaceId: string; page: DigestPage; asked: boolean }) {
   const queryClient = useQueryClient();
   const send = useSendCommand();
   const inSettings = useContext(InSettings);
@@ -256,6 +261,7 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
   const mailboxNames = [...new Set(page.mailboxes.map((one) => one.connectorName))];
   const where = mailboxNames.length === 0 ? 'mailbox' : mailboxNames.join(' and ');
   const looking = page.mailboxes.some((one) => one.looking);
+  const failedLook = page.mailboxes.some((one) => one.failure !== null);
   const manyMailboxes = page.mailboxes.length > 1;
 
   if (!page.hasConnection) {
@@ -403,7 +409,7 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
           name="Newsletters"
           hint={`Found in this Workspace’s ${where}. Only the ones you add are read. Once they have been in a digest, they are marked as read in ${where}.`}
         >
-          {looking && <p className="mb-2 text-sm text-ink-soft">Looking through your mail…</p>}
+          {(looking || (!asked && page.sources.length === 0)) && <p className="mb-2 text-sm text-ink-soft">Looking through your mail…</p>}
           {page.mailboxes
             .filter((one) => one.failure !== null)
             .map((one) => (
@@ -411,7 +417,9 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
                 {one.connectorName}, {one.account}: {one.failure}
               </p>
             ))}
-          {page.sources.length === 0 && !looking && <p className="text-sm text-ink-soft">No newsletters were found in the last 30 days.</p>}
+          {page.sources.length === 0 && asked && !looking && !failedLook && (
+            <p className="text-sm text-ink-soft">No newsletters were found in the last 30 days.</p>
+          )}
           {page.sources.length > 0 && (
             <ul aria-label="Newsletters" className="-my-1 max-h-72 divide-y divide-shade/10 overflow-y-auto">
               {page.sources.map((one) => {

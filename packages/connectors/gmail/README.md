@@ -101,7 +101,7 @@ Should Gmail change the code, the link opens a blank message.
 ## Newsletters
 
 - **A newsletter email is one with a `List-Unsubscribe` header.** Mail without it never leaves the connector, and sent and draft mail is left out.
-- **A look is a search over a period, 200 emails a page.** Only headers are read, four at once, and a page with more mail than the call budget allows is continued on the next.
+- **A look is a search over a period, 200 emails a page.** Only headers are read, four at once for each look, so two Workspaces on one account read eight. A step spends at most 210 calls; where retries use them up, the look ends as a failure and the next starts from the same place.
 - **An email is read in full only when asked for**, by its id.
 - **Errors reach the person in words**, such as "Connect again.", never as Gmail's own message.
 

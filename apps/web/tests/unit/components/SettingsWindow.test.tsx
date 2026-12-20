@@ -22,6 +22,8 @@ const held = vi.hoisted(() => ({
   followUpDays: {} as Record<string, number>,
   /** Whether the server says the Reading digest is offered. */
   digestOffered: false,
+  /** How many times the server was asked whether the Reading digest is offered. */
+  offeredAsked: 0,
 }));
 held.arrived = new Promise<void>((resolve) => {
   held.releaseMcpCode = resolve;
@@ -57,7 +59,14 @@ vi.mock('../../../src/api/queries', () => ({
 vi.mock('../../../src/api/client', () => ({
   api: {
     v1: {
-      digest: { offered: { $get: () => Promise.resolve(new Response(JSON.stringify({ offered: held.digestOffered }))) } },
+      digest: {
+        offered: {
+          $get: () => {
+            held.offeredAsked += 1;
+            return Promise.resolve(new Response(JSON.stringify({ offered: held.digestOffered })));
+          },
+        },
+      },
       'connected-apps': { $get: () => Promise.resolve(new Response(JSON.stringify({ apps: [] }))) },
       workspaces: {
         ':workspaceId': {
@@ -111,14 +120,18 @@ const entry = (name: string) => within(screen.getByRole('navigation', { name: 'S
 describe('Across the app', () => {
   describe('Settings lists Reading digest only where the server offers it, and never on a phone or to the guest', () => {
     it.each([
-      { situation: 'offered', offered: true, extra: {}, listed: true },
-      { situation: 'not offered', offered: false, extra: {}, listed: false },
-      { situation: 'offered, on a phone', offered: true, extra: { onAPhone: true }, listed: false },
-      { situation: 'offered, to the guest', offered: true, extra: { guest: true }, listed: false },
-    ])('is listed or not when $situation', async ({ offered, extra, listed }) => {
+      { situation: 'offered', offered: true, extra: {}, listed: true, asks: true },
+      { situation: 'not offered', offered: false, extra: {}, listed: false, asks: true },
+      { situation: 'offered, on a phone', offered: true, extra: { onAPhone: true }, listed: false, asks: false },
+      { situation: 'offered, to the guest', offered: true, extra: { guest: true }, listed: false, asks: false },
+    ])('is listed or not when $situation', async ({ offered, extra, listed, asks }) => {
       held.digestOffered = offered;
+      held.offeredAsked = 0;
       open('connections', extra);
       await screen.findByRole('heading', { name: 'Connections' });
+      // Where the answer would list it, it has not been asked for at all: an absence read before the answer comes proves nothing.
+      if (asks) await waitFor(() => expect(held.offeredAsked).toBeGreaterThan(0));
+      else expect(held.offeredAsked).toBe(0);
 
       await waitFor(() => {
         const nav = within(screen.getByRole('navigation', { name: 'Settings' }));

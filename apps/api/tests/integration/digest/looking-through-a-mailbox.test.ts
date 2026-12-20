@@ -177,6 +177,32 @@ describe('Reading digest', () => {
       expect((await pageOf()).body.mailboxes[0]!.looking).toBe(false);
     });
 
+    it('lets a later look run to the end of its period, past 1,000 emails', async () => {
+      await connectGmail();
+      mailboxHolds([newsletter('first', 'First <first@x.example>', daysAgo(3))]);
+      await looksThroughTheMailbox();
+      await inTheStore((sql) => sql.exec('UPDATE digest_mailboxes SET looked_at = ?, looked_until = ?', daysAgo(2), daysAgo(3)));
+      mailboxHolds(Array.from({ length: 1_050 }, (_, n) => newsletter(`n${n}`, `Sender ${n} <s${n}@x.example>`, new Date(new Date().getTime() - (n + 1) * 60_000).toISOString()))); // clock-ok: the look is counted from the real clock
+
+      await looksThroughTheMailbox();
+
+      expect((await counts()).editions).toBe(1_051);
+    });
+
+    it('starts a later look one hour before the last one ended', async () => {
+      await connectGmail();
+      mailboxHolds([newsletter('n1', 'Data Notes <news@datanotes.example>')]);
+      await looksThroughTheMailbox();
+      const ended = daysAgo(3);
+      await inTheStore((sql) => sql.exec('UPDATE digest_mailboxes SET looked_at = ?, looked_until = ?', daysAgo(2), ended));
+      gmailCalls.length = 0;
+
+      await looksThroughTheMailbox();
+
+      const asked = gmailCalls.filter((call) => call.startsWith('messages?')).map((call) => decodeURIComponent(new URL(call, 'http://gmail.test/').searchParams.get('q') ?? ''));
+      expect(asked[0]).toContain(`after:${Math.floor((Date.parse(ended) - 3_600_000) / 1000)} `);
+    });
+
     it('forgets an email nobody split once it is 30 days old, and keeps one that was split', async () => {
       await connectGmail();
       mailboxHolds([newsletter('n1', 'Data Notes <news@datanotes.example>')]);

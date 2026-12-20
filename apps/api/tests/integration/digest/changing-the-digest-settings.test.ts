@@ -71,6 +71,13 @@ describe('Reading digest', () => {
       expect(await digest()).toMatchObject({ most: 10, outside: 2 });
     });
 
+    it('refuses words emptied, however many spaces, and keeps the ones it has', async () => {
+      const answer = await post('set_digest_settings', { wants: '   ' });
+
+      expect(answer.status).toBe(400);
+      expect((await digest()).wants).toBe('agents in practice');
+    });
+
     it('refuses a change that says nothing changed', async () => {
       expect((await post('set_digest_settings', {})).status).toBe(400);
     });
