@@ -3622,6 +3622,526 @@
           ]
         },
         {
+          "name": "digest_editions",
+          "strict": true,
+          "queriedAs": "digestEditions",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "workspace_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "workspaceId"
+            },
+            {
+              "name": "source_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "digest_sources",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "sourceId"
+            },
+            {
+              "name": "source_ref",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "sourceRef"
+            },
+            {
+              "name": "subject",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "subject"
+            },
+            {
+              "name": "received_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "receivedAt"
+            },
+            {
+              "name": "link",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "link"
+            },
+            {
+              "name": "run_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "runId"
+            },
+            {
+              "name": "split_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "splitAt"
+            },
+            {
+              "name": "tries",
+              "type": "INTEGER",
+              "required": true,
+              "default": "0",
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tries"
+            },
+            {
+              "name": "read_state",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "readState"
+            },
+            {
+              "name": "created_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "createdAt"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "digest_editions_due",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "workspace_id"
+              ],
+              "where": "read_state = 'due'"
+            },
+            {
+              "name": "digest_editions_run",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "run_id"
+              ],
+              "where": "run_id IS NOT NULL"
+            },
+            {
+              "name": "digest_editions_workspace_received",
+              "unique": false,
+              "columns": [
+                "tenant_id",
+                "workspace_id",
+                "received_at"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "digest_mailboxes",
+          "strict": true,
+          "queriedAs": "digestMailboxes",
+          "columns": [
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "workspace_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": {
+                "table": "workspaces",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "workspaceId"
+            },
+            {
+              "name": "connector_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 2,
+              "references": null,
+              "queriedAs": "connectorId"
+            },
+            {
+              "name": "external_account_key",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 3,
+              "references": null,
+              "queriedAs": "externalAccountKey"
+            },
+            {
+              "name": "looked_from",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "lookedFrom"
+            },
+            {
+              "name": "looked_until",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "lookedUntil"
+            },
+            {
+              "name": "looked_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "lookedAt"
+            },
+            {
+              "name": "cursor",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "cursor"
+            },
+            {
+              "name": "failure",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "failure"
+            }
+          ],
+          "indexes": []
+        },
+        {
+          "name": "digest_sources",
+          "strict": true,
+          "queriedAs": "digestSources",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "workspace_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "workspaces",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "workspaceId"
+            },
+            {
+              "name": "kind",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "kind"
+            },
+            {
+              "name": "connector_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "connectorId"
+            },
+            {
+              "name": "external_account_key",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "externalAccountKey"
+            },
+            {
+              "name": "address",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "address"
+            },
+            {
+              "name": "name",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "name"
+            },
+            {
+              "name": "added_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "addedAt"
+            },
+            {
+              "name": "latest_subject",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "latestSubject"
+            },
+            {
+              "name": "latest_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "latestAt"
+            },
+            {
+              "name": "created_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "createdAt"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "digest_sources_one_per_name",
+              "unique": true,
+              "columns": [
+                "workspace_id",
+                "connector_id",
+                "external_account_key",
+                "address",
+                "name"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "digests",
+          "strict": true,
+          "queriedAs": "digests",
+          "columns": [
+            {
+              "name": "id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": 1,
+              "references": null,
+              "queriedAs": "id"
+            },
+            {
+              "name": "tenant_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "tenantId"
+            },
+            {
+              "name": "workspace_id",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": {
+                "table": "workspaces",
+                "column": "id",
+                "onDelete": "RESTRICT"
+              },
+              "queriedAs": "workspaceId"
+            },
+            {
+              "name": "panel_id",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "panelId"
+            },
+            {
+              "name": "wants",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "wants"
+            },
+            {
+              "name": "most",
+              "type": "INTEGER",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "most"
+            },
+            {
+              "name": "outside",
+              "type": "INTEGER",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "outside"
+            },
+            {
+              "name": "categories",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "categories"
+            },
+            {
+              "name": "time_zone",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "timeZone"
+            },
+            {
+              "name": "turned_on_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "turnedOnAt"
+            },
+            {
+              "name": "next_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "nextAt"
+            },
+            {
+              "name": "created_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "createdAt"
+            },
+            {
+              "name": "updated_at",
+              "type": "TEXT",
+              "required": true,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "updatedAt"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "digests_tenant_workspace",
+              "unique": true,
+              "columns": [
+                "tenant_id",
+                "workspace_id"
+              ]
+            }
+          ]
+        },
+        {
           "name": "duplicate_settlements",
           "strict": true,
           "queriedAs": "duplicateSettlements",

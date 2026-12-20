@@ -105,7 +105,8 @@ export type EnrichmentJob =
   | RewriteStoryJob
   | RewriteMergeJob
   | TidyDescriptionJob
-  | RewriteDescriptionJob;
+  | RewriteDescriptionJob
+  | LookForNewslettersJob;
 
 /**
  * A queued job that proposed what to do with one Item, which was retired
@@ -328,6 +329,20 @@ export interface CheckPulledConnectionJob {
   sourceAccountId: string;
 }
 
+/**
+ * One page of a look through a mailbox for the reading digest ("Reading digest: there is nowhere to say what to read…", issue
+ * 2445). It runs only while the look is at `page`, so a page delivered twice, or a look replaced by a newer one, writes nothing
+ * the second time.
+ */
+export interface LookForNewslettersJob {
+  kind: 'look-for-newsletters';
+  accountName: string;
+  workspaceId: string;
+  sourceAccountId: string;
+  lookId: string;
+  page: string | null;
+}
+
 const refreshAskSchema = z.object({ at: z.number().int().nonnegative(), id: z.uuid() });
 
 const triggerSchema = z.union([
@@ -409,6 +424,16 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     itemId: z.uuid(),
     attemptId: z.uuid(),
     triggeredBy: triggerSchema.optional(),
+  }),
+  // One page of a look through a mailbox for the reading digest (issue 2445).
+  z.object({
+    kind: z.literal('look-for-newsletters'),
+    accountName: z.string().min(1),
+    workspaceId: z.string().min(1),
+    sourceAccountId: z.string().min(1),
+    lookId: z.uuid(),
+    // Where the connector said the next page starts, or null for the first: a step runs only while the look is still at this page.
+    page: z.string().nullable(),
   }),
   z.object({
     kind: z.literal('propose-for-claude'),

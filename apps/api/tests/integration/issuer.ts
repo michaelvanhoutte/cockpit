@@ -651,6 +651,26 @@ async function answered(url: URL, init?: RequestInit): Promise<Response> {
     );
     return Response.json({ messages: sentBy, resultSizeEstimate: sentBy.length });
   }
+  // `users.messages.list` of a period's mail but sent mail and drafts, newest first, a page of `maxResults` from `pageToken`: what
+  // the reading digest looks through for newsletters ("Reading digest: there is nowhere to say what to read…", issue 2445).
+  const period = path === 'messages' ? /^after:(\d+) before:(\d+) -in:sent -in:drafts$/.exec(query) : null;
+  if (period) {
+    const all = mailbox.threads
+      .flatMap((one) =>
+        ((one.answer as { messages?: { id: string; labelIds?: string[]; internalDate?: string }[] }).messages ?? [])
+          .filter((message) => !['SENT', 'DRAFT', 'SPAM', 'TRASH'].some((label) => (message.labelIds ?? []).includes(label)))
+          .map((message) => ({ id: message.id, threadId: one.id, at: Number(message.internalDate) })),
+      )
+      .filter((message) => message.at >= Number(period[1]) * 1000 && message.at < Number(period[2]) * 1000)
+      .sort((a, b) => b.at - a.at);
+    const from = Number(url.searchParams.get('pageToken') ?? 0);
+    const size = Number(url.searchParams.get('maxResults') ?? 100);
+    return Response.json({
+      messages: all.slice(from, from + size).map(({ id, threadId }) => ({ id, threadId })),
+      ...(from + size < all.length ? { nextPageToken: String(from + size) } : {}),
+      resultSizeEstimate: all.length,
+    });
+  }
   // `users.messages.list` of the newest mail but drafts, newest first (*Follow an email…*, "Mail follow-up: an existing
   // Item can't follow an email", issue 2073): the messages of the conversations held that are not drafts, spam or in the bin.
   if (path === 'messages' && query === '-in:drafts') {

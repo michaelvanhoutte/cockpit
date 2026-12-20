@@ -107,6 +107,10 @@ interface MessageOptions {
   readonly starred?: boolean;
   /** In the bin, which keeps whatever labels the message had. */
   readonly trashed?: boolean;
+  /** The List-Unsubscribe header, as a newsletter carries it; none unless said. */
+  readonly unsubscribe?: string;
+  /** Sent from this mailbox: carries the Sent label instead of the Inbox's. */
+  readonly sent?: boolean;
   /** The parts of the message: one plain text, one HTML, or both as multipart/alternative. */
   readonly plain?: string;
   readonly html?: string;
@@ -126,6 +130,7 @@ export function message(threadId: string, options: MessageOptions) {
     ...(options.cc === undefined ? [] : [header('Cc', options.cc)]),
     ...(options.subject === undefined ? [] : [header('Subject', options.subject)]),
     header('Message-ID', `<${options.id}@mail.example.com>`),
+    ...(options.unsubscribe === undefined ? [] : [header('List-Unsubscribe', options.unsubscribe)]),
   ];
   const plainPart = (partId: string, text: string) => ({
     partId,
@@ -158,7 +163,7 @@ export function message(threadId: string, options: MessageOptions) {
     id: options.id,
     threadId,
     labelIds: [
-      ...(options.trashed ? ['TRASH', 'UNREAD'] : ['INBOX', 'UNREAD']),
+      ...(options.trashed ? ['TRASH', 'UNREAD'] : options.sent ? ['SENT'] : ['INBOX', 'UNREAD']),
       ...(options.labelled === false ? [] : [COCKPIT_LABEL_ID]),
       ...(options.starred ? [STARRED] : []),
     ],

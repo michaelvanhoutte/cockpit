@@ -56,6 +56,8 @@ import type {
 } from '@cockpit/connector-sdk';
 import type { DraftClick, DraftWantedAnswer } from './drafts.js';
 import type { ListingAsk, SentPick } from './sent.js';
+import type { ConnectorFacts, LookStarted, LookStep } from './digest.js';
+import type { DigestPage } from '@cockpit/shared/digest';
 import type { CheckedNow, PulledRunBegun } from './pulled.js';
 import type { CheckDid, NamedOn } from '../domain/connection-history.js';
 import type { NameForms } from '../domain/filing-by-name.js';
@@ -464,6 +466,16 @@ export interface Account {
   connectionsOfConnector(connectorId: string): Promise<{ id: string; workspaceId: string; granted: string[] | null }[]>;
   /** A sent email picked: the Item that follows its conversation, Waiting for reply (issue 1710). */
   followSentEmail(pick: SentPick): Promise<{ itemId: string; made: boolean }>;
+  /** What *Settings › Reading digest* draws for one Workspace (issue 2445). */
+  digestPage(workspaceId: string, connectors: ConnectorFacts): Promise<DigestPage>;
+  /** Starts a look through each mailbox of the Workspace that is not being looked through (issue 2445). */
+  startDigestLooks(workspaceId: string, connectors: ConnectorFacts): Promise<LookStarted[]>;
+  /** What one step of a look asks of its connection, or null where the step is not the one to take (issue 2445). */
+  digestLookAsk(workspaceId: string, sourceAccountId: string, lookId: string, page: string | null): Promise<({ from: string; until: string } & ListingAsk) | null>;
+  /** Writes what one step found and moves the look on (issue 2445). */
+  recordDigestLookStep(workspaceId: string, sourceAccountId: string, lookId: string, page: string | null, step: LookStep): Promise<{ next: string | null }>;
+  /** Ends a look that failed, keeping why (issue 2445). */
+  recordDigestLookFailure(workspaceId: string, sourceAccountId: string, lookId: string, why: string): Promise<null>;
   resealCredential(
     sourceAccountId: string,
     was: { sealedCredential: string; credentialNonce: string },
@@ -695,6 +707,13 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     listingAsk: async (workspaceId, sourceAccountId) => unwrap(await store.listingAsk(accountName, workspaceId, sourceAccountId)),
     connectionsOfConnector: async (connectorId) => unwrap(await store.connectionsOfConnector(accountName, connectorId)),
     followSentEmail: async (pick) => unwrap(await store.followSentEmail(accountName, pick)),
+    digestPage: async (workspaceId, connectors) => unwrap(await store.digestPage(accountName, workspaceId, connectors)),
+    startDigestLooks: async (workspaceId, connectors) => unwrap(await store.startDigestLooks(accountName, workspaceId, connectors)),
+    digestLookAsk: async (workspaceId, sourceAccountId, lookId, page) => unwrap(await store.digestLookAsk(accountName, workspaceId, sourceAccountId, lookId, page)),
+    recordDigestLookStep: async (workspaceId, sourceAccountId, lookId, page, step) =>
+      unwrap(await store.recordDigestLookStep(accountName, workspaceId, sourceAccountId, lookId, page, step)),
+    recordDigestLookFailure: async (workspaceId, sourceAccountId, lookId, why) =>
+      unwrap(await store.recordDigestLookFailure(accountName, workspaceId, sourceAccountId, lookId, why)),
     resealCredential: async (sourceAccountId, was, sealed) =>
       unwrap(await store.resealCredential(accountName, sourceAccountId, was, sealed)),
   };

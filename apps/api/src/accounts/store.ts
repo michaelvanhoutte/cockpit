@@ -105,6 +105,8 @@ import type {
 } from '@cockpit/connector-sdk';
 import { dropDraft, recordDraft, resealCredential, wantDraft, type DraftClick, type DraftWantedAnswer } from './drafts.js';
 import { followSentEmail, listingAsk, type ListingAsk, type SentPick } from './sent.js';
+import { DigestNotFoundError, DigestRefusedError, digestPage, lookStepAsk, recordLookFailure, recordLookStep, startLooks, type ConnectorFacts, type LookStarted, type LookStep } from './digest.js';
+import type { DigestPage } from '@cockpit/shared/digest';
 import {
   deleteAllRows,
   dropAccountTables,
@@ -1738,6 +1740,50 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     return this.#answer(accountName, (db) => followSentEmail(db, accountName, pick, new Date().toISOString()));
   }
 
+  /** What *Settings › Reading digest* draws for one Workspace (issue 2445). */
+  digestPage(accountName: string, workspaceId: string, connectors: ConnectorFacts): Answer<DigestPage> {
+    return this.#answer(accountName, (db) => digestPage(db, accountName, workspaceId, connectors, new Date()));
+  }
+
+  /** Starts a look through each mailbox of the Workspace that is not being looked through (issue 2445). */
+  startDigestLooks(accountName: string, workspaceId: string, connectors: ConnectorFacts): Answer<LookStarted[]> {
+    return this.#answer(accountName, (db) => startLooks(db, accountName, workspaceId, connectors, new Date()));
+  }
+
+  /** What one step of a look asks of its connection, with what the connection is opened by, or null where the step is not the one to take (issue 2445). */
+  digestLookAsk(
+    accountName: string,
+    workspaceId: string,
+    sourceAccountId: string,
+    lookId: string,
+    page: string | null,
+  ): Answer<({ from: string; until: string } & ListingAsk) | null> {
+    return this.#answer(accountName, (db) => {
+      const ask = lookStepAsk(db, accountName, workspaceId, sourceAccountId, lookId, page);
+      return ask === null ? null : { ...ask, ...listingAsk(db, accountName, workspaceId, sourceAccountId) };
+    });
+  }
+
+  /** Writes what one step found and moves the look on (issue 2445). */
+  recordDigestLookStep(
+    accountName: string,
+    workspaceId: string,
+    sourceAccountId: string,
+    lookId: string,
+    page: string | null,
+    step: LookStep,
+  ): Answer<{ next: string | null }> {
+    return this.#answer(accountName, (db) => recordLookStep(db, accountName, workspaceId, sourceAccountId, lookId, page, step, new Date()));
+  }
+
+  /** Ends a look that failed, keeping why (issue 2445). */
+  recordDigestLookFailure(accountName: string, workspaceId: string, sourceAccountId: string, lookId: string, why: string): Answer<null> {
+    return this.#answer(accountName, (db) => {
+      recordLookFailure(db, accountName, workspaceId, sourceAccountId, lookId, why, new Date());
+      return null;
+    });
+  }
+
   /** The drafts this connection's open Items still wait on, for the run holding it (issue 1708). */
   pulledDraftsWaiting(accountName: string, sourceAccountId: string, runId: string): Answer<DraftWaiting[]> {
     return this.#answer(accountName, (db) => pulledDraftsWaiting(db, accountName, sourceAccountId, runId));
@@ -2392,6 +2438,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof PanelNotFoundError ||
         error instanceof LayoutNotFoundError ||
         error instanceof SourceAccountNotFoundError ||
+        // A digest or a newsletter this Workspace does not have (issue 2445).
+        error instanceof DigestNotFoundError ||
         error instanceof BoxNotFoundError ||
         error instanceof CardNotFoundError ||
         error instanceof LinkNotFoundError ||
@@ -2439,6 +2487,8 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         error instanceof GuideRefusedError ||
         error instanceof ThumbnailRefusedError ||
         error instanceof DraftRefusedError ||
+        // A 400 as well: what the digest is asked to be is what it cannot be, in the words the person is told (issue 2445).
+        error instanceof DigestRefusedError ||
         // A 400 rather than a 404 or a 409: the panel exists and nothing is in
         // the way - it is simply not the kind of panel that takes this.
         error instanceof PanelHoldsSomethingElseError ||

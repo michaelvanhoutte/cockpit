@@ -128,7 +128,7 @@ export interface Env {
    * Splits a newsletter into stories and chooses among them with answers written by hand, rather than asking a model
    * (`src/ai/digest-stand-in.ts`, "Local development: the made-up mailbox has no newsletters…", issue 2440). Set by the
    * two local stacks (scripts/dev.mjs, scripts/e2e-stack.mjs) and by nothing else, for the reason `RESTATE_STAND_IN` gives;
-   * nothing reads it until the reading digest is built; compared to the literal 'true' as `EMBEDDINGS_STAND_IN` is.
+   * the reading digest's page and commands are offered only where it is set (`http/digest-gate.ts`); compared to the literal 'true' as `EMBEDDINGS_STAND_IN` is.
    */
   DIGEST_STAND_IN?: string;
   /**

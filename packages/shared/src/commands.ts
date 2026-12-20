@@ -33,6 +33,7 @@ import type { stageCommandSchemas } from './commands-stages.js';
 import type { combineCommandSchemas } from './commands-combine.js';
 import type { reportCommandSchemas, reportClaudeRunSchema } from './commands-report.js';
 import type { startCommandSchemas } from './commands-start.js';
+import type { digestCommandSchemas } from './commands-digest.js';
 import type { splitCommandSchemas } from './commands-split.js';
 import type { storyCommandSchemas } from './commands-story.js';
 import {
@@ -1812,6 +1813,7 @@ type Registered = Omit<typeof commandSchemas, keyof typeof boardCommandSchemas> 
   typeof splitCommandSchemas &
   typeof reportCommandSchemas &
   typeof startCommandSchemas &
+  typeof digestCommandSchemas &
   typeof boardCommandSchemas &
   typeof stageCommandSchemas;
 export type CommandName = keyof Registered;

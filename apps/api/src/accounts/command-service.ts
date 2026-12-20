@@ -8,6 +8,7 @@ import { dropPulledWanted, wantPulledOpenStateMirrored } from './pulled-open-sta
 import { boardsHeldBy, isBoardCommand, placeCombinedParent, placeNextCard, prepareCard, putBack, restampCards, runBoardCommand, takeCardsOffDismissed, takeCardsOffPanel, takeEveryCardOff, writeCard } from './board.js';
 import { isLinkCommand, runLinkCommand } from './links.js';
 import { GUEST_ACCOUNT_NAME } from './new-user.js';
+import { isDigestCommand, runDigestCommand, digestForTheLog, turnDigestOffWithWorkspace } from './digest.js';
 import { isStageCommand, listStageLists, offeredEndingsOf, refuseUnlessLiveStage, refuseUnlessOfferedEnding, runStageCommand } from './stages.js';
 import { refuseASecondList, refuseUnlessStageFollowsOneFlow, reopenedAt, secondListReason, settleOneFlow } from './one-flow.js';
 import {
@@ -622,7 +623,7 @@ export class PanelOrderStaleError extends Error {
  * dashboard of a different workspace is a 404 rather than a change applied
  * somewhere the caller was not looking.
  */
-function dashboardTheChangeIsAbout(
+export function dashboardTheChangeIsAbout(
   db: AccountDb,
   tenantId: string,
   workspaceId: string,
@@ -1391,6 +1392,8 @@ function writePanelOrders(tx: InATransaction, tenantId: string, panels: readonly
  * copy in an audit trail that is never read for them.
  */
 function forTheLog<N extends CommandName>(name: N, payload: CommandPayload<N>): object {
+  // The reading digest's own words and names are not kept in the log (issue 2445).
+  if (isDigestCommand(name)) return digestForTheLog(payload);
   if (name === 'send_item_to_claude') {
     const { prompt: _sent, proposed: _proposed, ...rest } = payload as CommandPayload<'send_item_to_claude'>;
     return rest;
@@ -2091,6 +2094,10 @@ export function runCommand<N extends CommandName>(
   if (isStageCommand(name)) {
     return { ok: true, applied: runStageCommand(db, tenantId, payload as CommandPayload<'set_panel_stages'>, commandRow), at: commandRow.receivedAt };
   }
+  // The reading digest ("Reading digest: there is nowhere to say what to read…", issue 2445).
+  if (isDigestCommand(name)) {
+    return { ok: true, applied: runDigestCommand(db, tenantId, name, payload as never, commandRow), at: commandRow.receivedAt };
+  }
   switch (name) {
     case 'create_workspace': {
       const cmd = payload as CommandPayload<'create_workspace'>;
@@ -2657,6 +2664,8 @@ export function runCommand<N extends CommandName>(
           .set({ deletedAt: cmd.issuedAt })
           .where(and(eq(workspaces.tenantId, tenantId), eq(workspaces.id, cmd.workspaceId)))
           .run();
+        // Its reading digest is off, and kept (issue 2445).
+        turnDigestOffWithWorkspace(tx, tenantId, cmd.workspaceId, commandRow.receivedAt);
         // **The one exception to the tombstone above, in the same act**
         // ("Connect a Microsoft Teams source account", issue 485). Everything
         // else this Workspace held is kept because the history of it is the

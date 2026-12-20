@@ -47,6 +47,8 @@ import type {
 import type { CheckedNow, PulledRunBegun } from './pulled.js';
 import type { DraftClick, DraftWantedAnswer } from './drafts.js';
 import type { ListingAsk, SentPick } from './sent.js';
+import type { ConnectorFacts, FoundNewsletterEmail, LookStarted, LookStep } from './digest.js';
+import type { DigestPage } from '@cockpit/shared/digest';
 import type { CheckDid } from '../domain/connection-history.js';
 import type { ReadableWorkspaceWithStages, StructureRead } from '../domain/structure-read.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
@@ -615,6 +617,29 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   ): Awaitable<Answer<{ id: string; workspaceId: string; granted: string[] | null }[]>>;
   /** A sent email picked: the Item that follows its conversation, Waiting for reply (issue 1710). */
   followSentEmail(accountName: string, pick: SentPick): Awaitable<Answer<{ itemId: string; made: boolean }>>;
+  /** What *Settings › Reading digest* draws for one Workspace (issue 2445). */
+  digestPage(accountName: string, workspaceId: string, connectors: ConnectorFacts): Awaitable<Answer<DigestPage>>;
+  /** Starts a look through each mailbox of the Workspace that is not being looked through (issue 2445). */
+  startDigestLooks(accountName: string, workspaceId: string, connectors: ConnectorFacts): Awaitable<Answer<LookStarted[]>>;
+  /** What one step of a look asks of its connection, or null where the step is not the one to take (issue 2445). */
+  digestLookAsk(
+    accountName: string,
+    workspaceId: string,
+    sourceAccountId: string,
+    lookId: string,
+    page: string | null,
+  ): Awaitable<Answer<({ from: string; until: string } & ListingAsk) | null>>;
+  /** Writes what one step found and moves the look on (issue 2445). */
+  recordDigestLookStep(
+    accountName: string,
+    workspaceId: string,
+    sourceAccountId: string,
+    lookId: string,
+    page: string | null,
+    step: LookStep,
+  ): Awaitable<Answer<{ next: string | null }>>;
+  /** Ends a look that failed, keeping why (issue 2445). */
+  recordDigestLookFailure(accountName: string, workspaceId: string, sourceAccountId: string, lookId: string, why: string): Awaitable<Answer<null>>;
   resealCredential(
     accountName: string,
     sourceAccountId: string,

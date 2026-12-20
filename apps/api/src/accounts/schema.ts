@@ -3232,6 +3232,145 @@ export const assistantChanges = sqliteTable(
 );
 
 /**
+ * A Workspace's reading digest ("Reading digest: there is nowhere to say what to read…", issue 2445): what the person wants
+ * to read, how many stories a day, where they go, and whether it is on. One per Workspace, made the first time it is turned
+ * on. A Workspace deleted turns its digest off and keeps the row (`delete_workspace`), so nothing here is ever deleted.
+ */
+export const digests = sqliteTable(
+  'digests',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    /** The Panel the stories go on. No foreign key: a Panel deleted leaves the digest paused, with the id it had. */
+    panelId: text('panel_id'),
+    /** What the person wants to read, in their own words. */
+    wants: text('wants').notNull(),
+    /** At most this many stories a day. */
+    most: integer('most').notNull(),
+    /** Of which up to this many a little outside what `wants` says. Never above `most`. */
+    outside: integer('outside').notNull(),
+    /** A JSON list of the headings the stories are filed under. */
+    categories: text('categories').notNull(),
+    /** The device's time zone the morning is counted in. */
+    timeZone: text('time_zone').notNull(),
+    /** When it was turned on; null is off. */
+    turnedOnAt: text('turned_on_at'),
+    /** When the next digest is made. Written by the timer (issue 2446), never by the page. */
+    nextAt: text('next_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('digests_tenant_workspace').on(t.tenantId, t.workspaceId),
+    check('digests_categories_is_json', sql.raw('json_valid(categories)')),
+    check('digests_turned_on_at_is_timestamp', isTimestamp('turned_on_at')),
+    check('digests_next_at_is_timestamp', isTimestamp('next_at')),
+    check('digests_created_at_is_timestamp', isTimestamp('created_at')),
+    check('digests_updated_at_is_timestamp', isTimestamp('updated_at')),
+  ],
+);
+
+/**
+ * Where a look through one mailbox of a Workspace has got to. `cursor` is the look under way, a JSON object, or null; the
+ * period last looked through is `looked_from` to `looked_until`, finished at `looked_at`; `failure` is why the last look
+ * stopped, in words for a person, or null.
+ */
+export const digestMailboxes = sqliteTable(
+  'digest_mailboxes',
+  {
+    tenantId: text('tenant_id').notNull(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    connectorId: text('connector_id').notNull(),
+    externalAccountKey: text('external_account_key').notNull(),
+    lookedFrom: text('looked_from'),
+    lookedUntil: text('looked_until'),
+    lookedAt: text('looked_at'),
+    cursor: text('cursor'),
+    failure: text('failure'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.connectorId, t.externalAccountKey] }),
+    check('digest_mailboxes_cursor_is_json', sql.raw('cursor IS NULL OR json_valid(cursor)')),
+    check('digest_mailboxes_looked_from_is_timestamp', isTimestamp('looked_from')),
+    check('digest_mailboxes_looked_until_is_timestamp', isTimestamp('looked_until')),
+    check('digest_mailboxes_looked_at_is_timestamp', isTimestamp('looked_at')),
+  ],
+);
+
+/**
+ * A newsletter found in a mailbox: one per address and name, so one address under two names is two. `added_at` is when the
+ * person added it to what is read, null while it is not. Mail without an unsubscribe header is never a source.
+ */
+export const digestSources = sqliteTable(
+  'digest_sources',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
+    /** What kind of source: `newsletter` today. */
+    kind: text('kind').notNull(),
+    connectorId: text('connector_id').notNull(),
+    externalAccountKey: text('external_account_key').notNull(),
+    /** The sender's address, trimmed and in lower case. */
+    address: text('address').notNull(),
+    /** The sender's name as it was sent; empty where none was. */
+    name: text('name').notNull(),
+    addedAt: text('added_at'),
+    latestSubject: text('latest_subject'),
+    latestAt: text('latest_at'),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('digest_sources_one_per_name').on(t.workspaceId, t.connectorId, t.externalAccountKey, t.address, t.name),
+    check('digest_sources_added_at_is_timestamp', isTimestamp('added_at')),
+    check('digest_sources_latest_at_is_timestamp', isTimestamp('latest_at')),
+    check('digest_sources_created_at_is_timestamp', isTimestamp('created_at')),
+  ],
+);
+
+/**
+ * One email of a newsletter that was found, kept until it is split into stories (issue 2446) or is older than 30 days.
+ * Its id is derived from the mailbox and the email, so finding it twice is one row.
+ */
+export const digestEditions = sqliteTable(
+  'digest_editions',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    workspaceId: text('workspace_id').notNull(),
+    sourceId: text('source_id')
+      .notNull()
+      .references(() => digestSources.id, { onDelete: 'restrict' }),
+    /** The email's id at the source. */
+    sourceRef: text('source_ref').notNull(),
+    subject: text('subject').notNull(),
+    receivedAt: text('received_at').notNull(),
+    link: text('link').notNull(),
+    runId: text('run_id'),
+    splitAt: text('split_at'),
+    tries: integer('tries').notNull().default(0),
+    /** null, `due`, `done` or `refused`: whether it is to be marked read in the mailbox (issue 2446). */
+    readState: text('read_state'),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [
+    index('digest_editions_workspace_received').on(t.tenantId, t.workspaceId, t.receivedAt),
+    index('digest_editions_run').on(t.tenantId, t.runId).where(sql`run_id IS NOT NULL`),
+    index('digest_editions_due').on(t.tenantId, t.workspaceId).where(sql`read_state = 'due'`),
+    check('digest_editions_received_at_is_timestamp', isTimestamp('received_at')),
+    check('digest_editions_split_at_is_timestamp', isTimestamp('split_at')),
+    check('digest_editions_created_at_is_timestamp', isTimestamp('created_at')),
+  ],
+);
+
+/**
  * The command log (architecture, "Mutations are commands, not object PUTs"):
  * idempotency check for retries and the audit trail. command_id is the
  * client-generated ID; a replayed command is a no-op.

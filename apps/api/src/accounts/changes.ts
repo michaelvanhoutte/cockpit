@@ -267,6 +267,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     DELETES_KEEP_WHAT_THEY_CLEARED,
     ASSISTANT_CONVERSATION,
     PANEL_GROUPED_BY,
+    READING_DIGEST,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3222,6 +3223,116 @@ const PANEL_SHOW_CATEGORIES: Change = {
 const PANEL_GROUPED_BY: Change = {
   name: '0154-panel-grouped-by',
   statements: [{ sql: 'ALTER TABLE `panels` ADD COLUMN `grouped_by` text' }],
+};
+
+/**
+ * The reading digest ("Reading digest: there is nowhere to say what to read…", issue 2445): `digests`, `digest_mailboxes`,
+ * `digest_sources` and `digest_editions` with their indexes; `schema.ts` says what each carries. Expand only. The stories
+ * and the runs that make them are the next issue's tables.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: `CREATE` statements only, and no statement reads or writes a
+ *   row. The tables start empty, so no row can break a rule.
+ * - **If it stops halfway, or runs twice:** the statements and the record that they ran commit in one transaction, so a
+ *   store has all four tables or none; once recorded it never runs again, and each statement is `IF NOT EXISTS`.
+ * - **Rolled back after it has run:** an older release never names the tables, so a digest turned on waits unread until
+ *   the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded changes, so this one applies the next time
+ *   the account is opened.
+ */
+const READING_DIGEST: Change = {
+  name: '0155-reading-digest',
+  statements: [
+    {
+      sql: `CREATE TABLE IF NOT EXISTS \`digests\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`panel_id\` text,
+	\`wants\` text NOT NULL,
+	\`most\` integer NOT NULL,
+	\`outside\` integer NOT NULL,
+	\`categories\` text NOT NULL,
+	\`time_zone\` text NOT NULL,
+	\`turned_on_at\` text,
+	\`next_at\` text,
+	\`created_at\` text NOT NULL,
+	\`updated_at\` text NOT NULL,
+	FOREIGN KEY (\`workspace_id\`) REFERENCES \`workspaces\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "digests_categories_is_json" CHECK(json_valid(categories)),
+	${timestampCheck('digests', 'turned_on_at')},
+	${timestampCheck('digests', 'next_at')},
+	${timestampCheck('digests', 'created_at')},
+	${timestampCheck('digests', 'updated_at')}
+) STRICT`,
+    },
+    { sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `digests_tenant_workspace` ON `digests` (`tenant_id`,`workspace_id`)' },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS \`digest_mailboxes\` (
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`connector_id\` text NOT NULL,
+	\`external_account_key\` text NOT NULL,
+	\`looked_from\` text,
+	\`looked_until\` text,
+	\`looked_at\` text,
+	\`cursor\` text,
+	\`failure\` text,
+	PRIMARY KEY(\`workspace_id\`, \`connector_id\`, \`external_account_key\`),
+	FOREIGN KEY (\`workspace_id\`) REFERENCES \`workspaces\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	CONSTRAINT "digest_mailboxes_cursor_is_json" CHECK(cursor IS NULL OR json_valid(cursor)),
+	${timestampCheck('digest_mailboxes', 'looked_from')},
+	${timestampCheck('digest_mailboxes', 'looked_until')},
+	${timestampCheck('digest_mailboxes', 'looked_at')}
+) STRICT`,
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS \`digest_sources\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`kind\` text NOT NULL,
+	\`connector_id\` text NOT NULL,
+	\`external_account_key\` text NOT NULL,
+	\`address\` text NOT NULL,
+	\`name\` text NOT NULL,
+	\`added_at\` text,
+	\`latest_subject\` text,
+	\`latest_at\` text,
+	\`created_at\` text NOT NULL,
+	FOREIGN KEY (\`workspace_id\`) REFERENCES \`workspaces\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	${timestampCheck('digest_sources', 'added_at')},
+	${timestampCheck('digest_sources', 'latest_at')},
+	${timestampCheck('digest_sources', 'created_at')}
+) STRICT`,
+    },
+    {
+      sql: 'CREATE UNIQUE INDEX IF NOT EXISTS `digest_sources_one_per_name` ON `digest_sources` (`workspace_id`,`connector_id`,`external_account_key`,`address`,`name`)',
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS \`digest_editions\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`tenant_id\` text NOT NULL,
+	\`workspace_id\` text NOT NULL,
+	\`source_id\` text NOT NULL,
+	\`source_ref\` text NOT NULL,
+	\`subject\` text NOT NULL,
+	\`received_at\` text NOT NULL,
+	\`link\` text NOT NULL,
+	\`run_id\` text,
+	\`split_at\` text,
+	\`tries\` integer DEFAULT 0 NOT NULL,
+	\`read_state\` text,
+	\`created_at\` text NOT NULL,
+	FOREIGN KEY (\`source_id\`) REFERENCES \`digest_sources\`(\`id\`) ON UPDATE no action ON DELETE restrict,
+	${timestampCheck('digest_editions', 'received_at')},
+	${timestampCheck('digest_editions', 'split_at')},
+	${timestampCheck('digest_editions', 'created_at')}
+) STRICT`,
+    },
+    { sql: 'CREATE INDEX IF NOT EXISTS `digest_editions_workspace_received` ON `digest_editions` (`tenant_id`,`workspace_id`,`received_at`)' },
+    { sql: 'CREATE INDEX IF NOT EXISTS `digest_editions_run` ON `digest_editions` (`tenant_id`,`run_id`) WHERE run_id IS NOT NULL' },
+    { sql: "CREATE INDEX IF NOT EXISTS `digest_editions_due` ON `digest_editions` (`tenant_id`,`workspace_id`) WHERE read_state = 'due'" },
+  ],
 };
 
 /**
