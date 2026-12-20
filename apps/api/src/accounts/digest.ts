@@ -20,6 +20,7 @@ import {
   WorkspaceNotFoundError,
 } from './command-service.js';
 import { getPanel, getSourceAccount, getWorkspace, listDashboards, listPanels, panelNamesTaken } from './repo.js';
+import { rateStory } from './digest-stories.js';
 import { commands, connectorAccounts, digestEditions, digestMailboxes, digestRuns, digests, digestSources } from './schema.js';
 
 /**
@@ -66,7 +67,7 @@ const RETRY_AFTER_FAILURE = 60_000;
 /** A look starts this far before where the last one ended, so what arrived while it ran is not missed. */
 const OVERLAP = HOUR;
 
-const COMMANDS = ['turn_on_digest', 'set_digest_settings', 'turn_off_digest', 'set_newsletter_read'] as const;
+const COMMANDS = ['turn_on_digest', 'set_digest_settings', 'turn_off_digest', 'set_newsletter_read', 'rate_story'] as const;
 type DigestCommandName = (typeof COMMANDS)[number];
 
 export function isDigestCommand(name: string): name is DigestCommandName {
@@ -282,7 +283,7 @@ export const STOPPED = 'stopped';
 // --- the commands -----------------------------------------------------------
 
 /**
- * The four commands, in the Workspace the envelope names. Every refusal is raised before anything is written or inside the one
+ * The digest's commands, in the Workspace the envelope names. Every refusal is raised before anything is written or inside the one
  * transaction that writes it, so a refused change leaves nothing behind. A Panel or Dashboard it makes is made by the same
  * commands a person's own are (`add_panel`, `add_dashboard`, `set_panel_settings`), inside that transaction.
  */
@@ -392,6 +393,9 @@ export function runDigestCommand(
         return true;
       });
     }
+    case 'rate_story':
+      // A thumb, and with a down its dismissal (issue 2447).
+      return rateStory(db, tenantId, payload as CommandPayload<'rate_story'>, commandRow);
   }
 }
 

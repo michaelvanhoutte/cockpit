@@ -186,6 +186,7 @@ export default function StageBoard({
       attachments: reads.flatMap((read) => read.attachments),
       additions: reads.flatMap((read) => read.additions ?? []),
       children: reads.flatMap((read) => read.children ?? []),
+      stories: reads.flatMap((read) => read.stories ?? []),
     };
   }, [pages]);
   /** The Workspace with the pages of the rows opened merged in, the later change winning, and this tab's unanswered changes drawn over both. */

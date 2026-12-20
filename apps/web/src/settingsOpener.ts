@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { GUEST_USER_ID } from '@cockpit/shared';
 import { meQuery } from './api/queries';
+import { useRoomForTheInbox } from './roomForTheInbox';
 
 /**
  * How the Inbox reaches one connection's history in Settings › Connections
@@ -24,4 +25,23 @@ export function useConnect(): ((workspaceId: string) => void) | null {
   const { data: me } = useQuery(meQuery);
   const open = useOpenConnectionHistory();
   return me?.user.id === GUEST_USER_ID ? null : open;
+}
+
+/**
+ * How the Panel the Workspace's digest files its stories on reaches Settings › Reading digest ("Reading digest: a story does not show
+ * its article or newsletters and teaches nothing…", issue 2447): that Panel's id and the way in, which the shell provides. Absent
+ * outside the shell, for the guest, who has no digest, and where the Workspace has none.
+ */
+export interface ReadingDigestLink {
+  panelId: string;
+  open: () => void;
+}
+
+export const ReadingDigestOpener = createContext<ReadingDigestLink | null>(null);
+
+/** The way to Settings › Reading digest for one Panel: only the digest's own Panel has one, and not on a phone, which has no such page. */
+export function useOpenReadingDigest(panelId: string): (() => void) | null {
+  const link = useContext(ReadingDigestOpener);
+  const atADesk = useRoomForTheInbox();
+  return link !== null && link.panelId === panelId && atADesk ? link.open : null;
 }

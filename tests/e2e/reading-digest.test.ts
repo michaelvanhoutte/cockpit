@@ -47,7 +47,21 @@ test.describe("Reading digest", () => {
 
       // Items arrive on the Panel without a reload, one of them with its story's words.
       await expect(page.getByText("Open-source toolkit gives AI agents a sandboxed shell", { exact: true })).toBeVisible();
-      await expect(page.getByText("Reading digest · The Daily Sample").first()).toBeVisible();
+      await expect(page.locator("[data-story-line]", { hasText: "The Daily Sample" }).first()).toBeVisible();
+
+      // The digest Panel's header link reads whole at the Panel's own width, also while the Panel's controls show on hover and take the room
+      // the header's words had, where the name gives way instead (only a browser knows widths).
+      const link = page.locator("[data-panel-cell]").getByRole("button", { name: "Reading digest", exact: true });
+      await expect(link).toBeVisible();
+      await link.hover();
+      const drawn = await link.evaluate((el) => {
+        const group = el.closest("[data-panel-cell]")!.querySelector('[aria-label="Group by"]')!;
+        return { cut: el.scrollWidth > el.clientWidth, clearOfControls: el.getBoundingClientRect().right <= group.getBoundingClientRect().left };
+      });
+      expect(drawn).toEqual({ cut: false, clearOfControls: true });
+      // A Panel too narrow for it has none, rather than a cut one.
+      await page.setViewportSize({ width: 1000, height: 720 });
+      await expect(link).toBeHidden();
 
       const changed = (await (await fetch(`${issuer}/gmail-stub/modified?email=${MAILBOX}`)).json()) as { message?: string; removeLabelIds?: string[]; addLabelIds?: string[] }[];
       expect(changed.length).toBeGreaterThan(0);

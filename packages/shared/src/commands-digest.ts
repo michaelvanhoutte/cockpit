@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { commandEnvelopeSchema } from './commands.js';
 import { digestCategoriesSchema, digestMostSchema, digestOutsideSchema, digestWantsSchema } from './api/digest.js';
 import { dashboardNameSchema } from './domain/item.js';
+import { storyRatingSchema } from './domain/digest-story.js';
 
 /**
  * The reading digest's commands ("Reading digest: there is nowhere to say what to read…", issue 2445), registered beside
@@ -69,9 +70,27 @@ export const setNewsletterReadSchema = commandEnvelopeSchema.extend({
 });
 export type SetNewsletterReadCommand = z.infer<typeof setNewsletterReadSchema>;
 
+/**
+ * rate_story - a thumb on the story behind an Item ("Reading digest: a story does not show its article or newsletters and teaches
+ * nothing…", issue 2447): `up`, `down`, or `null` for none. **Down and its dismissal are one transaction, and so is its Undo**, which
+ * is this command with the thumb there was before and `bringsBack` set: the Item comes back with the thumb. Pressing the thumb that
+ * is on sends `null`. Only a person's own press sends it: no connected app, tool or widget has it. It carries the Item's id and the
+ * thumb, never a title. Refused for an Item that is no story of this Workspace's digest.
+ */
+export const rateStorySchema = commandEnvelopeSchema.extend({
+  itemId: z.uuid(),
+  rating: storyRatingSchema.nullable(),
+  /** The Undo of a down: the dismissal it made is taken back with it. */
+  bringsBack: z.boolean().optional(),
+  /** As on `set_dismissed`: the run the dismissal being undone ended. */
+  reopensRunId: z.uuid().optional(),
+});
+export type RateStoryCommand = z.infer<typeof rateStorySchema>;
+
 export const digestCommandSchemas = {
   turn_on_digest: turnOnDigestSchema,
   set_digest_settings: setDigestSettingsSchema,
   turn_off_digest: turnOffDigestSchema,
   set_newsletter_read: setNewsletterReadSchema,
+  rate_story: rateStorySchema,
 } as const;

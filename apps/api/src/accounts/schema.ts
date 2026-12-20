@@ -3377,7 +3377,9 @@ export const digestEditions = sqliteTable(
  * is one of the email's own links. `pick` is null until the choice has been made; a story picked has an Item, which is `item_id`.
  * Its id comes from its email and its place in it, so splitting an email twice writes the same rows. `same_as_id` is the first
  * story it repeats. `placed_panel_id` and `left_at` say where the digest put the Item and when it last touched it ("the 5 days");
- * `rating` and `rated_at` are the thumb. All of those are the next tickets', and null here.
+ * `rating` and `rated_at` are the thumb ("Reading digest: a story does not show its article or newsletters…", issue 2447); `left_at`
+ * is set with the Item and moved only with a thumb's dismissal and its Undo, the 5 days (the next ticket) reading it.
+ * **A story made before the thumbs has a null `left_at`, meaning unknown**: nothing backfills it, and a reader treats null as "not known to be untouched".
  */
 export const digestStories = sqliteTable(
   'digest_stories',

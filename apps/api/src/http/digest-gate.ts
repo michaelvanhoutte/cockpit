@@ -16,7 +16,7 @@ import { digestCanRead, noClaudeKeyBecause } from '../gateway/environment.js';
 export function isDigestRequest(path: string): boolean {
   return (
     /^\/v1\/workspaces\/[^/]+\/digest(\/|$)/.test(path) ||
-    /^\/v1\/commands\/(turn_on_digest|set_digest_settings|turn_off_digest|set_newsletter_read)$/.test(path)
+    /^\/v1\/commands\/(turn_on_digest|set_digest_settings|turn_off_digest|set_newsletter_read|rate_story)$/.test(path)
   );
 }
 

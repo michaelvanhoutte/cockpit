@@ -17,7 +17,9 @@ import {
   underWay,
   type ConnectorFacts,
 } from './digest.js';
-import { getWorkspace, listPanelsInWorkspace, listWorkspaces } from './repo.js';
+import { tasteForTheChoice } from './digest-stories.js';
+import type { Taste } from '../domain/digest-taste.js';
+import { getItem, getWorkspace, listPanelsInWorkspace, listWorkspaces } from './repo.js';
 import { commands, connectorAccounts, digestEditions, digestMailboxes, digestRuns, digests, digestStories, digestSources } from './schema.js';
 
 /**
@@ -565,6 +567,8 @@ export interface ChoiceAsk {
   /** Earlier days' stories first, then the new ones. */
   shown: StoryShown[];
   earlier: number;
+  /** What the person's thumbs and moves say they like: at most the newest 60 of each, as titles ("Reading digest: a story does not show its article or newsletters…", issue 2447). */
+  rated: Taste[];
 }
 
 /**
@@ -619,6 +623,7 @@ export function choiceAsk(db: AccountDb, tenantId: string, workspaceId: string, 
         ...waiting.map((one) => ({ id: one.id, title: one.title, summary: one.summary, advertisement: one.advertisement, link: one.link })),
       ],
       earlier: earlier.length,
+      rated: tasteForTheChoice(tx as unknown as AccountDb, tenantId, workspaceId),
     };
   });
 }
@@ -741,7 +746,12 @@ export function recordChoice(
         },
         { fromTheSource: true },
       );
-      tx.update(digestStories).set({ itemId: item.itemId, placedPanelId: row.panelId }).where(eq(digestStories.id, item.storyId)).run();
+      // `left_at` is the Item's last-changed time as the digest leaves it: a thumb and its Undo move it with the Item, and anything else does not.
+      const made = getItem(inside, tenantId, item.itemId);
+      tx.update(digestStories)
+        .set({ itemId: item.itemId, placedPanelId: row.panelId, leftAt: made?.updatedAt ?? stamp })
+        .where(eq(digestStories.id, item.storyId))
+        .run();
     }
     const newsletters = new Set(
       items.length === 0

@@ -1740,6 +1740,7 @@ const routes = [
   app.openapi(commandRoute('set_digest_settings'), async (c) => c.json(await change(c, 'set_digest_settings', c.req.valid('json')), 200)),
   app.openapi(commandRoute('turn_off_digest'), async (c) => c.json(await change(c, 'turn_off_digest', c.req.valid('json')), 200)),
   app.openapi(commandRoute('set_newsletter_read'), async (c) => c.json(await change(c, 'set_newsletter_read', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('rate_story'), async (c) => c.json(await change(c, 'rate_story', c.req.valid('json')), 200)),
   app.openapi(followSentEmailRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const accountName = c.get('visitor').accountName;

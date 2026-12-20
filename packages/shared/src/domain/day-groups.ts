@@ -74,6 +74,18 @@ function headingFor(instant: string, now: Date, timeZone: string | undefined, ke
 }
 
 /**
+ * The day a row line names where its Panel is not grouped by day ("Reading digest: a story does not show its article or
+ * newsletters…", issue 2447): a heading's own words without *Today* or *Yesterday*, so "Friday 18 December", with the year where it
+ * is not this one. Empty for a moment that is not one.
+ */
+export function dayNameOf(instant: string, timeZone?: string, now: Date = new Date()): string {
+  const calendar = calendarOf(instant, timeZone);
+  if (!calendar) return '';
+  const thisYear = calendarOf(now, timeZone)?.year;
+  return `${calendar.weekday} ${calendar.day} ${calendar.month}${calendar.year === thisYear ? '' : ` ${calendar.year}`}`;
+}
+
+/**
  * The rows under a heading per day they were created, **newest day first**, the rows inside a day in the order they
  * came. A row whose creation time is not a moment (none is, the contract says it is one) stands last under *No date* rather
  * than being left out. No rows gives no headings.
