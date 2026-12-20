@@ -137,22 +137,30 @@ export interface Mail {
   newsletter?: boolean;
   /** Sent from the mailbox, which a look never reads. */
   sent?: boolean;
+  /** The conversation it belongs to: its own id unless said. */
+  thread?: string;
+  /** What its text says: `The text of <id>.` unless said. */
+  plain?: string;
 }
 
 /** What the mailbox holds: one conversation for each email, newsletters carrying the header. */
 export function mailboxHolds(mails: readonly Mail[]): void {
-  const threads = mails.map((one) => {
-    const email = message(one.id, {
-      id: one.id,
-      sentAt: one.at,
-      from: one.from,
-      ...(one.subject === undefined ? {} : { subject: one.subject }),
-      plain: `The text of ${one.id}.`,
-      labelled: false,
-      ...(one.newsletter ? { unsubscribe: '<https://example.com/unsubscribe>' } : {}),
-      ...(one.sent ? { sent: true } : {}),
-    });
-    return { id: one.id, labelled: false, answer: threadAnswer(one.id, [email]) };
+  const conversations = new Map<string, Mail[]>();
+  for (const one of mails) conversations.set(one.thread ?? one.id, [...(conversations.get(one.thread ?? one.id) ?? []), one]);
+  const threads = [...conversations].map(([threadId, inIt]) => {
+    const emails = inIt.map((one) =>
+      message(threadId, {
+        id: one.id,
+        sentAt: one.at,
+        from: one.from,
+        ...(one.subject === undefined ? {} : { subject: one.subject }),
+        plain: one.plain ?? `The text of ${one.id}.`,
+        labelled: false,
+        ...(one.newsletter ? { unsubscribe: '<https://example.com/unsubscribe>' } : {}),
+        ...(one.sent ? { sent: true } : {}),
+      }),
+    );
+    return { id: threadId, labelled: false, answer: threadAnswer(threadId, emails) };
   });
   gmailHolds({ labels: labelsAnswer(), historyId: '100', threads, history: [], historyLapsed: false });
 }

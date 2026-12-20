@@ -299,7 +299,11 @@ function settle(tx: InATransaction, run: RunRow, connectors: ConnectorFacts, now
       .all();
     const rowOf = (one: { connectorId: string; externalAccountKey: string }) =>
       rows.find((row) => row.connectorId === one.connectorId && row.externalAccountKey === one.externalAccountKey);
-    if (connections.some((one) => underWay(cursorOf(rowOf(one)?.cursor ?? null), now))) return [];
+    if (connections.some((one) => underWay(cursorOf(rowOf(one)?.cursor ?? null), now))) {
+      // A look still stepping holds the run: its lease moves on, or the timer would fire again at once for the lease that ran out.
+      tx.update(digestRuns).set({ leaseUntil: lease }).where(eq(digestRuns.id, run.id)).run();
+      return [];
+    }
     const looked = connections.filter((one) => {
       const row = rowOf(one);
       return row !== undefined && row.failure === null && row.cursor === null && row.lookedAt !== null;

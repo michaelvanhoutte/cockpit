@@ -45,6 +45,13 @@ const ENTITIES: Record<string, string> = {
   bull: '•',
   laquo: '«',
   raquo: '»',
+  euro: '€',
+  trade: '™',
+  reg: '®',
+  agrave: 'à', aacute: 'á', acirc: 'â', auml: 'ä', aring: 'å', ccedil: 'ç', egrave: 'è', eacute: 'é', ecirc: 'ê', euml: 'ë',
+  igrave: 'ì', iacute: 'í', icirc: 'î', iuml: 'ï', ntilde: 'ñ', ograve: 'ò', oacute: 'ó', ocirc: 'ô', ouml: 'ö', ugrave: 'ù',
+  uacute: 'ú', ucirc: 'û', uuml: 'ü', szlig: 'ß', yacute: 'ý', Eacute: 'É', Egrave: 'È', Agrave: 'À', Ccedil: 'Ç', Ouml: 'Ö',
+  Uuml: 'Ü', Auml: 'Ä',
 };
 
 function decoded(text: string): string {
@@ -53,12 +60,12 @@ function decoded(text: string): string {
       const code = name[1]?.toLowerCase() === 'x' ? Number.parseInt(name.slice(2), 16) : Number.parseInt(name.slice(1), 10);
       return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
     }
-    return ENTITIES[name.toLowerCase()] ?? whole;
+    return ENTITIES[name] ?? ENTITIES[name.toLowerCase()] ?? whole;
   });
 }
 
 /** Characters that pad a preview text or sit invisibly in a line: zero-width spaces and joiners, the soft hyphen, the byte-order mark. */
-const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff]/gu;
+const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff]/gu;
 
 const SKIPPED = new Set(['head', 'style', 'script', 'title', 'noscript', 'template', 'svg', 'picture', 'iframe', 'object', 'video', 'audio', 'canvas', 'select', 'button']);
 const VOID = new Set(['br', 'hr', 'img', 'meta', 'link', 'input', 'wbr', 'col', 'area', 'base', 'source', 'track', 'embed']);
@@ -68,15 +75,18 @@ const CELLS = new Set(['td', 'th']);
 /** A style that hides what it holds from whoever opens the email. */
 const HIDING_STYLE = /display\s*:\s*none|visibility\s*:\s*hidden|mso-hide\s*:\s*all|opacity\s*:\s*0(?![.\d])|font-size\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|$|!)|max-height\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|$|!)|(?:^|;)\s*height\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|$|!)[^"]*overflow\s*:\s*hidden/i;
 
+/** A style is read up to here: the pattern that finds one is not linear on a style a stranger wrote at length. */
+const STYLE_LOOKED_AT = 4_000;
+
 function attributeOf(attributes: string, name: string): string | null {
   const found = new RegExp(`(?:^|[\\s"'/])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(attributes);
   return found ? (found[1] ?? found[2] ?? found[3] ?? '') : null;
 }
 
 function isHidden(attributes: string): boolean {
-  if (/(?:^|\s)hidden(?:\s|=|$)/i.test(attributes) || /aria-hidden\s*=\s*["']?true/i.test(attributes)) return true;
+  if (/(?:^|\s)hidden(?:\s|=|$)/i.test(attributes.replace(/"[^"]*"|'[^']*'/g, '""')) || /aria-hidden\s*=\s*["']?true/i.test(attributes)) return true;
   const style = attributeOf(attributes, 'style');
-  return style !== null && HIDING_STYLE.test(style.replace(/\s+/g, ' '));
+  return style !== null && HIDING_STYLE.test(style.slice(0, STYLE_LOOKED_AT).replace(/\s+/g, ' '));
 }
 
 /** An address that may be numbered: `http` or `https`, and nothing else. */
@@ -153,30 +163,151 @@ interface Open {
   spoke: boolean;
 }
 
-function fromHtml(html: string): NewsletterWords {
+/** The most characters of HTML read: far above any newsletter, so that what a stranger writes costs a bounded amount. */
+const HTML_LIMIT = 3_000_000;
+
+type Token =
+  | { kind: 'text'; text: string }
+  | { kind: 'tag'; closing: boolean; tag: string; attributes: string; selfClosing: boolean };
+
+/**
+ * The HTML cut into text and tags, in one forward pass: no part of the document is read twice for the same question. Where a tag,
+ * comment or declaration never ends, its `<` is plain text, as a browser takes it. A start that has failed once leaves a mark, so the
+ * next start does not walk the same stretch again.
+ */
+function* tokens(html: string): Generator<Token> {
+  const length = html.length;
+  const lastGt = html.lastIndexOf('>');
+  // For each place, the next `>`, `"` or `'` at or after it (length where none), the stops of an attribute scan.
+  const nextStop = new Int32Array(length + 1);
+  nextStop[length] = length;
+  for (let at = length - 1; at >= 0; at--) {
+    const c = html.charCodeAt(at);
+    nextStop[at] = c === 62 || c === 34 || c === 39 ? at : nextStop[at + 1]!;
+  }
+  const failedStop = new Uint8Array(length + 1);
+  // Once a closing marker is not found from a place, it is not found from any later one.
+  let noCommentEnd = false;
+  let noCdataEnd = false;
+  let noInstructionEnd = false;
+  const nameAt = /(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/y;
+
+  /** Where the `>` ending a tag whose attributes start at `from` stands, or -1. */
+  const tagEnd = (from: number): number => {
+    const visited: number[] = [];
+    let at = from;
+    let end = -1;
+    for (;;) {
+      const stop = nextStop[at]!;
+      if (stop >= length || failedStop[stop] === 1) break;
+      visited.push(stop);
+      const c = html[stop]!;
+      if (c === '>') {
+        end = stop;
+        break;
+      }
+      const close = html.indexOf(c, stop + 1);
+      if (close < 0) break;
+      at = close + 1;
+    }
+    if (end < 0) for (const stop of visited) failedStop[stop] = 1;
+    return end;
+  };
+
+  let at = 0;
+  while (at < length) {
+    if (html.charCodeAt(at) !== 60) {
+      const next = html.indexOf('<', at);
+      const stop = next < 0 ? length : next;
+      yield { kind: 'text', text: html.slice(at, stop) };
+      at = stop;
+      continue;
+    }
+    const second = html[at + 1];
+    if (second === '!') {
+      if (!noCommentEnd && html.startsWith('<!--', at)) {
+        const end = html.indexOf('-->', at + 4);
+        if (end >= 0) {
+          at = end + 3;
+          continue;
+        }
+        noCommentEnd = true;
+      }
+      if (!noCdataEnd && html.startsWith('<![CDATA[', at)) {
+        const end = html.indexOf(']]>', at + 9);
+        if (end >= 0) {
+          at = end + 3;
+          continue;
+        }
+        noCdataEnd = true;
+      }
+      if (at + 2 <= lastGt) {
+        at = html.indexOf('>', at + 2) + 1;
+        continue;
+      }
+    } else if (second === '?') {
+      if (!noInstructionEnd) {
+        const end = html.indexOf('?>', at + 2);
+        if (end >= 0) {
+          at = end + 2;
+          continue;
+        }
+        noInstructionEnd = true;
+      }
+    } else {
+      nameAt.lastIndex = at + 1;
+      const name = nameAt.exec(html);
+      if (name) {
+        const end = tagEnd(nameAt.lastIndex);
+        if (end >= 0) {
+          yield {
+            kind: 'tag',
+            closing: name[1] === '/',
+            tag: name[2]!.toLowerCase(),
+            attributes: html.slice(nameAt.lastIndex, end),
+            selfClosing: html[end - 1] === '/',
+          };
+          at = end + 1;
+          continue;
+        }
+      }
+    }
+    yield { kind: 'text', text: '<' };
+    at += 1;
+  }
+}
+
+function fromHtml(whole: string): NewsletterWords {
+  const html = whole.length > HTML_LIMIT ? whole.slice(0, HTML_LIMIT) : whole;
   const words = new Words();
   const stack: Open[] = [];
-  const silent = () => stack.some((one) => one.hidden || one.skipped);
-  const pattern = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<![^>]*>|<\?[\s\S]*?\?>|<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>|([^<]+|<)/g;
-  for (const found of html.matchAll(pattern)) {
+  // What the walks over the stack would find, kept as the stack changes, so that a long run of unclosed tags costs nothing per tag.
+  const placesOfTag = new Map<string, number[]>();
+  const placesOfAnchor: number[] = [];
+  let silentOnes = 0;
+  const silent = () => silentOnes > 0;
+  for (const token of tokens(html)) {
     if (words.full) break;
-    const [whole, closing, rawTag, attributes = '', textRun] = found;
-    if (textRun !== undefined) {
+    if (token.kind === 'text') {
       if (silent()) continue;
-      const shown = decoded(textRun).replace(/\s+/g, ' ');
+      const shown = decoded(token.text).replace(/\s+/g, ' ');
       if (shown.trim() !== '') {
-        const anchor = [...stack].reverse().find((one) => one.isAnchor);
-        if (anchor) anchor.spoke = true;
+        const nearest = placesOfAnchor.at(-1);
+        if (nearest !== undefined) stack[nearest]!.spoke = true;
       }
       words.add(shown);
       continue;
     }
-    if (rawTag === undefined) continue;
-    const tag = rawTag.toLowerCase();
-    if (closing === '/') {
-      const at = stack.map((one) => one.tag).lastIndexOf(tag);
-      if (at < 0) continue;
+    const { tag, attributes } = token;
+    if (token.closing) {
+      const at = placesOfTag.get(tag)?.at(-1);
+      if (at === undefined) continue;
       const closed = stack.splice(at);
+      for (const one of closed) {
+        placesOfTag.get(one.tag)!.pop();
+        if (one.hidden || one.skipped) silentOnes -= 1;
+      }
+      while ((placesOfAnchor.at(-1) ?? -1) >= at) placesOfAnchor.pop();
       const anchor = closed[0]!;
       if (anchor.isAnchor && !silent() && !closed.some((one) => one.hidden || one.skipped) && anchor.href !== null) {
         const number = words.number(anchor.href);
@@ -190,20 +321,26 @@ function fromHtml(html: string): NewsletterWords {
       if (!silent()) words.add('\n');
       continue;
     }
-    if (VOID.has(tag) || whole.endsWith('/>')) {
+    if (VOID.has(tag) || token.selfClosing) {
       // An image carries no words: its alt text is the sender's, not what the email says.
       continue;
     }
     const hidden = isHidden(attributes);
     if (BREAKS.has(tag) && !silent() && !hidden) words.add('\n');
-    stack.push({
+    const open: Open = {
       tag,
       hidden,
       skipped: SKIPPED.has(tag),
       href: tag === 'a' ? webAddress(attributeOf(attributes, 'href') ?? '') : null,
       isAnchor: tag === 'a',
       spoke: false,
-    });
+    };
+    const place = stack.push(open) - 1;
+    const places = placesOfTag.get(tag);
+    if (places) places.push(place);
+    else placesOfTag.set(tag, [place]);
+    if (open.isAnchor) placesOfAnchor.push(place);
+    if (open.hidden || open.skipped) silentOnes += 1;
   }
   return words.result();
 }

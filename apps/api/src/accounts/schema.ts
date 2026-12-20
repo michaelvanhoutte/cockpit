@@ -3440,7 +3440,7 @@ export const digestRuns = sqliteTable(
     workspaceId: text('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'restrict' }),
-    /** What started it: `morning` (the timer), `turn-on` or `by-hand` (the local address). */
+    /** What started it: `morning` (the timer, which also starts the first digest after turning on) or `by-hand` (the local address). */
     reason: text('reason').notNull(),
     step: text('step').notNull(),
     startedAt: text('started_at').notNull(),

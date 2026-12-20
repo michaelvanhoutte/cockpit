@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { panelTakesItems, type CommandPayload } from '@cockpit/shared';
 import {
   DIGEST_LOOK_DAYS,
@@ -255,18 +255,15 @@ export function digestPage(db: AccountDb, tenantId: string, workspaceId: string,
  * the digest off or losing its Panel counted for none. `first` is true while no digest has been made yet.
  */
 function lastDigest(db: AccountDb, tenantId: string, workspaceId: string, missed: number): DigestLast | null {
-  const runs = db
-    .select()
-    .from(digestRuns)
-    .where(and(eq(digestRuns.tenantId, tenantId), eq(digestRuns.workspaceId, workspaceId)))
-    .orderBy(desc(digestRuns.startedAt), desc(digestRuns.id))
-    .all()
-    .filter((one) => one.failure !== STOPPED);
-  const open = runs.find((one) => one.endedAt === null);
+  const mine = and(eq(digestRuns.tenantId, tenantId), eq(digestRuns.workspaceId, workspaceId), or(isNull(digestRuns.failure), ne(digestRuns.failure, STOPPED)));
+  const newest = (...more: SQL[]) =>
+    db.select().from(digestRuns).where(and(mine, ...more)).orderBy(desc(digestRuns.startedAt), desc(digestRuns.id)).limit(1).get();
+  const open = newest(isNull(digestRuns.endedAt));
   if (open) {
-    return { state: 'making', first: !runs.some((one) => one.endedAt !== null && one.failure === null), at: open.startedAt, stories: 0, newsletters: 0, failure: null, missed };
+    const made = db.select({ id: digestRuns.id }).from(digestRuns).where(and(mine, isNotNull(digestRuns.endedAt), isNull(digestRuns.failure))).limit(1).get();
+    return { state: 'making', first: made === undefined, at: open.startedAt, stories: 0, newsletters: 0, failure: null, missed };
   }
-  const ended = runs[0];
+  const ended = newest();
   if (!ended) return null;
   return {
     state: ended.failure === null ? 'made' : 'failed',

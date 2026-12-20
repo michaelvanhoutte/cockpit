@@ -120,6 +120,6 @@ export const digestPageSchema = z.object({
 });
 export type DigestPage = z.infer<typeof digestPageSchema>;
 
-/** Whether the visitor is offered the page: where the switch is set, and not the guest. */
+/** Whether the visitor is offered the page: everyone but the guest. */
 export const digestOfferedSchema = z.object({ offered: z.boolean() });
 export type DigestOffered = z.infer<typeof digestOfferedSchema>;

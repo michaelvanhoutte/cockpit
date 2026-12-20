@@ -43,6 +43,27 @@ describe('Reading digest', () => {
       expect(world.requests.filter((one) => /threads\/[^/]+\/modify/.test(one))).toEqual([]);
     });
 
+    it('neither finishes nor reopens a followed conversation by taking UNREAD off its email', async () => {
+      const world = new GmailWorld();
+      const first = signedInHost({ choice: 'star' });
+      await world.connector().sync(first);
+      world.arrives('t-1', 'Weekly', 'The text of Weekly.', []);
+      world.star('t-1');
+      const followed = first.next();
+      await world.connector().sync(followed);
+      expect(await followed.followedConversations()).toEqual(['t-1']);
+      world.forget();
+
+      expect(await mark(world, ['t-1'])).toEqual({ 't-1': 'done' });
+      expect(world.labelsOfEmail('t-1')).not.toContain('UNREAD');
+      const next = followed.next();
+      await world.connector().sync(next);
+
+      expect(next.saidOf('t-1')).toEqual([]);
+      expect(next.emitted).toEqual([]);
+      expect(await next.followedConversations()).toEqual(['t-1']);
+    });
+
     it('asks nothing for no email', async () => {
       const world = new GmailWorld();
 

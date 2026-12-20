@@ -82,5 +82,52 @@ describe('Reading digest', () => {
       expect(words.links).toEqual([]);
       expect(words.text).not.toMatch(/\[\d*$/);
     });
+
+    it('keeps a word like hidden in a title or a class, and drops only what is hidden', () => {
+      const html = '<p><a href="https://example.com/a" title="The hidden costs of AI">Read the story</a> <span class="card hidden-sm">kept</span> <i hidden>gone</i></p>';
+
+      const words = newsletterWords({ html, text: null });
+
+      expect(words.text).toBe('Read the story [1] kept');
+      expect(words.links).toEqual(['https://example.com/a']);
+    });
+
+    it('decodes the entities of French, Dutch and German mail, and keeps the joiners that words are spelled with', () => {
+      const words = newsletterWords({ html: '<p>caf&eacute; &euro;5 &ouml;l&nbsp;&amp; \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645</p>', text: null });
+
+      expect(words.text).toBe('café €5 öl & \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645');
+    });
+  });
+
+  describe('A newsletter written to be slow to read is read in one pass', () => {
+    // At this size a pattern that scans on from each unclosed tag takes tens of seconds, past the test's time limit.
+    const SIZE = 400_000;
+    const crafted = (piece: string) => newsletterWords({ html: piece.repeat(Math.ceil(SIZE / piece.length)), text: null });
+
+    it.each([
+      ['unclosed tags', '<a '],
+      ['unclosed quotes', '<a "'],
+      ['unclosed comments', '<!--'],
+      ['unclosed declarations', '<![CDATA['],
+      ['unclosed instructions', '<?x '],
+    ])('reads %s as the words they are, up to the limit', (_what, piece) => {
+      const words = crafted(piece);
+
+      expect(words.text.length).toBeGreaterThan(NEWSLETTER_TEXT_LIMIT - 10);
+      expect(words.text.length).toBeLessThanOrEqual(NEWSLETTER_TEXT_LIMIT);
+      expect(words.links).toEqual([]);
+    });
+
+    it('reads many unclosed paragraphs and cells, and closing tags with nothing to close', () => {
+      expect(newsletterWords({ html: '<div hidden>' + '<p>x<td>y'.repeat(SIZE / 9), text: null })).toEqual({ text: '', links: [] });
+      expect(newsletterWords({ html: '</b></p>'.repeat(SIZE / 8) + 'words', text: null }).text).toBe('words');
+      expect(newsletterWords({ html: '<a href="https://example.com/a">'.repeat(SIZE / 31) + 'end', text: null }).text).toBe('end');
+    });
+
+    it('reads a style written at length without scanning it again and again', () => {
+      const words = newsletterWords({ html: `<div style="${'height:0;'.repeat(SIZE / 9)}">kept</div>`, text: null });
+
+      expect(words.text).toBe('kept');
+    });
   });
 });

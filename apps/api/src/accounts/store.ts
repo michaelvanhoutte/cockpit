@@ -1891,7 +1891,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
 
   /**
    * Queues what a step of a digest's run says is next, naming the account and the run and never a word of an email, and arms the timer for
-   * the run's 20 minutes. A message the queue will not take is queued again when the run's 20 minutes run out.
+   * the run's 20 minutes. A split or choice the queue will not take is queued again when the run's 20 minutes run out; a look is not, and a marking waits for the next morning's.
    */
   async #thenQueue(accountName: string, workspaceId: string, answer: Answer<DigestMessage[]>): Promise<Answer<DigestMessage[]>> {
     if (answer.status !== 'ok') return answer;
