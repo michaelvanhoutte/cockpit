@@ -140,6 +140,31 @@ describe('Reading digest', () => {
       expect(await screen.findByText('No newsletters were found in the last 30 days.')).toBeVisible();
     });
 
+    it('says the mail could not be looked through where asking for the look failed, and not that nothing was found', async () => {
+      held.look.mockImplementation(() => Promise.resolve(new Response('{}', { status: 500 })));
+      held.page.current = aPage({ sources: [] });
+      open();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Your mail could not be looked through.');
+      expect(screen.queryByText(/No newsletters were found/)).toBeNull();
+    });
+
+    it('does not take another Workspace’s answer to a look for its own', async () => {
+      const answers: Record<string, (reply: Response) => void> = {};
+      let asked = 0;
+      held.look.mockImplementation(() => new Promise<Response>((resolve) => (answers[`ask-${(asked += 1)}`] = resolve)));
+      held.page.current = aPage({ sources: [] });
+      const { switchTo } = open();
+      await waitFor(() => expect(asked).toBe(1));
+      switchTo('ws-2');
+      await waitFor(() => expect(asked).toBe(2));
+
+      answers['ask-1']!(new Response('{}', { status: 200 }));
+
+      await waitFor(() => expect(screen.getByText('Looking through your mail…')).toBeVisible());
+      expect(screen.queryByText(/No newsletters were found/)).toBeNull();
+    });
+
     it('does not say nothing was found where the mailbox could not be looked through', async () => {
       held.page.current = aPage({
         sources: [],

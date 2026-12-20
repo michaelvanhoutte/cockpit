@@ -19,7 +19,7 @@ export const DIGEST_CATEGORIES_MOST = 20;
 export const DIGEST_SOURCES_SHOWN = 200;
 /** How long a look through a mailbox reaches back on its first time, and what it keeps of an email it did not split. */
 export const DIGEST_LOOK_DAYS = 30;
-/** The most emails one look goes through. */
+/** The most emails a first look goes through; a later one only covers what came in since, and runs to its end. */
 export const DIGEST_LOOK_EMAILS = 1_000;
 
 export const digestWantsSchema = z.string().trim().max(DIGEST_WANTS_LENGTH);

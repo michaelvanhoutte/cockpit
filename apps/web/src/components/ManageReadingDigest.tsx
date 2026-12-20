@@ -32,17 +32,18 @@ export default function ManageReadingDigest({ workspaceId, picker }: { workspace
   const offline = useIsOffline();
   const page = useDigestPage(workspaceId);
   const askForALook = useAskForALook(workspaceId);
-  /** Whether the look this opening asked for has been answered, so a page read before it is not taken for a mailbox with nothing in it. */
-  const [asked, setAsked] = useState(false);
+  /** How the look this opening asked for was answered, and for which Workspace, so a page read before it is not taken for a mailbox with nothing in it. */
+  const [answer, setAnswer] = useState<{ workspaceId: string; ok: boolean } | null>(null);
+  const look = answer?.workspaceId !== workspaceId ? 'asking' : answer.ok ? 'answered' : 'refused';
 
   // Opening the page, or another Workspace's, asks for a look through each mailbox not looked through this hour.
   useEffect(() => {
     if (offline) return;
-    setAsked(false);
-    void askForALook()
-      .catch(() => undefined)
-      .finally(() => setAsked(true));
-  }, [askForALook, offline]);
+    void askForALook().then(
+      () => setAnswer({ workspaceId, ok: true }),
+      () => setAnswer({ workspaceId, ok: false }),
+    );
+  }, [askForALook, offline, workspaceId]);
 
   return (
     <section className="flex min-h-full flex-1 flex-col">
@@ -53,7 +54,7 @@ export default function ManageReadingDigest({ workspaceId, picker }: { workspace
       {offline ? (
         <p className="mt-3 text-sm text-ink-soft">The reading digest needs a connection. Go online to change it.</p>
       ) : page.data ? (
-        <Form key={workspaceId} workspaceId={workspaceId} page={page.data} asked={asked} />
+        <Form key={workspaceId} workspaceId={workspaceId} page={page.data} look={look} />
       ) : page.isError ? (
         <p role="alert" className="mt-3 text-sm text-over-ink">
           The reading digest could not be read. Try again in a moment.
@@ -94,7 +95,7 @@ function useDraft<T>(saved: T, same: (a: T, b: T) => boolean = (a, b) => a === b
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((one, at) => one === b[at]);
 
-function Form({ workspaceId, page, asked }: { workspaceId: string; page: DigestPage; asked: boolean }) {
+function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPage; look: 'asking' | 'answered' | 'refused' }) {
   const queryClient = useQueryClient();
   const send = useSendCommand();
   const inSettings = useContext(InSettings);
@@ -409,7 +410,12 @@ function Form({ workspaceId, page, asked }: { workspaceId: string; page: DigestP
           name="Newsletters"
           hint={`Found in this Workspace’s ${where}. Only the ones you add are read. Once they have been in a digest, they are marked as read in ${where}.`}
         >
-          {(looking || (!asked && page.sources.length === 0)) && <p className="mb-2 text-sm text-ink-soft">Looking through your mail…</p>}
+          {(looking || (look === 'asking' && page.sources.length === 0)) && <p className="mb-2 text-sm text-ink-soft">Looking through your mail…</p>}
+          {look === 'refused' && (
+            <p role="alert" className="mb-2 text-sm text-over-ink">
+              Your mail could not be looked through. Try again in a moment.
+            </p>
+          )}
           {page.mailboxes
             .filter((one) => one.failure !== null)
             .map((one) => (
@@ -417,7 +423,7 @@ function Form({ workspaceId, page, asked }: { workspaceId: string; page: DigestP
                 {one.connectorName}, {one.account}: {one.failure}
               </p>
             ))}
-          {page.sources.length === 0 && asked && !looking && !failedLook && (
+          {page.sources.length === 0 && look === 'answered' && !looking && !failedLook && (
             <p className="text-sm text-ink-soft">No newsletters were found in the last 30 days.</p>
           )}
           {page.sources.length > 0 && (

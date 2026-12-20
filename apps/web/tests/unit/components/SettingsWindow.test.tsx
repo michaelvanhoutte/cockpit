@@ -129,7 +129,7 @@ describe('Across the app', () => {
       held.offeredAsked = 0;
       open('connections', extra);
       await screen.findByRole('heading', { name: 'Connections' });
-      // Where the answer would list it, it has not been asked for at all: an absence read before the answer comes proves nothing.
+      // Where it can be offered the question is asked, and the row waits for that; on a phone or for the guest it is never asked.
       if (asks) await waitFor(() => expect(held.offeredAsked).toBeGreaterThan(0));
       else expect(held.offeredAsked).toBe(0);
 
