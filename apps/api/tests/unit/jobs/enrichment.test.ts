@@ -27,3 +27,30 @@ describe('Capture', () => {
     });
   });
 });
+
+/** The morning digest's steps ("Reading digest: nothing reads the newsletters you added…", issue 2446): each names ids and nothing of an email. */
+describe('Reading digest', () => {
+  const UUID = '018f0000-0000-7000-8000-000000000001';
+
+  describe('a step of a digest names the account, the Workspace, the run and the email by id', () => {
+    it.each([
+      { kind: 'split-a-newsletter', accountName: 'acct-1', workspaceId: 'ws-1', runId: UUID, editionId: UUID },
+      { kind: 'choose-stories', accountName: 'acct-1', workspaceId: 'ws-1', runId: UUID },
+      { kind: 'mark-newsletters-read', accountName: 'acct-1', workspaceId: 'ws-1', sourceAccountId: UUID },
+    ])('takes $kind', (job) => {
+      expect(enrichmentJobSchema.safeParse(job).success).toBe(true);
+    });
+
+    it('refuses a split with no email, and a run that is not an id', () => {
+      expect(enrichmentJobSchema.safeParse({ kind: 'split-a-newsletter', accountName: 'acct-1', workspaceId: 'ws-1', runId: UUID }).success).toBe(false);
+      expect(enrichmentJobSchema.safeParse({ kind: 'choose-stories', accountName: 'acct-1', workspaceId: 'ws-1', runId: 'a subject line' }).success).toBe(false);
+    });
+
+    it('drops any word of an email a message was given, so none is ever carried', () => {
+      const parsed = enrichmentJobSchema.parse({ kind: 'split-a-newsletter', accountName: 'acct-1', workspaceId: 'ws-1', runId: UUID, editionId: UUID, subject: 'A secret subject', text: 'words' });
+
+      expect(JSON.stringify(parsed)).not.toContain('secret');
+      expect(Object.keys(parsed).sort()).toEqual(['accountName', 'editionId', 'kind', 'runId', 'workspaceId']);
+    });
+  });
+});

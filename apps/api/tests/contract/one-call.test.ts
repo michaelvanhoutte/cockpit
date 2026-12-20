@@ -67,6 +67,43 @@ describe('Capture', () => {
   });
 });
 
+describe('Reading digest', () => {
+  hasAKey();
+
+  it('split-a-newsletter.v1 answers with stories, not a discard', async () => {
+    const answer = await asking.splitNewsletter(
+      {
+        name: 'Data Notes',
+        subject: 'Data Notes: two charts that lied',
+        text: 'Why a log scale hid the real outage [1]. A dashboard showed a small dip; on a plain scale it was a third of all requests.\n\nA leaked key in a notebook [2]. The team found it by searching for a pattern.',
+        links: ['https://example.com/log-scale', 'https://example.com/leaked-key'],
+      },
+      A_CONTRACT_RUN,
+    );
+    expect(answer, JSON.stringify(answer)).toHaveProperty('stories');
+  });
+
+  it('choose-stories.v1 answers with a choice for every new story, not a discard', async () => {
+    const answer = await asking.chooseStories(
+      {
+        wants: 'practical experience with coding agents',
+        atMost: 2,
+        outsideAtMost: 1,
+        categories: ['AI agents', 'Security'],
+        earlier: 1,
+        rated: [],
+        stories: [
+          { title: 'A sandbox for agent shells', summary: null },
+          { title: 'Agents get a safer shell', summary: 'A kit runs every command an agent issues in a sandbox.' },
+          { title: 'A leaked key in a notebook', summary: 'The team found it by searching for a pattern.' },
+        ],
+      },
+      A_CONTRACT_RUN,
+    );
+    expect(answer, JSON.stringify(answer)).toHaveProperty('entries');
+  });
+});
+
 describe('Triage', () => {
   hasAKey();
 
