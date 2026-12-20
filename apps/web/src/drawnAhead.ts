@@ -296,6 +296,17 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       return children
         ? children.dismissed(snapshot, change.payload.itemId)
         : { ...snapshot, items: snapshot.items.filter((item) => item.id !== change.payload.itemId) };
+    case 'rate_story': {
+      // The thumb on the story at once; a down takes the Item off every list as a dismissal does, and its Undo waits for the next read ("Reading digest: a story does not show its article or newsletters…", issue 2447).
+      const { itemId, rating } = change.payload;
+      const rated = snapshot.stories?.some((story) => story.itemId === itemId)
+        ? { ...snapshot, stories: snapshot.stories.map((story) => (story.itemId === itemId ? { ...story, rating } : story)) }
+        : snapshot;
+      if (rating !== 'down') return rated;
+      return children
+        ? children.dismissed(rated, itemId)
+        : { ...rated, items: rated.items.filter((item) => item.id !== itemId) };
+    }
     case 'set_duplicate_settled':
       return pairSettled(snapshot, change.payload);
     case 'move_item_to_panel': {
@@ -961,6 +972,7 @@ export const DRAWN_AHEAD: ReadonlySet<Drawn['name']> = new Set([
   'set_description',
   'set_next_action',
   'set_dismissed',
+  'rate_story',
   'end_claude_run',
   'set_duplicate_settled',
   'add_dashboard',

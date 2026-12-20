@@ -25,6 +25,7 @@ import {
   dayOf,
   daysOnFrom,
   conversationOf,
+  storyOf,
   endingChoicesOf,
   endingOfPick,
   itemHasOpenReadings,
@@ -89,6 +90,7 @@ import {
 } from '../itemForm';
 import { capturingApp, sourceNamed } from '../itemSource';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
+import { StoryOfItem } from './StoryOfItem';
 import { openEntryFor } from '../conversationLine';
 import { isTypedInto } from '../inboxCollapsed';
 import { useUndo } from '../undo';
@@ -433,6 +435,8 @@ function TheForm({
   useEffect(() => {
     if (item || !isFetching) setArriving(false);
   }, [item, isFetching]);
+  /** The reading digest's story behind this Item, on whichever Panel it is opened from (issue 2447). */
+  const story = item ? storyOf(data?.stories, item.id) : undefined;
   const atSource = item ? openEntryFor(item, conversationOf(data?.conversations, itemId), data?.sourceNames, data?.messageLinks, phoneLinksOnThisDevice(data?.phoneLinks)) : null;
   /**
    * Whether this Item is filed on a Panel, which is what a link to it needs ("Copy an
@@ -2521,6 +2525,8 @@ function TheForm({
                       )}
                     </div>
                   )}
+
+                  {story && item && <StoryOfItem workspaceId={workspaceId} item={item} story={story} phoneLinks={phoneLinksOnThisDevice(data?.phoneLinks)} />}
 
                   {/* The fields, the description and the files' line stacked
                     in one column at every width, the description taking the

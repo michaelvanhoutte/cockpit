@@ -25,3 +25,16 @@ export function useConnect(): ((workspaceId: string) => void) | null {
   const open = useOpenConnectionHistory();
   return me?.user.id === GUEST_USER_ID ? null : open;
 }
+
+/**
+ * How a Panel's header reaches Settings › Reading digest for the Workspace it is in ("Reading digest: a story does not show its
+ * article or newsletters and teaches nothing…", issue 2447). Absent outside the shell, and on a phone, which has no such page.
+ */
+export const ReadingDigestOpener = createContext<(() => void) | null>(null);
+
+/** The way to Settings › Reading digest, absent for the guest, who has no digest, on a phone and outside the shell. */
+export function useOpenReadingDigest(): (() => void) | null {
+  const { data: me } = useQuery(meQuery);
+  const open = useContext(ReadingDigestOpener);
+  return me?.user.id === GUEST_USER_ID ? null : open;
+}

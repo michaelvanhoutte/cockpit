@@ -27,6 +27,7 @@ import {
   workspaceIsDecided,
   type AgentRun,
   type Conversation,
+  type DigestStory,
   type Item,
   type Mailbox,
   type FilingSureness,
@@ -66,6 +67,7 @@ import { conversationLine, conversationOpensAt, conversationSourceName, latestTe
 import { howFarItHasGone, whatTheSwipeIsPromising, whatTheSwipeMeant } from '../swipe';
 import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useUndo } from '../undo';
+import { StoryThumbs } from './StoryThumbs';
 import { selectionBeingExtended } from '../inboxKeys';
 import { PRIORITY_FLAG_INKS, PRIORITY_LABELS } from '../priority';
 import { swatchInk, swatchLabel } from '../panelColour';
@@ -136,6 +138,7 @@ export function ItemRow({
   inProposalGroup = false,
   underCategoryHeading = false,
   underEndingHeading = false,
+  story,
   landing,
   onFileGroup,
   mayBeADuplicate,
@@ -300,6 +303,8 @@ export function ItemRow({
   underCategoryHeading?: boolean;
   /** A board card drawn under the row of the ending it closed with, which then names it, so the pill says only the day. */
   underEndingHeading?: boolean;
+  /** The reading digest's story behind this Item, with what its second line says and its two thumbs (issue 2447): only the digest's own Panel hands one in. */
+  story?: { story: DigestStory; line: string } | undefined;
   /**
    * That a dragged row would land before this one, or after it when this is the
    * last, in a Panel drawn in columns - shown as an accent edge on this row,
@@ -1712,7 +1717,7 @@ export function ItemRow({
           <span className="flex min-w-0 flex-wrap gap-x-1 text-xs text-ink-faint">
             {/* Its category, a small label of the Item's own wherever it is drawn ("Item categories: an Item can't be
                 given a category", issue 1997). Square-cornered, so it does not read as one of the status pills. */}
-            {item.category && !underCategoryHeading && (
+            {item.category && !underCategoryHeading && !story && (
               <span className="max-w-40 shrink-0 truncate rounded-sm border border-accent/40 px-1 text-accent-deep" title={`Category: ${item.category}`}>
                 {item.category}
               </span>
@@ -1779,7 +1784,12 @@ export function ItemRow({
                   {chip.agent ? `${chip.agent} · ` : ''}{chip.text}
                 </span>
               ))}
-            {shownConversation ? (
+            {story ? (
+              /* A story's newsletters, then its category or the day it came in, in place of the source line (issue 2447). */
+              <span className="truncate" data-story-line>
+                {story.line}
+              </span>
+            ) : shownConversation ? (
               /* Who wrote last in the conversation this Item follows, in place
                  of the source and sender, its latest lines on hover ("A Gmail
                  starred conversation is one Item whose status follows who wrote
@@ -1855,6 +1865,8 @@ ${latestText(shownConversation) ?? ''}`}
             </span>
           )}
         </span>
+
+        {story && <StoryThumbs workspaceId={workspaceId} item={item} story={story.story} />}
 
         {/* When it is due, as one coloured word: red once passed, amber within a week, plain beyond it. The date itself is the hover. */}
         {dueWord && (

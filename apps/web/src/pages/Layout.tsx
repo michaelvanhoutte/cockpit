@@ -71,7 +71,7 @@ import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useLanding } from '../landOnItem';
 import { usePanelListCollapsed, usePanelListing } from '../panelList';
 import { useConnections } from '../connections';
-import { ConnectionHistoryOpener } from '../settingsOpener';
+import { ConnectionHistoryOpener, ReadingDigestOpener } from '../settingsOpener';
 import type { ConnectOutcomeFor, SettingsKey } from '../components/SettingsWindow';
 import { useScrollWhileDraggingAnItem } from '../dragScroll';
 import { useOutbox, useSendingCaptures, useWaitingCaptures } from '../captureOutboxSender';
@@ -580,6 +580,9 @@ function TheShell() {
     setManaging('settings');
   }, []);
 
+  /** Settings › Reading digest, on the Workspace open: the header link of the digest's own Panel (issue 2447). */
+  const openReadingDigest = useCallback(() => openSettings('digest'), [openSettings]);
+
   useEffect(() => {
     if (!hasAssistant) return;
     const onKey = (event: KeyboardEvent) => {
@@ -776,6 +779,7 @@ function TheShell() {
   return (
     <CaptureOpenerContext.Provider value={openCaptureOn}>
     <ConnectionHistoryOpener.Provider value={openConnectionHistory}>
+    <ReadingDigestOpener.Provider value={roomForTheInbox ? openReadingDigest : null}>
     <div
       className="flex h-dvh flex-col"
       // A click anywhere in the shell, asked whether it landed on a control
@@ -1376,6 +1380,7 @@ function TheShell() {
         </Suspense>
       )}
     </div>
+    </ReadingDigestOpener.Provider>
     </ConnectionHistoryOpener.Provider>
     </CaptureOpenerContext.Provider>
   );

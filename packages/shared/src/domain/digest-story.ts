@@ -18,6 +18,9 @@ export const storyMailSchema = z.object({
   receivedAt: z.iso.datetime(),
   /** Where the source shows the email, where it gave an address; only an http(s) address is ever opened. */
   link: z.string().nullable(),
+  /** The connector the email was read through and its id at that source: what phoneAddress needs to open it as the connector declares. */
+  connectorId: z.string(),
+  sourceRef: z.string(),
 });
 export type StoryMail = z.infer<typeof storyMailSchema>;
 

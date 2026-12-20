@@ -49,5 +49,9 @@ export function withFinishedItems(snapshot: WorkspaceSnapshot, finished: Finishe
       ...(snapshot.children ?? []).filter((row) => !taken.has(row.childId)),
       ...(finished.children ?? []).filter((row) => taken.has(row.childId)),
     ],
+    stories: [
+      ...(snapshot.stories ?? []).filter((story) => !taken.has(story.itemId)),
+      ...(finished.stories ?? []).filter((story) => taken.has(story.itemId)),
+    ],
   };
 }

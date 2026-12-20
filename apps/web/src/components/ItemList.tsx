@@ -26,6 +26,9 @@ import {
   groupedByCategory,
   groupedByDay,
   dayKeyOf,
+  dayNameOf,
+  newsletterNames,
+  storiesByItem,
   categoryKey,
   cardIdFor,
 } from '@cockpit/shared';
@@ -1629,6 +1632,17 @@ export function ItemList({
   /** Why the last filing this list made did not happen, said above the rows unless a question about that Item says it. */
   const refusal = failure && failure.itemId !== (moving ?? adding ?? asking?.item)?.id ? failure.why : null;
 
+  /** The digest's stories by Item, which only the digest's own Panel draws a row for (issue 2447). */
+  const storiesHere = useMemo(() => (panelId !== null && data?.digestPanelId === panelId ? storiesByItem(data.stories) : null), [panelId, data?.digestPanelId, data?.stories]);
+  /** What a story's row says under its title: its newsletters, then its category where the Panel is grouped by date, else the day it came in. */
+  const storyOfRow = (item: Item, headed: boolean) => {
+    const story = storiesHere?.get(item.id);
+    if (!story) return undefined;
+    const names = newsletterNames(story);
+    const under = dateHeaded && !headed && !endingHeaded ? (item.category ?? '') : dayNameOf(item.createdAt);
+    return { story, line: [names, under].filter((part) => part !== '').join(' · ') };
+  };
+
   /** One row of the list. */
   const rowFor = (
     item: Item,
@@ -1646,6 +1660,7 @@ export function ItemList({
       inProposalGroup={group !== undefined}
       underCategoryHeading={headed}
       underEndingHeading={endingHeaded}
+      story={storyOfRow(item, headed)}
       {...(group ? { onFileGroup: () => acceptEach(group) } : {})}
       sourceNames={data?.sourceNames}
       messageLinks={data?.messageLinks}

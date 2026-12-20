@@ -121,5 +121,6 @@ function joined(pages: readonly ClosedItems[]): FinishedItems {
     attachments: pages.flatMap((page) => page.attachments),
     additions: pages.flatMap((page) => page.additions ?? []),
     children: pages.flatMap((page) => page.children ?? []),
+    stories: pages.flatMap((page) => page.stories ?? []),
   };
 }

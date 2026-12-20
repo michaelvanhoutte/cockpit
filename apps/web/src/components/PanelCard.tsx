@@ -35,6 +35,8 @@ import { SurfaceMenu, SurfaceMenuButton, menuButtonClassName, opensOnKey, opensO
 import { setLaterShown } from '../laterItems';
 import { FIT_BOARD_IN_PANEL, opensOnOnePress } from '../whiteboard/pictureOpens';
 import { useRoomForTheInbox } from '../roomForTheInbox';
+import { useOpenReadingDigest } from '../settingsOpener';
+import { useSnapshot } from '../api/useSnapshot';
 import {
   NOTHING_CHOSEN_TO_SHOW,
   NOTHING_FILED_HERE,
@@ -292,6 +294,8 @@ export function PanelCard({
    */
   const whiteboard = panelIsAWhiteboard(panel);
   const atADesk = useRoomForTheInbox();
+  const openDigest = useOpenReadingDigest();
+  const { data } = useSnapshot(workspaceId);
   const navigate = useNavigate();
   const open = whiteboard
     ? () =>
@@ -644,6 +648,22 @@ export function PanelCard({
                     <span className="shrink-0 text-xs tabular-nums text-ink-faint @max-[200px]:hidden">
                       {items.length}
                     </span>
+                  )}
+                  {/* The way to the digest's own page in Settings, on the one Panel the digest files its stories on (issue 2447). */}
+                  {openDigest && data?.digestPanelId === panel.id && (
+                    <button
+                      type="button"
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+                      }}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openDigest();
+                      }}
+                      className="shrink-0 text-xs text-accent-deep underline @max-[420px]:hidden"
+                    >
+                      Reading digest
+                    </button>
                   )}
                   {/* What is set aside, quiet, and a way to show it. Only while hidden. */}
                   {holdsRows && later > 0 && !laterShown && (
