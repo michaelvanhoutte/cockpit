@@ -42,7 +42,7 @@ const THUMB = (
   </svg>
 );
 
-const BUTTON = 'flex h-7 w-[30px] shrink-0 items-center justify-center rounded-[10px] border';
+const BUTTON = 'flex h-7 w-[30px] shrink-0 items-center justify-center rounded-md border';
 const ON = 'border-accent bg-accent text-on-accent';
 const OFF = 'border-shade/20 bg-transparent text-ink-soft hover:bg-accent-tint hover:text-accent-deep';
 

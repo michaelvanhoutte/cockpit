@@ -461,7 +461,12 @@
         "packages/shared/src/commands-digest.ts",
         "packages/connectors/gmail/src/newsletters.ts",
         "apps/web/src/api/digest.ts",
-        "apps/web/src/components/ManageReadingDigest.tsx"
+        "apps/web/src/components/ManageReadingDigest.tsx",
+        "apps/api/src/accounts/digest-stories.ts",
+        "apps/api/src/domain/digest-taste.ts",
+        "packages/shared/src/domain/digest-story.ts",
+        "apps/web/src/components/StoryThumbs.tsx",
+        "apps/web/src/components/StoryOfItem.tsx"
       ]
     },
     {

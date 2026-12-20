@@ -2,7 +2,7 @@
 
 **A digest, at most one per Workspace, picks stories from the newsletters in the Workspace's mailbox and files them as Items on an ordinary Panel of items.** It is set up in *Settings › Reading digest*, the only place it is.
 
-This file covers the settings page and the morning run. The thumbs are described where they are built.
+This file covers the settings page, the morning run, and what a story shows and a thumb teaches.
 
 ## Where it is offered
 
@@ -50,3 +50,14 @@ This file covers the settings page and the morning run. The thumbs are described
 - **Settings says what became of the last digest**: being made, made with how many stories, or why it could not be made.
 - **A morning that fails costs nothing**: the stories wait, and the next digest chooses among them.
 - **The emails a digest went through are marked as read in Gmail**, one at a time, and no other mail. A failed morning marks none. Turning the digest off does not undo it.
+
+## A story, and what a thumb teaches
+
+**A story opens to its article and its newsletters, and a thumb teaches the next digest.**
+
+- **A row on the digest's Panel names its newsletters, then the category where the Panel is grouped by date, or the day it came in where it is not.** It has two thumbs, on a phone too. No other Item has thumbs, and a story has none on a row of another Panel.
+- **The form shows the story on every Panel the Item is on.** *Read on* the article's site, named by the link's host without `www.`; *Where it came from*, with each newsletter, its email's subject and time and *Open email*; and both thumbs. A story with no article says "The whole story is in the email. It links to no article." An email opens as a Gmail Item does on a phone.
+- **Up leaves the Item where it is. Down dismisses it, with Undo, which also brings back the thumb there was.** Pressing the thumb that is on takes it off. Where two devices disagree, the last press holds.
+- **Moving a story counts as interesting**: to another Panel, a whiteboard or inside an Item, finished since or not. Back to the Inbox, *Done*, *Dismiss* and expiry teach nothing, and a thumb wins over a move.
+- **Each morning's choice is told the titles of your newest 60 thumbs and newest 60 moves**, each as interesting or not.
+- **The digest's Panel has *Reading digest* in its header**, which opens Settings on that Workspace. A phone has none.

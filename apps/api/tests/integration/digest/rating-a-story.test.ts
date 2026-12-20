@@ -100,7 +100,7 @@ async function snapshot(): Promise<WorkspaceSnapshot & { stories?: { itemId: str
   return (await res.json()) as never;
 }
 
-describe('Rating a story', () => {
+describe('Reading digest', () => {
   describe('A thumb teaches, and down also dismisses', () => {
     it('takes up and up again as a thumb on and off, and leaves the Item and its last-changed time as they were', async () => {
       await digestHolds([newsletter('n1', 'A <a@a.example>', 2, 'Story one')]);
