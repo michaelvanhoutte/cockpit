@@ -135,7 +135,9 @@ describe('Across the app', () => {
 
       await waitFor(() => {
         const nav = within(screen.getByRole('navigation', { name: 'Settings' }));
-        expect(nav.queryByRole('button', { name: 'Reading digest' }) !== null).toBe(listed);
+        // Right after Connections, whose mailboxes it reads, as drawn.
+        const names = nav.getAllByRole('button').map((one) => one.textContent);
+        expect(names.indexOf('Reading digest')).toBe(listed ? names.indexOf('Connections') + 1 : -1);
       });
       held.digestOffered = false;
     });

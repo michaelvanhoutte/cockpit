@@ -84,13 +84,13 @@ export default function SettingsWindow({
       sections={[
         appearance,
         connections,
+        ...(onAPhone || !digestOffered ? [] : [{ key: 'digest', label: 'Reading digest', content: <DigestOf startsIn={startsIn} /> }]),
         ...(onAPhone
           ? []
           : [
               { key: 'mcp', label: 'MCP connections', content: <ManageConnectedApps open onClose={onClose} /> },
               { key: 'followups', label: 'Follow-ups', content: <FollowUpsOf startsIn={startsIn} /> },
             ]),
-        ...(onAPhone || !digestOffered ? [] : [{ key: 'digest', label: 'Reading digest', content: <DigestOf startsIn={startsIn} /> }]),
         // Last, for the device that can install it or be told where to: an iPhone has no such widget.
         ...(kind === 'other-phone' ? [] : [{ key: 'widget', label: 'Android widget', content: <ManageAndroidWidget on={kind} /> }]),
       ]}
