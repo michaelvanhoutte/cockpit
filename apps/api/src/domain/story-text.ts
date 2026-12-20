@@ -29,7 +29,8 @@ export function escapedWords(text: string): string {
 
 /**
  * An Item's title from a story's: one line, cut to the length an Item's title may be. **Not escaped**: a title is drawn as plain
- * text everywhere (a card, the form, a heading), so an escape would show as a backslash, and a link in it is only text.
+ * text on a card and in the form, so an escape would show as a backslash. Where another part of Cockpit writes a title into Markdown
+ * (a merge writes it as a heading), it is read as Markdown, as the subject of any email an Item is made from is.
  */
 export function itemTitleOf(title: string): string {
   return [...title.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()].slice(0, TITLE_LENGTH).join('').trim();

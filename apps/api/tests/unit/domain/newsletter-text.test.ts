@@ -93,9 +93,9 @@ describe('Reading digest', () => {
     });
 
     it('decodes the entities of French, Dutch and German mail, and keeps the joiners that words are spelled with', () => {
-      const words = newsletterWords({ html: '<p>caf&eacute; &euro;5 &ouml;l&nbsp;&amp; \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645</p>', text: null });
+      const words = newsletterWords({ html: '<p>caf&eacute; &euro;5 &Aacute;lvaro &ouml;l&nbsp;&amp; &toString; \u0645\u06cc&zwnj;\u062e\u0648\u0627\u0647\u0645 &zwnj;&#8204;</p>', text: null });
 
-      expect(words.text).toBe('café €5 öl & \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645');
+      expect(words.text).toBe('café €5 Álvaro öl & &toString; \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645');
     });
   });
 
@@ -121,7 +121,21 @@ describe('Reading digest', () => {
     it('reads many unclosed paragraphs and cells, and closing tags with nothing to close', () => {
       expect(newsletterWords({ html: '<div hidden>' + '<p>x<td>y'.repeat(SIZE / 9), text: null })).toEqual({ text: '', links: [] });
       expect(newsletterWords({ html: '</b></p>'.repeat(SIZE / 8) + 'words', text: null }).text).toBe('words');
-      expect(newsletterWords({ html: '<a href="https://example.com/a">'.repeat(SIZE / 31) + 'end', text: null }).text).toBe('end');
+      // Thousands of anchors never closed nest past any real email: the reading stops there, with what it has.
+      expect(newsletterWords({ html: 'start <a href="https://example.com/a">'.repeat(SIZE / 37) + 'end', text: null }).text.startsWith('start')).toBe(true);
+    });
+
+    it('keeps a style and an attribute name inside another attribute’s value from hiding anything, and reads a long style once', () => {
+      const html = '<a href="https://example.com/a" title="set style=display:none and aria-hidden=true">Read it</a> <p style="color:red;display:none;">gone</p>';
+
+      expect(newsletterWords({ html, text: null })).toEqual({ text: 'Read it [1]', links: ['https://example.com/a'] });
+    });
+
+    it('finds the trailing punctuation of an address in plain text without trying every start', () => {
+      const words = newsletterWords({ html: null, text: `see https://a.example/${'.'.repeat(SIZE)}x and https://b.example/?q=1.` });
+
+      expect(words.links).toHaveLength(2);
+      expect(words.links[1]).toBe('https://b.example/?q=1');
     });
 
     it('reads a style written at length without scanning it again and again', () => {

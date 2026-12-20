@@ -5,7 +5,7 @@ import { digestAiFor, type CallFor } from '../ai/index.js';
 import { holdTheChoice } from '../domain/digest-choice.js';
 import { derivedUuid } from '../domain/derived-uuid.js';
 import { newsletterWords } from '../domain/newsletter-text.js';
-import { SUMMARY_LENGTH } from '../domain/story-text.js';
+import { SUMMARY_LENGTH, itemTitleOf } from '../domain/story-text.js';
 import { logged, onDemandHost } from './drafts.js';
 import { getConnector } from './registry.js';
 
@@ -128,8 +128,8 @@ export async function chooseStories(env: Env, account: Account, job: ChooseJob, 
         atMost: asked.most,
         outsideAtMost: asked.outside,
         categories: asked.categories,
-        // A summary is shown as far as an Item shows it, so a long answer of the split cannot swell the choice's prompt.
-        stories: asked.shown.map((one) => ({ title: one.title, summary: one.summary === null ? null : [...one.summary].slice(0, SUMMARY_LENGTH).join('') })),
+        // A title and a summary are shown as far as an Item shows them, so a long answer of the split cannot swell the choice's prompt.
+        stories: asked.shown.map((one) => ({ title: itemTitleOf(one.title), summary: one.summary === null ? null : [...one.summary.trim()].slice(0, SUMMARY_LENGTH).join('') })),
         earlier: asked.earlier,
         // The thumbs are the next ticket's, and the prompt has its place ready.
         rated: [],

@@ -26,7 +26,7 @@ export interface NewsletterSource {
   text: string | null;
 }
 
-const ENTITIES: Record<string, string> = {
+const NAMED: Record<string, string> = {
   amp: '&',
   lt: '<',
   gt: '>',
@@ -41,18 +41,34 @@ const ENTITIES: Record<string, string> = {
   rdquo: '”',
   ldquo: '“',
   copy: '©',
+  reg: '®',
+  trade: '™',
+  euro: '€',
+  pound: '£',
+  deg: '°',
+  times: '×',
   middot: '·',
   bull: '•',
   laquo: '«',
   raquo: '»',
-  euro: '€',
-  trade: '™',
-  reg: '®',
-  agrave: 'à', aacute: 'á', acirc: 'â', auml: 'ä', aring: 'å', ccedil: 'ç', egrave: 'è', eacute: 'é', ecirc: 'ê', euml: 'ë',
-  igrave: 'ì', iacute: 'í', icirc: 'î', iuml: 'ï', ntilde: 'ñ', ograve: 'ò', oacute: 'ó', ocirc: 'ô', ouml: 'ö', ugrave: 'ù',
-  uacute: 'ú', ucirc: 'û', uuml: 'ü', szlig: 'ß', yacute: 'ý', Eacute: 'É', Egrave: 'È', Agrave: 'À', Ccedil: 'Ç', Ouml: 'Ö',
-  Uuml: 'Ü', Auml: 'Ä',
+  szlig: 'ß',
+  zwnj: '\u200c',
+  zwj: '\u200d',
+  lrm: '\u200e',
+  rlm: '\u200f',
 };
+/** The accented letters of French, Dutch, German and the like, each with its capital under the name Latin-1 gives it. */
+const LETTERS: Record<string, string> = {
+  agrave: 'à', aacute: 'á', acirc: 'â', atilde: 'ã', auml: 'ä', aring: 'å', aelig: 'æ', ccedil: 'ç', egrave: 'è', eacute: 'é', ecirc: 'ê', euml: 'ë',
+  igrave: 'ì', iacute: 'í', icirc: 'î', iuml: 'ï', ntilde: 'ñ', ograve: 'ò', oacute: 'ó', ocirc: 'ô', otilde: 'õ', ouml: 'ö', oslash: 'ø',
+  ugrave: 'ù', uacute: 'ú', ucirc: 'û', uuml: 'ü', yacute: 'ý', yuml: 'ÿ',
+};
+/** Own names only, so a name like `toString` is no entity. */
+const ENTITIES = new Map<string, string>([
+  ...Object.entries(NAMED),
+  ...Object.entries(LETTERS),
+  ...Object.entries(LETTERS).map(([name, letter]) => [name[0]!.toUpperCase() + name.slice(1), letter.toUpperCase()] as const),
+]);
 
 function decoded(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
@@ -60,33 +76,88 @@ function decoded(text: string): string {
       const code = name[1]?.toLowerCase() === 'x' ? Number.parseInt(name.slice(2), 16) : Number.parseInt(name.slice(1), 10);
       return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
     }
-    return ENTITIES[name] ?? ENTITIES[name.toLowerCase()] ?? whole;
+    // Exact first; a name written all in capitals (`&AMP;`) is read as its lower-case form.
+    return ENTITIES.get(name) ?? (name === name.toUpperCase() ? ENTITIES.get(name.toLowerCase()) : undefined) ?? whole;
   });
 }
 
-/** Characters that pad a preview text or sit invisibly in a line: zero-width spaces and joiners, the soft hyphen, the byte-order mark. */
+/**
+ * Characters that pad a preview text or sit invisibly in a line: the zero-width space, direction marks, the soft hyphen, the word
+ * joiner, the byte-order mark. The zero-width joiner and non-joiner are not here: words are spelled with them, so they are
+ * dropped only where no letter stands beside them (`withoutLooseJoiners`).
+ */
 const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff]/gu;
+
+/** A joiner with no letter, mark or picture on one side or the other: padding, not part of a word. */
+const LOOSE_JOINERS = /(?<![\p{L}\p{M}\p{Extended_Pictographic}])[\u200c\u200d]|[\u200c\u200d](?![\p{L}\p{M}\p{Extended_Pictographic}])/gu;
 
 const SKIPPED = new Set(['head', 'style', 'script', 'title', 'noscript', 'template', 'svg', 'picture', 'iframe', 'object', 'video', 'audio', 'canvas', 'select', 'button']);
 const VOID = new Set(['br', 'hr', 'img', 'meta', 'link', 'input', 'wbr', 'col', 'area', 'base', 'source', 'track', 'embed']);
 const BREAKS = new Set(['p', 'div', 'tr', 'table', 'li', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'br', 'hr', 'blockquote', 'section', 'article', 'header', 'footer', 'pre', 'dd', 'dt', 'dl', 'center', 'main', 'aside', 'nav', 'figure', 'figcaption']);
 const CELLS = new Set(['td', 'th']);
 
-/** A style that hides what it holds from whoever opens the email. */
-const HIDING_STYLE = /display\s*:\s*none|visibility\s*:\s*hidden|mso-hide\s*:\s*all|opacity\s*:\s*0(?![.\d])|font-size\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|$|!)|max-height\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|$|!)|(?:^|;)\s*height\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|$|!)[^"]*overflow\s*:\s*hidden/i;
+const ZERO = /^0(?:px|pt|em|rem|%)?$/;
 
-/** A style is read up to here: the pattern that finds one is not linear on a style a stranger wrote at length. */
-const STYLE_LOOKED_AT = 4_000;
-
-function attributeOf(attributes: string, name: string): string | null {
-  const found = new RegExp(`(?:^|[\\s"'/])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(attributes);
-  return found ? (found[1] ?? found[2] ?? found[3] ?? '') : null;
+/** A style that hides what it holds from whoever opens the email, read declaration by declaration. */
+function hidesWhatItHolds(style: string): boolean {
+  const declared = new Map<string, string>();
+  for (const part of style.split(';')) {
+    const at = part.indexOf(':');
+    if (at < 0) continue;
+    const name = part.slice(0, at).trim().toLowerCase();
+    if (!declared.has(name)) declared.set(name, part.slice(at + 1).replace(/!\s*important\s*$/i, '').trim().toLowerCase());
+  }
+  const value = (name: string) => declared.get(name) ?? '';
+  return (
+    value('display') === 'none' ||
+    value('visibility') === 'hidden' ||
+    value('mso-hide') === 'all' ||
+    /^0(?![.\d])/.test(value('opacity')) ||
+    ZERO.test(value('font-size')) ||
+    ZERO.test(value('max-height')) ||
+    (ZERO.test(value('height')) && value('overflow') === 'hidden')
+  );
 }
 
-function isHidden(attributes: string): boolean {
-  if (/(?:^|\s)hidden(?:\s|=|$)/i.test(attributes.replace(/"[^"]*"|'[^']*'/g, '""')) || /aria-hidden\s*=\s*["']?true/i.test(attributes)) return true;
-  const style = attributeOf(attributes, 'style');
-  return style !== null && HIDING_STYLE.test(style.slice(0, STYLE_LOOKED_AT).replace(/\s+/g, ' '));
+/**
+ * The attributes of a tag as name and value, read in one pass, so that a name inside another attribute's quoted value is no
+ * attribute. The first of a name is kept, as a browser keeps it. A bare attribute has the empty value.
+ */
+function attributesIn(attributes: string): Map<string, string> {
+  const found = new Map<string, string>();
+  const length = attributes.length;
+  let at = 0;
+  const isSpace = (c: string) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f';
+  while (at < length) {
+    while (at < length && (isSpace(attributes[at]!) || attributes[at] === '/' || attributes[at] === '"' || attributes[at] === "'")) at += 1;
+    const start = at;
+    while (at < length && !isSpace(attributes[at]!) && !'=/"\''.includes(attributes[at]!)) at += 1;
+    const name = attributes.slice(start, at).toLowerCase();
+    while (at < length && isSpace(attributes[at]!)) at += 1;
+    let value = '';
+    if (attributes[at] === '=') {
+      at += 1;
+      while (at < length && isSpace(attributes[at]!)) at += 1;
+      const quote = attributes[at];
+      if (quote === '"' || quote === "'") {
+        const close = attributes.indexOf(quote, at + 1);
+        value = attributes.slice(at + 1, close < 0 ? length : close);
+        at = close < 0 ? length : close + 1;
+      } else {
+        const from = at;
+        while (at < length && !isSpace(attributes[at]!) && attributes[at] !== '"' && attributes[at] !== "'") at += 1;
+        value = attributes.slice(from, at);
+      }
+    }
+    if (name !== '' && !found.has(name)) found.set(name, value);
+  }
+  return found;
+}
+
+function isHidden(attributes: ReadonlyMap<string, string>): boolean {
+  if (attributes.has('hidden') || /^\s*true/i.test(attributes.get('aria-hidden') ?? '')) return true;
+  const style = attributes.get('style');
+  return style !== undefined && hidesWhatItHolds(style);
 }
 
 /** An address that may be numbered: `http` or `https`, and nothing else. */
@@ -144,6 +215,7 @@ class Words {
 function tidy(text: string): string {
   return text
     .replace(INVISIBLE, '')
+    .replace(LOOSE_JOINERS, '')
     .replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000\t\r\f\v]+/g, ' ')
     .split('\n')
     .map((line) => line.replace(/ {2,}/g, ' ').trim())
@@ -165,6 +237,8 @@ interface Open {
 
 /** The most characters of HTML read: far above any newsletter, so that what a stranger writes costs a bounded amount. */
 const HTML_LIMIT = 3_000_000;
+/** The most elements open at once; real mail nests tens deep, and unclosed paragraphs a few hundred. */
+const OPEN_ELEMENTS_MOST = 20_000;
 
 type Token =
   | { kind: 'text'; text: string }
@@ -325,16 +399,19 @@ function fromHtml(whole: string): NewsletterWords {
       // An image carries no words: its alt text is the sender's, not what the email says.
       continue;
     }
-    const hidden = isHidden(attributes);
+    const named = attributesIn(attributes);
+    const hidden = isHidden(named);
     if (BREAKS.has(tag) && !silent() && !hidden) words.add('\n');
     const open: Open = {
       tag,
       hidden,
       skipped: SKIPPED.has(tag),
-      href: tag === 'a' ? webAddress(attributeOf(attributes, 'href') ?? '') : null,
+      href: tag === 'a' ? webAddress(named.get('href') ?? '') : null,
       isAnchor: tag === 'a',
       spoke: false,
     };
+    // Nothing a person writes nests this deep: past it the reading stops, and what is read stands.
+    if (stack.length >= OPEN_ELEMENTS_MOST) break;
     const place = stack.push(open) - 1;
     const places = placesOfTag.get(tag);
     if (places) places.push(place);
@@ -355,7 +432,9 @@ function fromText(text: string): NewsletterWords {
     last = at + found[0].length;
     const bare = found[0].replace(/^<|>$/g, '');
     // Punctuation that ends a sentence is not part of the address, and stays where it stood.
-    const trailing = /[.,;:!?]+$/.exec(bare)?.[0] ?? '';
+    let kept = bare.length;
+    while (kept > 0 && '.,;:!?'.includes(bare[kept - 1]!)) kept -= 1;
+    const trailing = bare.slice(kept);
     const address = webAddress(trailing === '' ? bare : bare.slice(0, -trailing.length));
     const number = address === null ? null : words.number(address);
     words.add(number === null ? trailing : `[${number}]${trailing}`);

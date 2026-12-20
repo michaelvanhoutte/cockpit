@@ -664,7 +664,7 @@ describe('Reading digest', () => {
       await deliversEverything({ holding: ['choose-stories', 'mark-newsletters-read'] });
       const [one, two] = (await facts()).stories;
       const settled = [one!, two!].map((story) => ({ id: story.id, sameAsId: null, category: null, pick: 'fits' as const }));
-      // Items are made last to first: the second is made, then the third names a story nobody picked and the transaction is undone.
+      // Items are made last to first: the real story's is made, then the first names a story nobody picked and the transaction is undone.
       const items = [
         { storyId: crypto.randomUUID(), itemId: crypto.randomUUID(), commandId: crypto.randomUUID() },
         { storyId: two!.id, itemId: crypto.randomUUID(), commandId: crypto.randomUUID() },
