@@ -34,16 +34,18 @@ export default function ManageReadingDigest({ workspaceId, picker }: { workspace
   const askForALook = useAskForALook(workspaceId);
   /** How the look this opening asked for was answered, and for which Workspace, so a page read before it is not taken for a mailbox with nothing in it. */
   const [answer, setAnswer] = useState<{ workspaceId: string; ok: boolean } | null>(null);
-  const look = answer?.workspaceId !== workspaceId ? 'asking' : answer.ok ? 'answered' : 'refused';
+  // Where nothing can read newsletters, none is looked through: the page says so (`canRead`, issue 2446).
+  const canRead = page.data?.canRead;
+  const look = canRead === false ? 'unavailable' : answer?.workspaceId !== workspaceId ? 'asking' : answer.ok ? 'answered' : 'refused';
 
   // Opening the page, or another Workspace's, asks for a look through each mailbox not looked through this hour.
   useEffect(() => {
-    if (offline) return;
+    if (offline || canRead !== true) return;
     void askForALook().then(
       () => setAnswer({ workspaceId, ok: true }),
       () => setAnswer({ workspaceId, ok: false }),
     );
-  }, [askForALook, offline, workspaceId]);
+  }, [askForALook, offline, workspaceId, canRead]);
 
   return (
     <section className="flex min-h-full flex-1 flex-col">
@@ -95,7 +97,7 @@ function useDraft<T>(saved: T, same: (a: T, b: T) => boolean = (a, b) => a === b
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((one, at) => one === b[at]);
 
-function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPage; look: 'asking' | 'answered' | 'refused' }) {
+function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPage; look: 'asking' | 'answered' | 'refused' | 'unavailable' }) {
   const queryClient = useQueryClient();
   const send = useSendCommand();
   const inSettings = useContext(InSettings);
@@ -157,8 +159,9 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
     return { kind: 'new-dashboard', panelId: newPanelId.current, dashboardId: newDashboardId.current, dashboardName: freeName('Reading', page.dashboards.map((one) => one.name)) };
   };
 
-  const missing =
-    wants.value.trim() === ''
+  const missing = !page.canRead
+    ? 'Newsletters cannot be read here: this environment has no key for Claude'
+    : wants.value.trim() === ''
       ? 'Say what you want to read first'
       : readCount === 0
         ? 'Add a newsletter first'
@@ -290,18 +293,21 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
       <div className="mt-3 flex flex-col gap-0">
         {on ? (
           <div className="flex items-center gap-3 rounded-xl border border-shade/15 bg-surface px-4 py-3 shadow-sm">
-            <p className="min-w-0 flex-1 text-sm text-ink-strong">
-              {saved?.paused === null ? (
-                <>
-                  <span className="font-semibold">On.</span> Ready every morning by 07:00.
-                </>
-              ) : (
-                <>
-                  <span className="font-semibold">Paused.</span>{' '}
-                  {saved?.paused === 'panel-deleted' ? 'The Panel was deleted. Choose another.' : 'No mailbox that holds newsletters is connected.'}
-                </>
-              )}
-            </p>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm text-ink-strong">
+                {saved?.paused === null ? (
+                  <>
+                    <span className="font-semibold">On.</span> Ready every morning by 07:00.
+                  </>
+                ) : (
+                  <>
+                    <span className="font-semibold">Paused.</span>{' '}
+                    {saved?.paused === 'panel-deleted' ? 'The Panel was deleted. Choose another.' : 'No mailbox that holds newsletters is connected.'}
+                  </>
+                )}
+              </p>
+              {saved?.last && <p className="mt-0.5 text-[13px] text-ink-soft">{lastDigestLine(saved.last, new Date())}</p>}
+            </div>
             <button
               type="button"
               onClick={() => void change({ name: 'turn_off_digest', payload: envelope() })}
@@ -411,6 +417,7 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
           hint={`Found in this Workspace’s ${where}. Only the ones you add are read. Once they have been in a digest, they are marked as read in ${where}.`}
         >
           {(looking || (look === 'asking' && page.sources.length === 0)) && <p className="mb-2 text-sm text-ink-soft">Looking through your mail…</p>}
+          {look === 'unavailable' && <p className="mb-2 text-sm text-ink-soft">Nothing is looked through here: this environment has no key for Claude.</p>}
           {look === 'refused' && (
             <p role="alert" className="mb-2 text-sm text-over-ink">
               Your mail could not be looked through. Try again in a moment.
@@ -514,6 +521,34 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
       )}
     </>
   );
+}
+
+/** When a digest ended, as a person says it: today, yesterday, or the day. */
+function dayOf(at: string | null, now: Date): string {
+  if (at === null) return 'today';
+  const day = new Date(at);
+  if (day.toDateString() === now.toDateString()) return 'today';
+  const before = new Date(now);
+  before.setDate(before.getDate() - 1);
+  if (day.toDateString() === before.toDateString()) return 'yesterday';
+  return new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(day);
+}
+
+const counted = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** The line under *On*: how the digest being made, or the last one, went (issue 2446). */
+export function lastDigestLine(last: NonNullable<NonNullable<DigestPage['digest']>['last']>, now: Date): string {
+  const missed = last.missed > 0 ? ` ${counted(last.missed, 'mailbox', 'mailboxes')} could not be looked through.` : '';
+  if (last.state === 'making') {
+    return last.first ? 'The first digest is being made from the last 7 days' : 'A digest is being made';
+  }
+  const day = dayOf(last.at, now);
+  if (last.state === 'failed') {
+    const why = last.failure ? `: ${last.failure.replace(/[.\s]+$/, '')}` : '';
+    return `${day === 'today' ? 'This morning’s digest' : `The digest of ${day}`} could not be made${why}.${missed}`;
+  }
+  const stories = last.stories === 0 ? 'no stories' : `${counted(last.stories, 'story', 'stories')} from ${counted(last.newsletters, 'newsletter', 'newsletters')}`;
+  return `Last digest: ${day}, ${stories}.${missed}`;
 }
 
 /** A whole number from `least` to `most`, or null for anything else typed. */

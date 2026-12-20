@@ -168,7 +168,8 @@ import {
 import { revokeAfterDisconnect } from '../connectors/revoke.js';
 import { guestConnectionGate } from '../auth/guest-connections.js';
 import { digestGate } from './digest-gate.js';
-import { digestConnectorFacts, digestIsOffered } from '../connectors/newsletters.js';
+import { digestConnectorFacts } from '../connectors/newsletters.js';
+import { digestCanRead } from '../gateway/environment.js';
 import { digestOfferedSchema, digestPageSchema } from '@cockpit/shared/digest';
 import { digestCommandSchemas } from '@cockpit/shared/digest-commands';
 import { assistantRoutes } from './assistant.js';
@@ -975,8 +976,8 @@ const sentEmailsAvailableRoute = createRoute({
 });
 
 /**
- * *Settings › Reading digest* ("Reading digest: there is nowhere to say what to read…", issue 2445). Offered only where `DIGEST_STAND_IN`
- * is set and never to the guest (`digest-gate.ts`), which `offered` answers for the page so it can leave the section out.
+ * *Settings › Reading digest* ("Reading digest: there is nowhere to say what to read…", issue 2445). Offered everywhere (issue 2446)
+ * but to the guest (`digest-gate.ts`), which `offered` answers for the page so it can leave the section out.
  */
 const digestOfferedRoute = createRoute({
   method: 'get',
@@ -1718,11 +1719,11 @@ const routes = [
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json({ available: await sentMailCanBeListed(c.env, account, workspaceId) }, 200);
   }),
-  app.openapi(digestOfferedRoute, async (c) => c.json({ offered: digestIsOffered(c.env) && !isTheGuest(c.get('visitor')) }, 200)),
+  app.openapi(digestOfferedRoute, async (c) => c.json({ offered: !isTheGuest(c.get('visitor')) }, 200)),
   app.openapi(digestPageRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const account = await openAccount(c.env, c.get('visitor').accountName);
-    return c.json(await account.digestPage(workspaceId, digestConnectorFacts(c.env)), 200);
+    return c.json({ ...(await account.digestPage(workspaceId, digestConnectorFacts(c.env))), canRead: digestCanRead(c.env) }, 200);
   }),
   app.openapi(digestLookRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
@@ -3161,6 +3162,31 @@ app.post('/v1/operator/duplicates/accounts/:name', async (c) => {
     }
     throw error;
   }
+});
+// Starting the morning digest by hand ("Reading digest: nothing reads the newsletters you added…", issue 2446): `pnpm digest:start`.
+// **It answers only where the local stand-in switch is set (`DIGEST_STAND_IN`), which no deployed environment sets**, and behind the
+// operator's secret like every route here. It goes through the same start the account's timer uses, for every Workspace of the person
+// with a digest on, or the one named.
+app.post('/v1/operator/digest/start', async (c) => {
+  if (c.env.DIGEST_STAND_IN !== 'true') {
+    return c.json({ error: 'a digest is started by hand only where the local stand-in switch (DIGEST_STAND_IN) is set' }, 403);
+  }
+  const address = (c.req.query('user') ?? '').trim().toLowerCase();
+  if (address === '') return c.json({ error: 'say whose digest to start, by the address they sign in with' }, 400);
+  const person = (await registeredUsers(c.env)).find((one) => (one.email ?? '').toLowerCase() === address);
+  if (!person) return c.json({ error: 'nobody here signs in with that address' }, 404);
+  const account = await openAccount(c.env, person.accountName);
+  const named = (c.req.query('workspace') ?? '').trim().toLowerCase();
+  const workspaces = (await account.digestsOn()).filter((one) => named === '' || one.name.toLowerCase() === named);
+  if (workspaces.length === 0) {
+    return c.json({ error: named === '' ? 'none of their Workspaces has a digest on' : 'no Workspace of theirs with that name has a digest on' }, 404);
+  }
+  const started = [];
+  for (const one of workspaces) {
+    const answer = await account.startDigestRun(one.workspaceId, 'by-hand');
+    started.push({ workspace: one.name, ...(answer.started ? { started: true } : { started: false, why: answer.why }) });
+  }
+  return c.json({ digests: started }, 200);
 });
 // Scoring the filing suggestion on notes already filed ("Inbox filing
 // suggestions: there is no way to tell how often the suggestion is right",

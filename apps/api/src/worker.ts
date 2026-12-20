@@ -21,6 +21,8 @@ import { answerShare } from './share-target.js';
 import { AUTHORIZE_PATH, oauthDoorOf } from './auth/mcp-paths.js';
 import { AccountStoreBase } from './accounts/store.js';
 import { mirroringConnectorIds, pulledConnectorIds } from './connectors/registry.js';
+import { digestConnectorFacts } from './connectors/newsletters.js';
+import type { ConnectorFacts } from './accounts/digest.js';
 
 export type { AppType } from './index.js';
 export { ReplyRunner } from './assistant/reply-runner.js';
@@ -37,6 +39,10 @@ export class AccountStore extends AccountStoreBase {
 
   protected mirroringConnectorIds(): readonly string[] {
     return mirroringConnectorIds(this.env);
+  }
+
+  protected digestConnectorFacts(): ConnectorFacts {
+    return digestConnectorFacts(this.env);
   }
 }
 

@@ -2,6 +2,7 @@ import {
   SourceError,
   type NewsletterContent,
   type NewsletterEmail,
+  type NewsletterMarked,
   type NewsletterPage,
   type NewsletterQuestion,
   type OnDemandHost,
@@ -84,6 +85,36 @@ export async function readGmailNewsletter(host: OnDemandHost, config: GmailConne
     return bodyParts(answer.payload);
   } catch (error) {
     throw inTheirWords(error, 'Gmail could not be read for a newsletter');
+  }
+}
+
+/**
+ * Takes UNREAD off each email named, that email alone and not its conversation, at most four at once, and says for each whether
+ * that is done, to be tried later or refused ('Reading digest: nothing reads the newsletters you added…', issue 2446). An email
+ * Gmail no longer has counts as done. A refusal asking again will not change is refused; a reply that is not one (busy, down,
+ * out of calls) leaves it for later. Only a sign-in Google no longer accepts fails the whole step, since nothing can be asked.
+ * It changes no label but UNREAD, and nothing a followed conversation is read by.
+ */
+export async function markGmailNewslettersRead(host: OnDemandHost, config: GmailConnectorConfig, ids: readonly string[]): Promise<Record<string, NewsletterMarked>> {
+  const marked: Record<string, NewsletterMarked> = {};
+  if (ids.length === 0) return marked;
+  try {
+    const credential = credentialIn(await host.getCredentials());
+    if (!credential) throw new SignInLost(SIGN_IN_UNREADABLE);
+    const mailbox = new Mailbox(host, config, credential, { left: ids.length + 5 });
+    await atMost(READS_AT_ONCE, ids, async (id) => {
+      try {
+        // A 404 is an email that is gone, which is as good as read.
+        await mailbox.post(`messages/${encodeURIComponent(id)}/modify`, { removeLabelIds: ['UNREAD'] });
+        marked[id] = 'done';
+      } catch (error) {
+        if (error instanceof SignInLost) throw error;
+        marked[id] = error instanceof ChangeRefused ? 'refused' : 'later';
+      }
+    });
+    return marked;
+  } catch (error) {
+    throw inTheirWords(error, 'Gmail could not be asked to mark mail as read');
   }
 }
 

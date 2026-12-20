@@ -69,6 +69,29 @@ export const digestPanelChoiceSchema = z.object({
 });
 export type DigestPanelChoice = z.infer<typeof digestPanelChoiceSchema>;
 
+/** The most emails one digest splits into stories, newest first. */
+export const DIGEST_EMAILS_MOST = 100;
+/** How many days back an email is read, for the first digest and for one that covers missed mornings. */
+export const DIGEST_READ_DAYS = 7;
+/** The hour a digest starts at, on the clock of the zone the device last sent. */
+export const DIGEST_START_HOUR = 5;
+
+/**
+ * How the last digest went, for the line under *On* ("Reading digest: nothing reads the newsletters you added…", issue 2446).
+ * `making` is one under way, `first` where none was made before; `made` and `failed` are the last one ended, at `at`.
+ * `missed` is how many mailboxes it could not look through.
+ */
+export const digestLastSchema = z.object({
+  state: z.enum(['making', 'made', 'failed']),
+  first: z.boolean(),
+  at: z.iso.datetime().nullable(),
+  stories: z.number().int(),
+  newsletters: z.number().int(),
+  failure: z.string().nullable(),
+  missed: z.number().int(),
+});
+export type DigestLast = z.infer<typeof digestLastSchema>;
+
 /** What the page holds. `digest` is null until it was turned on once. */
 export const digestPageSchema = z.object({
   digest: z
@@ -82,6 +105,8 @@ export const digestPageSchema = z.object({
       on: z.boolean(),
       /** Why a digest that is on is paused, or null. */
       paused: z.enum(['panel-deleted', 'no-mailbox']).nullable(),
+      /** How the last digest went, or null where none was made or is under way. */
+      last: digestLastSchema.nullable(),
     })
     .nullable(),
   panels: z.array(digestPanelChoiceSchema),
@@ -90,6 +115,8 @@ export const digestPageSchema = z.object({
   sources: z.array(digestSourceSchema).max(DIGEST_SOURCES_SHOWN),
   /** Whether a mailbox that reads newsletters is connected in the Workspace. */
   hasConnection: z.boolean(),
+  /** Whether this environment can read them: it holds a key for Claude, or the stand-in that answers in its place. Without, *Turn on* is off and nothing is looked through. */
+  canRead: z.boolean(),
 });
 export type DigestPage = z.infer<typeof digestPageSchema>;
 

@@ -2905,7 +2905,7 @@ export function filingContextFor(
       title: one.title,
       description: one.description === null ? null : one.description.slice(0, 200),
       panelName: places.get(one.id) ?? null,
-      fromSource: one.source !== 'internal' && one.source !== 'mcp' && one.source !== 'web' && !isChatSource(one.source),
+      fromSource: one.source !== 'internal' && one.source !== 'mcp' && one.source !== 'web' && one.source !== 'reading-digest' && !isChatSource(one.source),
     })),
   };
 }

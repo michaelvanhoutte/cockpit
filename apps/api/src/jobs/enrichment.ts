@@ -106,7 +106,10 @@ export type EnrichmentJob =
   | RewriteMergeJob
   | TidyDescriptionJob
   | RewriteDescriptionJob
-  | LookForNewslettersJob;
+  | LookForNewslettersJob
+  | SplitANewsletterJob
+  | ChooseStoriesJob
+  | MarkNewslettersReadJob;
 
 /**
  * A queued job that proposed what to do with one Item, which was retired
@@ -330,6 +333,35 @@ export interface CheckPulledConnectionJob {
 }
 
 /**
+ * The morning digest's three steps after the looks ("Reading digest: nothing reads the newsletters you added…", issue 2446). Each
+ * names the account, the Workspace and the run or the connection, and the email by its stored id: never a word of any email. A
+ * step first asks the store whether its run is still open and its digest still on, so a step delivered twice, or after the run
+ * ended, writes nothing.
+ */
+export interface SplitANewsletterJob {
+  kind: 'split-a-newsletter';
+  accountName: string;
+  workspaceId: string;
+  runId: string;
+  editionId: string;
+}
+
+export interface ChooseStoriesJob {
+  kind: 'choose-stories';
+  accountName: string;
+  workspaceId: string;
+  runId: string;
+}
+
+/** After the run, not within it: it asks the store only which emails are due. */
+export interface MarkNewslettersReadJob {
+  kind: 'mark-newsletters-read';
+  accountName: string;
+  workspaceId: string;
+  sourceAccountId: string;
+}
+
+/**
  * One page of a look through a mailbox for the reading digest ("Reading digest: there is nowhere to say what to read…", issue
  * 2445). It runs only while the look is at `page`, so a page delivered twice, or a look replaced by a newer one, writes nothing
  * the second time.
@@ -434,6 +466,26 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     lookId: z.uuid(),
     // Where the connector said the next page starts, or null for the first: a step runs only while the look is still at this page.
     page: z.string().nullable(),
+  }),
+  // The morning digest's steps after the looks (issue 2446).
+  z.object({
+    kind: z.literal('split-a-newsletter'),
+    accountName: z.string().min(1),
+    workspaceId: z.string().min(1),
+    runId: z.uuid(),
+    editionId: z.uuid(),
+  }),
+  z.object({
+    kind: z.literal('choose-stories'),
+    accountName: z.string().min(1),
+    workspaceId: z.string().min(1),
+    runId: z.uuid(),
+  }),
+  z.object({
+    kind: z.literal('mark-newsletters-read'),
+    accountName: z.string().min(1),
+    workspaceId: z.string().min(1),
+    sourceAccountId: z.string().min(1),
   }),
   z.object({
     kind: z.literal('propose-for-claude'),

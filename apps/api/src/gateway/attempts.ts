@@ -56,6 +56,8 @@ export type Trigger =
   | 'connection-test'
   /** A message was sent in the assistant's chat (issue 2406). */
   | 'assistant-chat'
+  /** The morning's reading digest asked to split a newsletter or choose its stories (issue 2446). */
+  | 'reading-digest'
   /** A call the contract tier made to check the model, not a call made for anyone (issue 1459). */
   | 'contract-run'
   | `connector:${string}`;

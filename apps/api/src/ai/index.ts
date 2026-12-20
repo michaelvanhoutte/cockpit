@@ -9,6 +9,10 @@ import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompt
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
 import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
+import { buildSplitANewsletter, SPLIT_LIMITS as NEWSLETTER_SPLIT_LIMITS, type NewsletterToSplit } from './prompts/split-a-newsletter.v1.js';
+import { buildChooseStories, CHOOSE_LIMITS, type StoriesToChooseAmong } from './prompts/choose-stories.v1.js';
+import { readChoice, readSplit as readNewsletterSplit, type ChoiceRead, type SplitRead as NewsletterSplitRead } from './digest-answers.js';
+import { standInChoice, standInSplit } from './digest-stand-in.js';
 import { buildRestateAnItem, PICK_STARTS_OFFERED, RESTATE_LIMITS, type ItemToRestate, type StartToPick } from './prompts/restate-an-item.v2.js';
 import { buildDraftAReply, REPLY_LIMITS, type ReplyBrief } from './prompts/draft-a-reply.v1.js';
 import { buildMergeItems, type MergeBrief } from './prompts/merge-items.v1.js';
@@ -69,6 +73,8 @@ const REWRITE_A_DESCRIPTION = 'rewrite-a-description.v1';
 /** Room for the longest description a rewrite reads (`REWRITE_TEXT_READ`) written out again, with the reasoning the model does first. */
 const REWRITE_TOKENS_OUT = 16_000;
 const PROPOSE_A_SPLIT = 'propose-a-split.v3';
+const SPLIT_A_NEWSLETTER = 'split-a-newsletter.v1';
+const CHOOSE_STORIES = 'choose-stories.v1';
 
 /** One image of a capture, as the clean-up is sent it: its type and its bytes in base64 ("Capture: a captured chat screenshot is never seen by the reading", issue 2149). */
 export interface ImageToRead {
@@ -269,6 +275,47 @@ export function assistantAiFor(env: Env): AssistantAi | null {
 }
 
 /**
+ * What the reading digest asks of a model: the two calls of its morning ("Reading digest: nothing reads the newsletters you
+ * added…", issue 2446). Both are background calls, so each keeps the gateway's retry and is cut off at its own time (`SPLIT_LIMITS`,
+ * `CHOOSE_LIMITS`). A call that fails throws, for the queue to try again; an answer outside the schema, or one Claude declined, is
+ * a discard.
+ */
+export interface DigestAi {
+  /** One newsletter split into stories, each with the number of its article's link. */
+  splitNewsletter(newsletter: NewsletterToSplit, callFor: CallFor): Promise<NewsletterSplitRead>;
+  /** The choice for every new story: whether it is picked, which earlier story it repeats, and its category. */
+  chooseStories(brief: StoriesToChooseAmong, callFor: CallFor): Promise<ChoiceRead>;
+}
+
+/**
+ * What answers the reading digest's two questions in this environment, or null where nothing can: **where `DIGEST_STAND_IN` is set
+ * the stand-in answers both and no key is needed** (`digest-stand-in.ts`, issue 2440); otherwise the real model, which needs a key it
+ * may spend (`hasClaudeKey`).
+ */
+export function digestAiFor(env: Env): DigestAi | null {
+  if (env.DIGEST_STAND_IN === 'true') return standInDigestAi;
+  if (!env.ANTHROPIC_API_KEY || !hasClaudeKey(env)) return null;
+  return new ClaudeAiService(env.ANTHROPIC_API_KEY, env.ANTHROPIC_WORKSPACE_ID, undefined, recorderFor(env));
+}
+
+/** The hand-written answers of the two local stacks, in the shapes the real answers are read into. */
+const standInDigestAi: DigestAi = {
+  async splitNewsletter(newsletter) {
+    return { stories: [...standInSplit(newsletter).stories] };
+  },
+  async chooseStories(brief) {
+    const { stories } = standInChoice({
+      atMost: brief.atMost,
+      outsideAtMost: brief.outsideAtMost,
+      categories: brief.categories,
+      stories: brief.stories.map((story) => ({ title: story.title, ...(story.summary === null ? {} : { summary: story.summary }) })),
+      earlier: brief.earlier,
+    });
+    return { entries: [...stories] };
+  },
+};
+
+/**
  * How Claude's failures are retried, now that the gateway does it rather than
  * the SDK, so each attempt is a record of its own: once, on what the SDK
  * itself retried - a connection that failed or timed out, and a 408, 409, 429
@@ -343,7 +390,7 @@ function backoff(attempt: number): number {
 }
 
 /** The Claude-backed implementation. Constructed by `aiFor` and nowhere else. */
-export class ClaudeAiService implements AiService, AssistantAi {
+export class ClaudeAiService implements AiService, AssistantAi, DigestAi {
   readonly #client: Anthropic;
   readonly #onUsage: ((model: string, usage: Anthropic.Usage) => void) | undefined;
   readonly #record: Recorder;
@@ -465,6 +512,37 @@ export class ClaudeAiService implements AiService, AssistantAi {
     );
     this.#onUsage?.(prompt.model, answer.usage);
     return readPage(answer.content as unknown as AnswerBlock[], answer.stop_reason);
+  }
+
+  async splitNewsletter(newsletter: NewsletterToSplit, callFor: CallFor): Promise<NewsletterSplitRead> {
+    const prompt = buildSplitANewsletter(newsletter);
+    const answer = await this.#ask(
+      prompt,
+      prompt.message,
+      { ...callFor, operation: 'split-a-newsletter', promptVersion: SPLIT_A_NEWSLETTER },
+      undefined,
+      NEWSLETTER_SPLIT_LIMITS.maxTokens,
+      NEWSLETTER_SPLIT_LIMITS.cutoffMs,
+    );
+    if ('refused' in answer) return { discarded: answer.refused };
+    // Cut off mid-answer, the list is a part of the stories: never read, so a part is never stored as the whole.
+    if (answer.cutOff) return { discarded: 'the answer was cut off by the token limit' };
+    return readNewsletterSplit(answer.text, newsletter.links.length);
+  }
+
+  async chooseStories(brief: StoriesToChooseAmong, callFor: CallFor): Promise<ChoiceRead> {
+    const prompt = buildChooseStories(brief);
+    const answer = await this.#ask(
+      prompt,
+      prompt.message,
+      { ...callFor, operation: 'choose-stories', promptVersion: CHOOSE_STORIES },
+      undefined,
+      CHOOSE_LIMITS.maxTokens,
+      CHOOSE_LIMITS.cutoffMs,
+    );
+    if ('refused' in answer) return { discarded: answer.refused };
+    if (answer.cutOff) return { discarded: 'the answer was cut off by the token limit' };
+    return readChoice(answer.text);
   }
 
   async writeAReply(brief: ReplyBrief, callFor: CallFor): Promise<ReplyWritten> {
@@ -657,12 +735,14 @@ export class ClaudeAiService implements AiService, AssistantAi {
     limits?: { maxTokens: number; cutoffMs: number },
     // Room for this many tokens out where no one is waiting, so the call keeps its retries and has no cut-off of its own.
     room?: number,
+    // Where no one is waiting but the call is long: cut off after this long, with the retries kept.
+    timeoutMs?: number,
   ): Promise<{ text: string | undefined; cutOff: boolean } | { refused: string }> {
     const about: CallAbout = { ...callFor, provider: 'anthropic', model: prompt.model, paidBy: this.#paidBy };
     const answer = await callThrough(
       about,
       async () => {
-        const answer = await this.#askOnce(prompt, content, limits, room);
+        const answer = await this.#askOnce(prompt, content, limits, room, timeoutMs);
         const usage = answer.usage;
         return {
           value: answer,
@@ -696,9 +776,11 @@ export class ClaudeAiService implements AiService, AssistantAi {
     content: string | Anthropic.ContentBlockParam[],
     limits?: { maxTokens: number; cutoffMs: number },
     room?: number,
+    timeoutMs?: number,
   ): Promise<Anthropic.Message> {
     // A call someone waits on is cut off at its own limit, which the SDK ends with a timeout the gateway records as `timed-out`.
-    const client = limits ? this.#client.withOptions({ timeout: limits.cutoffMs }) : this.#client;
+    // A long one nobody waits on is given its own time, and the SDK, which would refuse a long answer asked for without a timeout, takes it.
+    const client = limits ? this.#client.withOptions({ timeout: limits.cutoffMs }) : timeoutMs ? this.#client.withOptions({ timeout: timeoutMs }) : this.#client;
     return client.messages.create({
       model: prompt.model,
       /**

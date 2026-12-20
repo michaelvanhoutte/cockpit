@@ -57,6 +57,7 @@ import type {
 import type { DraftClick, DraftWantedAnswer } from './drafts.js';
 import type { ListingAsk, SentPick } from './sent.js';
 import type { ConnectorFacts, LookStarted, LookStep } from './digest.js';
+import type { ChoiceAsk, DigestMessage, DigestStart, ItemToMake, MarkAsk, SplitAsk, StorySettledToStore, StoryToStore } from './digest-run.js';
 import type { DigestPage } from '@cockpit/shared/digest';
 import type { CheckedNow, PulledRunBegun } from './pulled.js';
 import type { CheckDid, NamedOn } from '../domain/connection-history.js';
@@ -467,7 +468,7 @@ export interface Account {
   /** A sent email picked: the Item that follows its conversation, Waiting for reply (issue 1710). */
   followSentEmail(pick: SentPick): Promise<{ itemId: string; made: boolean }>;
   /** What *Settings › Reading digest* draws for one Workspace (issue 2445). */
-  digestPage(workspaceId: string, connectors: ConnectorFacts): Promise<DigestPage>;
+  digestPage(workspaceId: string, connectors: ConnectorFacts): Promise<Omit<DigestPage, 'canRead'>>;
   /** Starts a look through each mailbox of the Workspace that is not being looked through (issue 2445). */
   startDigestLooks(workspaceId: string, connectors: ConnectorFacts): Promise<LookStarted[]>;
   /** What one step of a look asks of its connection, or null where the step is not the one to take (issue 2445). */
@@ -476,6 +477,28 @@ export interface Account {
   recordDigestLookStep(workspaceId: string, sourceAccountId: string, lookId: string, page: string | null, step: LookStep): Promise<{ next: string | null }>;
   /** Ends a look that failed, keeping why (issue 2445). */
   recordDigestLookFailure(workspaceId: string, sourceAccountId: string, lookId: string, why: string): Promise<null>;
+  /** Starts a Workspace's digest now, as the timer does (issue 2446). */
+  startDigestRun(workspaceId: string, reason: 'morning' | 'by-hand'): Promise<DigestStart>;
+  /** The Workspaces of the account whose digest is on, by name (issue 2446). */
+  digestsOn(): Promise<{ workspaceId: string; name: string }[]>;
+  /** A look ended: what the run waiting on it queues next (issue 2446). */
+  afterDigestLook(workspaceId: string): Promise<DigestMessage[]>;
+  /** The email to split, with what opens its connection, or `skip`, or null where this delivery is not the one to take (issue 2446). */
+  digestSplitAsk(workspaceId: string, runId: string, editionId: string): Promise<{ ask: SplitAsk; connection: ListingAsk } | 'skip' | null>;
+  /** Stores an email's stories; returns the choice where this was the last split (issue 2446). */
+  recordDigestSplit(workspaceId: string, runId: string, editionId: string, stories: StoryToStore[]): Promise<DigestMessage[]>;
+  /** Gives an email up for the day (issue 2446). */
+  giveUpDigestEdition(workspaceId: string, runId: string, editionId: string, counts: boolean): Promise<DigestMessage[]>;
+  /** Ends a run the Worker cannot go on with, in words for a person (issue 2446). */
+  failDigestRun(workspaceId: string, runId: string, why: string): Promise<null>;
+  /** What the choice is shown, or null where this delivery is not the one to take (issue 2446). */
+  digestChoiceAsk(workspaceId: string, runId: string): Promise<ChoiceAsk | null>;
+  /** Stores the choice, makes its Items and ends the run (issue 2446). */
+  recordDigestChoice(workspaceId: string, runId: string, settled: StorySettledToStore[], items: ItemToMake[]): Promise<DigestMessage[]>;
+  /** The emails of one connection due to be marked as read, with what opens it (issue 2446). */
+  digestMarkAsk(workspaceId: string, sourceAccountId: string): Promise<{ ask: MarkAsk; connection: ListingAsk } | null>;
+  /** Notes what the mailbox did with each email; whether another marking is to follow (issue 2446). */
+  recordDigestMarked(workspaceId: string, sourceAccountId: string, outcomes: Record<string, 'done' | 'later' | 'refused'>): Promise<boolean>;
   resealCredential(
     sourceAccountId: string,
     was: { sealedCredential: string; credentialNonce: string },
@@ -714,6 +737,17 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
       unwrap(await store.recordDigestLookStep(accountName, workspaceId, sourceAccountId, lookId, page, step)),
     recordDigestLookFailure: async (workspaceId, sourceAccountId, lookId, why) =>
       unwrap(await store.recordDigestLookFailure(accountName, workspaceId, sourceAccountId, lookId, why)),
+    startDigestRun: async (workspaceId, reason) => unwrap(await store.startDigestRun(accountName, workspaceId, reason)),
+    digestsOn: async () => unwrap(await store.digestsOn(accountName)),
+    afterDigestLook: async (workspaceId) => unwrap(await store.afterDigestLook(accountName, workspaceId)),
+    digestSplitAsk: async (workspaceId, runId, editionId) => unwrap(await store.digestSplitAsk(accountName, workspaceId, runId, editionId)),
+    recordDigestSplit: async (workspaceId, runId, editionId, stories) => unwrap(await store.recordDigestSplit(accountName, workspaceId, runId, editionId, stories)),
+    giveUpDigestEdition: async (workspaceId, runId, editionId, counts) => unwrap(await store.giveUpDigestEdition(accountName, workspaceId, runId, editionId, counts)),
+    failDigestRun: async (workspaceId, runId, why) => unwrap(await store.failDigestRun(accountName, workspaceId, runId, why)),
+    digestChoiceAsk: async (workspaceId, runId) => unwrap(await store.digestChoiceAsk(accountName, workspaceId, runId)),
+    recordDigestChoice: async (workspaceId, runId, settled, items) => unwrap(await store.recordDigestChoice(accountName, workspaceId, runId, settled, items)),
+    digestMarkAsk: async (workspaceId, sourceAccountId) => unwrap(await store.digestMarkAsk(accountName, workspaceId, sourceAccountId)),
+    recordDigestMarked: async (workspaceId, sourceAccountId, outcomes) => unwrap(await store.recordDigestMarked(accountName, workspaceId, sourceAccountId, outcomes)),
     resealCredential: async (sourceAccountId, was, sealed) =>
       unwrap(await store.resealCredential(accountName, sourceAccountId, was, sealed)),
   };
