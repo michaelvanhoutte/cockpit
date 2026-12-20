@@ -135,7 +135,7 @@ export default function StageBoard({
   categoryHeaded?: boolean;
   /**
    * That the Panel is grouped by date (issue 2444): each column draws a heading per day its cards were created, newest first, as it draws
-   * categories. `rows` are already in that order. No card is let go to a new place within its column, since where it lands is its day's.
+   * categories. `rows` are already in that order. A card is let go to a new place only within its own day; over another day it goes back.
    */
   dateHeaded?: boolean;
   /** That the Panel gathers what is filed elsewhere (a Filter), where nothing is reordered. */
@@ -341,17 +341,8 @@ export default function StageBoard({
   const takesColumn = (column: BoardColumn): AndThen =>
     takesStatus({ send, workspaceId, offerToUndo, runOf: (itemId) => data?.agentRuns?.find((run) => run.itemId === itemId)?.id }, pickForColumn(column)!, column.name);
 
-  /** A card dropped among its own column's cards on a Panel in manual order: the Panel's order changes. */
-  const reorder = async (item: Item, column: BoardColumn, at: number) => {
-    const snapshot = await latest(workspaceId);
-    const before = filedOrderOnPanel(snapshot.filings, panel.id);
-    const order = orderAfterColumnDrop(
-      before,
-      item.id,
-      column.cards.map((card) => card.item.id),
-      at,
-    );
-    if (order.join() === before.join()) return;
+  /** The Panel's new order, with one Undo that puts the old one back. */
+  const sendOrder = (item: Item, before: string[], order: string[]) => {
     const answer = send({
       name: 'add_item_to_panel',
       payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, panelId: panel.id, order },
@@ -367,8 +358,22 @@ export default function StageBoard({
     });
   };
 
+  /** A card dropped among its own column's cards on a Panel in manual order: the Panel's order changes. */
+  const reorder = async (item: Item, column: BoardColumn, at: number) => {
+    const snapshot = await latest(workspaceId);
+    const before = filedOrderOnPanel(snapshot.filings, panel.id);
+    const order = orderAfterColumnDrop(
+      before,
+      item.id,
+      column.cards.map((card) => card.item.id),
+      at,
+    );
+    if (order.join() === before.join()) return;
+    sendOrder(item, before, order);
+  };
+
   /**
-   * A card dropped within its own day of a column grouped by date (issue 2444): the Panel's order changes as an ungrouped
+   * A card dropped within its own day of a column grouped by date ("Reading digest: a Panel can't show which day its Items came in…", issue 2444): the Panel's order changes as an ungrouped
    * board's does, the place found among that day's cards alone so that no card of another day is passed.
    */
   const reorderInDay = async (item: Item, group: { items: readonly Item[] }, at: number) => {
@@ -377,19 +382,7 @@ export default function StageBoard({
     const dayIds = group.items.map((one) => one.id);
     const order = orderWithItemAt(before, item.id, placeAmongDay(before, dayIds, item.id, at));
     if (order.join() === before.join()) return;
-    const answer = send({
-      name: 'add_item_to_panel',
-      payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, panelId: panel.id, order },
-    });
-    offerToUndo({
-      what: `“${itemLabel(item)}” moved in ${panel.name}`,
-      unlessRefused: answer,
-      undo: () =>
-        send({
-          name: 'add_item_to_panel',
-          payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, panelId: panel.id, order: before },
-        }),
-    });
+    sendOrder(item, before, order);
   };
 
   /** The day of a column the pointer is over: from its heading's top to the bottom of its last card, as `aimIn` reads a category's. */
@@ -598,8 +591,8 @@ export default function StageBoard({
         if (!days) void reorder(item, column, gapIn(reorderAmong, y, item.id));
         else {
           // Within its own day it takes the place aimed at; over another day, or off the days, nothing is sent and it goes back.
-          const own = days.find((group) => group.items.some((one) => one.id === item.id));
-          if (own && dayIn(reorderAmong, y, days) === own.key) void reorderInDay(item, own, gapInDay(reorderAmong, y, item.id, own));
+          const ownDay = days.find((group) => group.items.some((one) => one.id === item.id));
+          if (ownDay && dayIn(reorderAmong, y, days) === ownDay.key) void reorderInDay(item, ownDay, gapInDay(reorderAmong, y, item.id, ownDay));
         }
       }
       return;

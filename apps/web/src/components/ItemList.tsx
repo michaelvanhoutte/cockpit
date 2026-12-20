@@ -1380,7 +1380,7 @@ export function ItemList({
 
   /**
    * The gap among the rows of one day only, as they are drawn: a day's rows are dealt across the columns on their own, so the
-   * rows of the other days are left out of the count (issue 2444).
+   * rows of the other days are left out of the count ("Reading digest: a Panel can't show which day its Items came in…", issue 2444).
    */
   const landingInDay = (group: { items: readonly Item[] }, x: number, y: number): { gap: number; after: boolean } => {
     const boxes = group.items.flatMap((item) => {

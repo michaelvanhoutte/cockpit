@@ -529,6 +529,8 @@ describe('Panels', () => {
 
         expect(hover(105)).toBe(true);
         expect(lines()).toBe(1);
+        // Below Second, the last card of its own day.
+        expect(column('To do').querySelector('li[aria-hidden="true"].bg-accent')!.previousElementSibling!.getAttribute('data-card')).toBe('b');
         expect(hover(150)).toBe(false);
         expect(lines()).toBe(0);
       });
@@ -541,7 +543,7 @@ describe('Panels', () => {
         expect(sent()).toEqual([]);
       });
 
-      it('changes the status on another column whichever day heading is under it, and sends no order', async () => {
+      it('sends no order when it is let go on another column, which changes its status', async () => {
         await showDays();
 
         await letGoAt('First', 150, 'Applied');
