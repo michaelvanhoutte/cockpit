@@ -12,6 +12,7 @@ export * from './domain/claude-send.js';
 export * from './domain/claude-start.js';
 export * from './domain/conversation.js';
 export * from './domain/demo-address.js';
+export * from './domain/digest-story.js';
 export * from './domain/dashboard-filter.js';
 export * from './domain/duplicate.js';
 export * from './domain/filing.js';

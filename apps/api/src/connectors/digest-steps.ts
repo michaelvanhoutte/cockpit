@@ -131,8 +131,8 @@ export async function chooseStories(env: Env, account: Account, job: ChooseJob, 
         // A title and a summary are shown as far as an Item shows them, so a long answer of the split cannot swell the choice's prompt.
         stories: asked.shown.map((one) => ({ title: itemTitleOf(one.title), summary: one.summary === null ? null : [...one.summary.trim()].slice(0, SUMMARY_LENGTH).join('') })),
         earlier: asked.earlier,
-        // The thumbs are the next ticket's, and the prompt has its place ready.
-        rated: [],
+        // What the thumbs and moves say they like, as titles, like every title the prompt carries.
+        rated: asked.rated.map((one) => ({ title: itemTitleOf(one.title), interesting: one.interesting })),
       },
       callFor(job.accountName),
     );

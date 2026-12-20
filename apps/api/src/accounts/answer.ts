@@ -6,6 +6,7 @@ import type {
   CommandResult,
   Association,
   Dashboard,
+  DigestStory,
   Filing,
   Item,
   Layout,
@@ -48,6 +49,10 @@ export interface AccountSnapshot {
   stageLists: StageList[];
   /** What each board Panel with endings has closed that `items` leaves out, by ending ("Endings: the board's Done column forgets closings after a day", issue 1958). */
   closedCounts?: ClosedCount[];
+  /** The story of each Item above that is one of the reading digest's, found by Item id (issue 2447). */
+  stories?: DigestStory[];
+  /** The Panel the Workspace's digest files its stories on, null where it has none (issue 2447). */
+  digestPanelId?: string | null;
   /** POC (own-event refetch): the newest change this snapshot is built on. */
   upTo: string | undefined;
   /**

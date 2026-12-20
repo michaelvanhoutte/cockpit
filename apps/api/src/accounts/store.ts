@@ -130,6 +130,7 @@ import {
   type StoryToStore,
 } from './digest-run.js';
 import type { DigestPage } from '@cockpit/shared/digest';
+import { digestPanelIdOf, storiesInWorkspace } from './digest-stories.js';
 import { digestCanRead } from '../gateway/environment.js';
 import {
   deleteAllRows,
@@ -435,6 +436,9 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         agentRuns: listOpenAgentRuns(db, accountName, workspaceId),
         whiteboards: listWhiteboards(db, accountName, workspaceId, ofTheRead),
         stageLists: stageListsRead,
+        // The story of each Item this read carries, found by Item id, and the Panel the digest files them on (issue 2447).
+        stories: storiesInWorkspace(db, accountName, workspaceId, ofTheRead),
+        digestPanelId: digestPanelIdOf(db, accountName, workspaceId),
       };
     });
   }
@@ -466,6 +470,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         attachments: listAttachmentsInWorkspace(db, accountName, workspaceId, ofTheRead),
         additions: listAdditionsInWorkspace(db, accountName, workspaceId, ofTheRead),
         children: listChildRowsInWorkspace(db, accountName, workspaceId, ofTheRead),
+        stories: storiesInWorkspace(db, accountName, workspaceId, ofTheRead),
       };
     });
   }
@@ -488,6 +493,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
         attachments: listAttachmentsInWorkspace(db, accountName, workspaceId, 'finished'),
         additions: listAdditionsInWorkspace(db, accountName, workspaceId, 'finished'),
         children: listChildRowsInWorkspace(db, accountName, workspaceId, 'finished'),
+        stories: storiesInWorkspace(db, accountName, workspaceId, 'finished'),
       };
     });
   }

@@ -5,6 +5,7 @@ import { attachmentSchema } from '../domain/attachment.js';
 import { conversationSchema, mailboxSchema } from '../domain/conversation.js';
 import { possibleDuplicateSchema } from '../domain/duplicate.js';
 import { phoneLinkSchema } from '../domain/phone-link.js';
+import { digestStorySchema } from '../domain/digest-story.js';
 import {
   FOLLOW_UP_DAYS,
   REPLY_DAYS,
@@ -239,6 +240,17 @@ export const workspaceSnapshotSchema = z.object({
    * stored link.
    */
   phoneLinks: z.record(z.string(), phoneLinkSchema).optional(),
+  /**
+   * The story of each Item above that is one of the reading digest's: its thumb, article and newsletters ("Reading digest: a story
+   * does not show its article or newsletters and teaches nothing…", issue 2447), found by Item id. **Optional rather than
+   * defaulted**: a copy saved by a release that did not send it holds no story, and its rows draw as any Item's.
+   */
+  stories: z.array(digestStorySchema).optional(),
+  /**
+   * The Panel the Workspace's digest files its stories on, which is the only Panel whose rows carry thumbs and the newsletters'
+   * names; null where the Workspace has no digest. Optional for the reason `stories` is.
+   */
+  digestPanelId: z.string().nullable().optional(),
   generatedAt: z.iso.datetime(),
   /**
    * POC (own-event refetch): the newest change this snapshot is built on, as
@@ -266,6 +278,8 @@ export const finishedItemsSchema = z.object({
   additions: z.array(additionSchema).optional(),
   /** The rows of their parents that are Items (issue 1825), for the reason the snapshot carries its own; optional as there. */
   children: z.array(childRowSchema).optional(),
+  /** The story of each of them that is one of the reading digest's (issue 2447), as the snapshot carries its own; optional as there. */
+  stories: z.array(digestStorySchema).optional(),
   /** The newest change this read is built on, as the snapshot's `upTo` says it. */
   upTo: z.iso.datetime().optional(),
 });
