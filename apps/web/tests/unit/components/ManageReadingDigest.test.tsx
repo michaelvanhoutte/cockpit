@@ -309,7 +309,7 @@ describe('Reading digest', () => {
     const last = (over: Partial<NonNullable<NonNullable<DigestPage['digest']>['last']>>) => ({
       state: 'made' as const,
       first: false,
-      at: new Date().toISOString(),
+      at: new Date().toISOString(), // clock-ok: the page says today from the real clock
       stories: 3,
       newsletters: 1,
       failure: null,
@@ -327,7 +327,8 @@ describe('Reading digest', () => {
     });
 
     it('says a digest made today, with its stories and newsletters counted', async () => {
-      held.page.current = aPage({ digest: turnedOn({ last: last({ at: new Date().toISOString() }) }) });
+      const today = new Date().toISOString(); // clock-ok: the page says today from the real clock
+      held.page.current = aPage({ digest: turnedOn({ last: last({ at: today }) }) });
       open();
 
       expect(await screen.findByText('Last digest: today, 3 stories from 1 newsletter.')).toBeVisible();

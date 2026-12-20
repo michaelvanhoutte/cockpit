@@ -16,6 +16,7 @@ import { deviceTimeZone } from '../deviceTimeZone';
 import { useIsOffline } from '../offline';
 import { InSettings } from './ManageWindow';
 import { SettingsPanel } from './SettingsPanel';
+import { momentWeekdayDayLabel } from '../dateFormat';
 
 /**
  * Settings › Reading digest ("Reading digest: there is nowhere to say what to read…", issue 2445): what to read, how many
@@ -531,7 +532,7 @@ function dayOf(at: string | null, now: Date): string {
   const before = new Date(now);
   before.setDate(before.getDate() - 1);
   if (day.toDateString() === before.toDateString()) return 'yesterday';
-  return new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(day);
+  return momentWeekdayDayLabel(day);
 }
 
 const counted = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;

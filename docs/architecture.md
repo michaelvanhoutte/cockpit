@@ -494,7 +494,9 @@ Everything else reads Cockpit's own copy or goes to the queue. Drafting and list
 - **A queued message is not part of the transaction that led to it**, because Queues offer no such thing. Jobs are safe to run twice instead, and nothing tries for exactly-once delivery.
 - **Each nightly step is safe to run twice and is caught on its own**, so one failing costs only itself. Staging runs the same schedule.
 
-**A connection's schedule is an alarm in its account's own store, not a cron.** The cost then grows with each account, instead of with one central run that has to reach them all. The alarm is set only while the account holds a pulled connection, and the nightly run sets again any that was lost. **The same alarm starts each Workspace's digest at 05:00 where its person is**, and wakes again 20 minutes into a run to queue a step that stalled.
+**A connection's schedule is an alarm in its account's own store, not a cron.** The cost then grows with each account, instead of with one central run that has to reach them all. The alarm is set only while the account holds a pulled connection, and the nightly run sets again any that was lost.
+
+**The same alarm starts each Workspace's digest at 05:00 where its person is**, and wakes again 20 minutes into a run to queue a step that stalled.
 
 **Repeating Items need no clock:** the next one is made when the last is finished or dismissed.
 

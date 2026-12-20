@@ -37,7 +37,7 @@ Check every design choice against these.
 Forgetting what you already decided on hurts more than reading messages in separate apps. So iteration 1 was follow-up tracking, where only what you marked at the source comes in, and iteration 2 a unified inbox, where all mail is read and answered. What was built does not follow that split. Still not built:
 
 - **From iteration 1:** Slack and Notion, Focus horizons, Highlights, and Panels for a Project, Person or Topic.
-- **From iteration 2:** all mail coming in rather than marked mail, notification-class email, Payments due, and the Reading digest.
+- **From iteration 2:** all mail coming in rather than marked mail, notification-class email and Payments due.
 
 Whether each is still wanted has not been decided, so treat none of them as dropped or as next.
 
@@ -62,7 +62,6 @@ The numbers are cited elsewhere, so they never change.
 | 14 | **What groups Items (problem 5)?** The source conversation, a shared project, a suggestion, or a merge by hand. Partly answered by what is built; whether that closes it is undecided. | Individual Items by default. Suggest a group when open Items share both source and project, and let a person group and ungroup. A group is one card with a count that opens in place. |
 | 15 | **What happens to notification-class email (problem 6)?** | Classify it on arrival and keep it in a feed of its own. Let it update an Item it concerns. Only something addressed to you that needs an action reaches the Inbox. |
 | 16 | **How is "paid" detected (problem 7)?** | Marked by hand first, with confirmation emails as a suggested match, never an automatic one. Bank or accounting data later. |
-| 17 | **How does the Reading digest choose its topics, and what happens to what you don't read (problem 8)?** | Topics chosen by hand per Workspace. One selection a day, so it is not another growing feed. Unread highlights age out; the emails stay searchable. |
 
 **Settled, and where each rule lives:**
 
@@ -70,6 +69,7 @@ The numbers are cited elsewhere, so they never change.
 - [items.md](product/items.md): a task is an Item with a Status (4), the AI runs on the server and its result is stored (6), one Workspace per Item (7), reply detection (10), and the text beside what was captured (11). Text clean-up, the other half of (5), is applied and can be put back.
 - [dashboards.md](product/dashboards.md): boards (8), and Filter panels, which never show an Item still in the Inbox (12).
 - [workspaces.md](product/workspaces.md): Workspace colours (13), and what happens when something disappears at the source (18).
+- [reading-digest.md](product/reading-digest.md): how the Reading digest chooses (17): you write what you want, and one digest a morning files the best stories on a Panel.
 
 ## Where the rest lives
 

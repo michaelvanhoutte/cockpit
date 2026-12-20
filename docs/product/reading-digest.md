@@ -2,11 +2,12 @@
 
 **A digest, at most one per Workspace, picks stories from the newsletters in the Workspace's mailbox and files them as Items on an ordinary Panel of items.** It is set up in *Settings › Reading digest*, the only place it is.
 
-This file covers what the settings page does. The morning run, the stories and the thumbs are described where they are built.
+This file covers the settings page and the morning run. The thumbs are described where they are built.
 
 ## Where it is offered
 
-- **Only where the switch for it is set.** Elsewhere the section is not listed and the server refuses its requests. The shared guest has no digest.
+- **Everywhere but for the shared guest**, who has no digest.
+- **Without a key for Claude, nothing is read.** *Turn on* is off and says why, and no mailbox is looked through.
 - **Not on a phone**, like most of Settings ([accounts.md](accounts.md)).
 - **It works for one Workspace at a time**, chosen at the top of the page and starting on the open one.
 - **Without a mailbox that holds newsletters connected**, the page says so and leads to *Connections*. Which mailboxes can is each connector's own claim; the words on screen use the connector's name.
@@ -38,3 +39,14 @@ This file covers what the settings page does. The morning run, the stories and t
 - **Turning it off keeps** the words, categories, newsletters and Items.
 - **The page's answer is never kept on the device.** It holds names and subjects of mail.
 - **The morning runs by the device's time zone**, sent when it differs from the one kept.
+
+## The morning
+
+**Every morning at 05:00 where you are, and once on turning it on, the digest is made without a press.** It looks through each mailbox, splits each new email of an added newsletter into stories, and has Claude pick the best within your two numbers.
+
+- **Only emails of added newsletters from the last 7 days are split**, at most the newest 100. An email that could not be split is tried again on the next 2 mornings, then left.
+- **Each picked story is an Item** on your Panel, from the source *Reading digest*, not in the Inbox. It shows the story's title and summary and links to the article, or to the email where the story has none. The best is on top.
+- **A story is never made an Item twice**, nor one that tells news an earlier story told. Stories not picked stay passed over.
+- **Settings says what became of the last digest**: being made, made with how many stories, or why it could not be made.
+- **A morning that fails costs nothing**: the stories wait, and the next digest chooses among them.
+- **The emails a digest went through are marked as read in Gmail**, one at a time, and no other mail. A failed morning marks none. Turning the digest off does not undo it.
