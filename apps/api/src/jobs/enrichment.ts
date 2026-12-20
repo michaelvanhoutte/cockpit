@@ -2048,6 +2048,12 @@ async function settleARewrite(account: Account, itemId: string, attemptId: strin
   });
 }
 
+/** Queues one page of a look through a mailbox for newsletters (issue 2445): the first from the route, each next one from the step before it. */
+export async function enqueueLookStep(env: Env, step: Omit<LookForNewslettersJob, 'kind'>): Promise<void> {
+  const job: EnrichmentJob = { kind: 'look-for-newsletters', ...step };
+  await env.ENRICHMENT.send(job);
+}
+
 /**
  * Queues the job that rewrites one Item's description, for a row of what Cockpit changed already opened for it ("Item form: a
  * description can't be rewritten once words were added at its end…", issue 2160). Where there is no key the row says so and

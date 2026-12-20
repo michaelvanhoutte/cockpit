@@ -109,6 +109,7 @@ import {
 import {
   CannotReadMeaningError,
   enqueueCleanUp,
+  enqueueLookStep,
   enqueueReadingItsMeaning,
   enqueueRepropose,
   enqueueMergeRewrite,
@@ -1729,7 +1730,7 @@ const routes = [
     const account = await openAccount(c.env, accountName);
     const started = await account.startDigestLooks(workspaceId, digestConnectorFacts(c.env));
     for (const one of started) {
-      await c.env.ENRICHMENT.send({ kind: 'look-for-newsletters', accountName, workspaceId, sourceAccountId: one.sourceAccountId, lookId: one.lookId, page: null });
+      await enqueueLookStep(c.env, { accountName, workspaceId, sourceAccountId: one.sourceAccountId, lookId: one.lookId, page: null });
     }
     return c.json({ started: started.length }, 200);
   }),

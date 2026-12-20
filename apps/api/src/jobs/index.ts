@@ -7,6 +7,7 @@ import { purgeOldProviderCalls } from '../gateway/record.js';
 import {
   cleanUpACapturedNote,
   enqueueCleanUp,
+  enqueueLookStep,
   enqueueReadingItsMeaning,
   enrichmentJobSchema,
   proposeForClaude,
@@ -25,6 +26,7 @@ import { checkPulledConnection } from '../connectors/pulled-host.js';
 export {
   cleanUpACapturedNote,
   enqueueCleanUp,
+  enqueueLookStep,
   enqueueReadingItsMeaning,
   enqueueRepropose,
   enrichmentJobSchema,
@@ -283,7 +285,7 @@ export const QUEUE_RETRIES = 3;
 /** One page of a look through a mailbox, and the next page queued where there is one (issue 2445). */
 async function lookForNewsletters(env: Env, job: Extract<EnrichmentJob, { kind: 'look-for-newsletters' }>, delivery: { lastAttempt: boolean }): Promise<void> {
   const next = await lookStep(env, await openAccount(env, job.accountName), job, delivery);
-  if (next !== null) await env.ENRICHMENT.send({ kind: 'look-for-newsletters', ...next });
+  if (next !== null) await enqueueLookStep(env, next);
 }
 
 /** Which job a message is, dispatched on the discriminant `kind` names. */

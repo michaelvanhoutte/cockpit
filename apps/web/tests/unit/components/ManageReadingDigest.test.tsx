@@ -60,7 +60,8 @@ const turnedOn = (over: Partial<NonNullable<DigestPage['digest']>> = {}): Digest
   outside: 2,
   categories: [],
   panelId: 'panel-1',
-  timeZone: 'Europe/Brussels',
+  // This device's own, so opening the page has no zone to send.
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   on: true,
   paused: null,
   ...over,
@@ -232,6 +233,16 @@ describe('Reading digest', () => {
   });
 
   describe('Settings › Reading digest keeps each setting as it is finished, once it is on', () => {
+    it('sends this device’s time zone alone on opening, where another was kept', async () => {
+      const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      held.page.current = aPage({ digest: turnedOn({ timeZone: here === 'Asia/Tokyo' ? 'Europe/Brussels' : 'Asia/Tokyo' }) });
+      open();
+
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]).toMatchObject({ name: 'set_digest_settings', payload: { timeZone: here } });
+      expect(Object.keys(sent()[0]!.payload).sort()).toEqual(['commandId', 'issuedAt', 'timeZone', 'workspaceId']);
+    });
+
     it('sends the words on leaving the box, alone', async () => {
       const user = userEvent.setup();
       held.page.current = aPage({ digest: turnedOn() });
