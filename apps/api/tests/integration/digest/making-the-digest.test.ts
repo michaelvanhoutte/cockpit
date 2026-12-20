@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
 import { SELF, applyD1Migrations, env, runDurableObjectAlarm } from 'cloudflare:test';
-import { ACCOUNT_NAME, WORKSPACE_ID, inTheStore, keepingPanelOne, seedRegister, startFromEmpty, storeNamed } from '../seed.js';
+import { ACCOUNT_NAME, WORKSPACE_ID, alsoWorkspaces, inTheStore, keepingPanelOne, seedRegister, startFromEmpty, storeNamed } from '../seed.js';
 import { gmailAnswersAgain, gmailAnswersWith, gmailCalls, gmailMessageModifies, issuerIsForgotten, issuerIsReachable } from '../issuer.js';
 import {
   addsEvery,
@@ -198,6 +198,34 @@ describe('Reading digest', () => {
       await deliversEverything();
 
       expect((await facts()).items).toEqual([]);
+    });
+  });
+
+  describe('The steps of a digest stop where the mailbox or the Workspace went', () => {
+    it('makes no Item and reads no email once the mailbox is disconnected between the steps', async () => {
+      const { sourceAccountId } = await digestIsOn([newsletter('n1', 'A <a@a.example>', 1)]);
+      await deliversEverything({ holding: ['split-a-newsletter', 'choose-stories', 'mark-newsletters-read'] });
+      const reads = () => gmailCalls.filter((call) => call.startsWith('messages/n1')).length;
+      const before = reads();
+
+      expect((await post('disconnect_source_account', { sourceAccountId })).status).toBe(200);
+      await deliversEverything();
+
+      expect(reads()).toBe(before);
+      expect((await facts()).items).toEqual([]);
+      expect(gmailMessageModifies).toEqual([]);
+    });
+
+    it('makes no Item and marks no email once the Workspace is deleted between the steps', async () => {
+      await alsoWorkspaces();
+      await digestIsOn([newsletter('n1', 'A <a@a.example>', 1)]);
+      await deliversEverything({ holding: ['choose-stories', 'mark-newsletters-read'] });
+
+      expect((await post('delete_workspace', {})).status).toBe(200);
+      await deliversEverything();
+
+      expect((await facts()).items).toEqual([]);
+      expect(gmailMessageModifies).toEqual([]);
     });
   });
 
