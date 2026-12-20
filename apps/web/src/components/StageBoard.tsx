@@ -28,7 +28,7 @@ import { useDrawnSelect, useSnapshot } from '../api/useSnapshot';
 import { withFinishedItems } from '../finishedItems';
 import { readBoardTab, writeBoardTab } from '../boardTab';
 import { deviceTimeZone } from '../deviceTimeZone';
-import { filedOrderOnPanel } from '../filing';
+import { filedOrderOnPanel, orderWithItemAt } from '../filing';
 import { categoryOfDrop, headingUnder, type Aim } from '../categoryDrop';
 import { sendHeadingDrop } from '../categoryDropCommands';
 import { fieldWrites } from '../itemFieldCommands';
@@ -38,7 +38,7 @@ import { ROOM_FOR_THE_INBOX_PX } from '../roomForTheInbox';
 import { browserStore } from '../lastVisited';
 import { useMeasuredWidth, useScreenWidth } from '../panels/useScreenWidth';
 import { useCoarsePointer } from '../selection';
-import { ITEM_BEING_DRAGGED } from '../dropAt';
+import { ITEM_BEING_DRAGGED, placeAmongDay } from '../dropAt';
 import { countedItems, type AndThen } from '../filingSeveral';
 import { itemInTheAir, landItem, panelLiftedFrom, parentLiftedFrom, selectionCarried, selectionCarriedAcross } from '../itemInTheAir';
 import { endSelection, pickedNow, scopeHolding } from '../selection';
@@ -153,7 +153,7 @@ export default function StageBoard({
   const latest = useLatestSnapshot();
   const offerToUndo = useUndo();
   /** `out` is the line a child's drop is labelled with, where what is held is taken out of its parent ("One flow per Item", issue 1995). */
-  const [over, setOver] = useState<{ key: string; at: number | null; aim?: Aim | null; out?: string } | null>(null);
+  const [over, setOver] = useState<{ key: string; at: number | null; aim?: Aim | null; out?: string; day?: string } | null>(null);
   /** What the list hands its board to take a drop with (`arranged`), read by the drops below. */
   const drops = useRef<ArrangedDrops | null>(null);
   // The drag ends with no drop, or with one the source row is not there to hear of: no column stays outlined.
@@ -259,7 +259,7 @@ export default function StageBoard({
   /** No drag to move a card with: a phone, and a finger on a screen wide enough for a desk (a tablet). */
   const coarse = useCoarsePointer();
   const noDrag = onAPhone || coarse;
-  const reorderable = !sorted && !gathered && !dateHeaded;
+  const reorderable = !sorted && !gathered;
 
   /** The tab chosen for this Panel on this device, which names no column once its stage is deleted, or once Unsupported has emptied. */
   const [chosen, choose] = useState(() => readBoardTab(browserStore(), panel.id));
@@ -367,6 +367,58 @@ export default function StageBoard({
     });
   };
 
+  /**
+   * A card dropped within its own day of a column grouped by date (issue 2444): the Panel's order changes as an ungrouped
+   * board's does, the place found among that day's cards alone so that no card of another day is passed.
+   */
+  const reorderInDay = async (item: Item, group: { items: readonly Item[] }, at: number) => {
+    const snapshot = await latest(workspaceId);
+    const before = filedOrderOnPanel(snapshot.filings, panel.id);
+    const dayIds = group.items.map((one) => one.id);
+    const order = orderWithItemAt(before, item.id, placeAmongDay(before, dayIds, item.id, at));
+    if (order.join() === before.join()) return;
+    const answer = send({
+      name: 'add_item_to_panel',
+      payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, panelId: panel.id, order },
+    });
+    offerToUndo({
+      what: `“${itemLabel(item)}” moved in ${panel.name}`,
+      unlessRefused: answer,
+      undo: () =>
+        send({
+          name: 'add_item_to_panel',
+          payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, panelId: panel.id, order: before },
+        }),
+    });
+  };
+
+  /** The day of a column the pointer is over: from its heading's top to the bottom of its last card, as `aimIn` reads a category's. */
+  const dayIn = (list: HTMLElement, y: number, days: readonly { key: string; items: readonly Item[] }[]): string | null => {
+    const rooms = days.flatMap((group) => {
+      const heading = list.querySelector<HTMLElement>(`[data-day-heading="${group.key}"]`);
+      if (!heading) return [];
+      const bottoms = group.items.flatMap((one) => {
+        const card = list.querySelector<HTMLElement>(`[data-card="${one.id}"]`);
+        return card ? [card.getBoundingClientRect().bottom] : [];
+      });
+      const box = heading.getBoundingClientRect();
+      return [{ key: group.key as string | null, top: box.top, bottom: Math.max(box.bottom, ...bottoms) }];
+    });
+    return headingUnder(rooms, y)?.key ?? null;
+  };
+
+  /** Which gap among one day's cards the pointer is over, counted without the card in the air. */
+  const gapInDay = (list: HTMLElement, y: number, itemId: string, group: { items: readonly Item[] }): number => {
+    const ids = new Set(group.items.map((one) => one.id));
+    const middles = [...list.querySelectorAll<HTMLElement>('[data-card]')]
+      .filter((card) => card.dataset.card !== itemId && ids.has(card.dataset.card ?? ''))
+      .map((card) => {
+        const box = card.getBoundingClientRect();
+        return box.top + box.height / 2;
+      });
+    return middles.filter((middle) => y > middle).length;
+  };
+
   /** Which gap among a column's cards the pointer is over, counted without the card in the air. */
   const gapIn = (list: HTMLElement, y: number, itemId: string): number => {
     const middles = [...list.querySelectorAll<HTMLElement>('[data-card]')]
@@ -382,8 +434,8 @@ export default function StageBoard({
    * The gap the landing line is drawn in before the card at `at`, counted as
    * `gapIn` counts, without the card in the air; -1 for the card in the air.
    */
-  const gapBefore = (column: BoardColumn, at: number): number => {
-    const air = column.cards.findIndex((card) => card.item.id === itemInTheAir());
+  const gapBefore = (column: BoardColumn, at: number, cards: readonly Item[] = column.cards.map((card) => card.item)): number => {
+    const air = cards.findIndex((card) => card.id === itemInTheAir());
     if (air === at) return -1;
     return air !== -1 && at > air ? at - 1 : at;
   };
@@ -541,7 +593,15 @@ export default function StageBoard({
       const under = headingOver(column, reorderAmong, y, ids);
       if (under) return dropUnderHeading(item, home, column, under.aim);
       if (home.key !== column.key) moveTo(item, pickForColumn(column)!, column.name);
-      else if (reorderAmong && reorderable && !isClosedKind(column.kind)) void reorder(item, column, gapIn(reorderAmong, y, item.id));
+      else if (reorderAmong && reorderable && !isClosedKind(column.kind)) {
+        const days = daysOf(column);
+        if (!days) void reorder(item, column, gapIn(reorderAmong, y, item.id));
+        else {
+          // Within its own day it takes the place aimed at; over another day, or off the days, nothing is sent and it goes back.
+          const own = days.find((group) => group.items.some((one) => one.id === item.id));
+          if (own && dayIn(reorderAmong, y, days) === own.key) void reorderInDay(item, own, gapInDay(reorderAmong, y, item.id, own));
+        }
+      }
       return;
     }
     // Several: the cards of this board take the column's change, and every Item of the drop is put back by one Undo.
@@ -617,7 +677,10 @@ export default function StageBoard({
     // column that is a drop only under another heading than its own, and the pointer says no over its own.
     const under = headingOver(column, list, event.clientY, carriedNow());
     const taking = takesDrop(column, under !== null && under.aim.key !== headingKeyOf(under.item));
-    if (!taking) {
+    // Within its own column under day headings a card goes only to a place in its own day: elsewhere the pointer says no.
+    const days = taking?.within ? daysOf(column) : null;
+    const ownDay = days?.find((group) => group.items.some((one) => one.id === taking!.ids[0])) ?? null;
+    if (!taking || (days && (!ownDay || dayIn(list ?? event.currentTarget, event.clientY, days) !== ownDay.key))) {
       if (over?.key === column.key) setOver(null);
       return;
     }
@@ -630,9 +693,15 @@ export default function StageBoard({
       if (over?.key !== column.key || over.aim?.key !== under.aim.key) setOver({ key: column.key, at: 0, aim: under.aim });
       return;
     }
-    const at = taking.within ? gapIn(list ?? event.currentTarget, event.clientY, taking.ids[0]!) : null;
+    const at = !taking.within
+      ? null
+      : ownDay
+        ? gapInDay(list ?? event.currentTarget, event.clientY, taking.ids[0]!, ownDay)
+        : gapIn(list ?? event.currentTarget, event.clientY, taking.ids[0]!);
     const out = taking.out ? `${column.name} · ${taking.out}` : undefined;
-    if (over?.key !== column.key || over.at !== at || over.aim || over.out !== out) setOver({ key: column.key, at, ...(out ? { out } : {}) });
+    if (over?.key !== column.key || over.at !== at || over.aim || over.out !== out || over.day !== ownDay?.key) {
+      setOver({ key: column.key, at, ...(ownDay ? { day: ownDay.key } : {}), ...(out ? { out } : {}) });
+    }
   };
 
   /** What is in the air let go on a tab: the column's change, or the move here and then that. */
@@ -692,14 +761,24 @@ export default function StageBoard({
                   <span className="min-w-0 truncate font-semibold text-accent-deep">{group.heading}</span>
                   <span className="shrink-0 tabular-nums">{group.items.length}</span>
                 </li>
-                {group.items.map((item) => {
+                {group.items.map((item, at) => {
                   const card = column.cards.find((one) => one.item.id === item.id)!;
                   return (
-                    <CardFrame key={item.id} item={item} has={card.has} done={column.kind === 'done'} phone={onAPhone} lineAbove={false}>
+                    <CardFrame
+                      key={item.id}
+                      item={item}
+                      has={card.has}
+                      done={column.kind === 'done'}
+                      phone={onAPhone}
+                      lineAbove={over?.key === column.key && over.day === group.key && over.at === gapBefore(column, at, group.items)}
+                    >
                       {rowFor(item)}
                     </CardFrame>
                   );
                 })}
+                {over?.key === column.key && over.day === group.key && over.at !== null && over.at >= group.items.filter((one) => one.id !== itemInTheAir()).length && (
+                  <li aria-hidden="true" className="h-0.5 shrink-0 rounded bg-accent" />
+                )}
               </Fragment>
             ))
           : headed

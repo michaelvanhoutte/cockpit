@@ -1172,8 +1172,8 @@ export function ItemList({
   const byCategory = categoryHeaded && !gathered && !heldBy && !arranged ? groupedByCategory(items) : null;
   /** The rows under a heading per day, where the Panel is grouped by date. */
   const byDay = dateHeaded && !gathered && !heldBy && !arranged ? groupedByDay(items, new Date()) : null;
-  /** That a row of its own can be let go within its day: grouped by date and in the Panel's hand-set order, in one column. */
-  const dayReorder = byDay !== null && !sorted && columnCount === 1 && panelId !== null;
+  /** That a row of its own can be let go within its day: grouped by date and in the Panel's hand-set order. */
+  const dayReorder = byDay !== null && !sorted && panelId !== null;
   /** That no place among the rows is aimed at: a sort decides it, or the days do, so a row from elsewhere arrives at the top. */
   const unplaced = sorted || byDay !== null;
   /** The day a row in the air is over, which is drawn with the line it would land at. */
@@ -1293,7 +1293,7 @@ export function ItemList({
     // A selection is held when it holds every one of its rows already.
     const selection = selectionCarried();
     if (unplaced && selection) return selection.ids.every((id) => items.some((item) => item.id === id));
-    // Under day headings a row of its own goes only to a place in its own day: elsewhere, and in columns, the list says no.
+    // Under day headings a row of its own goes only to a place in its own day: elsewhere the list says no.
     const inDays = byDay !== null ? rowOfHereInTheAir() : null;
     if (inDays !== null) return !dayReorder || y === undefined || dayUnder(y) !== (dayKeyOf(inDays.createdAt) ?? '');
     const carried = itemInTheAir();
@@ -1334,9 +1334,8 @@ export function ItemList({
     if (dayUnder(event.clientY) !== day) return;
     const group = byDay.find((one) => one.key === day);
     if (!group) return;
-    const start = byDay.slice(0, byDay.indexOf(group)).reduce((count, earlier) => count + earlier.items.length, 0);
     const wasIn = group.items.findIndex((one) => one.id === item.id);
-    const gapInDay = Math.max(0, Math.min(gapUnder(event.clientX, event.clientY) - start, group.items.length));
+    const gapInDay = Math.max(0, Math.min(landingInDay(group, event.clientX, event.clientY).gap, group.items.length));
     const held = filedOrderOnPanel(data?.filings ?? [], panelId);
     const at = placeAmongDay(held, group.items.map((one) => one.id), item.id, placeAfterMoving(gapInDay, wasIn === -1 ? null : wasIn));
     reorder(item, panelId, 0, orderWithItemAt(held, item.id, at));
@@ -1378,6 +1377,19 @@ export function ItemList({
     };
   };
   const gapUnder = (x: number, y: number): number => landingUnder(x, y).gap;
+
+  /**
+   * The gap among the rows of one day only, as they are drawn: a day's rows are dealt across the columns on their own, so the
+   * rows of the other days are left out of the count (issue 2444).
+   */
+  const landingInDay = (group: { items: readonly Item[] }, x: number, y: number): { gap: number; after: boolean } => {
+    const boxes = group.items.flatMap((item) => {
+      const row = rows.current?.querySelector<HTMLElement>('[data-item-row][data-item-id="' + item.id + '"]');
+      return row ? [row.getBoundingClientRect()] : [];
+    });
+    if (columnCount > 1) return landingOnRow(boxes, columnCount, x, y);
+    return { gap: whereItWouldLand(boxes.map((box) => box.top + box.height / 2), y), after: false };
+  };
 
   /**
    * A selection let go over this list ("Drag a selection, and drop it on the
@@ -1962,9 +1974,15 @@ export function ItemList({
           // either, for the same reason.
           if (dayReorder && rowOfHereInTheAir() !== null) {
             // Only within the row's own day is there a place (`alreadyHeldWhileSorted` has said no to the rest).
-            setLandingDay(dayKeyOf(rowOfHereInTheAir()!.createdAt) ?? '');
-            setLandingAt(landingUnder(event.clientX, event.clientY).gap);
-            setLandingAfter(false);
+            const day = dayKeyOf(rowOfHereInTheAir()!.createdAt) ?? '';
+            const group = byDay!.find((one) => one.key === day);
+            if (group) {
+              const start = byDay!.slice(0, byDay!.indexOf(group)).reduce((count, earlier) => count + earlier.items.length, 0);
+              const over = landingInDay(group, event.clientX, event.clientY);
+              setLandingDay(day);
+              setLandingAt(start + over.gap);
+              setLandingAfter(over.after);
+            }
             setFilingHere(false);
           } else if (panelId && !unplaced) {
             const over = landingUnder(event.clientX, event.clientY);
@@ -2119,7 +2137,23 @@ export function ItemList({
                     <span className="shrink-0 tabular-nums">{group.items.length}</span>
                   </h4>
                   {columnCount > 1 ? (
-                    drawnInColumns(group.items, (item) => rowFor(item))
+                    // A line takes a place of its own in a column, so the row it lands before or after wears an edge instead.
+                    drawnInColumns(group.items, (item, at) => {
+                      const here = landingDay === group.key && landingAt !== null ? landingAt - first : null;
+                      return rowFor(
+                        item,
+                        undefined,
+                        here === null
+                          ? undefined
+                          : landingAfter && here === at + 1
+                            ? 'after'
+                            : here === at && !landingAfter
+                              ? 'before'
+                              : here === group.items.length && at === group.items.length - 1
+                                ? 'after'
+                                : undefined,
+                      );
+                    })
                   ) : (
                     <ul role="list">
                       {group.items.map((item, at) => (

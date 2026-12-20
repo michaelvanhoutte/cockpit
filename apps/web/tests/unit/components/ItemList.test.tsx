@@ -1473,6 +1473,68 @@ describe('Panels', () => {
       expect(held.mutate).not.toHaveBeenCalled();
     });
 
+    describe('in columns, the days are dealt across them one at a time', () => {
+      const third = madeOn(anItem('11111111-1111-7111-8111-0000000000d5', 'Donder'), '2024-03-04');
+
+      /** Monday: Spiegel and Donder in the left column, Gewoon in the right (30-110); Saturday: Hagel on the left (140-180). */
+      function layOutColumns() {
+        const boxes: Record<string, [number, number]> = {
+          [first.id]: [0, 30],
+          [third.id]: [0, 70],
+          [second.id]: [100, 30],
+          [older.id]: [0, 140],
+        };
+        document.querySelectorAll<HTMLElement>('[data-day-group]').forEach((group) => {
+          const heading = group.querySelector<HTMLElement>('[data-day-heading]')!;
+          const rowsOfIt = [...group.querySelectorAll<HTMLElement>('[data-item-row]')];
+          const top = Math.min(...rowsOfIt.map((row) => boxes[row.dataset.itemId!]![1])) - 30;
+          heading.getBoundingClientRect = () => ({ top, height: 30, bottom: top + 30 }) as DOMRect;
+          rowsOfIt.forEach((row) => {
+            const [left, from] = boxes[row.dataset.itemId!]!;
+            row.getBoundingClientRect = () => ({ left, top: from, width: 100, height: 40, bottom: from + 40 }) as DOMRect;
+          });
+          const bottom = Math.max(...rowsOfIt.map((row) => boxes[row.dataset.itemId!]![1] + 40));
+          group.getBoundingClientRect = () => ({ top, height: bottom - top, bottom }) as DOMRect;
+        });
+      }
+      async function showDaysInColumns() {
+        held.items = [first, older, second, third];
+        held.filings = [first, older, second, third].map((item, position) => ({ panelId: 'p-falcon', itemId: item.id, position }));
+        await showList({ items: [first, second, third, older], openDashboardId: TODAY.id, panelId: 'p-falcon', dateHeaded: true, columns: 'medium' });
+        layOutColumns();
+      }
+
+      it('sends the new order when a row is let go on the right half of the row beside it, within its own day', async () => {
+        const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        try {
+          await showDaysInColumns();
+          expect(document.querySelectorAll('[data-column-stack]').length).toBeGreaterThan(1);
+
+          // Spiegel let go on the right half of Gewoon, which is after it: Spiegel, Gewoon, Donder become Gewoon, Spiegel, Donder.
+          await letGoAt(first.id, 50);
+
+          expect(held.mutate).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'add_item_to_panel', payload: expect.objectContaining({ itemId: first.id, order: [older.id, second.id, first.id, third.id] }) }),
+          );
+        } finally {
+          width.mockRestore();
+        }
+      });
+
+      it('sends nothing, and says no, when it is let go on another day', async () => {
+        const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        try {
+          await showDaysInColumns();
+
+          expect(await letGoAt(first.id, 150)).toBe(false);
+
+          expect(held.mutate).not.toHaveBeenCalled();
+        } finally {
+          width.mockRestore();
+        }
+      });
+    });
+
     it('files a row arriving from elsewhere at the top, wherever it is let go', async () => {
       const arriving = anItem('11111111-1111-7111-8111-0000000000d4', 'Apply the patch');
       held.items = [first, older, second, arriving];

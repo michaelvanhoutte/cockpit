@@ -131,7 +131,7 @@ What Merge and Split do to the words is in [items.md](items.md).
 - **Category is not something a Panel of items sorts by.** Headings run A to Z, Items without a category last, and the Panel's sort orders the Items inside each heading. Headings need a sort: under *Manual* the choice is kept but not drawn, and *By category* is greyed with the reason.
 - **By date needs no sort.** Headings run newest day first ("Today, Friday 18 December", "Yesterday, Thursday 17 December", then "Wednesday 16 December", with the year where it is not this one). The day is the device's. Rows keep the Panel's order inside a day, the order you set under *Manual* too.
 - **A row or card dropped under another category heading takes that category**, and on a board that column's stage too, with one Undo. This is the one drag within a sorted Panel that is allowed. Dropped on a board's column away from any heading, a card keeps its category. A selection of several never changes category by drag.
-- **Under dates, a row moves within its day and never to another day.** Dropped on another day it goes back and nothing is sent. A card in a board's column is not reordered under day headings.
+- **Under dates, a row moves within its day and never to another day.** Dropped on another day it goes back and nothing is sent. A card in a board's column moves within its day the same way; dropped on another column it changes status or stage, whatever day is under it.
 - **A board by step draws the headings in its columns. A board by due date, a Filter panel and the Android widget draw none.**
 
 ### A list in columns
