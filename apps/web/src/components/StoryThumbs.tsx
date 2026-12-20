@@ -1,5 +1,6 @@
 import { uuidv7, itemLabel, type DigestStory, type Item, type StoryRating } from '@cockpit/shared';
 import { useSendCommand, whyNotDone } from '../api/queries';
+import { useSnapshot } from '../api/useSnapshot';
 import { useUndo } from '../undo';
 
 /**
@@ -10,9 +11,12 @@ import { useUndo } from '../undo';
 export function useRateStory(workspaceId: string, item: Pick<Item, 'id' | 'title'>, story: Pick<DigestStory, 'rating'>, onDismissed?: () => void) {
   const send = useSendCommand();
   const offerToUndo = useUndo();
+  const { data } = useSnapshot(workspaceId);
   return (pressed: StoryRating) => {
     const was = story.rating;
     const rating: StoryRating | null = was === pressed ? null : pressed;
+    // A down ends the Item's open run, as any dismissal does; the Undo names it, to have it back.
+    const endedRunId = rating === 'down' ? data?.agentRuns?.find((run) => run.itemId === item.id)?.id : undefined;
     if (rating === 'down') onDismissed?.();
     const answer = send({
       name: 'rate_story',
@@ -22,6 +26,7 @@ export function useRateStory(workspaceId: string, item: Pick<Item, 'id' | 'title
       answer.catch((failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” kept its thumb. ${whyNotDone(failure)}` }));
       return;
     }
+    answer.catch((failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” was not dismissed. ${whyNotDone(failure)}` }));
     offerToUndo({
       what: `“${itemLabel(item)}” dismissed`,
       unlessRefused: answer,
@@ -29,7 +34,7 @@ export function useRateStory(workspaceId: string, item: Pick<Item, 'id' | 'title
       undo: () =>
         send({
           name: 'rate_story',
-          payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, rating: was, bringsBack: true },
+          payload: { commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId: item.id, rating: was, bringsBack: true, ...(endedRunId && { reopensRunId: endedRunId }) },
         }),
     });
   };

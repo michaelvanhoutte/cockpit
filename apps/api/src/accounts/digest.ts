@@ -283,7 +283,7 @@ export const STOPPED = 'stopped';
 // --- the commands -----------------------------------------------------------
 
 /**
- * The four commands, in the Workspace the envelope names. Every refusal is raised before anything is written or inside the one
+ * The digest's commands, in the Workspace the envelope names. Every refusal is raised before anything is written or inside the one
  * transaction that writes it, so a refused change leaves nothing behind. A Panel or Dashboard it makes is made by the same
  * commands a person's own are (`add_panel`, `add_dashboard`, `set_panel_settings`), inside that transaction.
  */

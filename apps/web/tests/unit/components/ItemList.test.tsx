@@ -54,6 +54,8 @@ const held = vi.hoisted(() => ({
   /** The reading digest's stories, and the Panel it files them on (issue 2447). */
   stories: [] as DigestStory[],
   digestPanelId: null as string | null,
+  /** The Claude runs open on Items, which a dismissal ends and its Undo names. */
+  agentRuns: [] as { id: string; itemId: string }[],
   /** The whiteboards' cards, which file an Item without a filing of their own. */
   cards: [] as { id: string; panelId: string; itemId: string; boxId: string | null; x: number; y: number }[],
   /** Every workspace of the account, which the picker offers as Inboxes. */
@@ -182,9 +184,9 @@ vi.mock('../../../src/api/queries', async () => {
         stageLists: held.stageLists,
         stories: held.stories,
         digestPanelId: held.digestPanelId,
-        agentRuns: [],
+        agentRuns: held.agentRuns,
         generatedAt: '2026-08-31T09:00:00.000Z',
-      } as WorkspaceSnapshot),
+      } as unknown as WorkspaceSnapshot),
     }),
   };
 });
@@ -473,6 +475,7 @@ beforeEach(() => {
   held.duplicates = [];
   held.stories = [];
   held.digestPanelId = null;
+  held.agentRuns = [];
   held.cards = [];
   held.error = null;
   held.variables = { payload: { itemId: BART.id } };
@@ -7465,7 +7468,8 @@ describe('Reading digest', () => {
       expect(held.send).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: AGENTS.id, rating: null }) }));
     });
 
-    it('dismisses with a down, and offers Undo, which sends the thumb there was and brings the Item back', async () => {
+    it('dismisses with a down, and offers Undo, which sends the thumb there was, brings the Item back and has its Claude run back', async () => {
+      held.agentRuns = [{ id: '33333333-3333-7333-8333-000000000001', itemId: AGENTS.id }];
       const user = await show();
 
       await user.click(within(rowOf(AGENTS)).getByRole('button', { name: 'Not interesting, dismiss' }));
@@ -7473,7 +7477,7 @@ describe('Reading digest', () => {
       await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
       expect(held.send).toHaveBeenNthCalledWith(1, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: AGENTS.id, rating: 'down' }) }));
-      expect(held.send).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: AGENTS.id, rating: 'up', bringsBack: true }) }));
+      expect(held.send).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: AGENTS.id, rating: 'up', bringsBack: true, reopensRunId: '33333333-3333-7333-8333-000000000001' }) }));
     });
   });
 });
