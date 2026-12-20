@@ -46,7 +46,7 @@ import { MOST_CHANGES, NAME_LENGTH } from './edit-whiteboard.js';
  * `add_panel` the app sends, then the place. Row heights and Panel widths are not
  * set here. The rest of *Panel settings* ("MCP structure tools: a connected app can't
  * set a Panel's stages, view or filter", issue 2316) is each the command the app's form
- * sends: `set_panel_settings` for the view, columns, categories, *Suggest in the Inbox*,
+ * sends: `set_panel_settings` for the view, columns, grouping, *Suggest in the Inbox*,
  * where new note sections go and a whiteboard's card size, `set_panel_stages`, and
  * `set_panel_filter`, which sets a Filter's conditions whole. **A Panel is deleted as the
  * app deletes it, and restored by the id the delete's reply gives** ("MCP structure tools:

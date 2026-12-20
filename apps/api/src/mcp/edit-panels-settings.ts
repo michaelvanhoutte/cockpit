@@ -19,7 +19,7 @@ import { withoutNulls } from './edit-dashboards.js';
 /**
  * How `edit_panels` reads the rest of *Panel settings* ("MCP structure tools: a
  * connected app can't set a Panel's stages, view or filter", issue 2316): the
- * view, columns, categories, *Suggest in the Inbox*, where new note sections go
+ * view, columns, grouping, *Suggest in the Inbox*, where new note sections go
  * and a whiteboard's card size; the stages; and a Filter panel's conditions. Each
  * is read for its shape and limits alone, without the account: what names a Panel
  * or a Dashboard is turned into an id by `planEdit`, which holds what was read.

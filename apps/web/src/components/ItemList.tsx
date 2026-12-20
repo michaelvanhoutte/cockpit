@@ -1288,6 +1288,7 @@ export function ItemList({
     return headingUnder(days, y)?.key ?? null;
   };
 
+  /** Whether this list says no to what is carried: a row it holds under a sort, or under day headings anywhere but its own day. */
   const alreadyHeldWhileSorted = (y?: number) => {
     // A selection is held when it holds every one of its rows already.
     const selection = selectionCarried();
@@ -1938,6 +1939,9 @@ export function ItemList({
           if (gathered || alreadyHeldWhileSorted(event.clientY)) {
             setFilingHere(false);
             setLandingIn(null);
+            // Moving off the row's own day takes the line it drew there away.
+            setLandingAt(null);
+            setLandingDay(null);
             return;
           }
           // What a held key makes letting go here do, said at the pointer; a browser repeats this event while the pointer is still.
@@ -1957,17 +1961,10 @@ export function ItemList({
           // from a panel means being taken off it. None on a sorted Panel
           // either, for the same reason.
           if (dayReorder && rowOfHereInTheAir() !== null) {
-            // Only within the row's own day is there a place; over another day nothing is promised and letting go sends nothing.
-            const own = rowOfHereInTheAir()!;
-            const day = dayUnder(event.clientY);
-            if (day !== null && day === (dayKeyOf(own.createdAt) ?? '')) {
-              setLandingDay(day);
-              setLandingAt(landingUnder(event.clientX, event.clientY).gap);
-              setLandingAfter(false);
-            } else {
-              setLandingDay(null);
-              setLandingAt(null);
-            }
+            // Only within the row's own day is there a place (`alreadyHeldWhileSorted` has said no to the rest).
+            setLandingDay(dayKeyOf(rowOfHereInTheAir()!.createdAt) ?? '');
+            setLandingAt(landingUnder(event.clientX, event.clientY).gap);
+            setLandingAfter(false);
             setFilingHere(false);
           } else if (panelId && !unplaced) {
             const over = landingUnder(event.clientX, event.clientY);

@@ -1446,6 +1446,24 @@ describe('Panels', () => {
       );
     });
 
+    it('draws the line only within its own day, and takes it away over another', async () => {
+      await showDays();
+      const lineDrawn = () => document.querySelectorAll('li[aria-hidden="true"].bg-accent').length;
+
+      liftItem(first.id, 'p-falcon');
+      const box = document.querySelector('[data-day-group]')!.closest('ul')!.parentElement!;
+      const hover = (y: number) => {
+        const over = createEvent.dragOver(box, { dataTransfer: { types: [ITEM_BEING_DRAGGED], getData: () => first.id, setData: vi.fn(), dropEffect: '' } });
+        Object.defineProperty(over, 'clientY', { value: y });
+        Object.defineProperty(over, 'clientX', { value: 150 });
+        fireEvent(box, over);
+      };
+      hover(105);
+      expect(lineDrawn()).toBe(1);
+      hover(150);
+      expect(lineDrawn()).toBe(0);
+    });
+
     it('sends nothing, and the row goes back, when it is let go on another day', async () => {
       await showDays();
 
