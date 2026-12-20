@@ -1377,12 +1377,6 @@ describe('Panels', () => {
     });
   });
 
-  /**
-   * Which order a sort draws is packages/shared/tests/unit/domain/sorting.test.ts; what is asked here
-   * is what a sorted Panel's list does with a drop ("Sort a panel of items by
-   * the fields you choose", issue 526). That a real drag gets there is the walk
-   * in tests/e2e/filing.test.ts.
-   */
   describe('a row under day headings is let go within its day, and goes back when let go on another ("Reading digest: a Panel can\'t show which day its Items came in…", issue 2444)', () => {
     const madeOn = (item: Item, day: string): Item => ({ ...item, createdAt: `${day}T12:00:00.000Z` });
     const first = madeOn(anItem('11111111-1111-7111-8111-0000000000d1', 'Spiegel'), '2024-03-04');
@@ -1455,7 +1449,8 @@ describe('Panels', () => {
     it('sends nothing, and the row goes back, when it is let go on another day', async () => {
       await showDays();
 
-      await letGoAt(first.id, 150);
+      // Not prevented is the pointer saying no.
+      expect(await letGoAt(first.id, 150)).toBe(false);
 
       expect(held.mutate).not.toHaveBeenCalled();
     });
@@ -1479,6 +1474,12 @@ describe('Panels', () => {
     });
   });
 
+  /**
+   * Which order a sort draws is packages/shared/tests/unit/domain/sorting.test.ts; what is asked here
+   * is what a sorted Panel's list does with a drop ("Sort a panel of items by
+   * the fields you choose", issue 526). That a real drag gets there is the walk
+   * in tests/e2e/filing.test.ts.
+   */
   describe('a sorted panel takes no row it already holds, and files one arriving at the top of the order you set', () => {
     const other = anItem('11111111-1111-7111-8111-000000000005', 'Renew the domain');
 

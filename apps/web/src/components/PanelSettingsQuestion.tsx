@@ -241,36 +241,6 @@ function PanelSettingsQuestion({
             hint="Items read left to right, then down"
           />
         </fieldset>
-        {groups && (
-          <fieldset className="flex flex-col gap-2.5">
-            <legend className="pb-2.5 text-ink-soft">Group the items</legend>
-            <Choice
-              type="radio"
-              name={`${ids}-grouped`}
-              checked={grouped === 'none'}
-              onChange={() => setGrouped('none')}
-              label="Not grouped"
-              hint="One list, in the panel's order"
-            />
-            <Choice
-              type="radio"
-              name={`${ids}-grouped`}
-              checked={grouped === 'date'}
-              onChange={() => setGrouped('date')}
-              label="By date"
-              hint="A heading for each day an item was created, newest first"
-            />
-            <Choice
-              type="radio"
-              name={`${ids}-grouped`}
-              checked={grouped === 'category'}
-              onChange={() => setGrouped('category')}
-              label="By category"
-              hint={manual ? 'Needs a sort: choose one under Sort' : 'A heading for each category, in the panel\'s sort'}
-              disabled={manual && grouped !== 'category'}
-            />
-          </fieldset>
-        )}
         {split && (
           <fieldset className="ml-6 flex flex-col gap-1.5">
             <legend className="pb-1.5 text-ink-soft">Make each column at least</legend>
@@ -301,6 +271,36 @@ function PanelSettingsQuestion({
                 Fewer on a smaller screen, one on a phone.
               </p>
             )}
+          </fieldset>
+        )}
+        {groups && (
+          <fieldset className="flex flex-col gap-2.5">
+            <legend className="pb-2.5 text-ink-soft">Group the items</legend>
+            <Choice
+              type="radio"
+              name={`${ids}-grouped`}
+              checked={grouped === 'none'}
+              onChange={() => setGrouped('none')}
+              label="Not grouped"
+              hint="One list, in the panel's order"
+            />
+            <Choice
+              type="radio"
+              name={`${ids}-grouped`}
+              checked={grouped === 'date'}
+              onChange={() => setGrouped('date')}
+              label="By date"
+              hint="A heading for each day an item was created, newest first"
+            />
+            <Choice
+              type="radio"
+              name={`${ids}-grouped`}
+              checked={grouped === 'category'}
+              onChange={() => setGrouped('category')}
+              label="By category"
+              hint={manual ? 'Needs a sort: choose one under Sort' : 'A heading for each category, in the panel\'s sort'}
+              disabled={manual && grouped !== 'category'}
+            />
           </fieldset>
         )}
       </div>

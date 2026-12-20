@@ -1292,6 +1292,9 @@ export function ItemList({
     // A selection is held when it holds every one of its rows already.
     const selection = selectionCarried();
     if (unplaced && selection) return selection.ids.every((id) => items.some((item) => item.id === id));
+    // Under day headings a row of its own goes only to a place in its own day: elsewhere, and in columns, the list says no.
+    const inDays = byDay !== null ? rowOfHereInTheAir() : null;
+    if (inDays !== null) return !dayReorder || y === undefined || dayUnder(y) !== (dayKeyOf(inDays.createdAt) ?? '');
     const carried = itemInTheAir();
     if (!sorted || carried === null || !items.some((item) => item.id === carried)) return false;
     // One lifted from another Panel is asked, move or add, so it is taken.
