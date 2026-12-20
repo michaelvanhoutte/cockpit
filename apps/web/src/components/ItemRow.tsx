@@ -67,7 +67,6 @@ import { conversationLine, conversationOpensAt, conversationSourceName, latestTe
 import { howFarItHasGone, whatTheSwipeIsPromising, whatTheSwipeMeant } from '../swipe';
 import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useUndo } from '../undo';
-import { StoryThumbs } from './StoryThumbs';
 import { selectionBeingExtended } from '../inboxKeys';
 import { PRIORITY_FLAG_INKS, PRIORITY_LABELS } from '../priority';
 import { swatchInk, swatchLabel } from '../panelColour';
@@ -85,6 +84,8 @@ import {
 } from './Menu';
 
 /** The expander of a row holding Items ("Brainstorming: an Item can't hold other Items", issue 1825). */
+/** The reading digest's thumbs, which only its own Panel's rows draw, so the rest of the app does not load them (issue 2447). */
+const StoryThumbs = lazy(() => import('./StoryThumbs').then((loaded) => ({ default: loaded.StoryThumbs })));
 const Unfolder = lazy(() => import('./HeldRows').then((loaded) => ({ default: loaded.Unfolder })));
 /** *How did it end?*, fetched the first time a row closes ("Endings: closing an Item records nothing about how it ended", issue 1956). */
 const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
@@ -1866,7 +1867,11 @@ ${latestText(shownConversation) ?? ''}`}
           )}
         </span>
 
-        {story && <StoryThumbs workspaceId={workspaceId} item={item} story={story.story} openRunId={run?.id} />}
+        {story && (
+          <Suspense fallback={<span className="h-7 w-16 shrink-0" />}>
+            <StoryThumbs workspaceId={workspaceId} item={item} story={story.story} openRunId={run?.id} />
+          </Suspense>
+        )}
 
         {/* When it is due, as one coloured word: red once passed, amber within a week, plain beyond it. The date itself is the hover. */}
         {dueWord && (

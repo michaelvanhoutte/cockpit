@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Link, Outlet, useNavigate, useParams, useRouterState } from '@tanstack/react-router';
@@ -668,6 +668,12 @@ function TheShell() {
     enabled: Boolean(params.workspaceId),
   });
   const workspaceUnread = Boolean(workspace.error) && workspace.data !== undefined;
+  /** The way into Settings › Reading digest from the digest's own Panel: none for the guest, who has no digest, nor where the Workspace has none (issue 2447). */
+  const digestPanelId = workspace.data?.digestPanelId ?? null;
+  const readingDigestLink = useMemo(
+    () => (digestPanelId !== null && me !== undefined && me.user.id !== GUEST_USER_ID ? { panelId: digestPanelId, open: openReadingDigest } : null),
+    [digestPanelId, me, openReadingDigest],
+  );
 
   useEffect(() => {
     if (!signedOut) return;
@@ -779,7 +785,7 @@ function TheShell() {
   return (
     <CaptureOpenerContext.Provider value={openCaptureOn}>
     <ConnectionHistoryOpener.Provider value={openConnectionHistory}>
-    <ReadingDigestOpener.Provider value={openReadingDigest}>
+    <ReadingDigestOpener.Provider value={readingDigestLink}>
     <div
       className="flex h-dvh flex-col"
       // A click anywhere in the shell, asked whether it landed on a control

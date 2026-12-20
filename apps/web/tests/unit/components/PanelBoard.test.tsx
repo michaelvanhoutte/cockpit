@@ -303,7 +303,7 @@ function showBoard({
   ) => {
     const drawn = (
     <QueryClientProvider client={client}>
-      <ReadingDigestOpener.Provider value={opensTheDigest ?? null}>
+      <ReadingDigestOpener.Provider value={opensTheDigest && digestPanelId ? { panelId: digestPanelId, open: opensTheDigest } : null}>
       <CaptureOpenerContext.Provider value={opensCapture ?? null}>
         <PanelBoard
           workspaceId="ws-work"
@@ -326,7 +326,6 @@ function showBoard({
     );
     return withUndoBar ? <UndoWhatJustHappened>{drawn}</UndoWhatJustHappened> : drawn;
   };
-  if (digestPanelId) client.setQueryData(['snapshot', 'ws-work'], { digestPanelId, items: [], filings: [], panels, dashboards });
   const { unmount, rerender } = render(board(panels));
   // `redrawnWith` is the next
   // snapshot arriving under a board already on screen - a change made on

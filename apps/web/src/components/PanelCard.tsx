@@ -36,7 +36,6 @@ import { setLaterShown } from '../laterItems';
 import { FIT_BOARD_IN_PANEL, opensOnOnePress } from '../whiteboard/pictureOpens';
 import { useRoomForTheInbox } from '../roomForTheInbox';
 import { useOpenReadingDigest } from '../settingsOpener';
-import { useSnapshot } from '../api/useSnapshot';
 import {
   NOTHING_CHOSEN_TO_SHOW,
   NOTHING_FILED_HERE,
@@ -294,8 +293,7 @@ export function PanelCard({
    */
   const whiteboard = panelIsAWhiteboard(panel);
   const atADesk = useRoomForTheInbox();
-  const openDigest = useOpenReadingDigest();
-  const { data } = useSnapshot(workspaceId);
+  const openDigest = useOpenReadingDigest(panel.id);
   const navigate = useNavigate();
   const open = whiteboard
     ? () =>
@@ -651,7 +649,7 @@ export function PanelCard({
                   )}
                   {/* The way to the digest's own page in Settings, on the one Panel the digest files its stories on (issue 2447). It reads whole or
                       not at all: the name gives way while the controls show, and below the width where the controls' reserve shrinks it goes. */}
-                  {openDigest && data?.digestPanelId === panel.id && (
+                  {openDigest && (
                     <button
                       type="button"
                       onKeyDown={(event) => {
