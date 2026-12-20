@@ -74,9 +74,15 @@ function useDraft<T>(saved: T, same: (a: T, b: T) => boolean = (a, b) => a === b
       edited.current = true;
       setValue(next);
     },
+    /** Typed in since it was last sent, so only that is ever sent. */
+    dirty: () => edited.current,
     /** Sent: the draft follows the server again. */
     settled: () => {
       edited.current = false;
+    },
+    /** The send was refused: what is typed is still to be sent. */
+    unsent: () => {
+      edited.current = true;
     },
   };
 }
@@ -136,7 +142,6 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
   const mostNumber = wholeNumber(most.value, DIGEST_MOST.min, DIGEST_MOST.max);
   const outsideNumber = wholeNumber(outside.value, 0, mostNumber ?? DIGEST_MOST.max);
   const readCount = page.sources.filter((one) => flipped.get(one.id) ?? one.added).length;
-  const missing = wants.value.trim() === '' ? 'Say what you want to read first' : readCount === 0 ? 'Add a newsletter first' : null;
 
   /** The Panel as the commands name it, or null where none is chosen. */
   const panelChoice = (): NonNullable<SetDigestSettingsCommand['panel']> | null => {
@@ -145,6 +150,17 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
     if (dashboard !== 'new') return { kind: 'new', panelId: newPanelId.current, dashboardId: dashboard };
     return { kind: 'new-dashboard', panelId: newPanelId.current, dashboardId: newDashboardId.current, dashboardName: freeName('Reading', page.dashboards.map((one) => one.name)) };
   };
+
+  const missing =
+    wants.value.trim() === ''
+      ? 'Say what you want to read first'
+      : readCount === 0
+        ? 'Add a newsletter first'
+        : panelChoice() === null
+          ? 'Choose a Panel first'
+          : mostNumber === null || outsideNumber === null
+            ? 'Fix the numbers first'
+            : null;
 
   const turnOn = async () => {
     const chosen = panelChoice();
@@ -159,25 +175,36 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
     }
   };
 
+  /** Once on, the words are required: a box emptied sends nothing, so the page says why instead of showing words the server does not hold. */
+  const wordsEmptied = on && wants.value.trim() === '';
   const finishWants = () => {
-    if (!on || wants.value.trim() === (saved?.wants ?? '') || wants.value.trim() === '') return;
+    if (!on || !wants.dirty() || wordsEmptied) return;
     wants.settled();
-    void settings({ wants: wants.value.trim() });
+    if (wants.value.trim() === (saved?.wants ?? '')) return;
+    void settings({ wants: wants.value.trim() }).then((done) => {
+      if (!done) wants.unsent();
+    });
   };
   const finishNumbers = () => {
     const second = wholeNumber(outside.value, 0, DIGEST_MOST.max);
     if (mostNumber === null || second === null) return;
     // The second is never above the first: the first lowered under it lowers both, and the page shows it.
     const lowered = Math.min(second, mostNumber);
-    outside.type(String(lowered));
-    if (!on) return;
+    if (lowered !== second) outside.type(String(lowered));
+    if (!on || (!most.dirty() && !outside.dirty())) return;
     const changed: Omit<SetDigestSettingsCommand, 'commandId' | 'issuedAt' | 'workspaceId'> = {};
     if (mostNumber !== saved?.most) changed.most = mostNumber;
     if (lowered !== saved?.outside && mostNumber === saved?.most) changed.outside = lowered;
-    if (Object.keys(changed).length === 0) return;
+    const wasMost = most.dirty();
+    const wasOutside = outside.dirty();
     most.settled();
     outside.settled();
-    void settings(changed);
+    if (Object.keys(changed).length === 0) return;
+    void settings(changed).then((done) => {
+      if (done) return;
+      if (wasMost) most.unsent();
+      if (wasOutside) outside.unsent();
+    });
   };
   const setCategories = (next: string[]) => {
     categories.type(next);
@@ -192,6 +219,18 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
     setTypedCategory('');
     setCategories([...categories.value, word]);
   };
+
+  // Closing Settings, or picking another Workspace or section, removes the page without a blur, so what is typed and not yet
+  // sent goes now, as Follow-ups does (`useDaysKept` in `ManageFollowUps.tsx`).
+  const sendWhatIsTyped = useRef(() => undefined as void);
+  useEffect(() => {
+    sendWhatIsTyped.current = () => {
+      finishWants();
+      finishNumbers();
+      addCategory();
+    };
+  });
+  useEffect(() => () => sendWhatIsTyped.current(), []);
 
   const pickPanel = (value: string) => {
     setPanel(value);
@@ -242,47 +281,40 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
   return (
     <>
       <div className="mt-3 flex flex-col gap-0">
-        <SettingsPanel name="Status" className="mt-0" hint={undefined}>
-          {on && saved?.paused === null ? (
-            <div className="flex items-center gap-3">
-              <p className="min-w-0 flex-1 text-sm text-ink-strong">
-                <span className="font-semibold">On.</span> Ready every morning by 07:00.
-              </p>
-              <button
-                type="button"
-                onClick={() => void change({ name: 'turn_off_digest', payload: envelope() })}
-                className="shrink-0 rounded-md border border-shade/20 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
-              >
-                Turn off
-              </button>
-            </div>
-          ) : on ? (
-            <div className="flex items-center gap-3">
-              <p className="min-w-0 flex-1 text-sm text-ink-strong">
-                <span className="font-semibold">Paused.</span>{' '}
-                {saved?.paused === 'panel-deleted' ? 'The Panel was deleted. Choose another.' : 'No mailbox that holds newsletters is connected.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => void change({ name: 'turn_off_digest', payload: envelope() })}
-                className="shrink-0 rounded-md border border-shade/20 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
-              >
-                Turn off
-              </button>
-            </div>
-          ) : (
-            <p className="text-sm text-ink-soft">
-              Every morning Cockpit picks the best stories from the newsletters you add below, and puts them on a Panel as Items.
+        {on ? (
+          <div className="flex items-center gap-3 rounded-xl border border-shade/15 bg-surface px-4 py-3 shadow-sm">
+            <p className="min-w-0 flex-1 text-sm text-ink-strong">
+              {saved?.paused === null ? (
+                <>
+                  <span className="font-semibold">On.</span> Ready every morning by 07:00.
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold">Paused.</span>{' '}
+                  {saved?.paused === 'panel-deleted' ? 'The Panel was deleted. Choose another.' : 'No mailbox that holds newsletters is connected.'}
+                </>
+              )}
             </p>
-          )}
-        </SettingsPanel>
+            <button
+              type="button"
+              onClick={() => void change({ name: 'turn_off_digest', payload: envelope() })}
+              className="shrink-0 rounded-md border border-shade/20 px-3 py-1.5 text-sm text-ink-soft hover:bg-accent-tint hover:text-accent-deep"
+            >
+              Turn off
+            </button>
+          </div>
+        ) : (
+          <p className="text-sm text-ink-soft">
+            Every morning Cockpit picks the best stories from the newsletters you add below, and puts them on a Panel as Items.
+          </p>
+        )}
 
         <SettingsPanel name="Put the stories on">
           <select
             aria-label="Put the stories on"
             value={panel}
             onChange={(event) => pickPanel(event.target.value)}
-            className="w-full rounded-md border border-shade/20 bg-field px-2 py-1.5 text-sm text-ink-strong"
+            className="w-[340px] max-w-full rounded-md border border-shade/20 bg-field px-2 py-1.5 text-sm text-ink-strong"
           >
             {panel === '' && <option value="">Choose a Panel</option>}
             {!on && <option value="new">A new Panel named Digest</option>}
@@ -334,8 +366,14 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
             placeholder="For example: practical experience with coding agents, no funding news"
             onChange={(event) => wants.type(event.target.value)}
             onBlur={finishWants}
+            aria-invalid={wordsEmptied}
             className="w-full resize-none rounded-md border border-shade/20 bg-field px-2 py-1.5 text-sm text-ink-strong focus:border-accent focus:outline-none"
           />
+          {wordsEmptied && (
+            <p role="alert" className="mt-2 text-sm text-over-ink">
+              Say what you want to read. The words kept so far stay in use until you do.
+            </p>
+          )}
         </SettingsPanel>
 
         <SettingsPanel name="Stories a day">
@@ -393,7 +431,7 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
                       aria-pressed={added}
                       aria-label={`${added ? 'Added' : 'Add'} ${called}`}
                       onClick={() => void flip(one)}
-                      className={`w-20 shrink-0 rounded-md px-2 py-1 text-sm ${added ? 'bg-accent-tint font-medium text-accent-deep' : 'border border-shade/20 text-ink-soft hover:bg-accent-tint'}`}
+                      className={`w-20 shrink-0 rounded-md px-2 py-1 text-sm ${added ? 'border border-accent bg-accent font-medium text-on-accent hover:bg-accent-hover' : 'border border-shade/20 text-ink-soft hover:bg-accent-tint'}`}
                     >
                       {added ? 'Added' : 'Add'}
                     </button>
@@ -405,7 +443,7 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
         </SettingsPanel>
 
         <SettingsPanel name="Categories" hint="Optional. Headings to file the stories under on the Panel. They don’t change which stories are picked.">
-          <ul className="flex flex-wrap gap-2">
+          <ul className="flex flex-wrap items-center gap-2">
             {categories.value.map((one) => (
               <li key={one} className="flex items-center gap-1 rounded-full bg-accent-tint px-2.5 py-1 text-sm text-accent-deep">
                 {one}
@@ -419,23 +457,25 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
                 </button>
               </li>
             ))}
+            <li>
+              <input
+                type="text"
+                aria-label="Add a category"
+                placeholder="Add a category"
+                value={typedCategory}
+                maxLength={CATEGORY_LENGTH}
+                disabled={categories.value.length >= DIGEST_CATEGORIES_MOST}
+                onChange={(event) => setTypedCategory(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return;
+                  event.preventDefault();
+                  addCategory();
+                }}
+                onBlur={addCategory}
+                className="w-[150px] rounded-md border border-shade/20 bg-field px-2 py-1 text-sm text-ink-strong focus:border-accent focus:outline-none"
+              />
+            </li>
           </ul>
-          <input
-            type="text"
-            aria-label="Add a category"
-            placeholder="Add a category"
-            value={typedCategory}
-            maxLength={CATEGORY_LENGTH}
-            disabled={categories.value.length >= DIGEST_CATEGORIES_MOST}
-            onChange={(event) => setTypedCategory(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
-              event.preventDefault();
-              addCategory();
-            }}
-            onBlur={addCategory}
-            className="mt-2 w-full rounded-md border border-shade/20 bg-field px-2 py-1.5 text-sm text-ink-strong focus:border-accent focus:outline-none"
-          />
         </SettingsPanel>
       </div>
 
@@ -450,7 +490,7 @@ function Form({ workspaceId, page }: { workspaceId: string; page: DigestPage }) 
           <p className="min-w-0 flex-1 text-sm text-ink-soft">{missing ?? 'Makes a first digest from the last 7 days'}</p>
           <button
             type="button"
-            disabled={missing !== null || panelChoice() === null || mostNumber === null || outsideNumber === null}
+            disabled={missing !== null}
             onClick={() => void turnOn()}
             className="shrink-0 rounded-md bg-accent px-4 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:bg-shade/10 disabled:text-ink-faint"
           >

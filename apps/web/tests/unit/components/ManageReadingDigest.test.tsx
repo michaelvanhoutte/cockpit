@@ -68,12 +68,13 @@ const turnedOn = (over: Partial<NonNullable<DigestPage['digest']>> = {}): Digest
 
 function open() {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const page = (workspaceId: string) => (
     <QueryClientProvider client={queries}>
-      <ManageReadingDigest workspaceId={WS} picker={<span>picker</span>} />
-    </QueryClientProvider>,
+      <ManageReadingDigest workspaceId={workspaceId} picker={<span>picker</span>} />
+    </QueryClientProvider>
   );
-  return queries;
+  const view = render(page(WS));
+  return { queries, unmount: view.unmount, switchTo: (workspaceId: string) => view.rerender(page(workspaceId)) };
 }
 const sent = () => held.send.mock.calls.map(([change]) => change as { name: string; payload: Record<string, unknown> });
 
@@ -105,6 +106,15 @@ describe('Reading digest', () => {
       expect(sent().map((one) => one.name)).toEqual(['set_newsletter_read']);
     });
 
+    it('says a Panel has to be chosen where the one it had is gone and the digest is off', async () => {
+      held.page.current = aPage({ digest: turnedOn({ on: false, panelId: null }), panels: [] });
+      open();
+
+      expect(await screen.findByText('Choose a Panel first')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Turn on' })).toBeDisabled();
+      expect(screen.queryByText('Makes a first digest from the last 7 days')).toBeNull();
+    });
+
     it('names the connector from the page, and lists each newsletter with its latest subject and an Add or Added toggle', async () => {
       open();
 
@@ -113,6 +123,9 @@ describe('Reading digest', () => {
       expect(within(list).getByText('Latest: Agents in practice')).toBeVisible();
       expect(within(list).getByRole('button', { name: 'Add The Weekly' })).toHaveTextContent('Add');
       expect(within(list).getByRole('button', { name: 'Added Daily Dev' })).toHaveTextContent('Added');
+      // An added newsletter's button is solid, as drawn, not a tint.
+      expect(within(list).getByRole('button', { name: 'Added Daily Dev' })).toHaveClass('bg-accent');
+      expect(within(list).getByRole('button', { name: 'Add The Weekly' })).not.toHaveClass('bg-accent');
     });
 
     it('says a mailbox is being looked through, and what went wrong with one that failed', async () => {
@@ -214,6 +227,100 @@ describe('Reading digest', () => {
       open();
 
       expect(await screen.findByText('The Panel was deleted. Choose another.')).toBeVisible();
+    });
+  });
+
+  describe('Settings › Reading digest keeps the drawing: no heading on its status, categories beside their box', () => {
+    it('draws the status without a heading, on or off', async () => {
+      held.page.current = aPage({ digest: turnedOn() });
+      open();
+      await screen.findByRole('button', { name: 'Turn off' });
+
+      expect(screen.queryByRole('group', { name: 'Status' })).toBeNull();
+      expect(screen.getByText(/Ready every morning by 07:00/)).toBeVisible();
+    });
+
+    it('stands the box for a new category in the row of the categories', async () => {
+      held.page.current = aPage({ digest: turnedOn({ categories: ['Security'] }) });
+      open();
+      const box = await screen.findByRole('textbox', { name: 'Add a category' });
+
+      expect(within(box.closest('ul')!).getByText('Security')).toBeVisible();
+    });
+  });
+
+  describe('Settings › Reading digest says the words are required once it is on', () => {
+    it('sends nothing for words emptied and says so beside the box, keeping the box as typed', async () => {
+      const user = userEvent.setup();
+      held.page.current = aPage({ digest: turnedOn() });
+      open();
+      const box = await screen.findByRole('textbox', { name: /What you want to read/ });
+      await user.clear(box);
+      await user.tab();
+
+      expect(sent()).toHaveLength(0);
+      expect(screen.getByRole('alert')).toHaveTextContent('Say what you want to read.');
+      expect(box).toHaveValue('');
+      await user.type(box, 'rust');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
+
+  describe('Settings › Reading digest sends what is typed when Settings closes or another section or Workspace is picked', () => {
+    it('sends words typed and not yet left, once, when the page goes without a blur', async () => {
+      const user = userEvent.setup();
+      held.page.current = aPage({ digest: turnedOn() });
+      const { unmount } = open();
+      await user.type(await screen.findByRole('textbox', { name: /What you want to read/ }), ' and rust');
+      unmount();
+
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0]).toMatchObject({ name: 'set_digest_settings', payload: { wants: 'coding agents and rust', workspaceId: WS } });
+    });
+
+    it('does not send a second time what leaving the box already sent', async () => {
+      const user = userEvent.setup();
+      held.page.current = aPage({ digest: turnedOn() });
+      const { unmount } = open();
+      await user.type(await screen.findByRole('textbox', { name: /What you want to read/ }), ' and rust');
+      await user.tab();
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      unmount();
+
+      expect(sent()).toHaveLength(1);
+    });
+
+    it('sends a number typed and a category typed, each alone', async () => {
+      const user = userEvent.setup();
+      held.page.current = aPage({ digest: turnedOn() });
+      const { unmount } = open();
+      const most = await screen.findByRole('spinbutton', { name: 'Stories a day' });
+      await user.clear(most);
+      await user.type(most, '5');
+      await user.type(screen.getByRole('textbox', { name: 'Add a category' }), 'Security');
+      unmount();
+
+      expect(sent().map((one) => Object.keys(one.payload).filter((key) => !['commandId', 'issuedAt', 'workspaceId'].includes(key)))).toEqual([['most'], ['categories']]);
+    });
+
+    it('sends the words to the Workspace they were typed for when another is picked', async () => {
+      const user = userEvent.setup();
+      held.page.current = aPage({ digest: turnedOn() });
+      const { switchTo } = open();
+      await user.type(await screen.findByRole('textbox', { name: /What you want to read/ }), ' and rust');
+      switchTo('ws-2');
+
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]!.payload).toMatchObject({ workspaceId: WS, wants: 'coding agents and rust' });
+    });
+
+    it('sends nothing for a digest that is not on yet: its draft is only sent by Turn on', async () => {
+      const user = userEvent.setup();
+      const { unmount } = open();
+      await user.type(await screen.findByRole('textbox', { name: /What you want to read/ }), 'coding agents');
+      unmount();
+
+      expect(sent()).toHaveLength(0);
     });
   });
 
