@@ -109,6 +109,7 @@ import {
 import {
   CannotReadMeaningError,
   enqueueCleanUp,
+  enqueueLookStep,
   enqueueReadingItsMeaning,
   enqueueRepropose,
   enqueueMergeRewrite,
@@ -166,9 +167,14 @@ import {
 } from '../connectors/sign-in.js';
 import { revokeAfterDisconnect } from '../connectors/revoke.js';
 import { guestConnectionGate } from '../auth/guest-connections.js';
+import { digestGate } from './digest-gate.js';
+import { digestConnectorFacts, digestIsOffered } from '../connectors/newsletters.js';
+import { digestOfferedSchema, digestPageSchema } from '@cockpit/shared/digest';
+import { digestCommandSchemas } from '@cockpit/shared/digest-commands';
 import { assistantRoutes } from './assistant.js';
 import { countForGuest, countryOf, referrerHostOf } from '../auth/sign-in-history.js';
 import { GUEST_ACCOUNT_NAME } from '../accounts/new-user.js';
+import { isTheGuest } from '../auth/guest-connections.js';
 import {
   endSession,
   signInAsGuest,
@@ -285,6 +291,7 @@ app.use(`${ADMIN_PREFIX}*`, adminGate());
 
 /** And the guest's refusal of every connection change, behind the same gate (`auth/guest-connections.ts`). */
 app.use('*', guestConnectionGate());
+app.use('*', digestGate());
 
 /** The assistant's chat, behind the same gate, with its own refusal of the guest. */
 app.route('/v1/assistant', assistantRoutes);
@@ -967,6 +974,42 @@ const sentEmailsAvailableRoute = createRoute({
   },
 });
 
+/**
+ * *Settings › Reading digest* ("Reading digest: there is nowhere to say what to read…", issue 2445). Offered only where `DIGEST_STAND_IN`
+ * is set and never to the guest (`digest-gate.ts`), which `offered` answers for the page so it can leave the section out.
+ */
+const digestOfferedRoute = createRoute({
+  method: 'get',
+  path: '/v1/digest/offered',
+  responses: {
+    200: { description: 'Whether this visitor is offered the reading digest', content: { 'application/json': { schema: digestOfferedSchema } } },
+  },
+});
+
+const digestPageRoute = createRoute({
+  method: 'get',
+  path: '/v1/workspaces/{workspaceId}/digest',
+  request: { params: z.object({ workspaceId: z.string() }) },
+  responses: {
+    200: {
+      description: 'The Workspace reading digest as the page draws it: the digest, the Panels it can fill, the mailboxes that read newsletters and the newsletters found in them',
+      content: { 'application/json': { schema: digestPageSchema } },
+    },
+  },
+});
+
+const digestLookRoute = createRoute({
+  method: 'post',
+  path: '/v1/workspaces/{workspaceId}/digest/look',
+  request: { params: z.object({ workspaceId: z.string() }) },
+  responses: {
+    200: {
+      description: 'A look through each mailbox that is not being looked through and was not looked through this hour, queued',
+      content: { 'application/json': { schema: z.object({ started: z.number().int() }) } },
+    },
+  },
+});
+
 const followSentEmailRoute = createRoute({
   method: 'post',
   path: '/v1/workspaces/{workspaceId}/sent-emails/follow',
@@ -1221,7 +1264,7 @@ function commandRoute<N extends ClientCommandName>(name: N, extra?: { conflict: 
     request: {
       body: {
         required: true,
-        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...reportCommandSchemas, ...startCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
+        content: { 'application/json': { schema: { ...commandSchemas, ...combineCommandSchemas, ...storyCommandSchemas, ...splitCommandSchemas, ...reportCommandSchemas, ...startCommandSchemas, ...digestCommandSchemas, ...boardCommandSchemas, ...stageCommandSchemas }[name] } },
       },
     },
     responses: {
@@ -1675,6 +1718,26 @@ const routes = [
     const account = await openAccount(c.env, c.get('visitor').accountName);
     return c.json({ available: await sentMailCanBeListed(c.env, account, workspaceId) }, 200);
   }),
+  app.openapi(digestOfferedRoute, async (c) => c.json({ offered: digestIsOffered(c.env) && !isTheGuest(c.get('visitor')) }, 200)),
+  app.openapi(digestPageRoute, async (c) => {
+    const { workspaceId } = c.req.valid('param');
+    const account = await openAccount(c.env, c.get('visitor').accountName);
+    return c.json(await account.digestPage(workspaceId, digestConnectorFacts(c.env)), 200);
+  }),
+  app.openapi(digestLookRoute, async (c) => {
+    const { workspaceId } = c.req.valid('param');
+    const accountName = c.get('visitor').accountName;
+    const account = await openAccount(c.env, accountName);
+    const started = await account.startDigestLooks(workspaceId, digestConnectorFacts(c.env));
+    for (const one of started) {
+      await enqueueLookStep(c.env, { accountName, workspaceId, sourceAccountId: one.sourceAccountId, lookId: one.lookId, page: null });
+    }
+    return c.json({ started: started.length }, 200);
+  }),
+  app.openapi(commandRoute('turn_on_digest'), async (c) => c.json(await change(c, 'turn_on_digest', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_digest_settings'), async (c) => c.json(await change(c, 'set_digest_settings', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('turn_off_digest'), async (c) => c.json(await change(c, 'turn_off_digest', c.req.valid('json')), 200)),
+  app.openapi(commandRoute('set_newsletter_read'), async (c) => c.json(await change(c, 'set_newsletter_read', c.req.valid('json')), 200)),
   app.openapi(followSentEmailRoute, async (c) => {
     const { workspaceId } = c.req.valid('param');
     const accountName = c.get('visitor').accountName;

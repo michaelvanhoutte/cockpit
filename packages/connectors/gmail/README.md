@@ -11,6 +11,7 @@ This file holds how Gmail behaves and why the connector copes as it does. What e
 | Drafts and their links | `src/drafts.ts` |
 | Tokens and the call budget | `src/mailbox.ts` |
 | Sent and recent emails to pick from | `src/sent.ts` |
+| Newsletters: finding them and reading one | `src/newsletters.ts` |
 
 ## Marks and labels
 
@@ -96,6 +97,13 @@ Should Gmail change the code, the link opens a blank message.
 - A check that runs out saves its place inside the page, or a page larger than the budget would never finish.
 - `408`, `429`, any `5xx`, and a `403` whose reason is a rate limit mean "later". Any other refused label change is given up on, so it cannot hold up the rest.
 - The rate-limit reasons are `rateLimitExceeded`, `userRateLimitExceeded`, `dailyLimitExceeded` and `quotaExceeded`.
+
+## Newsletters
+
+- **A newsletter email is one with a `List-Unsubscribe` header.** Mail without it never leaves the connector, and sent and draft mail is left out.
+- **A look is a search over a period, 200 emails a page.** Only headers are read, four at once for each look, so two Workspaces on one account read eight. A step spends at most 210 calls; where retries use them up, the look ends as a failure and the next starts from the same place.
+- **An email is read in full only when asked for**, by its id.
+- **Errors reach the person in words**, such as "Connect again.", never as Gmail's own message.
 
 ## Setup
 

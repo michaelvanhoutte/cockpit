@@ -440,6 +440,21 @@
       ]
     },
     {
+      "key": "Reading digest",
+      "label": "Reading digest",
+      "parent": "Workspaces",
+      "sourcePatterns": [
+        "apps/api/src/accounts/digest.ts",
+        "apps/api/src/connectors/newsletters.ts",
+        "apps/api/src/http/digest-gate.ts",
+        "packages/shared/src/api/digest.ts",
+        "packages/shared/src/commands-digest.ts",
+        "packages/connectors/gmail/src/newsletters.ts",
+        "apps/web/src/api/digest.ts",
+        "apps/web/src/components/ManageReadingDigest.tsx"
+      ]
+    },
+    {
       "key": "What Cockpit has learned",
       "label": "What Cockpit has learned",
       "parent": "Workspaces",

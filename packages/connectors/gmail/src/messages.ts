@@ -577,6 +577,11 @@ export function textOf(payload: GmailPart | null | undefined): string {
   return html === null ? '' : plainTextOf(html);
 }
 
+/** The message's first plain-text part and its first HTML part, each as it was written and null where there is none. */
+export function bodyParts(payload: GmailPart | null | undefined): { html: string | null; text: string | null } {
+  return { html: firstPart(payload, 'text/html'), text: firstPart(payload, 'text/plain') };
+}
+
 function firstPart(part: GmailPart | null | undefined, mimeType: string): string | null {
   if (!part) return null;
   if (typeof part.mimeType === 'string' && part.mimeType.toLowerCase() === mimeType && typeof part.body?.data === 'string') {

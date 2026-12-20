@@ -20,6 +20,10 @@ const held = vi.hoisted(() => ({
   pending: false,
   /** The Follow-ups number each Workspace's snapshot carries, where one does. */
   followUpDays: {} as Record<string, number>,
+  /** Whether the server says the Reading digest is offered. */
+  digestOffered: false,
+  /** How many times the server was asked whether the Reading digest is offered. */
+  offeredAsked: 0,
 }));
 held.arrived = new Promise<void>((resolve) => {
   held.releaseMcpCode = resolve;
@@ -55,6 +59,14 @@ vi.mock('../../../src/api/queries', () => ({
 vi.mock('../../../src/api/client', () => ({
   api: {
     v1: {
+      digest: {
+        offered: {
+          $get: () => {
+            held.offeredAsked += 1;
+            return Promise.resolve(new Response(JSON.stringify({ offered: held.digestOffered })));
+          },
+        },
+      },
       'connected-apps': { $get: () => Promise.resolve(new Response(JSON.stringify({ apps: [] }))) },
       workspaces: {
         ':workspaceId': {
@@ -106,6 +118,31 @@ const selected = () => [...document.querySelectorAll('[aria-current="true"]')].m
 const entry = (name: string) => within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('button', { name });
 
 describe('Across the app', () => {
+  describe('Settings lists Reading digest only where the server offers it, and never on a phone or to the guest', () => {
+    it.each([
+      { situation: 'offered', offered: true, extra: {}, listed: true, asks: true },
+      { situation: 'not offered', offered: false, extra: {}, listed: false, asks: true },
+      { situation: 'offered, on a phone', offered: true, extra: { onAPhone: true }, listed: false, asks: false },
+      { situation: 'offered, to the guest', offered: true, extra: { guest: true }, listed: false, asks: false },
+    ])('is listed or not when $situation', async ({ offered, extra, listed, asks }) => {
+      held.digestOffered = offered;
+      held.offeredAsked = 0;
+      open('connections', extra);
+      await screen.findByRole('heading', { name: 'Connections' });
+      // Where it can be offered the question is asked, and the row waits for that; on a phone or for the guest it is never asked.
+      if (asks) await waitFor(() => expect(held.offeredAsked).toBeGreaterThan(0));
+      else expect(held.offeredAsked).toBe(0);
+
+      await waitFor(() => {
+        const nav = within(screen.getByRole('navigation', { name: 'Settings' }));
+        // Right after Connections, whose mailboxes it reads, as drawn.
+        const names = nav.getAllByRole('button').map((one) => one.textContent);
+        expect(names.indexOf('Reading digest')).toBe(listed ? names.indexOf('Connections') + 1 : -1);
+      });
+      held.digestOffered = false;
+    });
+  });
+
   describe('Settings stays open while you switch section, even one whose content is still arriving', () => {
     it('keeps the window and waits on the section that has not arrived', async () => {
       const user = userEvent.setup();

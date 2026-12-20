@@ -545,6 +545,19 @@ export class GmailWorld {
       );
       return json(messagesPage(sentBy.slice(0, Number(url.searchParams.get('maxResults')))));
     }
+    const period = /^after:(\d+) before:(\d+) -in:sent -in:drafts$/.exec(query);
+    if (period) {
+      // Newsletter search: the period's mail but sent mail and drafts, newest first, a page of `maxResults` from `pageToken`.
+      const after = Number(period[1]) * 1000;
+      const before = Number(period[2]) * 1000;
+      const all = this.#threads
+        .flatMap((thread) => thread.messages.map((one) => ({ id: one.id, threadId: thread.id, at: Number(one.internalDate), labels: one.labelIds })))
+        .filter((one) => one.at >= after && one.at < before && !one.labels.some((label) => ['SENT', 'DRAFT', 'TRASH', 'SPAM'].includes(label)))
+        .sort((a, b) => b.at - a.at);
+      const size = Math.min(Number(url.searchParams.get('maxResults')), this.emailPageSize);
+      const offset = Number(url.searchParams.get('pageToken') ?? 0);
+      return json(messagesPage(all.slice(offset, offset + size), offset + size < all.length ? String(offset + size) : undefined));
+    }
     if (query === '-in:drafts') {
       // The newest messages of all mail but drafts, newest first, the bin and spam left out as Gmail leaves them.
       const either = this.#threads

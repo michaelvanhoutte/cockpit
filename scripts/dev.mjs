@@ -289,8 +289,9 @@ if (running.api) {
         // question (apps/api/src/ai/ask-label-stand-in.ts).
         '--var',
         'LABEL_STAND_IN:true',
-        // And the reading digest's two Claude calls (issue 2440): answers written by hand for the made-up newsletters, which
-        // nothing reads until the digest is built (apps/api/src/ai/digest-stand-in.ts).
+        // And the reading digest ("Local development: the made-up mailbox has no newsletters…", issue 2440): answers written by hand
+        // for the made-up newsletters, which nothing reads until the digest is built (apps/api/src/ai/digest-stand-in.ts). The same
+        // switch offers Settings › Reading digest here (apps/api/src/http/digest-gate.ts).
         '--var',
         'DIGEST_STAND_IN:true',
         // Where this Worker's Claude calls are recorded ("Record staging's and

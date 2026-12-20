@@ -16,6 +16,8 @@
     "./split-commands": "./src/commands-split.ts",
     "./report-commands": "./src/commands-report.ts",
     "./start-commands": "./src/commands-start.ts",
+    "./digest": "./src/api/digest.ts",
+    "./digest-commands": "./src/commands-digest.ts",
     "./board": "./src/board.ts",
     "./board-commands": "./src/commands-board.ts",
     "./stages": "./src/stages.ts",

@@ -158,6 +158,12 @@ export interface ConnectorManifest {
    * 1708). Absent: no Item starts one, and *Email…* is not offered.
    */
   startsConversations?: { underChoices: readonly string[] };
+  /**
+   * Whether the source can say which emails of a period carry an unsubscribe header, and what one email holds
+   * (`listNewsletterEmails` and `readNewsletterEmail`; "Reading digest: there is nowhere to say what to read…", issue
+   * 2445). The page, the job and the store ask this and never which connector it is. Absent is no.
+   */
+  readsNewsletters?: boolean;
   auth: OAuthDescriptor | { kind: 'none' };
 }
 
@@ -610,6 +616,47 @@ export interface RecentEmail extends SentEmail {
   byYou: boolean;
 }
 
+/**
+ * What a connector is asked when it looks for newsletters (`listNewsletterEmails`): the emails of one period, a page at a
+ * time. `after` is on or after, `before` strictly earlier, both ISO instants. `page` is where the last answer said to
+ * continue from, or null for the first.
+ */
+export interface NewsletterQuestion {
+  after: string;
+  before: string;
+  page: string | null;
+}
+
+/**
+ * One email that carries an unsubscribe header, as a look through the mail names it: its id at the source, who sent it
+ * (`name` is empty where the sender gave none, `address` as the source wrote it), its subject, when it arrived (an ISO
+ * instant) and where the source shows it. **Mail without the header never leaves the connector.**
+ */
+export interface NewsletterEmail {
+  id: string;
+  name: string;
+  address: string;
+  subject: string;
+  at: string;
+  link: string;
+}
+
+/**
+ * One page of the answer to `listNewsletterEmails`: the emails of it that carry the header, how many emails the connector
+ * looked at to find them (the host counts its step and its stop by this), and where the next page starts, or null at the end.
+ */
+export interface NewsletterPage {
+  emails: NewsletterEmail[];
+  looked: number;
+  next: string | null;
+}
+
+/** What one email holds, as the source keeps it: HTML, text, both or neither. */
+export interface NewsletterContent {
+  html: string | null;
+  text: string | null;
+}
+
 /** A draft an open Item still waits on: its conversation, its id, and the time after which a message of yours means it was sent. */
 export interface DraftWaiting {
   conversationId: string;
@@ -1031,4 +1078,19 @@ export interface Connector {
    * through `host.setCredentials`.
    */
   readMessageAtLink?(host: OnDemandHost, link: string, note: string): Promise<MessageAtLink | null>;
+
+  /**
+   * Which emails of a period carry an unsubscribe header, newest first, a page of at most 200 emails looked at a time, on demand
+   * from a background job and outside the regular check ("Reading digest: there is nowhere to say what to read…", issue 2445),
+   * for a connector whose manifest `readsNewsletters`. Throws `SourceError`, worded for the person and holding no sender or
+   * subject, where the source would not answer. Changes nothing at the source; a credential it renewed is handed back through
+   * `host.setCredentials`.
+   */
+  listNewsletterEmails?(host: OnDemandHost, question: NewsletterQuestion): Promise<NewsletterPage>;
+
+  /**
+   * What one email holds, as HTML or text, or null where it is gone. For a connector whose manifest `readsNewsletters`;
+   * throws `SourceError` as `listNewsletterEmails` does. Changes nothing at the source.
+   */
+  readNewsletterEmail?(host: OnDemandHost, id: string): Promise<NewsletterContent | null>;
 }

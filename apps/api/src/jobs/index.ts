@@ -1,11 +1,13 @@
 import type { Message, MessageBatch, ScheduledController } from '@cloudflare/workers-types';
 import type { Env } from '../env.js';
-import { keepEveryAccountsAlarmArmed, pruneEveryAccountsHistory, resetGuestAccount } from '../accounts/index.js';
+import { keepEveryAccountsAlarmArmed, openAccount, pruneEveryAccountsHistory, resetGuestAccount } from '../accounts/index.js';
+import { lookStep } from '../connectors/newsletters.js';
 import { purgeOldSignIns } from '../auth/sign-in-history.js';
 import { purgeOldProviderCalls } from '../gateway/record.js';
 import {
   cleanUpACapturedNote,
   enqueueCleanUp,
+  enqueueLookStep,
   enqueueReadingItsMeaning,
   enrichmentJobSchema,
   proposeForClaude,
@@ -24,6 +26,7 @@ import { checkPulledConnection } from '../connectors/pulled-host.js';
 export {
   cleanUpACapturedNote,
   enqueueCleanUp,
+  enqueueLookStep,
   enqueueReadingItsMeaning,
   enqueueRepropose,
   enrichmentJobSchema,
@@ -279,6 +282,12 @@ async function workThrough(message: Message<unknown>, env: Env): Promise<void> {
  */
 export const QUEUE_RETRIES = 3;
 
+/** One page of a look through a mailbox, and the next page queued where there is one (issue 2445). */
+async function lookForNewsletters(env: Env, job: Extract<EnrichmentJob, { kind: 'look-for-newsletters' }>, delivery: { lastAttempt: boolean }): Promise<void> {
+  const next = await lookStep(env, await openAccount(env, job.accountName), job, delivery);
+  if (next !== null) await enqueueLookStep(env, next);
+}
+
 /** Which job a message is, dispatched on the discriminant `kind` names. */
 function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolean }): Promise<void> {
   switch (job.kind) {
@@ -302,6 +311,8 @@ function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolean }): 
       return readWhatANoteMeans(env, job);
     case 'guest-arrival':
       return captureGuestArrival(env, job);
+    case 'look-for-newsletters':
+      return lookForNewsletters(env, job, delivery);
     case 'check-a-pulled-connection':
       return checkPulledConnection(
         env,
@@ -330,6 +341,8 @@ function describe(job: EnrichmentJob): string {
       return `workspace ${job.workspaceId}`;
     case 'guest-arrival':
       return `${job.source} arrival ${job.itemId}`;
+    case 'look-for-newsletters':
+      return `connection ${job.sourceAccountId} of account ${job.accountName}`;
     case 'check-a-pulled-connection':
       return `connection ${job.sourceAccountId} of account ${job.accountName}`;
   }

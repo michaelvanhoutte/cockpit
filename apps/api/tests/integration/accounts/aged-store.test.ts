@@ -112,9 +112,21 @@ function withoutLaterColumns(row: Record<string, SqlStorageValue>): Record<strin
  */
 const withoutTheLink = ({ series_id: _seriesId, ...row }: Record<string, SqlStorageValue>) => row;
 
-/** An account without the three tables `0153-assistant-conversation` adds on the same open, all empty. */
-const withoutTheAssistant = <T extends Record<string, unknown>>(kept: T): T => {
-  const { assistant_replies: _replies, assistant_messages: _messages, assistant_changes: _changes, ...rest } = kept;
+/**
+ * An account without the tables the changes after a case's own add on the same open, all empty: the three `0153-assistant-conversation`
+ * adds and the four `0155-reading-digest` adds.
+ */
+const withoutTheLaterTables = <T extends Record<string, unknown>>(kept: T): T => {
+  const {
+    assistant_replies: _replies,
+    assistant_messages: _messages,
+    assistant_changes: _changes,
+    digests: _digests,
+    digest_mailboxes: _mailboxes,
+    digest_sources: _sources,
+    digest_editions: _editions,
+    ...rest
+  } = kept;
   return rest as T;
 };
 
@@ -4326,6 +4338,38 @@ describe('Triage', () => {
   });
 
   /**
+   * "Reading digest: there is nowhere to say what to read…" (issue 2445): an account from before it gains four empty tables
+   * and their indexes, no row is touched, and it reads no digest and no newsletter.
+   */
+  describe('an account already in use reads no reading digest once there is one, and keeps everything it held', () => {
+    const READING_DIGEST = '0155-reading-digest';
+
+    it('adds the tables empty, reads no digest in its Workspace, and changes nothing the second time it is opened', async () => {
+      const name = 'aged-store-before-reading-digest';
+      await agedTo(name, justBefore(READING_DIGEST));
+      await fillWithWhatIsAlreadyThere(name);
+      const countsBefore = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
+      expect(countsBefore).not.toHaveProperty('digests');
+
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+
+      const countsAfter = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
+      expect([countsAfter.digests, countsAfter.digest_mailboxes, countsAfter.digest_sources, countsAfter.digest_editions]).toEqual([0, 0, 0, 0]);
+      const { account_changes: _ranBefore, ...othersBefore } = countsBefore;
+      const { account_changes: _ranAfter, ...othersAfter } = countsAfter;
+      const { digests: _a, digest_mailboxes: _b, digest_sources: _c, digest_editions: _d, ...kept } = othersAfter;
+      expect(kept).toEqual(othersBefore);
+      const page = await storeNamed(name).digestPage(name, 'ws-before', {});
+      expect(page).toMatchObject({ status: 'ok', value: { digest: null, sources: [], mailboxes: [], hasConnection: false } });
+
+      // Opened again, it is not applied a second time and nothing moves.
+      await abortAllDurableObjects();
+      expect(await storeNamed(name).workspaces(name)).toMatchObject({ status: 'ok' });
+      expect(await inStoreAsItIs(name, (sql) => rowCountsOf(sql))).toEqual(countsAfter);
+    });
+  });
+
+  /**
    * "Whiteboard cards: long titles are cut off at a fixed 220 px…" (issue 2302): an account from before it gains a nullable
    * column on its Panels, no row is touched, and every Panel, whiteboards and Panels of items alike, reads as Standard.
    */
@@ -4354,7 +4398,7 @@ describe('Triage', () => {
       // Every table holds as many rows as it did, but the records of the changes run on this opening.
       const { account_changes: _ranBefore, ...othersBefore } = countsBefore;
       const { account_changes: _ranAfter, ...othersAfter } = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
-      expect(withoutTheAssistant(othersAfter)).toEqual(othersBefore);
+      expect(withoutTheLaterTables(othersAfter)).toEqual(othersBefore);
       const snapshot = await storeNamed(name).snapshot(name, 'ws-before');
       const read = snapshot.status === 'ok' ? snapshot.value.panels : [];
       expect(read.length).toBe(before.filter((row) => row.deleted_at === null).length);
@@ -4402,7 +4446,7 @@ describe('Triage', () => {
       // Every table holds as many rows as it did, but the records of the changes run on this opening.
       const { account_changes: _ranBefore, ...othersBefore } = countsBefore;
       const { account_changes: _ranAfter, ...othersAfter } = await inStoreAsItIs(name, (sql) => rowCountsOf(sql));
-      expect(withoutTheAssistant(othersAfter)).toEqual(othersBefore);
+      expect(withoutTheLaterTables(othersAfter)).toEqual(othersBefore);
 
       // Opened again, it is not applied a second time and nothing moves.
       await abortAllDurableObjects();
@@ -4486,7 +4530,7 @@ const withoutPanelsAsItems = <T extends Record<string, unknown[]>>(kept: T): T =
     // `0144-account-guides`' table, holding the *core, existing* row `0145-guides-settled-for-existing` gives an account in use.
     account_guides: _guides,
     ...rest
-  } = withoutTheAssistant(kept);
+  } = withoutTheLaterTables(kept);
   return {
     ...rest,
     items: rows('items')
@@ -6514,7 +6558,7 @@ describe('Accounts', () => {
       expect(panelsAfter!.map((row) => (row as Record<string, unknown>).card_size)).toEqual(panelsAfter!.map(() => null));
       expect(
         {
-          ...withoutTheAssistant(othersAfter),
+          ...withoutTheLaterTables(othersAfter),
           panels: panelsAfter!.map((row) => { const { card_size: _size, grouped_by: _grouped, deleted_place: _place, ...rest } = row as Record<string, unknown>; return rest; }),
           ...(itemsAfter ? { items: itemsAfter.map((row) => withoutTheDeleteRecord(row as Record<string, SqlStorageValue>)) } : {}),
         },

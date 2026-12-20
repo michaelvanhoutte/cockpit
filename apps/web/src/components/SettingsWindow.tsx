@@ -1,5 +1,6 @@
 import { lazy, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { digestOfferedQuery } from '../api/digest';
 import { useWorkspaces } from '../api/useWorkspaces';
 import type { ConnectOutcome, RefusedBecause } from '../connections';
 import { kindOfDevice, type DeviceReading } from '../phoneDevice';
@@ -11,10 +12,11 @@ const ManageConnections = lazy(() => import('./ManageConnections'));
 const ManageConnectedApps = lazy(() => import('./ManageConnectedApps'));
 const ManageAppearance = lazy(() => import('./ManageAppearance'));
 const ManageFollowUps = lazy(() => import('./ManageFollowUps'));
+const ManageReadingDigest = lazy(() => import('./ManageReadingDigest'));
 const ManageAndroidWidget = lazy(() => import('./ManageAndroidWidget'));
 
 /** The sections of Settings. */
-export type SettingsKey = 'connections' | 'mcp' | 'followups' | 'appearance' | 'widget';
+export type SettingsKey = 'connections' | 'mcp' | 'followups' | 'digest' | 'appearance' | 'widget';
 
 /** How a trip out to Microsoft or Google ended, and the workspace it was made from. */
 export interface ConnectOutcomeFor {
@@ -65,6 +67,8 @@ export default function SettingsWindow({
   returnFocusTo?: HTMLElement | null | undefined;
 }) {
   const kind = kindOfDevice(device);
+  // Offered only where the server says so (the stand-in switch is set), never to the guest, whom it refuses.
+  const { data: digestOffered } = useQuery({ ...digestOfferedQuery, enabled: !guest && !onAPhone });
   const appearance = { key: 'appearance', label: 'Appearance', content: <ManageAppearance /> };
   const connections = {
     key: 'connections',
@@ -80,6 +84,7 @@ export default function SettingsWindow({
       sections={[
         appearance,
         connections,
+        ...(onAPhone || !digestOffered ? [] : [{ key: 'digest', label: 'Reading digest', content: <DigestOf startsIn={startsIn} /> }]),
         ...(onAPhone
           ? []
           : [
@@ -101,6 +106,34 @@ export default function SettingsWindow({
 function FollowUpsOf({ startsIn }: { startsIn: string | undefined }) {
   const { data } = useWorkspaces();
   return <ManageFollowUps workspaceId={startsIn ?? data?.workspaces[0]?.id} pageHoldsIt={startsIn !== undefined} />;
+}
+
+/** The Reading digest, for one Workspace at a time, starting on the open one. */
+function DigestOf({ startsIn }: { startsIn: string | undefined }) {
+  const { data } = useWorkspaces();
+  const workspaces = data?.workspaces ?? [];
+  const [picked, setPicked] = useState(startsIn);
+  const chosen = workspaces.find((ws) => ws.id === picked) ?? workspaces[0];
+  if (!chosen) return null;
+  return (
+    <ManageReadingDigest
+      workspaceId={chosen.id}
+      picker={
+        <select
+          aria-label="Reading digest for"
+          value={chosen.id}
+          onChange={(event) => setPicked(event.target.value)}
+          className="rounded-md border border-shade/20 bg-field px-2 py-0.5 text-sm font-semibold text-ink-strong"
+        >
+          {workspaces.map((ws) => (
+            <option key={ws.id} value={ws.id}>
+              {ws.name}
+            </option>
+          ))}
+        </select>
+      }
+    />
+  );
 }
 
 /**

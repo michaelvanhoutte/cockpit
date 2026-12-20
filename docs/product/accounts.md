@@ -13,7 +13,7 @@
 
 **Managing the Account is a window over the Workspace you are in, never a screen instead of it**, because a screen of its own would lose the colour and the open tab that tell you where you are. Capture is the one screen deliberately in no Workspace. A Workspace or a Dashboard is changed on its own tab, not here.
 
-- **A phone's Settings hold Appearance, Connections and, on Android, the widget ([home-screen-widget.md](home-screen-widget.md)).** A phone can be someone's first and only device, so mail is connected there too. *MCP connections*, *Follow-ups* and *Platform settings* are for a desk, by decision.
+- **A phone's Settings hold Appearance, Connections and, on Android, the widget ([home-screen-widget.md](home-screen-widget.md)).** A phone can be someone's first and only device, so mail is connected there too. *MCP connections*, *Follow-ups*, *Reading digest* and *Platform settings* are for a desk, by decision.
 - **Connections belong to one Workspace at a time**, starting on the open one. How connecting works is in [workspaces.md](workspaces.md).
 
 ### Follow-ups
@@ -24,6 +24,10 @@ Two numbers of days, kept on the Account so every device agrees:
 - **How soon to answer once they reply**, or once you stop waiting (1 to start; 0 is today).
 
 **Changing either moves no due date already given.** What sets the dates is in [items.md](items.md).
+
+### Reading digest
+
+**One digest per Workspace, set up here and nowhere else**, where the server offers it and never to the guest. What it holds is in [reading-digest.md](reading-digest.md).
 
 ## Managing who uses Cockpit
 

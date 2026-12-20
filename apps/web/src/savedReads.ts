@@ -115,7 +115,9 @@ function whole<T>(schema: Schema<T>): (saved: unknown) => CheckedRead | undefine
  *   connection was checked, and why it failed, from its row's History…",
  *   issue 1140):
  *   hundreds of lines of a source's failure messages that nothing paints from,
- *   which offline would read as current.
+ *   which offline would read as current;
+ * - **the reading digest's page** (`digest`; "Reading digest: there is nowhere to say what to read…", issue 2445): the names and
+ *   subjects of the newsletters in a mailbox, which are the person's mail and not kept on the device.
  */
 const CHECKS: Record<string, (saved: unknown) => CheckedRead | undefined> = {
   me: whole(signedInSchema),

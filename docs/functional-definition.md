@@ -81,6 +81,7 @@ The numbers are cited elsewhere, so they never change.
 - [Across the app](product/across-the-app.md)
 - [Offline](product/offline.md)
 - [Assistant](product/assistant.md)
+- [Reading digest](product/reading-digest.md)
 - [Home-screen widget](product/home-screen-widget.md)
 - [Glossary](product/glossary.md)
 

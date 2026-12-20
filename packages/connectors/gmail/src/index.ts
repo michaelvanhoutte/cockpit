@@ -2,6 +2,7 @@ import type { Connector } from '@cockpit/connector-sdk';
 import { NO_SUBJECT } from './messages.js';
 import { refreshTokenToRevoke } from './credential.js';
 import { findGmailDraft, makeGmailDraft, readGmailConversationForReply, rewriteGmailDraft } from './drafts.js';
+import { listGmailNewsletters, readGmailNewsletter } from './newsletters.js';
 import { listGmailEmails, listGmailSent } from './sent.js';
 import { endpointsOf, type GmailConnectorConfig } from './mailbox.js';
 import { gmailAccountFrom, gmailSignIn } from './sign-in.js';
@@ -94,6 +95,8 @@ export function createGmailConnector(config: GmailConnectorConfig): Connector {
       // Email… makes a draft whose conversation a check then reads turns for,
       // which only a connection following the star does (issue 1708).
       startsConversations: { underChoices: ['star'] },
+      // The reading digest finds newsletters by their unsubscribe header (issue 2445).
+      readsNewsletters: true,
       auth: gmailSignIn(config.issuer),
     },
 
@@ -110,6 +113,10 @@ export function createGmailConnector(config: GmailConnectorConfig): Connector {
     listRecentSent: (host, limit) => listGmailSent(host, config, limit),
 
     listRecentEmails: (host, limit) => listGmailEmails(host, config, limit),
+
+    listNewsletterEmails: (host, question) => listGmailNewsletters(host, config, question),
+
+    readNewsletterEmail: (host, id) => readGmailNewsletter(host, config, id),
 
     readConversationForReply: (host, conversationId, limits) => readGmailConversationForReply(host, config, conversationId, limits),
 

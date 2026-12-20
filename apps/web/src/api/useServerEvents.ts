@@ -142,6 +142,8 @@ export function useServerEvents() {
         // (architecture, "The read model"), so the list is revalidated rather
         // than reasoned about.
         void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+        // The reading digest's page, where it is open: a look ended, or another tab changed a setting (issue 2445).
+        if (parsed.data.type === 'snapshot_invalidated') void queryClient.invalidateQueries({ queryKey: ['digest', parsed.data.workspaceId] });
       });
 
       stream.addEventListener('error', () => {
