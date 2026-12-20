@@ -102,7 +102,7 @@ export function SettingsModal({
           </nav>
           <div className="flex min-w-0 flex-1 flex-col overflow-y-auto p-5">
             {current && (
-              <InSettings.Provider value={{ heading: current.label, hold }}>
+              <InSettings.Provider value={{ heading: current.label, hold, goTo: setPicked }}>
                 {/* Keyed, so what one section was holding is not carried into the next. */}
                 <Suspense
                   key={current.key}

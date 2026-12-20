@@ -1,0 +1,50 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { digestOfferedSchema, digestPageSchema, type DigestPage } from '@cockpit/shared/digest';
+import { api, refusal } from './client';
+
+/**
+ * The requests behind *Settings › Reading digest* ("Reading digest: there is nowhere to say what to read…", issue 2445), apart from
+ * `client.ts` so they are fetched with the section's own chunk rather than in the initial bundle.
+ *
+ * **Never saved on the device**: neither key has a check in `savedReads.ts`, so the names and subjects the page holds are read
+ * from the server each time and gone with the tab.
+ */
+
+/** Whether this visitor is offered the section: where the switch is set, and not the guest. */
+export const digestOfferedQuery = {
+  queryKey: ['digest-offered'] as const,
+  queryFn: async (): Promise<boolean> => {
+    const res = await api.v1.digest.offered.$get();
+    if (!res.ok) throw refusal('reading whether the reading digest is offered', res.status);
+    return digestOfferedSchema.parse(await res.json()).offered;
+  },
+  staleTime: 5 * 60_000,
+};
+
+export const digestPageKey = (workspaceId: string) => ['digest', workspaceId] as const;
+
+async function fetchDigestPage(workspaceId: string): Promise<DigestPage> {
+  const res = await api.v1.workspaces[':workspaceId'].digest.$get({ param: { workspaceId } });
+  if (!res.ok) throw refusal('reading the reading digest', res.status);
+  return digestPageSchema.parse(await res.json());
+}
+
+/**
+ * The page's answer for one Workspace, read again whenever the server says the Workspace changed (`useServerEvents.ts`): a look
+ * through a mailbox ends, or another tab changes a setting. Always read, never held as fresh.
+ */
+export function useDigestPage(workspaceId: string) {
+  return useQuery({ queryKey: digestPageKey(workspaceId), queryFn: () => fetchDigestPage(workspaceId), staleTime: 0, refetchOnWindowFocus: true });
+}
+
+/** Asks for a look through each mailbox of the Workspace that was not looked through this hour; answers how many were started. */
+export function useAskForALook(workspaceId: string): () => Promise<void> {
+  const queryClient = useQueryClient();
+  return useCallback(async () => {
+    const res = await api.v1.workspaces[':workspaceId'].digest.look.$post({ param: { workspaceId } });
+    if (!res.ok) throw refusal('looking for newsletters', res.status);
+    // The mailboxes now say they are looking.
+    await queryClient.invalidateQueries({ queryKey: digestPageKey(workspaceId) });
+  }, [queryClient, workspaceId]);
+}

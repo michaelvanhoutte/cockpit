@@ -20,6 +20,8 @@ const held = vi.hoisted(() => ({
   pending: false,
   /** The Follow-ups number each Workspace's snapshot carries, where one does. */
   followUpDays: {} as Record<string, number>,
+  /** Whether the server says the Reading digest is offered. */
+  digestOffered: false,
 }));
 held.arrived = new Promise<void>((resolve) => {
   held.releaseMcpCode = resolve;
@@ -55,6 +57,7 @@ vi.mock('../../../src/api/queries', () => ({
 vi.mock('../../../src/api/client', () => ({
   api: {
     v1: {
+      digest: { offered: { $get: () => Promise.resolve(new Response(JSON.stringify({ offered: held.digestOffered }))) } },
       'connected-apps': { $get: () => Promise.resolve(new Response(JSON.stringify({ apps: [] }))) },
       workspaces: {
         ':workspaceId': {
@@ -106,6 +109,25 @@ const selected = () => [...document.querySelectorAll('[aria-current="true"]')].m
 const entry = (name: string) => within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('button', { name });
 
 describe('Across the app', () => {
+  describe('Settings lists Reading digest only where the server offers it, and never on a phone or to the guest', () => {
+    it.each([
+      { situation: 'offered', offered: true, extra: {}, listed: true },
+      { situation: 'not offered', offered: false, extra: {}, listed: false },
+      { situation: 'offered, on a phone', offered: true, extra: { onAPhone: true }, listed: false },
+      { situation: 'offered, to the guest', offered: true, extra: { guest: true }, listed: false },
+    ])('is listed or not when $situation', async ({ offered, extra, listed }) => {
+      held.digestOffered = offered;
+      open('connections', extra);
+      await screen.findByRole('heading', { name: 'Connections' });
+
+      await waitFor(() => {
+        const nav = within(screen.getByRole('navigation', { name: 'Settings' }));
+        expect(nav.queryByRole('button', { name: 'Reading digest' }) !== null).toBe(listed);
+      });
+      held.digestOffered = false;
+    });
+  });
+
   describe('Settings stays open while you switch section, even one whose content is still arriving', () => {
     it('keeps the window and waits on the section that has not arrived', async () => {
       const user = userEvent.setup();

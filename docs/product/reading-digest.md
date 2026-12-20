@@ -1,0 +1,40 @@
+# Reading digest
+
+**A digest, at most one per Workspace, picks stories from the newsletters in the Workspace's mailbox and files them as Items on an ordinary Panel of items.** It is set up in *Settings › Reading digest*, the only place it is.
+
+This file covers what the settings page does. The morning run, the stories and the thumbs are described where they are built.
+
+## Where it is offered
+
+- **Only where the switch for it is set.** Elsewhere the section is not listed and the server refuses its requests. The shared guest has no digest.
+- **Not on a phone**, like most of Settings ([accounts.md](accounts.md)).
+- **It works for one Workspace at a time**, chosen at the top of the page and starting on the open one.
+- **Without a mailbox that holds newsletters connected**, the page says so and leads to *Connections*. Which mailboxes can is each connector's own claim; the words on screen use the connector's name.
+
+## Newsletters
+
+**A newsletter is a sender whose mail carries an unsubscribe header**, found by looking through the last 30 days of mail. Only mail with that header is ever listed. Of other mail, nothing leaves the connector.
+
+- **Opening the page starts a look** through each mailbox not looked through in the last hour. The list fills in as it goes.
+- **One newsletter is told apart by its name as well as its address**, because several share one address.
+- **Each row shows the name, the subject of its latest email and *Add* or *Added*.** With several mailboxes, each row names its account.
+- **A newsletter that appears later is listed but not added.** Nothing of it is read until you add it.
+- **A mailbox that cannot be read says why**, beside the list, and the list keeps what was found before.
+- **Newsletters of a mailbox that is disconnected are kept but not listed**, and come back if it is connected again.
+
+## Settings
+
+| Setting | Rule |
+|---|---|
+| What you want to read | In your own words, required, up to 2,000 characters. The stories are picked by it and your thumbs. |
+| Stories a day | At most 10 to start, from 1 to 30. Up to 2 of them a little outside what you wrote, from 0 to the first number. Lowering the first below the second lowers both. |
+| Put the stories on | A Panel of items that is there, shown with its Dashboard ("Reading › Digest"), or a new Panel named *Digest* on a Dashboard you choose or on a new one named *Reading*. A new Panel groups its Items by the day they came in. |
+| Categories | Optional, up to 20. They never change which stories are picked. |
+
+- **Before it is on, *Turn on* sends all of it together and waits until there are words and one newsletter.** The bar at the foot says which is missing.
+- **Once it is on, each setting is sent when finished**, on leaving the box, on Enter or on a pick, so another device's change to another setting is not written over.
+- **Picking another Panel** sends new stories there and moves none. A new Panel is made by *Make Panel*.
+- **If the Panel is deleted, the digest pauses**, says so and asks for another.
+- **Turning it off keeps** the words, categories, newsletters and Items.
+- **The page's answer is never kept on the device.** It holds names and subjects of mail.
+- **The morning runs by the device's time zone**, sent when it differs from the one kept.

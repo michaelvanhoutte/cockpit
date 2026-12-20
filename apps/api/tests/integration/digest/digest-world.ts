@@ -50,7 +50,7 @@ export async function deliver(body: EnrichmentJob, { attempts = 1 }: { attempts?
   await handleQueue(
     {
       queue: 'cockpit-enrichment',
-      messages: [{ id: crypto.randomUUID(), timestamp: new Date(), body, attempts, ack: () => {}, retry: () => {} }],
+      messages: [{ id: crypto.randomUUID(), timestamp: new Date(), body, attempts, ack: () => {}, retry: () => {} }], // clock-ok: the queue message's own stamp, which nothing reads
       ackAll: () => {},
       retryAll: () => {},
     } as unknown as Parameters<typeof handleQueue>[0],

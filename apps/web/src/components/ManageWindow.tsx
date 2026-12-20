@@ -9,7 +9,7 @@ import { takesFiles } from '../attachmentQueue';
  * the way out. `hold` is how a section with a change in flight stops that modal
  * closing, as `canClose` stops its own dialog.
  */
-export const InSettings = createContext<{ heading: string; hold: (held: boolean) => void } | null>(null);
+export const InSettings = createContext<{ heading: string; hold: (held: boolean) => void; goTo: (section: string) => void } | null>(null);
 
 /**
  * The window a list of named things is managed in: the dashboards of a

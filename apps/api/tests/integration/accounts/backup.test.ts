@@ -176,7 +176,7 @@ describe('Backup', () => {
 
       const { tables } = await backUp(ACCOUNT_NAME);
       expect(Object.keys(tables)).toEqual(
-        expect.arrayContaining(['workspaces', 'items', 'commands', 'item_types']),
+        expect.arrayContaining(['workspaces', 'items', 'commands', 'item_types', 'digests', 'digest_mailboxes', 'digest_sources', 'digest_editions']),
       );
       expect(tables.items!.map((row) => row.captured_message)).toContain(
         'something worth keeping',
