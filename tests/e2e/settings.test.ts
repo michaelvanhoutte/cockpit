@@ -21,7 +21,7 @@ test.describe('Settings', () => {
       const nav = settings.getByRole('navigation', { name: 'Settings' });
       const listed = isMobile
         ? ['Appearance', 'Connections', 'Android widget']
-        : ['Appearance', 'Connections', 'MCP connections', 'Follow-ups', 'Android widget'];
+        : ['Appearance', 'Connections', 'Reading digest', 'MCP connections', 'Follow-ups', 'Android widget'];
       await expect(nav.getByRole('button')).toHaveText([...listed, 'Close']);
       // Opened from the profile menu: on Appearance on a phone, on Connections at a desk, the one selected.
       await expect(settings.getByRole('button', { name: isMobile ? 'Appearance' : 'Connections', exact: true })).toHaveAttribute('aria-current', 'true');
