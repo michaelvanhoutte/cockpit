@@ -276,6 +276,8 @@ describe('Reading digest', () => {
         // Claude's answer cannot be used on the last try: the email costs a morning.
         await deliver(split, { attempts: 4 });
         await deliversEverything();
+        // Its only email could not be read, so the morning failed: it is not one that held no stories.
+        expect((await pageOf()).body.digest?.last).toMatchObject({ state: 'failed', failure: expect.stringContaining('could be read') });
       }
 
       expect((await facts()).editions[0]).toMatchObject({ tries: 3, split_at: null });

@@ -254,15 +254,18 @@ function markingFor(db: AccountDb | InATransaction, tenantId: string, workspaceI
   return connections.map((one) => ({ kind: 'mark-newsletters-read' as const, workspaceId, sourceAccountId: one.id }));
 }
 
-/** After the last split: the choice where stories wait for one, and otherwise the end of the run, with 0 stories. */
-function afterTheSplits(tx: InATransaction, run: RunRow, now: Date): DigestMessage[] {
+/**
+ * After the last split: the choice where stories wait for one, and otherwise the end of the run, with 0 stories. `noneRead` is why
+ * there are none where the run had emails and could split not one of them: that morning failed, and is not one without news.
+ */
+function afterTheSplits(tx: InATransaction, run: RunRow, now: Date, noneRead: string | null = null): DigestMessage[] {
   const waiting = tx
     .select({ id: digestStories.id })
     .from(digestStories)
     .where(and(eq(digestStories.tenantId, run.tenantId), eq(digestStories.workspaceId, run.workspaceId), isNull(digestStories.chosenAt)))
     .limit(1)
     .get();
-  if (!waiting) return endRun(tx, run, { failure: null }, now);
+  if (!waiting) return endRun(tx, run, { failure: noneRead }, now);
   tx.update(digestRuns)
     .set({ step: 'choose', leaseUntil: new Date(now.getTime() + LEASE).toISOString() })
     .where(eq(digestRuns.id, run.id))
@@ -456,7 +459,13 @@ function afterAnEdition(tx: InATransaction, run: RunRow, now: Date): DigestMessa
     tx.update(digestRuns).set({ leaseUntil: new Date(now.getTime() + LEASE).toISOString() }).where(eq(digestRuns.id, run.id)).run();
     return [];
   }
-  return afterTheSplits(tx, run, now);
+  const split = tx
+    .select({ id: digestEditions.id })
+    .from(digestEditions)
+    .where(and(eq(digestEditions.tenantId, run.tenantId), eq(digestEditions.runId, run.id), isNotNull(digestEditions.splitAt)))
+    .limit(1)
+    .get();
+  return afterTheSplits(tx, run, now, split ? null : 'None of the new newsletters could be read. The next digest tries again.');
 }
 
 /**
