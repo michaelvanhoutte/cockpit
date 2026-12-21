@@ -4,7 +4,7 @@ import type { ChoiceEntry } from '../domain/digest-choice.js';
 import type { Proposal } from '../places/suggest.js';
 
 /**
- * Reading what Claude answered to the reading digest's two questions ("Reading digest: nothing reads the newsletters you added…",
+ * Reading what Claude answered to the reading digest's questions ("Reading digest: nothing reads the newsletters you added…",
  * issue 2446). Pure and apart from the calls, as `ask-label.ts` is: every way an answer can be unusable ends in a discard, which
  * the job reads as a split given up for the day or a choice that fails the run, never as a half-used answer.
  *

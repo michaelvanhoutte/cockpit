@@ -134,6 +134,8 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
   const suggestPlaces = useSuggestPlaces(workspaceId);
   const [suggesting, setSuggesting] = useState(false);
   const [suggested, setSuggested] = useState<{ places: readonly SuggestedDigestPlace[]; asked: number; added: number } | null>(null);
+  /** Which list of proposals is on the page: an Add that fails puts its proposal back only into the list it was taken from. */
+  const proposals = useRef(0);
   const [whyNotSuggested, setWhyNotSuggested] = useState<string | null>(null);
   /** Why a proposal was not added, by its feed's address. */
   const [whyNotTaken, setWhyNotTaken] = useState<ReadonlyMap<string, string>>(new Map());
@@ -307,6 +309,7 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
     if (suggesting || wants.value.trim() === '') return;
     setSuggesting(true);
     setWhyNotSuggested(null);
+    proposals.current += 1;
     setSuggested(null);
     setWhyNotTaken(new Map());
     try {
@@ -321,9 +324,11 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
   };
   /** A proposal is drawn on the list at once and put back, with its reason, where the site cannot be added. */
   const takeSuggestion = async (one: SuggestedDigestPlace) => {
+    const list = proposals.current;
     setSuggested((now) => (now ? { ...now, places: now.places.filter((other) => other.address !== one.address), added: now.added + 1 } : now));
     setWhyNotTaken((now) => new Map([...now].filter(([address]) => address !== one.address)));
     const putBack = (why: string) => {
+      if (proposals.current !== list) return;
       setSuggested((now) => (now ? { ...now, places: [...now.places, one], added: now.added - 1 } : now));
       setWhyNotTaken((now) => new Map(now).set(one.address, why));
     };

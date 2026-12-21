@@ -688,6 +688,25 @@ describe('Reading digest', () => {
       expect(within(screen.getByRole('list', { name: 'Suggested places' })).getAllByRole('listitem')).toHaveLength(3);
     });
 
+    it('puts a failed place back only into the list it was taken from, not into one asked for since', async () => {
+      const user = userEvent.setup();
+      let fail: (response: Response) => void = () => {};
+      held.suggest = vi.fn(() => asked([proposal('Secnotes'), proposal('Dev Digest'), proposal('Tiny DB')]));
+      held.add = vi.fn(() => new Promise<Response>((resolve) => (fail = resolve)));
+      open();
+      await press(user);
+      await user.click(await screen.findByRole('button', { name: 'Add Secnotes' }));
+
+      held.suggest = vi.fn(() => asked([proposal('Weekly Agents'), proposal('Quiet Site'), proposal('Hacker News')]));
+      await press(user);
+      expect(await screen.findByRole('button', { name: 'Add Weekly Agents' })).toBeInTheDocument();
+      fail(await answer({ added: false, why: 'Secnotes could not be read just now.' }));
+
+      await waitFor(() => expect(held.add).toHaveBeenCalledTimes(1));
+      expect(within(screen.getByRole('list', { name: 'Suggested places' })).getAllByRole('listitem')).toHaveLength(3);
+      expect(screen.queryByRole('button', { name: 'Add Secnotes' })).toBeNull();
+    });
+
     it('forgets the places with Close, and keeps none the next time the page opens', async () => {
       const user = userEvent.setup();
       held.suggest = vi.fn(() => asked([proposal('Secnotes'), proposal('Dev Digest'), proposal('Tiny DB')]));

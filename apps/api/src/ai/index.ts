@@ -283,10 +283,10 @@ export function assistantAiFor(env: Env): AssistantAi | null {
 }
 
 /**
- * What the reading digest asks of a model: the two calls of its morning ("Reading digest: nothing reads the newsletters you
- * added…", issue 2446). Both are background calls, so each keeps the gateway's retry and is cut off at its own time (`SPLIT_LIMITS`,
- * `CHOOSE_LIMITS`). A call that fails throws, for the queue to try again; an answer outside the schema, or one Claude declined, is
- * a discard.
+ * What the reading digest asks of a model ("Reading digest: nothing reads the newsletters you added…", issue 2446). **The
+ * morning's calls and the summary of a story are background calls**, so each keeps the gateway's retry, and the morning's are cut off at
+ * their own time (`SPLIT_LIMITS`, `CHOOSE_LIMITS`). A call that fails throws, for the queue to try again; an answer outside the schema,
+ * or one Claude declined, is a discard. *Suggest places* is the one call a person waits on: see `suggestPlaces`.
  */
 export interface DigestAi {
   /** One newsletter split into stories, each with the number of its article's link. `model` is for the proof (`pnpm digest:proof`), which compares two. */
@@ -307,8 +307,8 @@ export interface DigestAi {
 }
 
 /**
- * What answers the reading digest's two questions in this environment, or null where nothing can: **where `DIGEST_STAND_IN` is set
- * the stand-in answers both and no key is needed** (`digest-stand-in.ts`, issue 2440); otherwise the real model, which needs a key it
+ * What answers the reading digest's questions in this environment, or null where nothing can: **where `DIGEST_STAND_IN` is set
+ * the stand-in answers them and no key is needed** (`digest-stand-in.ts`, issue 2440); otherwise the real model, which needs a key it
  * may spend (`hasClaudeKey`).
  */
 export function digestAiFor(env: Env): DigestAi | null {

@@ -2,7 +2,7 @@ import { RECORDED_NEWSLETTERS, type RecordedStory } from './digest-stand-in-reco
 import type { Proposal } from '../places/suggest.js';
 
 /**
- * What the two local stacks answer for the reading digest's two Claude calls, in
+ * What the two local stacks answer for the reading digest's Claude calls, in
  * place of Claude (`DIGEST_STAND_IN`, "Local development: the made-up mailbox has no
  * newsletters…", issue 2440): scripts/dev.mjs and scripts/e2e-stack.mjs hold no key
  * worth spending, as they hold a stand-in for a reply (`reply-stand-in.ts`).

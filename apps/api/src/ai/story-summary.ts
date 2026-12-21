@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SUMMARY_LENGTH } from '../domain/story-text.js';
 import { textOfAFetchedPage, type AnswerBlock } from './page-summary.js';
 
 /**
@@ -11,8 +12,8 @@ import { textOfAFetchedPage, type AnswerBlock } from './page-summary.js';
  * Formatting, links and commands in what is kept are drawn as plain text where it is written (`itemDescriptionOf`).
  */
 
-/** The most characters a summary may have, which is what an Item shows of a story's words (`SUMMARY_LENGTH`). */
-export const STORY_SUMMARY_LENGTH = 600;
+/** The most characters a summary may have, which is what an Item shows of a story's words. */
+export const STORY_SUMMARY_LENGTH = SUMMARY_LENGTH;
 
 /** One line: whitespace folded, control characters gone. */
 const oneLine = (max: number) =>

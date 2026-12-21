@@ -1040,7 +1040,7 @@ const digestSuggestPlacesRoute = createRoute({
   responses: {
     200: {
       description:
-        'At most 6 places that fit the words, read just now and with news in the last 30 days, or why Claude was not asked or could not be. Waits on Claude for at most 20 seconds and on the sites for at most 5 more. Nothing is stored',
+        'At most 6 places that fit the words, read just now and with news in the last 30 days, or why Claude was not asked or could not be. Waits on Claude for at most 20 seconds, then on the sites, 5 seconds for each of the 12 it reads, 6 at once. Nothing is stored',
       content: { 'application/json': { schema: suggestedDigestPlacesSchema } },
     },
   },

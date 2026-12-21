@@ -22,7 +22,7 @@ import { getConnector } from './registry.js';
  * checks before it answers. A stranger's words cannot make this ask for another.
  */
 
-/** What a Claude call is recorded under. Both calls are for the account, never for an Item. */
+/** What a Claude call is recorded under. The digest's calls are for the account, never for an Item. */
 function callFor(accountName: string): CallFor {
   return { accountName, itemId: null, triggeredBy: 'reading-digest' };
 }

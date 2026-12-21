@@ -71,7 +71,7 @@ export function useAddPlace(workspaceId: string): (address: string) => Promise<A
 /**
  * *Suggest places* ("Reading digest: you can add only sites you already know…", issue 2453): the words as they stand on the page, which
  * may not be saved yet, and the places that fit them, read just now, or why Claude was not asked. The server waits for Claude for at most
- * 20 seconds and then for the sites for at most 5 more. **Nothing is kept**: neither here nor on the server.
+ * 20 seconds and then for the sites, 5 seconds for each, 6 at once. **Nothing is kept**: neither here nor on the server.
  */
 export function useSuggestPlaces(workspaceId: string): (words: string) => Promise<SuggestedDigestPlaces> {
   return useCallback(
