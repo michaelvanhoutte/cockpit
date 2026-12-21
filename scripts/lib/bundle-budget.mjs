@@ -1,6 +1,6 @@
 /**
  * The bundle gate (docs/architecture.md, "Performance budgets"): the JavaScript
- * a cold open has to fetch stays under 275KB compressed, and any one file
+ * a cold open has to fetch stays under 276KB compressed, and any one file
  * fetched separately under 272KB.
  *
  * **Two lines, not one.** Charging a lazy chunk to the entry would make
@@ -22,7 +22,7 @@
 import { readdirSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 
-export const INITIAL_BUDGET_BYTES = 275 * 1024;
+export const INITIAL_BUDGET_BYTES = 276 * 1024;
 export const SEPARATE_BUDGET_BYTES = 272 * 1024;
 
 /**

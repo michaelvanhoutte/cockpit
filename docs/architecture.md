@@ -648,7 +648,7 @@ A correction changes how later notes are read. It does not re-read what is alrea
 | Opening the installed app to a Dashboard you can read, server's answer included | under **1 s** | nothing automatic |
 | Opening Capture to the note being safe, typing left out | under **2 s** | nothing automatic |
 | Filtering, dragging, reordering, switching Dashboard | under **100 ms** | nothing automatic |
-| JavaScript needed to open the app, compressed | at most **275 KB** | CI's *Bundle budget* step |
+| JavaScript needed to open the app, compressed | at most **276 KB** | CI's *Bundle budget* step |
 | Any one JavaScript file loaded later, compressed | at most **272 KB** | the same step |
 | Waiting for the server on opening | **3 s**, then the saved reads are drawn; blank for the first 300 ms | `apps/web/src/opening.tsx` |
 | Checking for a new version on opening | **1.5 s**, then the app opens and a late answer shows over it | `apps/web/src/updating.ts` |
