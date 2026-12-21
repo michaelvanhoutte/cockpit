@@ -565,13 +565,17 @@ html[data-app-dark] .milled {
  * A form marks its dialog `data-sheet` and its row of buttons `data-sheet-actions`;
  * short yes-or-no questions (delete, replace) carry neither and stay small
  * cards, since they have no keyboard and nothing to scroll. Below 768px, as
- * `isPhoneWidth` says.
+ * `isPhoneWidth` says. The two `--tw-translate` lines cancel the desk centring
+ * shift in the built stylesheet, where the minifier merges `translate: none`
+ * into `transform` and drops it.
  */
 @media (max-width: 767px) {
   [data-sheet] {
     inset: 0 !important;
     transform: none !important;
     translate: none !important;
+    --tw-translate-x: 0 !important;
+    --tw-translate-y: 0 !important;
     width: 100% !important;
     max-width: none !important;
     max-height: none !important;

@@ -162,6 +162,10 @@ test.describe('Triage', () => {
       // workspace's dashboards, the same as from the menu.
       await expect(picker.getByRole('searchbox')).toBeVisible();
       await expect(picker.getByRole('heading', { level: 3 }).first()).toBeVisible();
+      // On the screen, not shifted off it: a phone form fills the viewport from its corner.
+      const box = await picker.boundingBox();
+      const viewport = page.viewportSize();
+      expect(box).toEqual({ x: 0, y: 0, width: viewport?.width, height: viewport?.height });
     });
   });
 

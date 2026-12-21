@@ -216,6 +216,9 @@ importers:
       '@cockpit/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@tailwindcss/node':
+        specifier: ^4.3.3
+        version: 4.3.3
       '@tailwindcss/vite':
         specifier: ^4.3.3
         version: 4.3.3(vite@7.3.8(@types/node@26.4.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.3)(tsx@4.23.12)(yaml@2.9.0))
