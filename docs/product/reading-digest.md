@@ -2,8 +2,6 @@
 
 **A digest, at most one per Workspace, picks stories from the places and newsletters you add and files them as Items on an ordinary Panel of items.** It is set up in *Settings › Reading digest*, the only place it is.
 
-This file covers the settings page, the morning run, and what a story shows and a thumb teaches.
-
 ## Where it is offered
 
 - **Everywhere but for the shared guest**, who has no digest.
@@ -16,6 +14,7 @@ This file covers the settings page, the morning run, and what a story shows and 
 
 **A place is a site, added by pasting its address.** *Add* waits up to 10 seconds, finds the site's news feed and names the place by it, or says why it cannot and keeps what was typed. Hacker News works too.
 
+- **Suggest places** asks Claude for sites that fit what you want to read (not for the guest, 10 presses an hour). Each is read first, and at most 6 are shown that have news in the last 30 days and are not on your list. *Add* moves one to the list. *Close* forgets them.
 - **Each row shows the name and *Latest:* its newest post**, or *Nothing new for 30 days*, or *Could not be read this morning. Tried again tomorrow.* *Remove* takes it off at once.
 - **At most 30 places a Workspace, and 60 addresses tried an hour.** The same site added twice is one place.
 - **Cockpit asks only a public site's own name on the usual port**, without a cookie or a word of yours. A bare IP address, localhost, Cockpit itself, another port, a password in the address, or a redirect to any of them is refused.
@@ -55,6 +54,7 @@ This file covers the settings page, the morning run, and what a story shows and 
 - **Only emails of added newsletters from the last 7 days are split**, at most the newest 100. An email that could not be split is tried again on the next 2 mornings, then left.
 - **A place puts forward its 20 newest new posts of the last 7 days**; Hacker News its stories with 60 votes or more, most votes first, at most 60. No email is marked as read for a post. Where more than 400 wait, the sources take turns. A place that cannot be read costs only itself.
 - **Each picked story is an Item** on your Panel, from the source *Reading digest*, not in the Inbox. It shows the story's title and summary and links to the article, or to the email where the story has none. The best is on top.
+- **A picked story from a place gets Claude’s summary of its article** after its Item is made, unless the address is over 250 characters or a newsletter told the story too. It is not written if you changed, finished or dismissed the Item first, and is not your change.
 - **A story is never made an Item twice**, nor one that tells news an earlier story told. Stories not picked stay passed over.
 - **A story left where the digest put it is dismissed after 5 days**, counted in days where you are: made on Monday, it goes on Saturday morning. It stays if you changed it (its words, category, a note, a file, a child, a link or a Claude run), moved it or finished it. A thumb alone does not keep it.
 - **That happens first thing each morning**, also with no mail, never while the digest is off or paused. It teaches nothing.
@@ -70,6 +70,6 @@ This file covers the settings page, the morning run, and what a story shows and 
 - **The form shows the story on every Panel the Item is on.** *Read on* the article's site, without `www.`; *Where it came from*, with each source, its subject or title and time, and *Open email*, *Open post* or *Open discussion* (Hacker News, with votes); and both thumbs. A story with no article says it is all in the email, or "It links to no article." for sites. An email opens as a Gmail Item does on a phone.
 - **Up leaves the Item where it is. Down dismisses it, with Undo, which also brings back the thumb there was.** Pressing the thumb that is on takes it off. Where two devices disagree, the last press holds.
 - **Moving a story counts as interesting**: to another Panel, a whiteboard or inside an Item, finished since or not. Back to the Inbox, *Done*, *Dismiss* and expiry teach nothing, and a thumb wins over a move.
-- **Until moved, a story takes no part in suggestions or duplicate marks**: it is not suggested as a place or a match, nor shown to Claude beside another note, nor marked a duplicate. It counts as moved on a Panel other than the digest's, on a whiteboard or inside an Item, and is read for what it means then, as a new capture is. Moved back, it is the digest's again.
+- **Until moved, a story takes no part in suggestions or duplicate marks**: it is not suggested as a place or a match, nor shown to Claude beside another note, nor marked a duplicate. Moved to another Panel, a whiteboard or inside an Item, it is read as a new capture is; moved back, it is the digest's again.
 - **Each morning's choice is told the titles of your newest 60 thumbs and newest 60 moves**, each as interesting or not.
 - **The digest's Panel has *Reading digest* in its header**, which opens Settings on that Workspace. A phone has none.

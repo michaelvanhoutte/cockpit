@@ -130,7 +130,8 @@ import {
   type StoryToStore,
 } from './digest-run.js';
 import type { DigestPage, DigestPlace } from '@cockpit/shared/digest';
-import { addAPlace, tryAPlace, type PlaceToAdd } from './digest-places.js';
+import { addAPlace, tryAPlace, trySuggesting, type PlaceToAdd } from './digest-places.js';
+import { recordSummary, summaryAsk } from './digest-summaries.js';
 import { finishPlaces, placesAsk, recordPlace, type PlaceToRead, type PostToStore } from './digest-places-run.js';
 import { digestPanelIdOf, storiesInWorkspace } from './digest-stories.js';
 import { ownAmong, storiesAChangeMayRelease, unreadAmong } from './digest-own.js';
@@ -1868,6 +1869,21 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   /** Adds the place the Worker found, or finds the one it is (issue 2452). */
   addDigestPlace(accountName: string, workspaceId: string, found: PlaceToAdd): Answer<DigestPlace> {
     return this.#answer(accountName, (db) => addAPlace(db, accountName, workspaceId, found, new Date()));
+  }
+
+  /** A press of *Suggest places*, counted before Claude is asked; refused after the 10th in an hour (issue 2453). */
+  trySuggestingDigestPlaces(accountName: string, workspaceId: string): Answer<{ name: string; address: string }[]> {
+    return this.#answer(accountName, (db) => trySuggesting(db, accountName, workspaceId, new Date()));
+  }
+
+  /** The article of a picked web story to summarise, or null where its Item is no longer as the digest left it (issue 2453). */
+  digestSummaryAsk(accountName: string, workspaceId: string, storyId: string): Answer<{ address: string } | null> {
+    return this.#answer(accountName, (db) => summaryAsk(db, accountName, workspaceId, storyId));
+  }
+
+  /** Writes a picked web story's summary as its Item's description, only while the Item is as the digest left it (issue 2453). */
+  recordDigestSummary(accountName: string, workspaceId: string, storyId: string, summary: string): Answer<boolean> {
+    return this.#answer(accountName, (db) => recordSummary(db, accountName, workspaceId, storyId, summary, new Date()));
   }
 
   /** The places this run is still to read (issue 2452). */

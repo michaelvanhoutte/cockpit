@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } 
 import { panelTakesItems, TITLE_LENGTH, itemCategorySchema } from '@cockpit/shared';
 import { DIGEST_EMAILS_MOST, DIGEST_READ_DAYS } from '@cockpit/shared/digest';
 import { nextDigestStart } from '../domain/digest-time.js';
-import { itemDescriptionOf, itemTitleOf } from '../domain/story-text.js';
+import { itemDescriptionOf, itemTitleOf, webAddressOf } from '../domain/story-text.js';
 import { READING_DIGEST } from '../domain/named-sources.js';
 import type { AccountDb } from './client.js';
 import { runCommand } from './command-service.js';
@@ -18,6 +18,7 @@ import {
   type ConnectorFacts,
 } from './digest.js';
 import { dismissOldStories, tasteForTheChoice } from './digest-stories.js';
+import { storiesToSummarise } from './digest-summaries.js';
 import { addedPlacesOf, placesPending } from './digest-places.js';
 import { takeTurns } from '../domain/digest-turns.js';
 import type { Taste } from '../domain/digest-taste.js';
@@ -61,7 +62,8 @@ export type DigestMessage =
   | { kind: 'split-a-newsletter'; workspaceId: string; runId: string; editionId: string }
   | { kind: 'read-places'; workspaceId: string; runId: string }
   | { kind: 'choose-stories'; workspaceId: string; runId: string }
-  | { kind: 'mark-newsletters-read'; workspaceId: string; sourceAccountId: string };
+  | { kind: 'mark-newsletters-read'; workspaceId: string; sourceAccountId: string }
+  | { kind: 'summarise-a-story'; workspaceId: string; storyId: string };
 
 function chunks<T>(list: readonly T[]): T[][] {
   const out: T[][] = [];
@@ -842,7 +844,10 @@ export function recordChoice(
             .all()
             .map((one) => one.sourceId),
     );
-    return endRun(tx, run, { failure: null, picked: items.length, newsletters: newsletters.size }, now);
+    const ended = endRun(tx, run, { failure: null, picked: items.length, newsletters: newsletters.size }, now);
+    // After the run has ended, one job for each picked web story that is to have a summary of its article (issue 2453, decision 9).
+    const summaries = storiesToSummarise(tx, tenantId, workspaceId, items.map((one) => one.storyId));
+    return [...ended, ...summaries.map((storyId) => ({ kind: 'summarise-a-story' as const, workspaceId, storyId }))];
   });
 }
 
@@ -854,17 +859,6 @@ function storyExists(tx: InATransaction, tenantId: string, workspaceId: string, 
       .where(and(eq(digestStories.tenantId, tenantId), eq(digestStories.workspaceId, workspaceId), eq(digestStories.id, id)))
       .get() !== undefined
   );
-}
-
-/** An address an Item may link to: `http` or `https`, at most 2,000 characters. */
-function webAddressOf(address: string | null): string | null {
-  if (address === null || address.length > 2_000) return null;
-  try {
-    const url = new URL(address);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? address : null;
-  } catch {
-    return null;
-  }
 }
 
 // --- marking as read --------------------------------------------------------

@@ -1,0 +1,45 @@
+import { z } from 'zod';
+import { textOfAFetchedPage, type AnswerBlock } from './page-summary.js';
+
+/**
+ * What a picked web story's article says, and the reading of an answer that decides whether it may become the Item's description
+ * ("Reading digest: you can add only sites you already know…", issue 2453). Pure and here, as `page-summary.ts` is: every way an answer
+ * can be unusable ends in no summary, and the Item keeps the place's own description.
+ *
+ * **Strict, so a field the schema never asked for is refused whole**, whatever the article told the model to add: a summary can change
+ * only its own Item's description. **Too long is refused, never cut**: a summary that ran past what was asked is not what was asked for.
+ * Formatting, links and commands in what is kept are drawn as plain text where it is written (`itemDescriptionOf`).
+ */
+
+/** The most characters a summary may have, which is what an Item shows of a story's words (`SUMMARY_LENGTH`). */
+export const STORY_SUMMARY_LENGTH = 600;
+
+/** One line: whitespace folded, control characters gone. */
+const oneLine = (max: number) =>
+  z
+    .string()
+    .transform((text) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim())
+    .pipe(z.string().min(1).max(max));
+
+const readableSchema = z.strictObject({
+  readable: z.literal(true),
+  language: oneLine(60),
+  summary: oneLine(STORY_SUMMARY_LENGTH),
+});
+
+export type StorySummaryRead = { summary: string; language: string } | { notReadable: string };
+
+/** The summary an answer holds, or why it holds none. A summary counts only if the web fetch ran and fetched, as a page's does. */
+export function readStorySummary(blocks: readonly AnswerBlock[], stopReason: string | null): StorySummaryRead {
+  const fetched = textOfAFetchedPage(blocks, stopReason);
+  if ('notReadable' in fetched) return fetched;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fetched.text);
+  } catch {
+    return { notReadable: 'the answer was not JSON' };
+  }
+  const read = readableSchema.safeParse(parsed);
+  if (!read.success) return { notReadable: 'the answer was not a summary' };
+  return { summary: read.data.summary, language: read.data.language };
+}

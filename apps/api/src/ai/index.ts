@@ -9,10 +9,13 @@ import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompt
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
 import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
+import { buildSummariseAStory } from './prompts/summarise-a-story.v1.js';
+import { readStorySummary, type StorySummaryRead } from './story-summary.js';
+import { buildSuggestPlaces, SUGGEST_PLACES_LIMITS, type PlacesToSuggestFor } from './prompts/suggest-places.v1.js';
 import { buildSplitANewsletter, SPLIT_LIMITS as NEWSLETTER_SPLIT_LIMITS, type NewsletterToSplit } from './prompts/split-a-newsletter.v1.js';
 import { buildChooseStories, CHOOSE_LIMITS, type StoriesToChooseAmong } from './prompts/choose-stories.v2.js';
-import { readChoice, readSplit as readNewsletterSplit, type ChoiceRead, type SplitRead as NewsletterSplitRead } from './digest-answers.js';
-import { standInChoice, standInSplit } from './digest-stand-in.js';
+import { readChoice, readProposals, readSplit as readNewsletterSplit, type ChoiceRead, type ProposalsRead, type SplitRead as NewsletterSplitRead } from './digest-answers.js';
+import { standInChoice, standInProposals, standInSplit, standInStorySummary } from './digest-stand-in.js';
 import { buildRestateAnItem, PICK_STARTS_OFFERED, RESTATE_LIMITS, type ItemToRestate, type StartToPick } from './prompts/restate-an-item.v2.js';
 import { buildDraftAReply, REPLY_LIMITS, type ReplyBrief } from './prompts/draft-a-reply.v1.js';
 import { buildMergeItems, type MergeBrief } from './prompts/merge-items.v1.js';
@@ -39,6 +42,9 @@ import type { TextCorrectionEntry, WhatStood } from '../domain/text-corrections.
 export type { ChatRead, NoteTexts, PlaceRead, ProposalRead, ReadingCandidate } from './note-texts.js';
 export type { FilingsRead } from './filing-suggestions.js';
 export type { PageRead, PageSummary } from './page-summary.js';
+export type { StorySummaryRead } from './story-summary.js';
+export type { ProposalsRead } from './digest-answers.js';
+export type { PlacesToSuggestFor } from './prompts/suggest-places.v1.js';
 export type { FilingOffer, ItemOffered, NoteToFile, PanelOffered, SimilarNote } from './prompts/suggest-a-filing.v3.js';
 export type { ItemToRestate, StartToPick } from './prompts/restate-an-item.v2.js';
 export type { ItemRestated } from './restated-item.js';
@@ -75,6 +81,8 @@ const REWRITE_TOKENS_OUT = 16_000;
 const PROPOSE_A_SPLIT = 'propose-a-split.v3';
 const SPLIT_A_NEWSLETTER = 'split-a-newsletter.v1';
 const CHOOSE_STORIES = 'choose-stories.v2';
+const SUGGEST_PLACES = 'suggest-places.v1';
+const SUMMARISE_A_STORY = 'summarise-a-story.v1';
 
 /** One image of a capture, as the clean-up is sent it: its type and its bytes in base64 ("Capture: a captured chat screenshot is never seen by the reading", issue 2149). */
 export interface ImageToRead {
@@ -285,6 +293,17 @@ export interface DigestAi {
   splitNewsletter(newsletter: NewsletterToSplit, callFor: CallFor, model?: string): Promise<NewsletterSplitRead>;
   /** The choice for every new story: whether it is picked, which earlier story it repeats, and its category. */
   chooseStories(brief: StoriesToChooseAmong, callFor: CallFor, model?: string): Promise<ChoiceRead>;
+  /**
+   * Places that fit what the person wrote, for *Suggest places* (`suggest-places.v1`, issue 2453). **A call a person waits on**: cut off at 20
+   * seconds and never repeated, with no tools. A call that fails or passes the cut-off throws; an answer outside the schema, or one Claude declined, is a discard.
+   */
+  suggestPlaces(brief: PlacesToSuggestFor, callFor: CallFor): Promise<ProposalsRead>;
+  /**
+   * What the article at `address` says, read by Anthropic's web fetch and summarised for a picked web story (`summarise-a-story.v1`, issue 2453).
+   * The call carries the address alone. A page that cannot be read, or an answer outside the schema, is `notReadable`; a call that fails throws, for the
+   * queue to try again. `model` is for the comparison of two models on articles.
+   */
+  summariseAStory(address: string, callFor: CallFor, model?: string): Promise<StorySummaryRead>;
 }
 
 /**
@@ -312,6 +331,12 @@ const standInDigestAi: DigestAi = {
       earlier: brief.earlier,
     });
     return { entries: [...stories] };
+  },
+  async suggestPlaces(brief) {
+    return { places: [...standInProposals(brief).places] };
+  },
+  async summariseAStory(address) {
+    return standInStorySummary(address);
   },
 };
 
@@ -476,42 +501,29 @@ export class ClaudeAiService implements AiService, AssistantAi, DigestAi {
 
   async summarisePage(link: string, wordsBeside: string, callFor: CallFor): Promise<PageRead> {
     const prompt = buildSummariseAPage(link, wordsBeside);
-    const about: CallAbout = {
-      ...callFor,
-      operation: 'summarise-a-page',
-      promptVersion: SUMMARISE_A_PAGE,
-      provider: 'anthropic',
-      model: prompt.model,
-      paidBy: this.#paidBy,
-    };
-    const answer = await callThrough(
-      about,
-      async () => {
-        const message = await this.#client.messages.create({
-          model: prompt.model,
-          max_tokens: 8_192,
-          system: [{ type: 'text', text: prompt.system.instructions }],
-          messages: [{ role: 'user', content: prompt.message }],
-          // The SDK's types predate the web fetch tool and `effort`; both are fields of the wire request.
-          tools: prompt.tools as unknown as Anthropic.ToolUnion[],
-          output_config: { format: { type: 'json_schema', schema: prompt.schema }, effort: prompt.effort } as Anthropic.OutputConfig,
-        });
-        const usage = message.usage;
-        return {
-          value: message,
-          tokens: {
-            tokensIn: usage.input_tokens,
-            cacheRead: usage.cache_read_input_tokens ?? null,
-            cacheWrite: usage.cache_creation_input_tokens ?? null,
-            tokensOut: usage.output_tokens,
-          },
-        };
-      },
-      CLAUDE_RETRIES,
-      inRealTime(this.#record),
-    );
-    this.#onUsage?.(prompt.model, answer.usage);
+    const answer = await this.#askWithAFetch(prompt, { ...callFor, operation: 'summarise-a-page', promptVersion: SUMMARISE_A_PAGE });
     return readPage(answer.content as unknown as AnswerBlock[], answer.stop_reason);
+  }
+
+  async summariseAStory(address: string, callFor: CallFor, model?: string): Promise<StorySummaryRead> {
+    const built = buildSummariseAStory(address);
+    const prompt = model && model !== built.model ? { ...built, model } : built;
+    const answer = await this.#askWithAFetch(prompt, { ...callFor, operation: 'summarise-a-story', promptVersion: SUMMARISE_A_STORY });
+    return readStorySummary(answer.content as unknown as AnswerBlock[], answer.stop_reason);
+  }
+
+  async suggestPlaces(brief: PlacesToSuggestFor, callFor: CallFor): Promise<ProposalsRead> {
+    const prompt = buildSuggestPlaces(brief);
+    const answer = await this.#ask(
+      prompt,
+      prompt.message,
+      { ...callFor, operation: 'suggest-places', promptVersion: SUGGEST_PLACES },
+      SUGGEST_PLACES_LIMITS,
+    );
+    if ('refused' in answer) return { discarded: answer.refused };
+    // Cut off mid-answer, the list is a part of the places: never read.
+    if (answer.cutOff) return { discarded: 'the answer was cut off by the token limit' };
+    return readProposals(answer.text);
   }
 
   async splitNewsletter(newsletter: NewsletterToSplit, callFor: CallFor, model?: string): Promise<NewsletterSplitRead> {
@@ -721,6 +733,52 @@ export class ClaudeAiService implements AiService, AssistantAi, DigestAi {
     } finally {
       clearTimeout(quiet);
     }
+  }
+
+  /**
+   * One call that lets Anthropic's web fetch read an address, once, and answers in the prompt's own schema: the page's summary of a pasted link, and
+   * the summary of a picked story's article. Retried as a background call is. `effort` is left out where a prompt names none.
+   */
+  async #askWithAFetch(
+    prompt: {
+      model: string;
+      effort: 'low' | null;
+      system: { instructions: string };
+      message: string;
+      tools: Record<string, unknown>[];
+      schema: Record<string, unknown>;
+    },
+    callFor: CallFor & { operation: string; promptVersion: string },
+  ): Promise<Anthropic.Message> {
+    const about: CallAbout = { ...callFor, provider: 'anthropic', model: prompt.model, paidBy: this.#paidBy };
+    const answer = await callThrough(
+      about,
+      async () => {
+        const message = await this.#client.messages.create({
+          model: prompt.model,
+          max_tokens: 8_192,
+          system: [{ type: 'text', text: prompt.system.instructions }],
+          messages: [{ role: 'user', content: prompt.message }],
+          // The SDK's types predate the web fetch tool and `effort`; both are fields of the wire request.
+          tools: prompt.tools as unknown as Anthropic.ToolUnion[],
+          output_config: { format: { type: 'json_schema', schema: prompt.schema }, ...(prompt.effort ? { effort: prompt.effort } : {}) } as Anthropic.OutputConfig,
+        });
+        const usage = message.usage;
+        return {
+          value: message,
+          tokens: {
+            tokensIn: usage.input_tokens,
+            cacheRead: usage.cache_read_input_tokens ?? null,
+            cacheWrite: usage.cache_creation_input_tokens ?? null,
+            tokensOut: usage.output_tokens,
+          },
+        };
+      },
+      CLAUDE_RETRIES,
+      inRealTime(this.#record),
+    );
+    this.#onUsage?.(prompt.model, answer.usage);
+    return answer;
   }
 
   /** One call through the gateway, constrained to the prompt's own schema: its text, or that the model declined. */

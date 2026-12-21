@@ -72,6 +72,25 @@ export interface AnswerBlock {
  * has made the page up.
  */
 export function readPage(blocks: readonly AnswerBlock[], stopReason: string | null): PageRead {
+  const fetched = textOfAFetchedPage(blocks, stopReason);
+  if ('notReadable' in fetched) return fetched;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fetched.text);
+  } catch {
+    return { notReadable: 'the answer was not JSON' };
+  }
+  const read = readableSchema.safeParse(parsed);
+  if (!read.success) return { notReadable: 'the answer was not a page summary' };
+  const { title, gist, bullets, language } = read.data;
+  return { page: { title, gist, bullets, language } };
+}
+
+/**
+ * The text of an answer given after a page was fetched, or why there is none: the model declined or paused, no fetch ran, a fetch
+ * failed, or no text came. **Shared with the digest's summary of a picked story** (`story-summary.ts`), which holds a fetched page to the same terms.
+ */
+export function textOfAFetchedPage(blocks: readonly AnswerBlock[], stopReason: string | null): { text: string } | { notReadable: string } {
   if (stopReason === 'refusal') return { notReadable: 'the model declined the page' };
   if (stopReason === 'pause_turn') return { notReadable: 'the answer was paused before it finished' };
 
@@ -81,16 +100,7 @@ export function readPage(blocks: readonly AnswerBlock[], stopReason: string | nu
 
   const text = [...blocks].reverse().find((block) => block.type === 'text')?.text;
   if (typeof text !== 'string') return { notReadable: 'the answer carried no text' };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { notReadable: 'the answer was not JSON' };
-  }
-  const read = readableSchema.safeParse(parsed);
-  if (!read.success) return { notReadable: 'the answer was not a page summary' };
-  const { title, gist, bullets, language } = read.data;
-  return { page: { title, gist, bullets, language } };
+  return { text };
 }
 
 /** A fetch result that is an error block, rather than a fetched document. */

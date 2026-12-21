@@ -4,15 +4,17 @@ import { CATEGORY_LENGTH, categoryKey, uuidv7 } from '@cockpit/shared';
 import {
   DIGEST_CATEGORIES_MOST,
   DIGEST_PLACE_QUIET_DAYS,
+  DIGEST_SUGGESTED_FEW,
   DIGEST_MOST,
   DIGEST_OUTSIDE_DEFAULT,
   DIGEST_WANTS_LENGTH,
   type DigestPage,
   type DigestPlace,
   type DigestSource,
+  type SuggestedDigestPlace,
 } from '@cockpit/shared/digest';
 import type { SetDigestSettingsCommand } from '@cockpit/shared/digest-commands';
-import { digestPageKey, useAddPlace, useAskForALook, useDigestPage } from '../api/digest';
+import { digestPageKey, useAddPlace, useAskForALook, useDigestPage, useSuggestPlaces } from '../api/digest';
 import { useSendCommand, whyNotDone, type CommandArgs } from '../api/queries';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { useIsOffline } from '../offline';
@@ -125,6 +127,16 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
   const [typedAddress, setTypedAddress] = useState('');
   const [adding, setAdding] = useState(false);
   const [whyNotAdded, setWhyNotAdded] = useState<string | null>(null);
+  /**
+   * What Claude proposed when *Suggest places* was pressed: kept in this tab only, gone when the page closes. `null` is not asked, or closed.
+   * `added` counts the proposals taken, so "You added all of them" is told from "Claude found nothing".
+   */
+  const suggestPlaces = useSuggestPlaces(workspaceId);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggested, setSuggested] = useState<{ places: readonly SuggestedDigestPlace[]; asked: number; added: number } | null>(null);
+  const [whyNotSuggested, setWhyNotSuggested] = useState<string | null>(null);
+  /** Why a proposal was not added, by its feed's address. */
+  const [whyNotTaken, setWhyNotTaken] = useState<ReadonlyMap<string, string>>(new Map());
 
   // Where the stories go: a Panel of items that is there, or a new one on a Dashboard that is there or a new one.
   const livePanel = saved?.panelId != null && page.panels.some((one) => one.panelId === saved.panelId) ? saved.panelId : null;
@@ -291,6 +303,37 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
       setAdding(false);
     }
   };
+  const suggest = async () => {
+    if (suggesting || wants.value.trim() === '') return;
+    setSuggesting(true);
+    setWhyNotSuggested(null);
+    setSuggested(null);
+    setWhyNotTaken(new Map());
+    try {
+      const answer = await suggestPlaces(wants.value.trim());
+      if (answer.asked) setSuggested({ places: answer.places, asked: answer.places.length, added: 0 });
+      else setWhyNotSuggested(answer.why);
+    } catch {
+      setWhyNotSuggested('Claude could not be asked. Paste an address, or try again.');
+    } finally {
+      setSuggesting(false);
+    }
+  };
+  /** A proposal is drawn on the list at once and put back, with its reason, where the site cannot be added. */
+  const takeSuggestion = async (one: SuggestedDigestPlace) => {
+    setSuggested((now) => (now ? { ...now, places: now.places.filter((other) => other.address !== one.address), added: now.added + 1 } : now));
+    setWhyNotTaken((now) => new Map([...now].filter(([address]) => address !== one.address)));
+    const putBack = (why: string) => {
+      setSuggested((now) => (now ? { ...now, places: [...now.places, one], added: now.added - 1 } : now));
+      setWhyNotTaken((now) => new Map(now).set(one.address, why));
+    };
+    try {
+      const answer = await addPlace(one.address);
+      if (!answer.added) putBack(answer.why);
+    } catch {
+      putBack('The place could not be added. Try again in a moment.');
+    }
+  };
   const takeOff = async (place: DigestPlace) => {
     setFlipped((now) => new Map(now).set(place.id, false));
     const done = await change({ name: 'set_newsletter_read', payload: { ...envelope(), sourceId: place.id, read: false } });
@@ -429,7 +472,7 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
           )}
         </SettingsPanel>
 
-        <SettingsPanel name="Places to watch" hint="Sites whose news is looked through every morning. Paste a site’s address to add one.">
+        <SettingsPanel name="Places to watch" hint="Sites whose news is looked through every morning. Add your own, or let Claude suggest some from what you wrote above.">
           <form
             className="flex gap-2"
             onSubmit={(event) => {
@@ -455,6 +498,15 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
             >
               {adding ? 'Adding…' : 'Add'}
             </button>
+            <button
+              type="button"
+              onClick={() => void suggest()}
+              disabled={suggesting || wants.value.trim() === ''}
+              title={wants.value.trim() === '' ? 'Say what you want to read first' : undefined}
+              className="shrink-0 rounded-md border border-shade/20 px-3.5 py-1.5 text-sm font-medium text-accent-deep hover:bg-accent-tint disabled:text-ink-faint disabled:hover:bg-transparent"
+            >
+              Suggest places
+            </button>
           </form>
           {whyNotAdded && (
             <p role="alert" className="mt-1.5 text-sm text-over-ink">
@@ -465,6 +517,56 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
             <p role="status" className="mt-2 text-sm text-ink-soft">
               Looking for the site’s news feed…
             </p>
+          )}
+          {suggesting && (
+            <p role="status" className="mt-2 text-sm text-ink-soft">
+              Claude is looking for places that fit, and checking that each can be read…
+            </p>
+          )}
+          {whyNotSuggested && (
+            <p role="alert" className="mt-1.5 text-sm text-over-ink">
+              {whyNotSuggested}
+            </p>
+          )}
+          {suggested && (
+            <section aria-label="Suggested places" className="mt-2 rounded-xl border border-shade/10 bg-surface px-3.5 py-2">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-sm font-medium text-ink-strong">Suggested for what you want to read</h3>
+                <button type="button" onClick={() => setSuggested(null)} className="rounded-md px-2 py-1 text-sm text-ink-soft hover:bg-accent-tint">
+                  Close
+                </button>
+              </div>
+              {suggested.places.length > 0 && (
+                <ul aria-label="Suggested places" className="mt-1 divide-y divide-shade/10">
+                  {suggested.places.map((one) => (
+                    <li key={one.address} className="flex items-center gap-3 py-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm text-ink-strong">
+                          <span className="font-medium">{one.name}</span>
+                          <span className="text-ink-soft"> · {one.why}</span>
+                        </p>
+                        {one.latestSubject && <p className="truncate text-xs text-ink-soft">Latest: {one.latestSubject}</p>}
+                        {whyNotTaken.get(one.address) && (
+                          <p role="alert" className="text-xs text-over-ink">
+                            {whyNotTaken.get(one.address)}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Add ${one.name}`}
+                        onClick={() => void takeSuggestion(one)}
+                        className="w-20 shrink-0 rounded-md border border-shade/20 px-2 py-1 text-sm text-ink-soft hover:bg-accent-tint"
+                      >
+                        Add
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {suggested.places.length === 0 && suggested.added > 0 && <p className="mt-1 text-sm text-ink-soft">You added all of them.</p>}
+              {suggested.asked < DIGEST_SUGGESTED_FEW && <p className="mt-1 text-sm text-ink-soft">Claude found nothing more that fits. You can paste an address.</p>}
+            </section>
           )}
           {places.length > 0 && (
             <ul aria-label="Places to watch" className="mt-2 divide-y divide-shade/10 rounded-xl border border-shade/10 bg-surface px-3.5">

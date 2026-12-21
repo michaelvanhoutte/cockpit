@@ -72,6 +72,8 @@
   "notServices": [
     { "host": "news.ycombinator.com", "reason": "The address of the place Hacker News and the discussion link of its stories; its stories are read through hn.algolia.com, and this host is never called." },
     { "host": "blocked.example", "reason": "An invented site among the made-up places, on a reserved name, never called." },
+    { "host": "nofeed.example", "reason": "An invented site among the made-up places, on a reserved name, never called." },
+    { "host": "nowhere.example", "reason": "An invented site among the made-up places, on a reserved name, never called." },
     { "host": "quiet.example", "reason": "An invented site among the made-up places, on a reserved name, never called." },
     { "host": "tinydb.example", "reason": "An invented site among the made-up places, on a reserved name, never called." },
     { "host": "boring.example", "reason": "An invented site among the made-up places, on a reserved name, never called." },

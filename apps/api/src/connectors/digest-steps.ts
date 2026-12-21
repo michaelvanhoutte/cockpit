@@ -207,6 +207,38 @@ export async function markNewslettersRead(env: Env, account: Account, job: MarkJ
   logged(connection.connectorId, 'info', 'emails of a digest were marked as read', { sourceAccountId: job.sourceAccountId, asked: ask.emails.length });
 }
 
+export interface SummariseJob {
+  workspaceId: string;
+  storyId: string;
+  accountName: string;
+}
+
+/**
+ * Has Claude summarise the article of one picked web story, and has the store write the summary as the Item's description, only while the Item
+ * is as the digest left it ("Reading digest: you can add only sites you already know…", issue 2453). **The call carries the article's address and
+ * nothing of the person.** An article that cannot be read gives the Item nothing new, and so does a Claude that fails every time: the queue's retries
+ * are the only ones, and on the last the story keeps the place's description. Nothing here logs an address, a title or a word of the article.
+ */
+export async function summariseAStory(env: Env, account: Account, job: SummariseJob, delivery: Delivery): Promise<void> {
+  const ai = digestAiFor(env);
+  // No key here: the Item keeps the place's description.
+  if (!ai) return;
+  const asked = await account.digestSummaryAsk(job.workspaceId, job.storyId);
+  // Not a story to summarise any more: its Item was edited, finished, dismissed or deleted, or this was delivered after it was written.
+  if (asked === null) return;
+  try {
+    const read = await ai.summariseAStory(asked.address, callFor(job.accountName));
+    if ('notReadable' in read) {
+      logged('digest', 'info', 'the article of a story could not be summarised', { storyId: job.storyId, why: read.notReadable });
+      return;
+    }
+    await account.recordDigestSummary(job.workspaceId, job.storyId, read.summary);
+  } catch (error) {
+    logged('digest', 'error', 'the article of a story could not be summarised', { storyId: job.storyId, cause: error instanceof Error ? error.message : String(error) });
+    if (!delivery.lastAttempt) throw error;
+  }
+}
+
 export interface ReadPlacesJob {
   workspaceId: string;
   runId: string;

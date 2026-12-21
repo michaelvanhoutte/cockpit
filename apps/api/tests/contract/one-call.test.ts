@@ -102,6 +102,19 @@ describe('Reading digest', () => {
     );
     expect(answer, JSON.stringify(answer)).toHaveProperty('entries');
   });
+
+  it('suggest-places.v1 answers with places, not a discard', async () => {
+    const answer = await asking.suggestPlaces(
+      { wants: 'practical experience with coding agents', listed: [{ name: 'Hacker News', address: 'https://news.ycombinator.com/' }] },
+      A_CONTRACT_RUN,
+    );
+    expect(answer, JSON.stringify(answer)).toHaveProperty('places');
+  });
+
+  it('summarise-a-story.v1 answers with a summary, or with that the article cannot be read', async () => {
+    const answer = await asking.summariseAStory('https://example.com/', A_CONTRACT_RUN);
+    expect(answer, JSON.stringify(answer)).toSatisfy((read: object) => 'summary' in read || 'notReadable' in read);
+  });
 });
 
 describe('Triage', () => {

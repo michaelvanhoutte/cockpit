@@ -171,7 +171,8 @@ import { guestConnectionGate } from '../auth/guest-connections.js';
 import { digestGate } from './digest-gate.js';
 import { digestConnectorFacts } from '../connectors/newsletters.js';
 import { digestCanRead } from '../gateway/environment.js';
-import { addDigestPlaceSchema, addedDigestPlaceSchema, digestOfferedSchema, digestPageSchema } from '@cockpit/shared/digest';
+import { addDigestPlaceSchema, addedDigestPlaceSchema, digestOfferedSchema, digestPageSchema, suggestDigestPlacesSchema, suggestedDigestPlacesSchema } from '@cockpit/shared/digest';
+import { suggestPlaces } from '../connectors/digest-suggest.js';
 import { placesOf } from '../places/index.js';
 import { derivedUuid } from '../domain/derived-uuid.js';
 import { digestCommandSchemas } from '@cockpit/shared/digest-commands';
@@ -1029,6 +1030,22 @@ const digestAddPlaceRoute = createRoute({
   },
 });
 
+const digestSuggestPlacesRoute = createRoute({
+  method: 'post',
+  path: '/v1/workspaces/{workspaceId}/digest/suggest-places',
+  request: {
+    params: z.object({ workspaceId: z.string() }),
+    body: { content: { 'application/json': { schema: suggestDigestPlacesSchema } } },
+  },
+  responses: {
+    200: {
+      description:
+        'At most 6 places that fit the words, read just now and with news in the last 30 days, or why Claude was not asked or could not be. Waits on Claude for at most 20 seconds and on the sites for at most 5 more. Nothing is stored',
+      content: { 'application/json': { schema: suggestedDigestPlacesSchema } },
+    },
+  },
+});
+
 const followSentEmailRoute = createRoute({
   method: 'post',
   path: '/v1/workspaces/{workspaceId}/sent-emails/follow',
@@ -1781,6 +1798,13 @@ const routes = [
       if (error instanceof RefusedByAccountError) return c.json({ added: false as const, why: error.message }, 200);
       throw error;
     }
+  }),
+  app.openapi(digestSuggestPlacesRoute, async (c) => {
+    const { workspaceId } = c.req.valid('param');
+    const { words } = c.req.valid('json');
+    const visitor = c.get('visitor');
+    const account = await openAccount(c.env, visitor.accountName);
+    return c.json(await suggestPlaces(c.env, account, { accountName: visitor.accountName, workspaceId, words, guest: isTheGuest(visitor) }), 200);
   }),
   app.openapi(commandRoute('turn_on_digest'), async (c) => c.json(await change(c, 'turn_on_digest', c.req.valid('json')), 200)),
   app.openapi(commandRoute('set_digest_settings'), async (c) => c.json(await change(c, 'set_digest_settings', c.req.valid('json')), 200)),

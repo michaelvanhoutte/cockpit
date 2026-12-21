@@ -99,6 +99,39 @@ export const addedDigestPlaceSchema = z.discriminatedUnion('added', [
 ]);
 export type AddedDigestPlace = z.infer<typeof addedDigestPlaceSchema>;
 
+/**
+ * *Suggest places* ("Reading digest: you can add only sites you already know…", issue 2453): Claude proposes at most this many places,
+ * the server checks them this many at once for this many seconds each, and shows at most `DIGEST_SUGGESTED_SHOWN`. An account may press it
+ * `DIGEST_SUGGESTIONS_PER_HOUR` times an hour. Fewer than `DIGEST_SUGGESTED_FEW` shown, and the page says that little is left.
+ */
+export const DIGEST_SUGGESTED_PROPOSED = 12;
+export const DIGEST_SUGGESTED_SHOWN = 6;
+export const DIGEST_SUGGESTED_AT_ONCE = 6;
+export const DIGEST_SUGGESTED_SECONDS = 5;
+export const DIGEST_SUGGESTED_FEW = 3;
+export const DIGEST_SUGGESTIONS_PER_HOUR = 10;
+
+/** What a press sends: the words as they stand on the page, which may not be saved yet. The places already on the list are the server's own. */
+export const suggestDigestPlacesSchema = z.object({ words: z.string().max(DIGEST_WANTS_LENGTH) });
+export type SuggestDigestPlaces = z.infer<typeof suggestDigestPlacesSchema>;
+
+/** One place proposed and checked: read just now, with news in the last 30 days, and not on the list. `address` is its feed's. */
+export const suggestedDigestPlaceSchema = z.object({
+  name: z.string(),
+  address: z.string(),
+  why: z.string(),
+  latestSubject: z.string().nullable(),
+  latestAt: z.iso.datetime().nullable(),
+});
+export type SuggestedDigestPlace = z.infer<typeof suggestedDigestPlaceSchema>;
+
+/** Nothing is stored: the places, or why Claude was not asked or could not be, in words for a person. */
+export const suggestedDigestPlacesSchema = z.discriminatedUnion('asked', [
+  z.object({ asked: z.literal(true), places: z.array(suggestedDigestPlaceSchema).max(DIGEST_SUGGESTED_SHOWN) }),
+  z.object({ asked: z.literal(false), why: z.string() }),
+]);
+export type SuggestedDigestPlaces = z.infer<typeof suggestedDigestPlacesSchema>;
+
 /** A Panel a digest can fill: one of items, named `Dashboard › Panel`. */
 export const digestPanelChoiceSchema = z.object({
   panelId: z.string(),

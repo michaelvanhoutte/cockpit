@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { addedDigestPlaceSchema, digestOfferedSchema, digestPageSchema, type AddedDigestPlace, type DigestPage } from '@cockpit/shared/digest';
+import { addedDigestPlaceSchema, digestOfferedSchema, digestPageSchema, suggestedDigestPlacesSchema, type AddedDigestPlace, type DigestPage, type SuggestedDigestPlaces } from '@cockpit/shared/digest';
 import { api, refusal } from './client';
 
 /**
@@ -65,5 +65,21 @@ export function useAddPlace(workspaceId: string): (address: string) => Promise<A
       return answer;
     },
     [queryClient, workspaceId],
+  );
+}
+
+/**
+ * *Suggest places* ("Reading digest: you can add only sites you already know…", issue 2453): the words as they stand on the page, which
+ * may not be saved yet, and the places that fit them, read just now, or why Claude was not asked. The server waits for Claude for at most
+ * 20 seconds and then for the sites for at most 5 more. **Nothing is kept**: neither here nor on the server.
+ */
+export function useSuggestPlaces(workspaceId: string): (words: string) => Promise<SuggestedDigestPlaces> {
+  return useCallback(
+    async (words: string) => {
+      const res = await api.v1.workspaces[':workspaceId'].digest['suggest-places'].$post({ param: { workspaceId }, json: { words } });
+      if (!res.ok) throw refusal('suggesting places', res.status);
+      return suggestedDigestPlacesSchema.parse(await res.json());
+    },
+    [workspaceId],
   );
 }
