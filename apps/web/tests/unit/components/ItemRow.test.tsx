@@ -2787,6 +2787,22 @@ describe('Selection', () => {
       expect(onPick).toHaveBeenCalledWith(false);
     });
 
+    it('picks nothing on a press resting on the chip, which a swipe may start on but a hold may not', () => {
+      const onPick = vi.fn();
+      aRow({
+        routingProposal: ON_A_PANEL,
+        onAcceptRouting: () => {},
+        selecting: { picked: false, revealed: false, held: false, onPickAlone: () => {}, onPick, onEndSelection: vi.fn() },
+      });
+
+      fireEvent.pointerDown(screen.getByRole('button', { name: /^On Compliance questions/ }), { pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
+      act(() => {
+        vi.advanceTimersByTime(HOLD_MS);
+      });
+
+      expect(onPick).not.toHaveBeenCalled();
+    });
+
     it('puts the row back where it started, however far the finger drifted', () => {
       // A hold allows a little drift, so the row can already be drawn a few
       // pixels across when the timer fires - and nothing moves it back

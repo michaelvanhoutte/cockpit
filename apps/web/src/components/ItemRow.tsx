@@ -821,8 +821,9 @@ export function ItemRow({
       // outside this row, so no pointerup ever arrived to end it and the row
       // stayed shifted sideways. Every other control - the chip, the source
       // link, the fold arrow - acts on the click, so a swipe may start on it
-      // ("Swipe an inbox row from anywhere on it", issue 2468), and
-      // `afterASwipe` keeps the click that may follow from acting too.
+      // ("Swiping rows on a phone: a swipe starting on the suggestion chip or
+      // the source link does nothing…", issue 2468), and the row's
+      // `onClickCapture` keeps the click that may follow from acting too.
       if ((event.target as Element).closest(OPENS_A_MENU_WHEN_TOUCHED)) return;
       swiped.current = false;
       // One finger swipes; a second one landing on the row is ignored rather
@@ -834,7 +835,9 @@ export function ItemRow({
       from.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
       setGone(0);
       held.current = false;
-      if (selecting) {
+      // A press resting on the chip, the link or the fold arrow is that
+      // control's, and picks nothing: only a swipe may start there.
+      if (selecting && !(event.target as Element).closest('a, button')) {
         holding.current = setTimeout(() => {
           holding.current = null;
           held.current = true;
