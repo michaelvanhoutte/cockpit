@@ -268,13 +268,22 @@ test.describe("Triage", () => {
       await expect(itemRow(page, subject)).toBeHidden();
       await expect(row.getByText(/^Waiting since/)).toBeVisible();
       await expect(row.getByText("Gmail · You wrote just now")).toBeVisible();
-      // A phone opens Gmail's phone website at the conversation, which ignores the computer link.
-      await expect(
-        row.locator('a[title^="Open the latest email in Gmail"]'),
-      ).toHaveAttribute(
-        "href",
-        isMobile ? /\/mail\/mu\/mp\/\?authuser=[^#]+#cv\/All%20Mail\/sent-\d+$/ : /#all\/sent-\d+$/,
-      );
+      if (isMobile) {
+        // On a phone the line is text, so a tap on it opens the Item ("Phone rows: a tap on the source line or the Claude
+        // chip opens an external page…", issue 2469), whose Conversation opens Gmail's phone website at the conversation,
+        // which ignores the computer link.
+        await expect(row.locator('a[title^="Open the latest email in Gmail"]')).toHaveCount(0);
+        await press(row.getByText("Gmail · You wrote just now"), isMobile);
+        await expect(
+          page.getByRole("region", { name: "Conversation" }).getByRole("link", { name: /^Open the latest email in Gmail/ }),
+        ).toHaveAttribute("href", /\/mail\/mu\/mp\/\?authuser=[^#]+#cv\/All%20Mail\/sent-\d+$/);
+        await page.goBack();
+        await expect(row).toBeVisible();
+      } else {
+        await expect(
+          row.locator('a[title^="Open the latest email in Gmail"]'),
+        ).toHaveAttribute("href", /#all\/sent-\d+$/);
+      }
 
       // Email ▸ Stop following: the email line and the wait go from the row at once, and the store keeps no follow ("Mail follow-up: an Item can't stop following an email", issue 2071).
       await press(row.getByRole("button", { name: "Item actions" }), isMobile);
