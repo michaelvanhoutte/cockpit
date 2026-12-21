@@ -86,7 +86,7 @@ export default function HeldRows({
 
 /**
  * A row's ▸ when it holds Items: folds and unfolds them under it, and does
- * nothing else - no open, no pick - so a press stops here.
+ * nothing else - no open, no pick - so a click stops here. A swipe may start on it, so a touch does not.
  */
 export function Unfolder({ itemId, label }: { itemId: string; label: string }) {
   const { unfolded, toggle } = useUnfolded(itemId);
@@ -97,9 +97,7 @@ export function Unfolder({ itemId, label }: { itemId: string; label: string }) {
       aria-expanded={unfolded}
       aria-label={unfolded ? `Fold ${label}` : `Unfold ${label}`}
       data-unfolds={itemId}
-      onPointerDown={stopHere}
       onMouseDown={stopHere}
-      onPointerUp={stopHere}
       onDoubleClick={stopHere}
       onClick={(event) => {
         event.stopPropagation();

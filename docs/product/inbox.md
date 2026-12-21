@@ -145,6 +145,7 @@ The line by the Capture button names what was just captured and where it went. I
 - **A mostly vertical move is the list scrolling** and does nothing to the row.
 - **The row says what letting go will do from the first pixel**, in the menu's own words, and cannot name an action the release would not take. By the time a swipe is far enough, the direction is already chosen.
 - **A Filter panel's row does nothing on a swipe right**, since it has no move.
+- **A swipe can start anywhere on the row** except a control that opens a menu when touched, the ⋮ and the waiting pill. A swipe that starts on the chip or the source link does only the swipe.
 - **Swiping is for touch.** A mouse drags the row instead. While any row is picked, rows do not swipe.
 
 ## How an Item reaches a box

@@ -523,29 +523,105 @@ describe('Triage', () => {
         expect(mutate.mock.calls[0]![0].payload.dismissed).toBe(true);
       });
 
-      it('is not started by a touch that landed on a control', () => {
-        // The menu opens on pointerdown and the same event bubbles up to the
-        // row, so tapping the three dots both opened the menu and began a
-        // swipe - and the release then landed on a menu entry in a portal
-        // outside this row, so nothing ever ended it.
-        const asked = vi.fn();
-        const { mutate } = aRow({ onMoveTo: asked });
-        const menu = screen.getByLabelText('Item actions');
-        // Held before the press: opening the menu takes the row out of the
-        // accessibility tree, which is Radix doing its job rather than
-        // anything this case is about.
+      // A control that opens a menu when touched keeps the touch; every other control lets a swipe start on it (issue 2468).
+      const FROM_THE_LINK = { source: 'gmail', sender: 'Anna', sourceLink: 'https://mail.google.com/mail/#all/t-1' } as const;
+      it.each([
+        {
+          starts: 'the suggestion chip',
+          set: (asked: () => void) => aRow({ routingProposal: ON_A_PANEL, onAcceptRouting: () => {}, onMoveTo: asked }),
+          on: () => screen.getByRole('button', { name: /^On Compliance questions/ }),
+          dx: -past,
+          expected: 'dismissed',
+        },
+        {
+          starts: 'the source link',
+          set: (asked: () => void) => aRow({ item: anItem(FROM_THE_LINK), onMoveTo: asked }),
+          on: () => screen.getByRole('link'),
+          dx: past,
+          expected: 'filing',
+        },
+        {
+          starts: 'the fold arrow of an Item holding Items',
+          set: (asked: () => void) => aRow({ item: anItem({ childrenCount: 2 }), onMoveTo: asked }),
+          on: async () => screen.findByRole('button', { name: /^Unfold / }),
+          dx: -past,
+          expected: 'dismissed',
+        },
+        {
+          starts: '⋮',
+          set: (asked: () => void) => aRow({ onMoveTo: asked }),
+          on: () => screen.getByLabelText('Item actions'),
+          dx: -past,
+          expected: 'nothing',
+        },
+        {
+          starts: 'the waiting pill',
+          set: (asked: () => void) => aRow({ item: anItem({ waitingSince: '2026-09-14T09:00:00.000Z' }), onMoveTo: asked }),
+          on: () => screen.getByRole('button', { name: /^Waiting since/ }),
+          dx: -past,
+          expected: 'nothing',
+        },
+      ])('a swipe that starts on $starts comes to $expected', async ({ set, on, dx, expected }) => {
+        // The menus open on pointerdown and take the row out of the accessibility tree, so the row is held before the press.
+        const filing = vi.fn();
+        const { mutate } = set(filing);
         const row = screen.getByRole('listitem');
+        const control = await on();
 
-        fireEvent.pointerDown(menu, { pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
-        fireEvent.pointerUp(row, {
-          pointerType: 'touch',
-          pointerId: 1,
-          clientX: -past,
-          clientY: 0,
+        fireEvent.pointerDown(control, { pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
+        fireEvent.pointerMove(control, { pointerType: 'touch', pointerId: 1, clientX: dx, clientY: 0 });
+        fireEvent.pointerUp(row, { pointerType: 'touch', pointerId: 1, clientX: dx, clientY: 0 });
+
+        expect(mutate.mock.calls.filter(([call]) => call.payload.dismissed === true)).toHaveLength(expected === 'dismissed' ? 1 : 0);
+        expect(filing).toHaveBeenCalledTimes(expected === 'filing' ? 1 : 0);
+      });
+
+      describe('a swipe that started on the chip or the link does only what the swipe does', () => {
+        const swipeFrom = (control: HTMLElement, dx: number) => {
+          fireEvent.pointerDown(control, { pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
+          fireEvent.pointerMove(control, { pointerType: 'touch', pointerId: 1, clientX: dx, clientY: 0 });
+          fireEvent.pointerUp(control, { pointerType: 'touch', pointerId: 1, clientX: dx, clientY: 0 });
+        };
+
+        it('takes no suggestion from the click that follows a swipe left from the chip', () => {
+          const onAcceptRouting = vi.fn();
+          const { mutate } = aRow({ routingProposal: ON_A_PANEL, onAcceptRouting });
+          const chip = screen.getByRole('button', { name: /^On Compliance questions/ });
+
+          swipeFrom(chip, -past);
+          fireEvent.click(chip);
+
+          expect(mutate.mock.calls.filter(([call]) => call.payload.dismissed === true)).toHaveLength(1);
+          expect(onAcceptRouting).not.toHaveBeenCalled();
         });
 
-        expect(mutate).not.toHaveBeenCalled();
-        expect(asked).not.toHaveBeenCalled();
+        it('opens the window once, and keeps the link from being followed, after a swipe right from the link', () => {
+          const asked = vi.fn();
+          aRow({ item: anItem(FROM_THE_LINK), onMoveTo: asked });
+          const link = screen.getByRole('link');
+
+          swipeFrom(link, past);
+          const followed = fireEvent.click(link);
+
+          expect(asked).toHaveBeenCalledTimes(1);
+          // `fireEvent` answers false when something called preventDefault.
+          expect(followed).toBe(false);
+        });
+
+        it('still takes a tap on the chip and follows a tap on the link', () => {
+          const onAcceptRouting = vi.fn();
+          aRow({ item: anItem(FROM_THE_LINK), routingProposal: ON_A_PANEL, onAcceptRouting });
+          const chip = screen.getByRole('button', { name: /^On Compliance questions/ });
+          const link = screen.getByRole('link');
+
+          swipeFrom(chip, 2);
+          fireEvent.click(chip);
+          swipeFrom(link, 2);
+          const followed = fireEvent.click(link);
+
+          expect(onAcceptRouting).toHaveBeenCalledOnce();
+          expect(followed).toBe(true);
+        });
       });
 
       it('is not ended by a finger that was not making it', () => {
@@ -2609,16 +2685,6 @@ describe('Capture', () => {
       expect(onPick).not.toHaveBeenCalled();
       expect(onEndSelection).not.toHaveBeenCalled();
       expect(onOpen).not.toHaveBeenCalled();
-    });
-
-    it('is not the start of a swipe when a finger lands on the row\'s own link', () => {
-      const { mutate } = aRow({ item: anItem(teams) });
-      const link = screen.getByRole('link', { name: 'Microsoft Teams' });
-
-      fireEvent.pointerDown(link, { pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
-      fireEvent.pointerUp(link, { pointerType: 'touch', pointerId: 1, clientX: -past, clientY: 0 });
-
-      expect(mutate).not.toHaveBeenCalled();
     });
 
     describe('on a phone a Gmail Item opens at its conversation from the row and from its menu, and on a computer at its stored link (issue 1837)', () => {
