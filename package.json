@@ -39,6 +39,7 @@
     "duplicates:backfill": "node scripts/duplicates-backfill.mjs",
     "filings:score": "node scripts/score-filings.mjs",
     "digest:start": "node scripts/digest-start.mjs",
+    "digest:proof": "node --import tsx scripts/digest-proof.mjs",
     "bundle:budget": "node scripts/bundle-budget.mjs",
     "branches:tidy": "node scripts/tidy-branches.mjs",
     "cost:issue": "node scripts/issue-cost.mjs",
@@ -53,6 +54,8 @@
     "@typescript-eslint/parser": "^8.70.0",
     "eslint": "^10.10.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "postal-mime": "^4.2.1",
+    "tsx": "^4.23.12",
     "typescript": "^5.9.3",
     "yaml": "^2.9.0"
   }

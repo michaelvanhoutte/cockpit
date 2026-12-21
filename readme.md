@@ -115,8 +115,9 @@ Copy `backup-tokens.example.json` to `backup-tokens.json`, which git ignores, an
 | `pnpm duplicates:backfill --env local` | looks for duplicates among older notes; it never changes a note |
 | `pnpm filings:score --user <account>` | scores the filing suggestion, locally only, on a restored backup; costs about 60 cents |
 | `pnpm digest:start --user <address>` | starts the reading digest now for that person, locally only; add `--workspace <name>` for one |
+| `pnpm digest:proof split <folder>`, then `compare <folder>` | compares Claude's picks with stories you rated by hand, on newsletters saved outside the repository; `--stand-in` spends nothing |
 
-Their flags are in "Migrations and rollback" in [docs/deployment.md](docs/deployment.md), or, for the last two, in `scripts/score-filings.mjs` and `scripts/digest-start.mjs`.
+Their flags are in "Migrations and rollback" in [docs/deployment.md](docs/deployment.md), or, for the last three, in `scripts/score-filings.mjs`, `scripts/digest-start.mjs` and `scripts/digest-proof.mjs`.
 
 ## Development automation
 

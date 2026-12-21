@@ -281,10 +281,10 @@ export function assistantAiFor(env: Env): AssistantAi | null {
  * a discard.
  */
 export interface DigestAi {
-  /** One newsletter split into stories, each with the number of its article's link. */
-  splitNewsletter(newsletter: NewsletterToSplit, callFor: CallFor): Promise<NewsletterSplitRead>;
+  /** One newsletter split into stories, each with the number of its article's link. `model` is for the proof (`pnpm digest:proof`), which compares two. */
+  splitNewsletter(newsletter: NewsletterToSplit, callFor: CallFor, model?: string): Promise<NewsletterSplitRead>;
   /** The choice for every new story: whether it is picked, which earlier story it repeats, and its category. */
-  chooseStories(brief: StoriesToChooseAmong, callFor: CallFor): Promise<ChoiceRead>;
+  chooseStories(brief: StoriesToChooseAmong, callFor: CallFor, model?: string): Promise<ChoiceRead>;
 }
 
 /**
@@ -514,8 +514,8 @@ export class ClaudeAiService implements AiService, AssistantAi, DigestAi {
     return readPage(answer.content as unknown as AnswerBlock[], answer.stop_reason);
   }
 
-  async splitNewsletter(newsletter: NewsletterToSplit, callFor: CallFor): Promise<NewsletterSplitRead> {
-    const prompt = buildSplitANewsletter(newsletter);
+  async splitNewsletter(newsletter: NewsletterToSplit, callFor: CallFor, model?: string): Promise<NewsletterSplitRead> {
+    const prompt = { ...buildSplitANewsletter(newsletter), ...(model ? { model } : {}) };
     const answer = await this.#ask(
       prompt,
       prompt.message,
@@ -530,8 +530,11 @@ export class ClaudeAiService implements AiService, AssistantAi, DigestAi {
     return readNewsletterSplit(answer.text, newsletter.links.length);
   }
 
-  async chooseStories(brief: StoriesToChooseAmong, callFor: CallFor): Promise<ChoiceRead> {
-    const prompt = buildChooseStories(brief);
+  async chooseStories(brief: StoriesToChooseAmong, callFor: CallFor, model?: string): Promise<ChoiceRead> {
+    const built = buildChooseStories(brief);
+    // Another model than the prompt's own is asked with no `effort`, which Haiku 4.5 refuses and nothing has checked that Haiku 5.5 takes.
+    const prompt: { model: string; effort: 'low' | null; system: typeof built.system; schema: typeof built.schema; message: string } =
+      model && model !== built.model ? { ...built, model, effort: null } : built;
     const answer = await this.#ask(
       prompt,
       prompt.message,
