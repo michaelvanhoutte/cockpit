@@ -47,6 +47,8 @@ This file covers the settings page, the morning run, and what a story shows and 
 - **Only emails of added newsletters from the last 7 days are split**, at most the newest 100. An email that could not be split is tried again on the next 2 mornings, then left.
 - **Each picked story is an Item** on your Panel, from the source *Reading digest*, not in the Inbox. It shows the story's title and summary and links to the article, or to the email where the story has none. The best is on top.
 - **A story is never made an Item twice**, nor one that tells news an earlier story told. Stories not picked stay passed over.
+- **A story left where the digest put it is dismissed after 5 days**, counted in days where you are: made on Monday, it goes on Saturday morning. It stays if you changed it (its words, category, a note, a file, a child, a link or a Claude run), moved it or finished it. A thumb alone does not keep it.
+- **That happens first thing each morning**, before any mail is looked at, also one with no mail, and never while the digest is off or paused. It teaches nothing, and the Item is kept as any dismissed Item is.
 - **Settings says what became of the last digest**: being made, made with how many stories, or why it could not be made.
 - **A morning that fails costs nothing**: the stories wait, and the next digest chooses among them.
 - **The emails a digest went through are marked as read in Gmail**, one at a time, and no other mail. A failed morning marks none. Turning the digest off does not undo it.
@@ -59,5 +61,6 @@ This file covers the settings page, the morning run, and what a story shows and 
 - **The form shows the story on every Panel the Item is on.** *Read on* the article's site, named by the link's host without `www.`; *Where it came from*, with each newsletter, its email's subject and time and *Open email*; and both thumbs. A story with no article says "The whole story is in the email. It links to no article." An email opens as a Gmail Item does on a phone.
 - **Up leaves the Item where it is. Down dismisses it, with Undo, which also brings back the thumb there was.** Pressing the thumb that is on takes it off. Where two devices disagree, the last press holds.
 - **Moving a story counts as interesting**: to another Panel, a whiteboard or inside an Item, finished since or not. Back to the Inbox, *Done*, *Dismiss* and expiry teach nothing, and a thumb wins over a move.
+- **Until moved, a story takes no part in suggestions or duplicate marks**: it is not suggested as a place or a match, nor shown to Claude beside another note, nor marked a duplicate. It counts as moved on a Panel other than the digest's, on a whiteboard or inside an Item, and is read for what it means then, as a new capture is. Moved back, it is the digest's again.
 - **Each morning's choice is told the titles of your newest 60 thumbs and newest 60 moves**, each as interesting or not.
 - **The digest's Panel has *Reading digest* in its header**, which opens Settings on that Workspace. A phone has none.

@@ -1886,7 +1886,7 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * word…", issue 2161). Read by the Worker and never sent to the browser. `unmergedFrom` is the Item an
  * applied Undo of such a Merge took its words back from, which stays and is
  * read again; absent where the Undo dismissed the Item a Combine made. Read by
- * the Worker and never sent to the browser either. `descriptionFull` is `true` where a Merge into an Item left a
+ * the Worker and never sent to the browser either. `storiesMoved` names the reading digest's stories the change took out of its hold, for the Worker to have each read once for what it means; read by the Worker and never sent to the browser. `descriptionFull` is `true` where a Merge into an Item left a
  * merged Item's words off the end of its description, since they would take it past what a description holds: they
  * reach the Details tab only ("Merge into an Item: the merged words show only on the Details tab…", issue 2159).
  * `splitTexts` is what an applied Split left each of its Items holding (the
@@ -1943,6 +1943,7 @@ export const commandResultSchema = z.object({
   mergeRewriteOf: z.array(z.string()).optional(),
   rewriteAsked: z.object({ itemId: z.string(), attemptId: z.string() }).optional(),
   unmergedFrom: z.string().optional(),
+  storiesMoved: z.array(z.string()).optional(),
   descriptionFull: z.literal(true).optional(),
   splitTexts: z.array(z.object({ itemId: z.string(), description: z.string().nullable() })).optional(),
   notRewritten: z.string().optional(),

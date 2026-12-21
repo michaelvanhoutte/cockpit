@@ -1,9 +1,11 @@
 import { and, asc, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { CommandPayload, DigestStory, StoryMail } from '@cockpit/shared';
 import { tasteOf, type Move, type Taste, type Thumb, TASTE_MOST } from '../domain/digest-taste.js';
+import { calendarDaysBetween, STORY_KEPT_DAYS } from '../domain/digest-time.js';
 import type { AccountDb } from './client.js';
 import { runCommand } from './command-service.js';
 import { DigestNotFoundError } from './digest.js';
+import { stillTheDigestsOwn } from './digest-own.js';
 import { getItem, itemsOfTheRead, type ItemsOfTheRead } from './repo.js';
 import { commands, digests, digestEditions, digestSources, digestStories, items } from './schema.js';
 
@@ -250,4 +252,55 @@ export function tasteForTheChoice(db: AccountDb, tenantId: string, workspaceId: 
     row.movedAt === null ? [] : [{ title: row.title, movedAt: row.movedAt, hasAThumb: row.rating === 'up' || row.rating === 'down' }],
   );
   return tasteOf(thumbs, moves);
+}
+
+// --- the 5 days -------------------------------------------------------------
+
+/** How many stories one morning dismisses at most: a backlog is cleared over the mornings, oldest first. */
+const DISMISSED_AT_MOST = 500;
+const DAY = 86_400_000;
+
+/**
+ * Step 1 of the morning: dismisses the Workspace's open stories that are still the digest's (`stillTheDigestsOwn`) and unchanged on the
+ * fifth calendar day after they were made, in `zone`, the digest's: one made on Monday goes on Saturday morning, and a morning missed
+ * is covered by the next. **Unchanged** is no write to the Item since the digest left it (`left_at`, which a thumb's dismissal and
+ * its Undo move with the Item), no file, child, link to another Item, Claude run or note. A thumb alone changes nothing.
+ * **A story with no `left_at` (made before it was stored) is never dismissed**: nothing says what the digest left, and an Item's last change
+ * is not its creation (the digest's own capture leaves it a moment later), so it is not known to be untouched. Only local data holds one.
+ *
+ * Each goes as Cockpit's own change, `set_dismissed` in the command log as a thumb's down is, and teaches nothing: no thumb is written,
+ * and a dismissal is no move. Brought back, the Item has been written since, so it stays. Run twice, the second finds nothing. Inside the
+ * caller's transaction. Returns how many went.
+ */
+export function dismissOldStories(db: AccountDb, tenantId: string, workspaceId: string, zone: string, now: Date): number {
+  // A cheap cut before the calendar is asked: 5 calendar days are a little over 4 days, so a story under 3 is never one, whatever the zone (a day's change of clock included).
+  const cut = new Date(now.getTime() - (STORY_KEPT_DAYS - 2) * DAY).toISOString();
+  const rows = db.all<{ itemId: string; createdAt: string }>(sql`
+    SELECT i.id AS itemId, i.created_at AS createdAt
+      FROM digest_stories s JOIN items i ON i.id = s.item_id AND i.tenant_id = s.tenant_id
+     WHERE s.tenant_id = ${tenantId} AND s.workspace_id = ${workspaceId} AND s.item_id IS NOT NULL
+       AND i.deleted_at IS NULL AND i.completed_at IS NULL AND i.created_at <= ${cut}
+       AND s.left_at IS NOT NULL AND i.updated_at <= s.left_at
+       AND ${sql.raw(stillTheDigestsOwn('s'))}
+       AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.tenant_id = i.tenant_id AND a.item_id = i.id)
+       AND NOT EXISTS (SELECT 1 FROM item_children c WHERE c.tenant_id = i.tenant_id AND c.parent_id = i.id AND c.deleted_at IS NULL)
+       AND NOT EXISTS (SELECT 1 FROM item_links l WHERE l.tenant_id = i.tenant_id AND l.from_item_id = i.id AND l.deleted_at IS NULL)
+       AND NOT EXISTS (SELECT 1 FROM item_links l WHERE l.tenant_id = i.tenant_id AND l.to_item_id = i.id AND l.deleted_at IS NULL)
+       AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.tenant_id = i.tenant_id AND r.item_id = i.id)
+       AND NOT EXISTS (SELECT 1 FROM item_additions n WHERE n.tenant_id = i.tenant_id AND n.item_id = i.id)
+     ORDER BY i.created_at, i.id
+     LIMIT ${DISMISSED_AT_MOST}`);
+  let gone = 0;
+  for (const row of rows) {
+    if (calendarDaysBetween(new Date(row.createdAt), now, zone) < STORY_KEPT_DAYS) continue;
+    const done = runCommand(db, tenantId, 'set_dismissed', {
+      commandId: crypto.randomUUID(),
+      issuedAt: now.toISOString(),
+      workspaceId,
+      itemId: row.itemId,
+      dismissed: true,
+    });
+    if (done.applied) gone += 1;
+  }
+  return gone;
 }

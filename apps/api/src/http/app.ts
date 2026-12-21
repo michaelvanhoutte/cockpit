@@ -1309,10 +1309,15 @@ async function change<N extends CommandName>(
   payload: CommandPayload<N>,
 ): Promise<CommandResult> {
   const account = await openAccount(c.env, c.get('visitor').accountName);
-  const result = await account.applyChange(name, payload);
+  const { storiesMoved, ...result } = await account.applyChange(name, payload);
   // A Merge's description is joined from what its originals said, by its own prompt ("Faithful text", issue 2042).
   for (const itemId of result.mergeRewriteOf ?? []) {
     c.executionCtx.waitUntil(enqueueMergeRewrite(c.env, c.get('visitor').accountName, itemId));
+  }
+  // A reading digest story moved off its Panel is read for what it means once, as a new capture is, and the tab is told nothing of it
+  // ("Reading digest: unread stories pile up…", issue 2448).
+  for (const itemId of storiesMoved ?? []) {
+    c.executionCtx.waitUntil(enqueueReadingItsMeaning(c.env, c.get('visitor').accountName, itemId, 'item-changed'));
   }
   return result;
 }
