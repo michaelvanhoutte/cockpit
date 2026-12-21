@@ -565,13 +565,13 @@ html[data-app-dark] .milled {
  * A form marks its dialog `data-sheet` and its row of buttons `data-sheet-actions`;
  * short yes-or-no questions (delete, replace) carry neither and stay small
  * cards, since they have no keyboard and nothing to scroll. Below 768px, as
- * `isPhoneWidth` says.
+ * `isPhoneWidth` says. Neither `transform` nor `translate` may be left on a
+ * sheet, since either makes it the box its fixed bar scrolls with.
  */
 @media (max-width: 767px) {
   [data-sheet] {
     inset: 0 !important;
     transform: none !important;
-    translate: none !important;
     width: 100% !important;
     max-width: none !important;
     max-height: none !important;
@@ -581,6 +581,11 @@ html[data-app-dark] .milled {
     box-shadow: none !important;
     padding: calc(3.5rem + var(--edge-top) + 0.75rem) 1rem calc(1rem + var(--edge-bottom)) !important;
     overflow-y: auto !important;
+  }
+  /* A rule of its own, under a selector the one above cannot share, because the build's minifier folds a `translate`
+     beside `transform` into it and drops it, leaving the desk centring shift on. */
+  [data-sheet][data-sheet] {
+    translate: none !important;
   }
   [data-sheet] [data-sheet-actions] {
     position: fixed;
