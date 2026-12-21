@@ -27,7 +27,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkoutBranch, productionOrigin, recordingVars } from './lib/local-recording.mjs';
-import { emailsIn, folderToUse, readArguments, readEml, runCompare, runSplit } from './lib/digest-proof.mjs';
+import { emailsIn, folderToUse, readArguments, readEml, runCompare, runSplit, worktreesFrom } from './lib/digest-proof.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -48,6 +48,8 @@ function repositories() {
   try {
     const common = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8' }).trim();
     found.push(dirname(resolve(root, common)));
+    // Every other checkout too, wherever it sits: one need not be under the main checkout's folder.
+    found.push(...worktreesFrom(execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: root, encoding: 'utf8' })));
   } catch {
     // Not a git checkout: the checkout's own folder is the repository.
   }

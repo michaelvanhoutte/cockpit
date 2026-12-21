@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import {
@@ -23,6 +23,7 @@ import {
   resultText,
   runCompare,
   runSplit,
+  worktreesFrom,
 } from './digest-proof.mjs';
 
 let place;
@@ -98,6 +99,26 @@ describe('Reading digest', () => {
       const link = join(outside, 'looks-harmless');
       symlinkSync(inside, link, 'junction');
       assert.throws(() => folderToUse(link, [repository]), /is inside the repository/);
+      // A trailing separator, and a folder whose name starts with two dots (which is inside, not a way out).
+      assert.throws(() => folderToUse(`${inside}${sep}`, [repository]), /is inside the repository/);
+      const dotted = join(repository, '..mail');
+      mkdirSync(dotted);
+      assert.throws(() => folderToUse(dotted, [repository]), /is inside the repository/);
+      // Windows: the drive letter in the other case.
+      if (process.platform === 'win32') {
+        const flipped = inside[0] === inside[0].toUpperCase() ? inside[0].toLowerCase() + inside.slice(1) : inside[0].toUpperCase() + inside.slice(1);
+        assert.throws(() => folderToUse(flipped, [repository]), /is inside the repository/);
+      }
+    });
+
+    it('refuses a folder in any other checkout of the repository, wherever it sits', () => {
+      const checkouts = worktreesFrom('worktree /somewhere/main\nHEAD abc\nbranch refs/heads/main\n\nworktree /elsewhere/other\nHEAD def\ndetached\n');
+      assert.deepEqual(checkouts, ['/somewhere/main', '/elsewhere/other']);
+
+      const otherCheckout = folder('other-checkout');
+      const inside = join(otherCheckout, 'saved');
+      mkdirSync(inside);
+      assert.throws(() => folderToUse(inside, [folder('this-checkout'), otherCheckout]), /is inside the repository/);
     });
 
     it('accepts a folder outside it, however near, and says where there is no folder', () => {

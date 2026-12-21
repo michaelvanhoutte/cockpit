@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import PostalMime from 'postal-mime';
 
@@ -43,7 +43,16 @@ export function readArguments(argv) {
 /** Whether a real path is the other or lies under it (the drive letter's case and the slashes do not matter). */
 export function isInside(path, root) {
   const from = relative(root, path);
-  return from === '' || (!from.startsWith('..') && !isAbsolute(from));
+  // A folder called `..mail` inside the root is inside it: only `..` itself, or `..` and a separator, leaves.
+  return from === '' || (from !== '..' && !from.startsWith(`..${sep}`) && !isAbsolute(from));
+}
+
+/** The folders of every checkout of one repository, from `git worktree list --porcelain`: a path into any of them is refused. */
+export function worktreesFrom(porcelain) {
+  return porcelain
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length).trim());
 }
 
 /**
