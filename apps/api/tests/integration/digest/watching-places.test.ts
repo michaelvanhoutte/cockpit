@@ -3,7 +3,7 @@ import { SELF, applyD1Migrations, env, runDurableObjectAlarm } from 'cloudflare:
 import { GUEST_ACCOUNT_NAME } from '../../../src/accounts/new-user.js';
 import { sitesAre, sitesAreAsTheyWere } from '../../../src/places/made-up-sites.js';
 import { ACCOUNT_NAME, WORKSPACE_ID, inStoreAsItIs, inTheStore, keepingPanelOne, seedRegister, startFromEmpty, storeNamed } from '../seed.js';
-import { gmailAnswersAgain, issuerIsForgotten, issuerIsReachable } from '../issuer.js';
+import { gmailAnswersAgain, gmailAnswersWith, issuerIsForgotten, issuerIsReachable } from '../issuer.js';
 import {
   addsAPlace,
   addsEvery,
@@ -344,6 +344,23 @@ describe('Reading digest', () => {
       await deliversEverything();
 
       expect((await pageOf()).body.digest?.last).toMatchObject({ state: 'failed', failure: expect.stringContaining('could be read') });
+    });
+
+    it('says the morning failed where no mailbox could be looked through, though the places are read last and hold nothing new', async () => {
+      const panelId = await keepingPanelOne();
+      await connectGmail('anna@example.com');
+      mailboxHolds([{ id: 'n1', from: 'The Daily Sample <daily@dailysample.example>', at: daysAgo(1), subject: 'Issue n1', newsletter: true }]);
+      await addsEvery(await looksThroughTheMailbox());
+      sitesAre({ 'quiet.example': (url) => (url.pathname === '/feed' ? new Response('<?xml version="1.0"?><rss><channel><title>Quiet</title></channel></rss>') : new Response('', { status: 404 })) });
+      await added('quiet.example');
+      expect((await post('turn_on_digest', { wants: WANTS, most: 10, outside: 2, categories: [], timeZone: 'UTC', panel: { kind: 'existing', panelId } })).status).toBe(200);
+      gmailAnswersWith(500, (call) => call.startsWith('messages'), { once: false });
+      await runDurableObjectAlarm(storeNamed(ACCOUNT_NAME));
+
+      await deliversEverything({ holding: ['read-places'] });
+      await deliversEverything();
+
+      expect((await pageOf()).body.digest?.last).toMatchObject({ state: 'failed', failure: expect.any(String) });
     });
 
     it('leaves a place’s posts out of the emails to mark as read', async () => {

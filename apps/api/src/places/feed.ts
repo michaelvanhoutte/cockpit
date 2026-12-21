@@ -54,28 +54,35 @@ function withoutSpans(text: string, open: string, close: string): string {
     if (start < 0) return out + text.slice(from);
     out += text.slice(from, start);
     const end = text.indexOf(close, start + open.length);
-    if (end < 0) return out;
+    // An open that is never closed is text, as it is in a reader that does not know it.
+    if (end < 0) return out + text.slice(start);
     from = end + close.length;
   }
 }
 
-/** Every `<…>` dropped, each leaving a space. One pass. */
+/** Every tag (`<` and a letter, `/`, `!` or `?`, up to `>`) dropped, each leaving a space; a `<` that opens no tag is text. One pass. */
 function withoutTags(text: string): string {
   let out = '';
   let from = 0;
+  let search = 0;
   for (;;) {
-    const open = text.indexOf('<', from);
+    const open = text.indexOf('<', search);
     if (open < 0) return out + text.slice(from);
+    if (!/[a-z/!?]/i.test(text[open + 1] ?? '')) {
+      search = open + 1;
+      continue;
+    }
     const close = text.indexOf('>', open + 1);
     if (close < 0) return out + text.slice(from);
     out += `${text.slice(from, open)} `;
     from = close + 1;
+    search = from;
   }
 }
 
-/** The prolog, comments and definitions dropped: a definition is never followed, so what it names is never fetched. One pass each. */
+/** Comments and definitions dropped (the prolog names no element, so it needs no dropping): a definition is never followed, so what it names is never fetched. One pass each. */
 function withoutDefinitions(text: string): string {
-  const noComments = withoutSpans(withoutSpans(text.replace(/^\uFEFF/, ''), '<!--', '-->'), '<?', '?>');
+  const noComments = withoutSpans(text.replace(/^\uFEFF/, ''), '<!--', '-->');
   const doctype = /<!DOCTYPE/gi;
   let out = '';
   let from = 0;
@@ -86,12 +93,12 @@ function withoutDefinitions(text: string): string {
     out += noComments.slice(from, found.index);
     let at = found.index + 9;
     while (at < noComments.length && noComments[at] !== '>' && noComments[at] !== '[') at++;
-    if (at >= noComments.length) return out;
+    if (at >= noComments.length) return out + noComments.slice(found.index);
     if (noComments[at] === '[') {
       const inner = noComments.indexOf(']', at);
-      if (inner < 0) return out;
+      if (inner < 0) return out + noComments.slice(found.index);
       at = noComments.indexOf('>', inner);
-      if (at < 0) return out;
+      if (at < 0) return out + noComments.slice(found.index);
     }
     from = at + 1;
   }
@@ -99,17 +106,24 @@ function withoutDefinitions(text: string): string {
 
 const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-/** The text inside an element's tags, where it was written as text (entities, decoded once) or as CDATA (taken as it is, which may hold markup). */
+/** Text written with entities: decoded once, and where that left markup (an escaped HTML description), the markup dropped and what it held decoded. */
+function escapedText(text: string): string {
+  const once = decodeEntities(text);
+  const stripped = withoutTags(once);
+  return squash(stripped === once ? once : decodeEntities(stripped));
+}
+
+/** The text inside an element's tags, where it was written as text (entities) or as CDATA (taken as it is, which may hold markup). */
 function textOf(inner: string): string {
   const parts: string[] = [];
   let from = 0;
   for (;;) {
     const start = inner.indexOf('<![CDATA[', from);
     if (start < 0) {
-      parts.push(squash(withoutTags(decodeEntities(inner.slice(from)))));
+      parts.push(escapedText(inner.slice(from)));
       break;
     }
-    parts.push(squash(withoutTags(decodeEntities(inner.slice(from, start)))));
+    parts.push(escapedText(inner.slice(from, start)));
     const end = inner.indexOf(']]>', start);
     if (end < 0) {
       parts.push(squash(decodeEntities(withoutTags(inner.slice(start + 9)))));

@@ -11,7 +11,7 @@ import type { Post } from './feed.js';
  * How much of a place one morning puts forward ("Reading digest: it reads only newsletters: add sites by pasting their address…", issue
  * 2452): its newest new posts of the last 7 days, at most 20; Hacker News, most votes first, of those with enough votes and not too old,
  * at most 60. Pure. **A post is new where it was not stored before**, and a place already read puts forward nothing older than what it
- * put forward last, so the posts left out the first morning are not found again the next.
+ * put forward last, so the posts left out the first morning are not found again the next. (A feed with no times has no such guard: the posts left out follow on the next mornings, 20 at a time.)
  */
 
 const DAY = 86_400_000;

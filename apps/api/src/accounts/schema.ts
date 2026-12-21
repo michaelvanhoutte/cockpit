@@ -3443,7 +3443,7 @@ export const digestStories = sqliteTable(
 /**
  * One make of a digest ("Reading digest: nothing reads the newsletters you added…", issue 2446). `step` is where it is: `look`,
  * `split` or `choose`. `lease_until` is when the account's timer takes it for lost and queues its step again. It ends at
- * `ended_at`, with `picked` stories from `newsletters` newsletters, or with `failure`, in words for a person. A digest turned off
+ * `ended_at`, with `picked` stories from `newsletters` newsletters, or with `failure`, in words for a person. A run still open may hold the `failure` it will end with, kept by `afterTheSplits` where the places are read after the mail. A digest turned off
  * while it is made ends with the failure `stopped`, which no page says. Only one is open for a Workspace at a time.
  */
 export const digestRuns = sqliteTable(

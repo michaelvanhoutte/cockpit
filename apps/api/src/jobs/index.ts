@@ -323,7 +323,7 @@ async function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolea
     case 'split-a-newsletter':
       return splitANewsletter(env, await openAccount(env, job.accountName), job, delivery);
     case 'read-places':
-      return readPlaces(env, await openAccount(env, job.accountName), job);
+      return readPlaces(env, await openAccount(env, job.accountName), job, delivery);
     case 'choose-stories':
       return chooseStories(env, await openAccount(env, job.accountName), job, delivery);
     case 'mark-newsletters-read':

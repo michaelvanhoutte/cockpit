@@ -221,7 +221,7 @@ const PLACES_AT_ONCE = 6;
  * itself: its row says so and the digest is made from the rest. A step that runs again finds the places already read left out of what
  * the store asks for, so none is read twice. **Nothing here logs an address, a title or a word of a post.**
  */
-export async function readPlaces(env: Env, account: Account, job: ReadPlacesJob): Promise<void> {
+export async function readPlaces(env: Env, account: Account, job: ReadPlacesJob, delivery: { lastAttempt: boolean } = { lastAttempt: false }): Promise<void> {
   const asked = await account.digestPlacesAsk(job.workspaceId, job.runId);
   // The run ended, moved on to the choice, or was stopped.
   if (asked === null) return;
@@ -261,8 +261,9 @@ export async function readPlaces(env: Env, account: Account, job: ReadPlacesJob)
     try {
       await account.recordDigestPlace(job.workspaceId, job.runId, place.id, result);
     } catch (error) {
-      // Its write failed: the place stays unread until the next morning, and the rest of the run goes on.
+      // Its write failed: tried again with the places already read left out, and on the last try the place waits for the next morning.
       logged('digest', 'error', 'a place of a digest could not be written', { runId: job.runId, placeId: place.id, cause: error instanceof Error ? error.message : String(error) });
+      if (!delivery.lastAttempt) throw error;
     }
   };
   const lane = async (): Promise<void> => {

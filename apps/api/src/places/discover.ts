@@ -90,7 +90,7 @@ export async function findPlace(typed: string, rules: SiteRules): Promise<Findin
   }
 
   // 3. Five usual addresses, which also serves a page that refuses Cockpit while its feed answers.
-  // What a person is told is the most telling answer: the page's own, unless that was only "not found" and a usual address gave a more telling one.
+  // What a person is told is the most telling answer: the page's own, unless that was only "not found" and a usual address sent Cockpit around in circles.
   let told: Answered | null = first.ok ? null : first;
   for (const path of USUAL_FEEDS) {
     const usual = judgeNamed(path, judged.url, rules.own);
@@ -100,7 +100,7 @@ export async function findPlace(typed: string, rules: SiteRules): Promise<Findin
       const feed = looksLikeFeed(answer);
       if (feed) return fromFeed(answer, feed);
     } else if (stops(answer)) return { found: false, why: whyNot(host, answer) };
-    else if (told !== null && isNotFound(told) && !isNotFound(answer)) told = answer;
+    else if (told !== null && isNotFound(told) && answer.why === 'redirects') told = answer;
   }
   // Said by the page itself where it could not be had: not found, refused, unreachable. Otherwise nothing was a feed.
   return { found: false, why: whyNot(host, told) };

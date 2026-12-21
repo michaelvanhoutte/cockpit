@@ -92,9 +92,22 @@ describe('Reading digest', () => {
     });
 
     it('decodes an entity once, and keeps text that only looks like a tag when it is escaped', () => {
-      const feed = parseFeed(rss(item('<title>Q&amp;amp;A</title><guid>g</guid><description>if (a &amp;&amp; b)</description>')));
+      const feed = parseFeed(rss(item('<title>Q&amp;amp;A</title><guid>g</guid><description>if (a &amp;&amp; b)</description>') + item('<title>Why a &lt; b and c &gt; d</title><guid>h</guid>')));
 
-      expect(feed?.posts[0]).toMatchObject({ title: 'Q&amp;A', description: 'if (a && b)' });
+      expect(feed?.posts.map((one) => one.title)).toEqual(['Q&amp;A', 'Why a < b and c > d']);
+      expect(feed?.posts[0]?.description).toBe('if (a && b)');
+    });
+
+    it('decodes what escaped markup held, and drops the markup', () => {
+      const feed = parseFeed(rss(item('<title>t</title><guid>g</guid><description>&lt;p&gt;It&amp;#8217;s Tom &amp;amp; Jerry&lt;/p&gt;</description>')));
+
+      expect(feed?.posts[0]?.description).toBe('It’s Tom & Jerry');
+    });
+
+    it('keeps the posts of a feed that holds a comment or an instruction nothing closes', () => {
+      const feed = parseFeed(rss(item('<title>Code</title><guid>g</guid><description><![CDATA[<pre><?php echo 1;</pre> <!-- a note]]></description>') + item('<title>After</title><guid>h</guid>')));
+
+      expect(feed?.posts.map((one) => one.title)).toEqual(['Code', 'After']);
     });
 
     it('ignores a time in a year no store can hold', () => {

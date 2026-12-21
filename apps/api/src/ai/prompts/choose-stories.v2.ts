@@ -1,6 +1,6 @@
 /**
- * What Cockpit asks Claude to choose among the stories of the newsletters one person follows ("Reading digest: nothing reads the
- * newsletters you added…", issue 2446). Version 1.
+ * What Cockpit asks Claude to choose among the stories of the newsletters and sites one person follows ("Reading digest: nothing reads the
+ * newsletters you added…", issue 2446, and places, issue 2452). Version 2: the source and votes of each new story, and repeats across sources count in its favour.
  *
  * **The call carries what the person wants to read, in their own words, the two numbers, their categories and the stories**:
  * numbered in one list, earlier days' first (by title alone) and the new ones after (with their summaries), and the stories they

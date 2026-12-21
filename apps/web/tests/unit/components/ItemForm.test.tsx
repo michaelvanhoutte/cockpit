@@ -7207,6 +7207,7 @@ describe('Reading digest', () => {
       expect(story.getByRole('link', { name: 'Open discussion' })).toHaveAttribute('href', 'https://news.example/item?id=1');
       expect(story.getByRole('link', { name: 'Open post' })).toHaveAttribute('href', 'https://secnotes.example/p');
       expect(story.queryByRole('link', { name: 'Open email' })).toBeNull();
+      vi.restoreAllMocks();
     });
 
     it('says only that it links to no article where every source of the story is a place', async () => {
