@@ -26,7 +26,7 @@ describe('Reading digest', () => {
         expect(typeof hit.title).toBe('string');
         expect(typeof hit.points).toBe('number');
         expect(typeof hit.created_at_i).toBe('number');
-        expect(['string', 'object']).toContain(typeof hit.url);
+        expect(['string', 'object', 'undefined']).toContain(typeof hit.url); // absent on an Ask HN story, null on some
       }
     });
   });

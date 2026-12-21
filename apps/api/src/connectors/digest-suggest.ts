@@ -2,6 +2,7 @@ import { DIGEST_SUGGESTED_SECONDS, type SuggestedDigestPlaces } from '@cockpit/s
 import type { Env } from '../env.js';
 import { RefusedByAccountError, type Account } from '../accounts/index.js';
 import { digestAiFor } from '../ai/index.js';
+import { SUGGEST_PLACES_LIMITS } from '../ai/prompts/suggest-places.v1.js';
 import { checkProposals, placesOf } from '../places/index.js';
 import { logged } from './drafts.js';
 
@@ -27,6 +28,12 @@ const NOT_ASKED = (why: string) => ({ asked: false as const, why });
 /** Said where Claude failed, was too slow or answered with something unusable; the way on is the address box. */
 export const COULD_NOT_BE_ASKED = 'Claude could not be asked. Paste an address, or try again.';
 
+/**
+ * The waits of a press, in seconds: the defaults (`SUGGEST_PLACES_LIMITS`, `DIGEST_SUGGESTED_SECONDS`) unless the environment names shorter. Only the
+ * backend suite sets them, so the cases that wait a cut-off out take a fraction of a second: the timers cannot be faked under the runtime the Worker runs in.
+ */
+const waitOf = (configured: string | undefined, fallback: number): number => (configured !== undefined && /^\d+(\.\d+)?$/.test(configured) && Number(configured) > 0 ? Number(configured) : fallback);
+
 export async function suggestPlaces(env: Env, account: Account, ask: SuggestAsk): Promise<SuggestedDigestPlaces> {
   if (ask.guest) return NOT_ASKED('Places are not suggested for the guest.');
   const words = ask.words.trim();
@@ -42,7 +49,7 @@ export async function suggestPlaces(env: Env, account: Account, ask: SuggestAsk)
   }
   let proposed;
   try {
-    proposed = await ai.suggestPlaces({ wants: words, listed }, { accountName: ask.accountName, itemId: null, triggeredBy: 'reading-digest' });
+    proposed = await ai.suggestPlaces({ wants: words, listed }, { accountName: ask.accountName, itemId: null, triggeredBy: 'reading-digest' }, waitOf(env.SUGGEST_CLAUDE_SECONDS, SUGGEST_PLACES_LIMITS.cutoffMs / 1000) * 1000);
   } catch (error) {
     logged('digest', 'error', 'places could not be suggested', { cause: error instanceof Error ? error.message : String(error) });
     return NOT_ASKED(COULD_NOT_BE_ASKED);
@@ -52,6 +59,6 @@ export async function suggestPlaces(env: Env, account: Account, ask: SuggestAsk)
     return NOT_ASKED(COULD_NOT_BE_ASKED);
   }
   const places = placesOf(env);
-  const shown = await checkProposals(proposed.places, listed.map((one) => one.address), (typed) => places.find(typed, DIGEST_SUGGESTED_SECONDS), Date.now());
+  const shown = await checkProposals(proposed.places, listed.map((one) => one.address), (typed) => places.find(typed, waitOf(env.SUGGEST_SITE_SECONDS, DIGEST_SUGGESTED_SECONDS)), Date.now());
   return { asked: true, places: shown };
 }

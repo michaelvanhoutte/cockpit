@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnswerBlock } from '../../../src/ai/page-summary.js';
-import { readStorySummary, STORY_SUMMARY_LENGTH } from '../../../src/ai/story-summary.js';
+import { readStorySummary, STORY_SUMMARY_ASKED, STORY_SUMMARY_LENGTH } from '../../../src/ai/story-summary.js';
 
 /**
  * Nothing real: which answers may become a picked story's summary ("Reading digest: you can add only sites you already know…", issue
@@ -35,6 +35,32 @@ describe('Reading digest', () => {
       const summary = '😀'.repeat(STORY_SUMMARY_LENGTH);
 
       expect(readStorySummary([FETCHED, answer({ ...READ, summary })], 'end_turn')).toHaveProperty('summary', summary);
+    });
+
+    it.each([
+      { situation: 'the JSON closed inside the summary', summary: 'It explains caching.\\"}' },
+      { situation: 'a closing brace', summary: 'It explains caching.}' },
+      { situation: 'a tag left over', summary: 'It explains caching.</br>' },
+      { situation: 'a tag in the middle', summary: 'It explains <b>caching</b>.' },
+      { situation: 'a quotation mark', summary: 'It explains "caching".' },
+      { situation: 'a backslash', summary: 'It explains caching\\n.' },
+    ])('$situation is not a summary, since nothing but plain words may reach an Item', ({ summary }) => {
+      expect(readStorySummary([FETCHED, answer({ ...READ, summary })], 'end_turn')).toHaveProperty('notReadable');
+    });
+
+    it('keeps apostrophes and the punctuation of plain words', () => {
+      const summary = "It's a 2-step fix: cache (then reuse) the result; costs fall 40% & latency halves.";
+
+      expect(readStorySummary([FETCHED, answer({ ...READ, summary })], 'end_turn')).toEqual({ summary, language: 'English' });
+    });
+
+    it('asks for fewer characters than it accepts, so an answer a third over what was asked is still taken', () => {
+      expect(STORY_SUMMARY_ASKED).toBeLessThan(STORY_SUMMARY_LENGTH);
+      expect(readStorySummary([FETCHED, answer({ ...READ, summary: 'x'.repeat(Math.floor(STORY_SUMMARY_ASKED * 1.33)) })], 'end_turn')).toHaveProperty('summary');
+    });
+
+    it('is not readable where the answer was cut off at the room it was given', () => {
+      expect(readStorySummary([FETCHED, answer(READ)], 'max_tokens')).toHaveProperty('notReadable');
     });
 
     it.each([

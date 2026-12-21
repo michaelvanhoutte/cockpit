@@ -30,6 +30,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   env.ANTHROPIC_API_KEY = '';
   env.DIGEST_STAND_IN = 'true';
+  delete env.SUGGEST_CLAUDE_SECONDS;
+  delete env.SUGGEST_SITE_SECONDS;
 });
 
 const suggests = async (words = WORDS): Promise<{ status: number; body: SuggestedDigestPlaces }> => {
@@ -91,15 +93,16 @@ describe('Reading digest', () => {
       expect(namesOf(answer.body)).toEqual(['Hacker News', 'Blocked Weekly']);
     });
 
-    it('does not hold the others for a site that never answers, which is left out after 5 seconds', async () => {
+    it('does not hold the others for a site that never answers, which is left out when its time is up', async () => {
       sitesAre({ 'secnotes.example': (_url, init) => new Promise<Response>((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')))) });
+      env.SUGGEST_SITE_SECONDS = '0.3'; // the 5 seconds a site has, shortened: only that the wait ends and the others are not held is proved here
       const started = Date.now(); // clock-ok: how long the press waited is what is measured
 
       const answer = await suggests();
 
       expect(namesOf(answer.body)).toEqual(['Hacker News', 'Dev Digest', 'Blocked Weekly']);
-      expect(Date.now() - started).toBeLessThan(8_000); // clock-ok: see above
-    }, 20_000);
+      expect(Date.now() - started).toBeLessThan(800); // clock-ok: see above
+    });
 
     it('shows at most 6 where 12 work, in Claude’s order, and asks about no more than 12', async () => {
       const twelve = Array.from({ length: 14 }, (_, at) => ({ name: `Site ${at}`, feed: '', site: `https://many${at}.example/`, why: `reason ${at}` }));
@@ -169,16 +172,17 @@ describe('Reading digest', () => {
       expect(sent.length).toBeLessThanOrEqual(1);
     });
 
-    it('says Claude could not be asked where it does not answer within 20 seconds, and does not ask again', async () => {
+    it('says Claude could not be asked where it does not answer in time, and does not ask again', async () => {
       env.DIGEST_STAND_IN = '';
       env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
       claudeAsked.length = 0;
       claudeGoesSilent();
+      env.SUGGEST_CLAUDE_SECONDS = '0.3'; // the 20 seconds Claude has, shortened
 
       const result = await suggests();
 
       expect(result.body).toEqual({ asked: false, why: 'Claude could not be asked. Paste an address, or try again.' });
       expect(claudeAsked).toHaveLength(1);
-    }, 40_000);
+    });
   });
 });

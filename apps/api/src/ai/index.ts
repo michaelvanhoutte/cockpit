@@ -9,7 +9,7 @@ import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompt
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
 import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
-import { buildSummariseAStory } from './prompts/summarise-a-story.v1.js';
+import { buildSummariseAStory } from './prompts/summarise-a-story.v2.js';
 import { readStorySummary, type StorySummaryRead } from './story-summary.js';
 import { buildSuggestPlaces, SUGGEST_PLACES_LIMITS, type PlacesToSuggestFor } from './prompts/suggest-places.v1.js';
 import { buildSplitANewsletter, SPLIT_LIMITS as NEWSLETTER_SPLIT_LIMITS, type NewsletterToSplit } from './prompts/split-a-newsletter.v1.js';
@@ -82,7 +82,7 @@ const PROPOSE_A_SPLIT = 'propose-a-split.v3';
 const SPLIT_A_NEWSLETTER = 'split-a-newsletter.v1';
 const CHOOSE_STORIES = 'choose-stories.v2';
 const SUGGEST_PLACES = 'suggest-places.v1';
-const SUMMARISE_A_STORY = 'summarise-a-story.v1';
+const SUMMARISE_A_STORY = 'summarise-a-story.v2';
 
 /** One image of a capture, as the clean-up is sent it: its type and its bytes in base64 ("Capture: a captured chat screenshot is never seen by the reading", issue 2149). */
 export interface ImageToRead {
@@ -297,9 +297,9 @@ export interface DigestAi {
    * Places that fit what the person wrote, for *Suggest places* (`suggest-places.v1`, issue 2453). **A call a person waits on**: cut off at 20
    * seconds and never repeated, with no tools. A call that fails or passes the cut-off throws; an answer outside the schema, or one Claude declined, is a discard.
    */
-  suggestPlaces(brief: PlacesToSuggestFor, callFor: CallFor): Promise<ProposalsRead>;
+  suggestPlaces(brief: PlacesToSuggestFor, callFor: CallFor, cutoffMs?: number): Promise<ProposalsRead>;
   /**
-   * What the article at `address` says, read by Anthropic's web fetch and summarised for a picked web story (`summarise-a-story.v1`, issue 2453).
+   * What the article at `address` says, read by Anthropic's web fetch and summarised for a picked web story (`summarise-a-story.v2`, issue 2453).
    * The call carries the address alone. A page that cannot be read, or an answer outside the schema, is `notReadable`; a call that fails throws, for the
    * queue to try again. `model` is for the comparison of two models on articles.
    */
@@ -512,13 +512,13 @@ export class ClaudeAiService implements AiService, AssistantAi, DigestAi {
     return readStorySummary(answer.content as unknown as AnswerBlock[], answer.stop_reason);
   }
 
-  async suggestPlaces(brief: PlacesToSuggestFor, callFor: CallFor): Promise<ProposalsRead> {
+  async suggestPlaces(brief: PlacesToSuggestFor, callFor: CallFor, cutoffMs?: number): Promise<ProposalsRead> {
     const prompt = buildSuggestPlaces(brief);
     const answer = await this.#ask(
       prompt,
       prompt.message,
       { ...callFor, operation: 'suggest-places', promptVersion: SUGGEST_PLACES },
-      SUGGEST_PLACES_LIMITS,
+      cutoffMs === undefined ? SUGGEST_PLACES_LIMITS : { ...SUGGEST_PLACES_LIMITS, cutoffMs },
     );
     if ('refused' in answer) return { discarded: answer.refused };
     // Cut off mid-answer, the list is a part of the places: never read.
@@ -747,6 +747,8 @@ export class ClaudeAiService implements AiService, AssistantAi, DigestAi {
       message: string;
       tools: Record<string, unknown>[];
       schema: Record<string, unknown>;
+      /** Room for the answer; a prompt that names none has 8,192. */
+      maxTokens?: number;
     },
     callFor: CallFor & { operation: string; promptVersion: string },
   ): Promise<Anthropic.Message> {
@@ -756,7 +758,7 @@ export class ClaudeAiService implements AiService, AssistantAi, DigestAi {
       async () => {
         const message = await this.#client.messages.create({
           model: prompt.model,
-          max_tokens: 8_192,
+          max_tokens: prompt.maxTokens ?? 8_192,
           system: [{ type: 'text', text: prompt.system.instructions }],
           messages: [{ role: 'user', content: prompt.message }],
           // The SDK's types predate the web fetch tool and `effort`; both are fields of the wire request.

@@ -111,9 +111,11 @@ describe('Reading digest', () => {
     expect(answer, JSON.stringify(answer)).toHaveProperty('places');
   });
 
-  it('summarise-a-story.v1 answers with a summary, or with that the article cannot be read', async () => {
-    const answer = await asking.summariseAStory('https://example.com/', A_CONTRACT_RUN);
-    expect(answer, JSON.stringify(answer)).toSatisfy((read: object) => 'summary' in read || 'notReadable' in read);
+  it('summarise-a-story.v2 fetches a public article and answers with its summary in plain words', async () => {
+    // A fetch that fails (as Haiku 5.5's did through dynamic filtering) answers `notReadable`, so a summary is what proves the fetch ran.
+    const answer = await asking.summariseAStory('https://ladybird.org/posts/alpha/', A_CONTRACT_RUN);
+    expect(answer, JSON.stringify(answer)).toHaveProperty('summary');
+    expect((answer as { summary: string }).summary).not.toMatch(/[{}<>"\\]/);
   });
 });
 

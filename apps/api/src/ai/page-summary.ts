@@ -93,6 +93,7 @@ export function readPage(blocks: readonly AnswerBlock[], stopReason: string | nu
 export function textOfAFetchedPage(blocks: readonly AnswerBlock[], stopReason: string | null): { text: string } | { notReadable: string } {
   if (stopReason === 'refusal') return { notReadable: 'the model declined the page' };
   if (stopReason === 'pause_turn') return { notReadable: 'the answer was paused before it finished' };
+  if (stopReason === 'max_tokens') return { notReadable: 'the answer was cut off' };
 
   const fetched = blocks.filter((block) => block.type === 'web_fetch_tool_result');
   if (fetched.length === 0) return { notReadable: 'the page was not fetched' };

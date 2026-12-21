@@ -15,6 +15,20 @@ import { textOfAFetchedPage, type AnswerBlock } from './page-summary.js';
 /** The most characters a summary may have, which is what an Item shows of a story's words. */
 export const STORY_SUMMARY_LENGTH = SUMMARY_LENGTH;
 
+/**
+ * How many characters the model is asked for, fewer than are accepted: the API accepts `maxLength` and does not enforce it, and Haiku 5.5 runs
+ * a third over what it is asked, so a summary is asked for at 450 and refused above `STORY_SUMMARY_LENGTH`, rather than lost for a few words.
+ */
+export const STORY_SUMMARY_ASKED = 450;
+
+/**
+ * **A summary is plain words, so none of `{ } < > "` or a backslash may be in it.** The model writes the JSON itself and the schema lets it put
+ * anything in a string, so it has been seen closing the JSON inside the summary (`…your own data.\"}`) or leaving `</br>`: those ended in an
+ * Item's description. The schema asks for it (`STORY_SUMMARY_PATTERN`, which the grammar enforces), and what comes back is checked again here.
+ */
+export const STORY_SUMMARY_PATTERN = '^[^{}<>"\\\\]*$';
+const NOT_PLAIN_WORDS = /[{}<>"\\]/;
+
 /** One line: whitespace folded, control characters gone. */
 const oneLine = (max: number) =>
   z
@@ -26,7 +40,7 @@ const oneLine = (max: number) =>
 const readableSchema = z.strictObject({
   readable: z.literal(true),
   language: oneLine(60),
-  summary: oneLine(STORY_SUMMARY_LENGTH),
+  summary: oneLine(STORY_SUMMARY_LENGTH).refine((text) => !NOT_PLAIN_WORDS.test(text)),
 });
 
 export type StorySummaryRead = { summary: string; language: string } | { notReadable: string };

@@ -94,7 +94,7 @@ function claudeReadsArticles(says: (address: string) => Response | object | 'fai
     sent.push({ model: body.model, message: body.messages[0]!.content, system: body.system.map((block) => block.text).join('\n'), tools: body.tools });
     const address = /The article: (\S+)/.exec(body.messages[0]!.content)![1]!;
     const answer = await says(address);
-    if (answer === 'fails') return Response.json({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, { status: 529 });
+    if (answer === 'fails') return Response.json({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, { status: 529, headers: { 'retry-after-ms': '1' } }); // as an overloaded API asks, so the one retry does not wait out the gateway's half second
     if (answer instanceof Response) return answer;
     return Response.json({
       id: 'msg_1',
@@ -187,7 +187,7 @@ describe('Reading digest', () => {
       for (const one of sent) {
         expect(one.system).not.toContain(WANTS);
         expect(one.system + one.message).not.toMatch(/With its own description|What the site says|Plain|plain-text|anna/);
-        expect(one.tools).toEqual([{ type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 1, max_content_tokens: 20_000 }]);
+        expect(one.tools).toEqual([{ type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 1, max_content_tokens: 20_000, allowed_callers: ['direct'] }]);
       }
       expect(await descriptionOf('With none')).toBe('What the article says\\.');
     });
