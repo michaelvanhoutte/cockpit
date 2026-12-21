@@ -19,6 +19,8 @@ import {
   post,
   queuedJobs,
   releaseTheQueue,
+  deliver,
+  dropsTheQueue,
   type Mail,
 } from './digest-world.js';
 
@@ -320,6 +322,28 @@ describe('Reading digest', () => {
       expect(held.runs).toMatchObject([{ ended_at: expect.any(String), failure: null, newsletters: 2 }]);
       expect(new Set(held.stories.map((one) => one.kind))).toEqual(new Set(['newsletter', 'place']));
       expect((await pageOf()).body.digest?.last).toMatchObject({ places: 1, newsletters: 2 });
+    });
+
+    it('says the morning failed where no email could be split, though the places are read last and hold nothing new', async () => {
+      const panelId = await keepingPanelOne();
+      await connectGmail('anna@example.com');
+      mailboxHolds([{ id: 'n1', from: 'The Daily Sample <daily@dailysample.example>', at: daysAgo(1), subject: 'The Daily Sample: a sandbox for agent shells, and a fix for the review bot', newsletter: true }]);
+      await addsEvery(await looksThroughTheMailbox());
+      sitesAre({ 'quiet.example': (url) => (url.pathname === '/feed' ? new Response('<?xml version="1.0"?><rss><channel><title>Quiet</title></channel></rss>') : new Response('', { status: 404 })) });
+      await added('quiet.example');
+      expect((await post('turn_on_digest', { wants: WANTS, most: 10, outside: 2, categories: [], timeZone: 'UTC', panel: { kind: 'existing', panelId } })).status).toBe(200);
+      await runDurableObjectAlarm(storeNamed(ACCOUNT_NAME));
+
+      await deliversEverything({ holding: ['read-places', 'split-a-newsletter', 'choose-stories'] });
+      const split = queuedJobs().find((job) => job.kind === 'split-a-newsletter')!;
+      const places = queuedJobs().find((job) => job.kind === 'read-places')!;
+      dropsTheQueue();
+      // Claude's answer cannot be used on the last try, and the places are the last to finish.
+      await deliver(split, { attempts: 4 });
+      await deliver(places);
+      await deliversEverything();
+
+      expect((await pageOf()).body.digest?.last).toMatchObject({ state: 'failed', failure: expect.stringContaining('could be read') });
     });
 
     it('leaves a place’s posts out of the emails to mark as read', async () => {

@@ -91,6 +91,33 @@ describe('Reading digest', () => {
       expect(feed?.posts[0]).toMatchObject({ title: 'A bold & plain title', description: 'Some linked words' });
     });
 
+    it('decodes an entity once, and keeps text that only looks like a tag when it is escaped', () => {
+      const feed = parseFeed(rss(item('<title>Q&amp;amp;A</title><guid>g</guid><description>if (a &amp;&amp; b)</description>')));
+
+      expect(feed?.posts[0]).toMatchObject({ title: 'Q&amp;A', description: 'if (a && b)' });
+    });
+
+    it('ignores a time in a year no store can hold', () => {
+      const feed = parseFeed(rss(item('<title>Far</title><guid>g</guid><pubDate>Sat, 01 Jan 12345 00:00:00 GMT</pubDate>')));
+
+      expect(feed?.posts[0]?.at).toBeNull();
+    });
+
+    it.each([
+      { situation: 'items never closed', body: '<item>'.repeat(100_000) },
+      { situation: 'tags never ended', body: '<title <link <guid '.repeat(40_000) },
+      { situation: 'comments and definitions never ended', body: '<!--<!DOCTYPE x [<?'.repeat(40_000) },
+      { situation: 'cdata never ended', body: '<item><title><![CDATA['.repeat(30_000) },
+      { situation: 'less-than signs in a description', body: `<item><title>t</title><description>${'<'.repeat(400_000)}</description></item>` },
+    ])('reads a feed of $situation in well under a second', ({ body }) => {
+      const started = performance.now();
+
+      parseFeed(`<rss><channel><title>T</title>${body}</channel></rss>`);
+      feedsNamedBy(body);
+
+      expect(performance.now() - started).toBeLessThan(1_000);
+    });
+
     it('names the feeds a page lists in the order it lists them, and no other link', () => {
       const html = `<html><head>
         <link rel="stylesheet" href="/s.css">

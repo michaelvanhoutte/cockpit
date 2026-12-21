@@ -45,43 +45,139 @@ function decodeEntities(text: string): string {
   });
 }
 
-/** Formatting dropped, entities decoded, white space as one space. */
-function plain(text: string): string {
-  const withoutTags = text.replace(/<[^>]*>/g, ' ');
-  return decodeEntities(withoutTags).replace(/\s+/g, ' ').trim();
+/** Each span from `open` to `close` dropped; an `open` never closed drops the rest. One pass, whatever the text holds. */
+function withoutSpans(text: string, open: string, close: string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf(open, from);
+    if (start < 0) return out + text.slice(from);
+    out += text.slice(from, start);
+    const end = text.indexOf(close, start + open.length);
+    if (end < 0) return out;
+    from = end + close.length;
+  }
 }
 
-/** The text inside an element's tags, where it was written as text (entities) or as CDATA (taken as it is, which may hold markup). */
+/** Every `<…>` dropped, each leaving a space. One pass. */
+function withoutTags(text: string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const open = text.indexOf('<', from);
+    if (open < 0) return out + text.slice(from);
+    const close = text.indexOf('>', open + 1);
+    if (close < 0) return out + text.slice(from);
+    out += `${text.slice(from, open)} `;
+    from = close + 1;
+  }
+}
+
+/** The prolog, comments and definitions dropped: a definition is never followed, so what it names is never fetched. One pass each. */
+function withoutDefinitions(text: string): string {
+  const noComments = withoutSpans(withoutSpans(text.replace(/^\uFEFF/, ''), '<!--', '-->'), '<?', '?>');
+  const doctype = /<!DOCTYPE/gi;
+  let out = '';
+  let from = 0;
+  for (;;) {
+    doctype.lastIndex = from;
+    const found = doctype.exec(noComments);
+    if (!found) return out + noComments.slice(from);
+    out += noComments.slice(from, found.index);
+    let at = found.index + 9;
+    while (at < noComments.length && noComments[at] !== '>' && noComments[at] !== '[') at++;
+    if (at >= noComments.length) return out;
+    if (noComments[at] === '[') {
+      const inner = noComments.indexOf(']', at);
+      if (inner < 0) return out;
+      at = noComments.indexOf('>', inner);
+      if (at < 0) return out;
+    }
+    from = at + 1;
+  }
+}
+
+const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** The text inside an element's tags, where it was written as text (entities, decoded once) or as CDATA (taken as it is, which may hold markup). */
 function textOf(inner: string): string {
   const parts: string[] = [];
-  let rest = inner;
+  let from = 0;
   for (;;) {
-    const start = rest.indexOf('<![CDATA[');
+    const start = inner.indexOf('<![CDATA[', from);
     if (start < 0) {
-      parts.push(plain(decodeEntities(rest)));
+      parts.push(squash(withoutTags(decodeEntities(inner.slice(from)))));
       break;
     }
-    parts.push(plain(decodeEntities(rest.slice(0, start))));
-    const end = rest.indexOf(']]>', start);
+    parts.push(squash(withoutTags(decodeEntities(inner.slice(from, start)))));
+    const end = inner.indexOf(']]>', start);
     if (end < 0) {
-      parts.push(plain(rest.slice(start + 9)));
+      parts.push(squash(decodeEntities(withoutTags(inner.slice(start + 9)))));
       break;
     }
-    parts.push(plain(rest.slice(start + 9, end)));
-    rest = rest.slice(end + 3);
+    parts.push(squash(decodeEntities(withoutTags(inner.slice(start + 9, end)))));
+    from = end + 3;
   }
   return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
+const escapedName = (name: string): string => name.replace(/[:.]/g, (c) => `\\${c}`);
+
+/** The first element of a name (the first of `names` that is there): its attributes and what it holds. Each search is one pass. */
 function firstElement(block: string, names: readonly string[]): { attributes: string; inner: string } | null {
   for (const name of names) {
-    const escaped = name.replace(/[:.]/g, (c) => `\\${c}`);
-    const full = new RegExp(`<${escaped}(\\s[^>]*)?>([\\s\\S]*?)</${escaped}\\s*>`, 'i').exec(block);
-    if (full) return { attributes: full[1] ?? '', inner: full[2] ?? '' };
-    const empty = new RegExp(`<${escaped}(\\s[^>]*?)?/>`, 'i').exec(block);
-    if (empty) return { attributes: empty[1] ?? '', inner: '' };
+    const escaped = escapedName(name);
+    const open = new RegExp(`<${escaped}(?=[\\s/>])`, 'i').exec(block);
+    if (!open) continue;
+    const tagEnd = block.indexOf('>', open.index);
+    if (tagEnd < 0) continue;
+    const attributes = block.slice(open.index + 1 + name.length, tagEnd);
+    if (attributes.endsWith('/')) return { attributes, inner: '' };
+    const closing = new RegExp(`</${escaped}\\s*>`, 'gi');
+    closing.lastIndex = tagEnd + 1;
+    const close = closing.exec(block);
+    if (close) return { attributes, inner: block.slice(tagEnd + 1, close.index) };
   }
   return null;
+}
+
+/** The attributes of each `<name …>` start tag, in order. One pass. */
+function startTags(text: string, name: string): string[] {
+  const found: string[] = [];
+  const open = new RegExp(`<${name}(?=[\\s/>])`, 'gi');
+  for (;;) {
+    const one = open.exec(text);
+    if (!one) return found;
+    const end = text.indexOf('>', one.index);
+    if (end < 0) return found;
+    found.push(text.slice(one.index + 1 + name.length, end));
+    open.lastIndex = end + 1;
+  }
+}
+
+/** Each whole `<item>` or `<entry>` of the text, with where it began. One pass: a kind with no closing tag left ends its search. */
+function wholePostsOf(body: string): { index: number; block: string }[] {
+  const posts: { index: number; block: string }[] = [];
+  const start = /<(item|entry)(?=[\s>])/gi;
+  const closing = { item: /<\/item\s*>/gi, entry: /<\/entry\s*>/gi };
+  const noMore = new Set<string>();
+  for (;;) {
+    const one = start.exec(body);
+    if (!one) return posts;
+    const name = one[1]!.toLowerCase() as 'item' | 'entry';
+    const tagEnd = body.indexOf('>', one.index);
+    if (tagEnd < 0) return posts;
+    start.lastIndex = tagEnd + 1;
+    if (noMore.has(name) || body[tagEnd - 1] === '/') continue;
+    closing[name].lastIndex = tagEnd + 1;
+    const close = closing[name].exec(body);
+    if (!close) {
+      noMore.add(name);
+      continue;
+    }
+    posts.push({ index: one.index, block: body.slice(tagEnd + 1, close.index) });
+    start.lastIndex = close.index + close[0].length;
+  }
 }
 
 function attribute(attributes: string, name: string): string | null {
@@ -101,7 +197,7 @@ function webAddress(text: string | null): string | null {
 
 /** The post's link: an Atom `<link href>` (the alternate one first), or RSS's `<link>address</link>`. */
 function linkOf(block: string): string | null {
-  const atom = [...block.matchAll(/<link(\s[^>]*?)\/?>/gi)].map((one) => one[1] ?? '').filter((one) => attribute(one, 'href') !== null);
+  const atom = startTags(block, 'link').filter((one) => attribute(one, 'href') !== null);
   if (atom.length > 0) {
     const chosen = atom.find((one) => (attribute(one, 'rel') ?? 'alternate') === 'alternate') ?? atom[0]!;
     return webAddress(attribute(chosen, 'href'));
@@ -114,7 +210,8 @@ function timeOf(block: string): string | null {
   const element = firstElement(block, ['pubDate', 'published', 'dc:date', 'updated']);
   if (!element) return null;
   const parsed = new Date(textOf(element.inner));
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  // A year past 9999 has no four-digit form, which the store would refuse.
+  return Number.isNaN(parsed.getTime()) || parsed.getUTCFullYear() > 9999 || parsed.getUTCFullYear() < 1 ? null : parsed.toISOString();
 }
 
 function cut(text: string, most: number): string {
@@ -123,28 +220,23 @@ function cut(text: string, most: number): string {
 }
 
 /** What names the root of the document, past a prolog, comments and a definition nobody follows. */
-function rootOf(text: string): string | null {
-  const without = text
-    .replace(/^﻿/, '')
-    .replace(/<\?[\s\S]*?\?>/g, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?\s*>/gi, '');
-  const found = /<([a-z][\w:.-]*)/i.exec(without);
+function rootOf(clean: string): string | null {
+  const found = /<([a-z][\w:.-]*)/i.exec(clean);
   return found ? found[1]!.toLowerCase() : null;
 }
 
 /** The feed in an answer's text, or null where it is no RSS or Atom document. */
 export function parseFeed(text: string): Feed | null {
-  const root = rootOf(text);
+  const body = withoutDefinitions(text);
+  const root = rootOf(body);
   if (root === null || !['rss', 'feed', 'rdf:rdf', 'atom:feed'].includes(root)) return null;
-  const body = text.replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?\s*>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
-  const wholePosts = [...body.matchAll(/<(item|entry)(\s[^>]*)?>([\s\S]*?)<\/\1\s*>/gi)];
+  const wholePosts = wholePostsOf(body);
   const firstAt = wholePosts[0]?.index ?? body.length;
   const header = firstElement(body.slice(0, firstAt), ['title']);
   const posts: Post[] = [];
   for (const one of wholePosts) {
     if (posts.length >= POSTS_READ_MOST) break;
-    const block = one[3] ?? '';
+    const block = one.block;
     const title = cut(textOf(firstElement(block, ['title'])?.inner ?? ''), TITLE_MOST);
     if (title === '') continue;
     const link = linkOf(block);
@@ -159,8 +251,7 @@ export function parseFeed(text: string): Feed | null {
 /** The feeds a page names in its `<head>`, in the order it names them, as written. */
 export function feedsNamedBy(html: string): string[] {
   const named: string[] = [];
-  for (const one of html.matchAll(/<link\b([^>]*)>/gi)) {
-    const attributes = one[1] ?? '';
+  for (const attributes of startTags(html, 'link')) {
     const rel = (attribute(attributes, 'rel') ?? '').toLowerCase().split(/\s+/);
     const type = (attribute(attributes, 'type') ?? '').toLowerCase();
     const href = attribute(attributes, 'href');

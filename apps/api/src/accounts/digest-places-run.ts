@@ -13,15 +13,15 @@ import { digestEditions, digestRuns, digestSources, digestStories } from './sche
  */
 
 const DAY = 86_400_000;
-/** How far back the posts a place already put forward are remembered: a week of posts, and a day more than any place looks back. */
-const REMEMBERED_DAYS = 8;
+/** How far back the posts a place already put forward are remembered: long enough that a feed with no times, which lists the same posts for weeks, does not put them forward again. */
+const REMEMBERED_DAYS = 60;
 
 /** A place to read this morning, and what is known of it. */
 export interface PlaceToRead {
   id: string;
   /** The feed's address. */
   address: string;
-  /** The ids of the posts it put forward in the last 8 days. */
+  /** The ids of the posts it put forward in the last 60 days. */
   known: string[];
   /** When the newest of them was posted, or null where there is none. */
   newestStoredAt: string | null;
@@ -173,6 +173,6 @@ export function finishPlaces(db: AccountDb, tenantId: string, workspaceId: strin
     const read = { ...run, placesReadAt: now.toISOString() };
     // The mail is still being looked through or split: the end of that moves the run on.
     if (run.step === 'look' || toSplit(tx, read).length > 0) return [];
-    return afterTheSplits(tx, read, now);
+    return afterTheSplits(tx, read, now, run.failure);
   });
 }

@@ -83,7 +83,7 @@ describe('Reading digest', () => {
     expect(answer, JSON.stringify(answer)).toHaveProperty('stories');
   });
 
-  it('choose-stories.v1 answers with a choice for every new story, not a discard', async () => {
+  it('choose-stories.v2 answers with a choice for every new story, not a discard', async () => {
     const answer = await asking.chooseStories(
       {
         wants: 'practical experience with coding agents',

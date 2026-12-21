@@ -3467,9 +3467,9 @@ const DELETES_KEEP_WHAT_THEY_CLEARED: Change = {
  * 2452): `digest_sources.read_at` and `read_failure`, `digest_editions.votes`, `digest_runs.places_read_at`, and the unique index
  * that finds a place by its feed's address. `schema.ts` says what each carries. Expand only.
  *
- * - **Nothing is deleted, re-seeded, wiped or restored**: four nullable `ADD COLUMN`s with no default and one `CREATE UNIQUE
+ * - **Nothing is deleted, re-seeded, wiped or restored**: four nullable `ADD COLUMN`s (on three tables) with no default and one `CREATE UNIQUE
  *   INDEX` that covers only rows whose kind is `place`, which none is yet, so no row can break it.
- * - **Rows the new rules reject:** none; a source is a newsletter until a place is added, and a newsletter holds NULL in all three.
+ * - **Rows the new rules reject:** none; a source is a newsletter until a place is added, and a newsletter's rows hold NULL in all four.
  * - **If it stops halfway, or runs twice:** the statements and the record that they ran commit in one transaction, so a store
  *   has all of them or none; once recorded it never runs again, and the index is `IF NOT EXISTS`.
  * - **Rolled back after it has run:** an older release names its columns on insert and never reads these; a place added meanwhile is

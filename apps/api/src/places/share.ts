@@ -35,10 +35,12 @@ export function postsOfAPlace(posts: readonly Post[], { now, known, newestStored
   const since = newestStoredAt === null ? sevenDays : Math.max(sevenDays, Date.parse(newestStoredAt));
   return posts
     .filter((post) => !known.has(post.id))
-    .map((post) => ({ ...post, at: post.at !== null && Date.parse(post.at) <= now.getTime() ? post.at : now.toISOString() }))
+    .map((post, listed) => ({ ...post, listed, at: post.at !== null && Date.parse(post.at) <= now.getTime() ? post.at : now.toISOString() }))
     .filter((post) => Date.parse(post.at) >= since)
-    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? -1 : 1))
-    .slice(0, DIGEST_PLACE_POSTS_MOST);
+    // Posts of one time (every post of a feed with no times) keep the order the feed lists them, newest first.
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.listed - b.listed))
+    .slice(0, DIGEST_PLACE_POSTS_MOST)
+    .map(({ listed: _listed, ...post }) => post);
 }
 
 /** The stories of Hacker News to put forward: enough votes, not too old, most votes first. */

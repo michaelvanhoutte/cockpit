@@ -72,7 +72,7 @@ function sourceOf(story: StoryToChoose): string {
 
 /** What Cockpit asks Claude to choose. Everything quoted is data, each on one line. */
 export function buildChooseStories(brief: StoriesToChooseAmong): {
-  version: 'v1';
+  version: 'v2';
   model: string;
   effort: 'low';
   system: { instructions: string; stable: string; recent: string };
@@ -87,7 +87,7 @@ export function buildChooseStories(brief: StoriesToChooseAmong): {
       ? '(none yet)'
       : brief.rated.map((one) => `- ${one.interesting ? 'interesting' : 'not interesting'}: ${quoted(one.title)}`).join('\n');
   return {
-    version: 'v1',
+    version: 'v2',
     model: 'claude-sonnet-5-5',
     effort: 'low',
     system: { instructions: INSTRUCTIONS, stable: '', recent: '' },

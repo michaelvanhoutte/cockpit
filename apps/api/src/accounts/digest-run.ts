@@ -283,8 +283,9 @@ function markingFor(db: AccountDb | InATransaction, tenantId: string, workspaceI
 export function afterTheSplits(tx: InATransaction, run: RunRow, now: Date, noneRead: string | null = null): DigestMessage[] {
   // The choice is made once the mail is split and the places are read, whichever comes last: where the places are not, it waits for them.
   if (placesPending(tx, run)) {
+    // The places are read last, so what went wrong with the mail is kept on the run for the end of that step (the run is not ended: it has no end time).
     tx.update(digestRuns)
-      .set({ step: 'split', leaseUntil: new Date(now.getTime() + LEASE).toISOString() })
+      .set({ step: 'split', leaseUntil: new Date(now.getTime() + LEASE).toISOString(), ...(noneRead !== null ? { failure: noneRead } : {}) })
       .where(eq(digestRuns.id, run.id))
       .run();
     return [];
@@ -292,7 +293,17 @@ export function afterTheSplits(tx: InATransaction, run: RunRow, now: Date, noneR
   const waiting = tx
     .select({ id: digestStories.id })
     .from(digestStories)
-    .where(and(eq(digestStories.tenantId, run.tenantId), eq(digestStories.workspaceId, run.workspaceId), isNull(digestStories.chosenAt)))
+    .innerJoin(digestEditions, eq(digestEditions.id, digestStories.editionId))
+    .innerJoin(digestSources, eq(digestSources.id, digestEditions.sourceId))
+    .where(
+      and(
+        eq(digestStories.tenantId, run.tenantId),
+        eq(digestStories.workspaceId, run.workspaceId),
+        isNull(digestStories.chosenAt),
+        // The choice is not shown the stories of a place taken off, so they are not a reason for it.
+        sql`NOT (${digestSources.kind} = 'place' AND ${digestSources.addedAt} IS NULL)`,
+      ),
+    )
     .limit(1)
     .get();
   if (!waiting) return endRun(tx, run, { failure: noneRead }, now);
@@ -303,6 +314,8 @@ export function afterTheSplits(tx: InATransaction, run: RunRow, now: Date, noneR
   return [{ kind: 'choose-stories', workspaceId: run.workspaceId, runId: run.id }];
 }
 
+const NONE_READ = 'None of the new newsletters could be read. The next digest tries again.';
+
 /** The emails of a run's Workspace still to be split by it: its own, and what it takes up now. */
 export function toSplit(tx: InATransaction, run: RunRow): { id: string }[] {
   return tx
@@ -311,6 +324,11 @@ export function toSplit(tx: InATransaction, run: RunRow): { id: string }[] {
     .where(and(eq(digestEditions.tenantId, run.tenantId), eq(digestEditions.runId, run.id), isNull(digestEditions.splitAt)))
     .orderBy(desc(digestEditions.receivedAt), asc(digestEditions.id))
     .all();
+}
+
+/** Why the mailboxes could not be looked through, in words for a person. */
+function mailboxFailure<T>(connections: readonly T[], rowOf: (one: T) => { failure: string | null } | undefined): string {
+  return connections.map((one) => rowOf(one)?.failure).find((one) => one != null) ?? 'Your mailboxes could not be looked through';
 }
 
 /**
@@ -352,11 +370,12 @@ function settleTheStep(tx: InATransaction, run: RunRow, connectors: ConnectorFac
       return row !== undefined && row.failure === null && row.cursor === null && row.lookedAt !== null;
     });
     if (looked.length === 0 && addedPlacesOf(inside, run.tenantId, run.workspaceId) > 0) {
-      // No mail was looked through, and places can make a digest alone: it goes on without any.
-      return afterTheSplits(tx, run, now);
+      // No mail was looked through, and places can make a digest alone: it goes on without any. Where there are no stories, a mailbox that
+      // could not be looked through is still said (kept on the run where the places are read last).
+      return afterTheSplits(tx, run, now, connections.length > 0 ? mailboxFailure(connections, rowOf) : null);
     }
     if (looked.length === 0) {
-      const why = connections.length === 0 ? 'No mailbox that reads newsletters is connected' : (connections.map((one) => rowOf(one)?.failure).find((one) => one != null) ?? 'Your mailboxes could not be looked through');
+      const why = connections.length === 0 ? 'No mailbox that reads newsletters is connected' : mailboxFailure(connections, rowOf);
       return endRun(tx, run, { failure: why }, now);
     }
     // Emails of the newsletters added, in a mailbox that was looked through, of the last 7 days and not split before: the newest 100.
@@ -509,7 +528,7 @@ function afterAnEdition(tx: InATransaction, run: RunRow, now: Date): DigestMessa
     .where(and(eq(digestEditions.tenantId, run.tenantId), eq(digestEditions.runId, run.id), isNotNull(digestEditions.splitAt)))
     .limit(1)
     .get();
-  return afterTheSplits(tx, run, now, split ? null : 'None of the new newsletters could be read. The next digest tries again.');
+  return afterTheSplits(tx, run, now, split ? null : NONE_READ);
 }
 
 /**

@@ -29,7 +29,10 @@ export function ownHostsOf(origins: readonly (string | undefined)[]): string[] {
   return hosts;
 }
 
-/** Whether an already-parsed address may be contacted. */
+/**
+ * Whether an already-parsed address may be contacted. **This reads the address as written**: a public name that resolves to a private
+ * address passes, and only a Worker that cannot reach a private network stops it, which Cloudflare's does.
+ */
 export function mayContact(url: URL, own: readonly string[]): boolean {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
   if (url.username !== '' || url.password !== '') return false;

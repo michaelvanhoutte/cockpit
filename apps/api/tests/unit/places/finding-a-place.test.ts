@@ -125,6 +125,22 @@ describe('Reading digest', () => {
       expect(net.sent.map((one) => one.url)).toEqual(['https://plain.example/', ...USUAL_FEEDS.map((path) => `https://plain.example${path}`)]);
     });
 
+    it('counts a post dated in the future, or in a year no store can hold, as no later than now', async () => {
+      const posts = '<item><title>Future</title><guid>1</guid><pubDate>Fri, 01 Jan 2100 00:00:00 GMT</pubDate></item><item><title>Far</title><guid>2</guid><pubDate>Sat, 01 Jan 12345 00:00:00 GMT</pubDate></item>';
+
+      const found = await findPlace('https://secnotes.example/feed.xml', sites({ 'https://secnotes.example/feed.xml': { body: feed('Secnotes', posts) } }).rules());
+
+      expect(found).toMatchObject({ found: true, place: { latest: { title: 'Future', at: new Date(NOW).toISOString() } } });
+    });
+
+    it('tells a page that is not found what a usual address said instead, where that was more telling', async () => {
+      const net = sites({ 'https://loop.example/feed': { status: 302, location: 'https://loop.example/feed' } });
+
+      const found = await findPlace('loop.example/old-page', net.rules());
+
+      expect(found).toEqual({ found: false, why: 'loop.example sent Cockpit around too many times.' });
+    });
+
     it('says a page that is not found is not found, apart from there being no feed', async () => {
       const found = await findPlace('gone.example/old-page', sites({}).rules());
 

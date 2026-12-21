@@ -448,7 +448,7 @@
         "apps/api/src/accounts/digest.ts",
         "apps/api/src/accounts/digest-run.ts",
         "apps/api/src/ai/digest-answers.ts",
-        "apps/api/src/ai/prompts/choose-stories.v1.ts",
+        "apps/api/src/ai/prompts/choose-stories.v2.ts",
         "apps/api/src/ai/prompts/split-a-newsletter.v1.ts",
         "apps/api/src/connectors/digest-steps.ts",
         "apps/api/src/domain/digest-choice.ts",

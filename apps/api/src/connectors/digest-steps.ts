@@ -258,7 +258,12 @@ export async function readPlaces(env: Env, account: Account, job: ReadPlacesJob)
       logged('digest', 'error', 'a place of a digest could not be read', { runId: job.runId, placeId: place.id, cause: error instanceof Error ? error.message : String(error) });
       result = { ok: false, why: 'Something went wrong while reading it' };
     }
-    await account.recordDigestPlace(job.workspaceId, job.runId, place.id, result);
+    try {
+      await account.recordDigestPlace(job.workspaceId, job.runId, place.id, result);
+    } catch (error) {
+      // Its write failed: the place stays unread until the next morning, and the rest of the run goes on.
+      logged('digest', 'error', 'a place of a digest could not be written', { runId: job.runId, placeId: place.id, cause: error instanceof Error ? error.message : String(error) });
+    }
   };
   const lane = async (): Promise<void> => {
     for (;;) {

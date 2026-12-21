@@ -37,6 +37,12 @@ describe('Reading digest', () => {
       expect(ids(postsOfAPlace(posts, { ...nothingKnown, newestStoredAt: hoursAgo(20) }))).toEqual(['fresh']);
     });
 
+    it('keeps the order a feed lists its posts in where none has a time', () => {
+      const posts = ['z', 'm', 'a'].map((id) => post(id, { at: null }));
+
+      expect(ids(postsOfAPlace(posts, nothingKnown))).toEqual(['z', 'm', 'a']);
+    });
+
     it('counts a post with no time, or one dated in the future, as new now', () => {
       const put = postsOfAPlace([post('none', { at: null }), post('future', { at: '2027-01-01T00:00:00.000Z' })], nothingKnown);
 
