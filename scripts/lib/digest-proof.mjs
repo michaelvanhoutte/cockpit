@@ -11,8 +11,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import PostalMime from 'postal-mime';
-
 /** The two models that split and choose. The prompts name the model they use; the proof asks each of these in turn. */
 export const MODELS = Object.freeze([
   { key: 'haiku', id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
@@ -91,11 +89,12 @@ export function emailsIn(folder) {
 }
 
 /**
- * What an `.eml` file holds, read by an established parser: the newsletter's name (its sender's name, else address), its subject, its
- * HTML and its text. Throws where the file is no email.
+ * What an `.eml` file holds, as an established parser reads it (`parse`, which scripts/digest-proof.mjs passes in, because this file
+ * imports no package: the Scripts step runs before any install): the newsletter's name (its sender's name, else address), its subject,
+ * its HTML and its text. Throws where the file is no email.
  */
-export async function readEml(bytes) {
-  const mail = await PostalMime.parse(bytes);
+export async function readEml(bytes, parse) {
+  const mail = await parse(bytes);
   const html = mail.html ?? null;
   const text = mail.text ?? null;
   if (!mail.subject && !mail.from) throw new Error('it is not an email: it has no From or Subject');

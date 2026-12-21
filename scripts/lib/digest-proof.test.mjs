@@ -42,6 +42,14 @@ const folder = (...names) => {
 const eml = (from, subject, body = '<p>Hello</p>') => `From: ${from}\r\nTo: reader@example.com\r\nSubject: ${subject}\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${body}`;
 const save = (where, name, content) => writeFileSync(join(where, name), content);
 
+/** Stands in for the mail parser, which the command passes in: reads the From, the Subject and the body of the made-up emails above. */
+const parseMade = async (bytes) => {
+  const [head, ...body] = bytes.toString().split('\r\n\r\n');
+  const header = (name) => new RegExp(`^${name}: (.*)$`, 'm').exec(head)?.[1];
+  const from = /^(?:"?(.*?)"? )?<(.*)>$/.exec(header('From') ?? '');
+  return { from: from ? { name: from[1], address: from[2] } : undefined, subject: header('Subject'), html: body.join('\r\n\r\n') || undefined };
+};
+
 const story = (title, link = null, advertisement = false) => ({ title, summary: `About ${title}`, link, advertisement });
 
 /** What the two models make of an email: Sonnet finds both of its stories, Haiku only the first. */
@@ -63,7 +71,7 @@ function around({ answers = ['yes'], problem = null, failOn = null } = {}) {
       return (answers.shift() ?? 'no') === 'yes';
     },
     async prepare(bytes) {
-      const email = await readEml(bytes);
+      const email = await readEml(bytes, parseMade);
       if (!email.html && !email.text) throw new Error('it holds no words to read');
       return { name: email.name, subject: email.subject };
     },
@@ -441,12 +449,13 @@ describe('Reading digest', () => {
   });
 
   describe('reading the saved emails and the command line', () => {
-    it('reads a saved email with an established parser: the newsletter name, subject and words', async () => {
-      const read = await readEml(Buffer.from(eml('"The Weekly Sample" <weekly@sample.example>', 'Issue =?UTF-8?Q?caf=C3=A9?=', '<h1>Hi</h1><a href="https://news.example/a">A story</a>')));
+    it('names a newsletter by its sender, else address, and refuses what the parser finds no email in', async () => {
+      const read = await readEml(Buffer.from('x'), async () => ({ from: { name: 'The Weekly Sample', address: 'weekly@sample.example' }, subject: 'Issue', html: '<h1>Hi</h1>' }));
+      assert.deepEqual([read.name, read.subject, read.html, read.text], ['The Weekly Sample', 'Issue', '<h1>Hi</h1>', null]);
 
-      assert.deepEqual([read.name, read.subject], ['The Weekly Sample', 'Issue café']);
-      assert.match(read.html, /<a href="https:\/\/news\.example\/a">A story<\/a>/);
-      await assert.rejects(() => readEml(Buffer.from('not an email')), /no From or Subject/);
+      const unnamed = await readEml(Buffer.from('x'), async () => ({ from: { address: 'weekly@sample.example' }, text: 'Hi' }));
+      assert.deepEqual([unnamed.name, unnamed.subject, unnamed.text], ['weekly@sample.example', '', 'Hi']);
+      await assert.rejects(() => readEml(Buffer.from('not an email'), async () => ({})), /no From or Subject/);
     });
 
     it('wants a command and a folder, and knows its flags', () => {

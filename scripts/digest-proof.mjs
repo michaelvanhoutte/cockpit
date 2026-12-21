@@ -26,6 +26,8 @@ import { createInterface } from 'node:readline';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import PostalMime from 'postal-mime';
+
 import { checkoutBranch, productionOrigin, recordingVars } from './lib/local-recording.mjs';
 import { emailsIn, folderToUse, readArguments, readEml, runCompare, runSplit, worktreesFrom } from './lib/digest-proof.mjs';
 
@@ -170,7 +172,7 @@ const deps = {
   },
   /** The newsletter as the digest reads it: its words and numbered links. Throws where it holds nothing to read. */
   async prepare(bytes) {
-    const email = await readEml(bytes);
+    const email = await readEml(bytes, (saved) => PostalMime.parse(saved));
     const words = newsletterWords({ html: email.html, text: email.text });
     if (words.text === '') throw new Error('it holds no words to read');
     return { name: email.name || '(no name)', subject: email.subject, words };
