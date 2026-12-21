@@ -24,7 +24,8 @@ export const RATED = MODELS[1];
 export const RATINGS_FILE = 'ratings.txt';
 export const DIGEST_FILE = 'digest.json';
 export const RESULT_FILE = 'result.md';
-const storiesFile = (model) => `stories-${model.key}.json`;
+/** The stand-in's answers have files of their own, so they never replace what Claude was paid for. */
+const storiesFile = (model, mode) => `stories-${model.key}${mode === 'stand-in' ? '.stand-in' : ''}.json`;
 
 /** What the command was asked to do. */
 export function readArguments(argv) {
@@ -121,8 +122,8 @@ function readJson(folder, name) {
 }
 
 /** The stories already kept for a model, by email name. */
-function readKept(folder, model) {
-  const kept = readJson(folder, storiesFile(model));
+function readKept(folder, model, mode) {
+  const kept = readJson(folder, storiesFile(model, mode));
   return kept && typeof kept === 'object' && kept.emails && typeof kept.emails === 'object' ? kept.emails : {};
 }
 
@@ -222,7 +223,7 @@ function filesOf(folder) {
 
 /** The stories of the rated split, in the order of the emails, as the lines of ratings.txt and the choice list read them. */
 function ratedStories(files, folder, mode) {
-  const kept = readKept(folder, RATED);
+  const kept = readKept(folder, RATED, mode);
   return files.filter((file) => keptNow(kept[file.name], { hash: file.hash, mode })).flatMap((file) => kept[file.name].stories.map((story) => ({ ...story, file: file.name })));
 }
 
@@ -240,7 +241,7 @@ export async function runSplit({ folder, again, deps }) {
   const say = deps.say;
   const files = filesOf(folder);
   if (files.length === 0) throw new Error(`there are no .eml files in ${folder}`);
-  const kept = Object.fromEntries(MODELS.map((model) => [model.key, readKept(folder, model)]));
+  const kept = Object.fromEntries(MODELS.map((model) => [model.key, readKept(folder, model, deps.mode)]));
 
   const unreadable = [];
   const readable = [];
@@ -277,7 +278,7 @@ export async function runSplit({ folder, again, deps }) {
       const answer = await deps.split(model.id, file.prepared);
       paid.push(answer.cost);
       kept[model.key][file.name] = { hash: file.hash, mode: deps.mode, name: file.prepared.name, subject: file.prepared.subject, stories: answer.stories, cost: answer.cost };
-      write(folder, storiesFile(model), `${JSON.stringify({ model: model.id, emails: kept[model.key] }, null, 2)}\n`);
+      write(folder, storiesFile(model, deps.mode), `${JSON.stringify({ model: model.id, emails: kept[model.key] }, null, 2)}\n`);
     } catch (error) {
       failures.push({ name: file.name, model: model.label, why: error.message });
       say(`${file.name}: ${model.label} could not split it (${error.message})`);
@@ -400,7 +401,7 @@ export async function runCompare({ folder, deps }) {
   const say = deps.say;
   const files = filesOf(folder);
   if (files.length === 0) throw new Error(`there are no .eml files in ${folder}`);
-  const kept = Object.fromEntries(MODELS.map((model) => [model.key, readKept(folder, model)]));
+  const kept = Object.fromEntries(MODELS.map((model) => [model.key, readKept(folder, model, deps.mode)]));
   const isSplit = (file) => MODELS.every((model) => keptNow(kept[model.key][file.name], { hash: file.hash, mode: deps.mode }));
   const leftOut = files.filter((file) => !isSplit(file)).map((file) => file.name);
   const counted = files.filter(isSplit);
@@ -409,7 +410,11 @@ export async function runCompare({ folder, deps }) {
   const settings = digestSettings(folder, deps.limits);
   const stories = ratedStories(counted, folder, deps.mode);
   const ratingsPath = join(folder, RATINGS_FILE);
-  const { marks, notCounted } = readRatings(existsSync(ratingsPath) ? readFileSync(ratingsPath, 'utf8') : '', stories);
+  const read = readRatings(existsSync(ratingsPath) ? readFileSync(ratingsPath, 'utf8') : '', stories);
+  const marks = read.marks;
+  // A line of an email left out is named under "Left out", not as a line gone wrong.
+  const notCounted = read.notCounted.filter((one) => !leftOut.some((name) => one.text.slice(1).trim().startsWith(`${name} | `)));
+  if (stories.length === 0) throw new Error('the emails hold no stories to choose among');
 
   const brief = { ...settings, stories };
   const problem = deps.problem();

@@ -369,8 +369,13 @@ describe('Reading digest', () => {
       const real = around();
 
       await runSplit({ folder: where, again: false, deps: real.deps });
-
       assert.equal(real.asked.splits.length, 4);
+
+      // And a stand-in run after a paid one leaves what was paid for: the next real run asks for nothing.
+      await runSplit({ folder: where, again: false, deps: standIn.deps });
+      const again = around();
+      await runSplit({ folder: where, again: false, deps: again.deps });
+      assert.equal(again.asked.splits.length, 0);
     });
   });
 
@@ -420,9 +425,13 @@ describe('Reading digest', () => {
       await prepare(where);
       save(where, 'c.eml', eml('The Weekly Sample <weekly@sample.example>', 'gamma'));
 
+      // A rating given to a story of the left-out email is not reported as a line changed by hand.
+      writeFileSync(join(where, RATINGS_FILE), `${readFileSync(join(where, RATINGS_FILE), 'utf8')}+ c.eml | gamma: first\n`);
       const { deps } = around();
       await runCompare({ folder: where, deps });
-      assert.match(readFileSync(join(where, RESULT_FILE), 'utf8'), /Left out, because 1 email was not split by both models: c\.eml\./);
+      const result = readFileSync(join(where, RESULT_FILE), 'utf8');
+      assert.match(result, /Left out, because 1 email was not split by both models: c\.eml\./);
+      assert.doesNotMatch(result, /not counted/);
 
       const empty = folder('empty');
       save(empty, 'c.eml', eml('The Weekly Sample <weekly@sample.example>', 'gamma'));
