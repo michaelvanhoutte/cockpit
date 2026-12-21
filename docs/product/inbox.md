@@ -117,7 +117,7 @@ The line by the Capture button names what was just captured and where it went. I
 - ***File…* shows at most three suggestions, then lets you choose for yourself.** A *Guess* is not shown when the first is *Sure*. Enter in an empty search takes the first suggestion and never a row of the list.
 - **The chip names the first suggestion that is still possible.** A finished or dismissed Item, a deleted Panel and a Panel set to *Never propose* are passed over. The chip, Enter, *File all* and an Alt double-click all act on that same one.
 - **The chip adds the Dashboard's name where two Panels share one.**
-- **A reading digest story left where the digest put it is never suggested, as a place or as a match, and takes no part in similar notes or duplicate marks.** Moved, it takes part as any Item does ([reading-digest.md](reading-digest.md)).
+- **A reading digest story is left out of every suggestion and duplicate mark until it is moved** ([reading-digest.md](reading-digest.md)).
 - **An Item waiting in every Inbox cannot be filed into**, since it belongs to no Workspace to hold anything in.
 - **Every filing records which suggestion was taken or overruled**, because the router learns from it ([routing-learning.md](../routing-learning.md)).
 - **Merging by the chip, a key or *File all* never has Claude rewrite the description.** Only the *File…* window offers that.

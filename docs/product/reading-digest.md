@@ -48,7 +48,7 @@ This file covers the settings page, the morning run, and what a story shows and 
 - **Each picked story is an Item** on your Panel, from the source *Reading digest*, not in the Inbox. It shows the story's title and summary and links to the article, or to the email where the story has none. The best is on top.
 - **A story is never made an Item twice**, nor one that tells news an earlier story told. Stories not picked stay passed over.
 - **A story left where the digest put it is dismissed after 5 days**, counted in days where you are: made on Monday, it goes on Saturday morning. It stays if you changed it (its words, category, a note, a file, a child, a link or a Claude run), moved it or finished it. A thumb alone does not keep it.
-- **That happens in step 1 of each morning**, also one with no mail, and never while the digest is off or paused. It teaches nothing, and the Item is kept as any dismissed Item is.
+- **That happens first thing each morning**, before any mail is looked at, also one with no mail, and never while the digest is off or paused. It teaches nothing, and the Item is kept as any dismissed Item is.
 - **Settings says what became of the last digest**: being made, made with how many stories, or why it could not be made.
 - **A morning that fails costs nothing**: the stories wait, and the next digest chooses among them.
 - **The emails a digest went through are marked as read in Gmail**, one at a time, and no other mail. A failed morning marks none. Turning the digest off does not undo it.

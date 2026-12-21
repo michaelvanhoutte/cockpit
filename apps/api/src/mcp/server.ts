@@ -248,15 +248,15 @@ export function cockpitTools(
         case CREATE_WHITEBOARD:
           return createBoard(account, caller, args);
         case EDIT_WHITEBOARD:
-          return editBoard(account, caller, args);
+          return editBoard(env, ctx, account, accountName, caller, args);
         case READ_STRUCTURE:
           return readStructure(account, caller, args);
         case EDIT_WORKSPACES:
           return editWorkspaces(account, caller, args);
         case EDIT_DASHBOARDS:
-          return editDashboards(account, caller, args);
+          return editDashboards(env, ctx, account, accountName, caller, args);
         case EDIT_PANELS:
-          return editPanels(account, caller, args);
+          return editPanels(env, ctx, account, accountName, caller, args);
         default:
           return { refusal: `There is no tool called ${name}.` };
       }
@@ -594,9 +594,8 @@ async function update(
   // What a change asks Claude to write, as the app's own route asks it (`change`, http/app.ts).
   for (const result of applied.results) {
     for (const itemId of result.mergeRewriteOf ?? []) ctx.waitUntil(enqueueMergeRewrite(env, accountName, itemId));
-    // A reading digest story the call moved off its Panel is read for what it means, as the app's own move is ("Reading digest: unread stories pile up…", issue 2448).
-    for (const itemId of result.storiesMoved ?? []) ctx.waitUntil(enqueueReadingItsMeaning(env, accountName, itemId, 'item-changed'));
   }
+  readStoriesMoved(env, ctx, accountName, applied.results);
   // A text written here is queued for the same follow-up work the form's edit
   // queues (duplicate mark, meaning, Claude's proposal), once it was applied.
   const wroteTexts = plan.steps.some(
@@ -814,6 +813,11 @@ async function createBoard(
   return { reply: `Added the whiteboard ${JSON.stringify(read.name)} to ${dashboard.place} (id ${panelId}). Read it with ${READ_WHITEBOARD}.` };
 }
 
+/** A reading digest story a call moved off the Panel the digest put it on is read for what it means, as the app's own move is ("Reading digest: unread stories pile up…", issue 2448). */
+function readStoriesMoved(env: Env, ctx: Pick<ProtectedContext, 'waitUntil'>, accountName: string, results: readonly { storiesMoved?: string[] }[]): void {
+  for (const result of results) for (const itemId of result.storiesMoved ?? []) ctx.waitUntil(enqueueReadingItsMeaning(env, accountName, itemId, 'item-changed'));
+}
+
 /**
  * One `edit_whiteboard` call (issue 2299): admitted at the rate capture is (once,
  * whatever it holds), its arguments read, the whiteboard found and read whole, the
@@ -825,7 +829,10 @@ async function createBoard(
  * change.
  */
 async function editBoard(
+  env: Env,
+  ctx: Pick<ProtectedContext, 'waitUntil'>,
   account: Account,
+  accountName: string,
   app: { grantId: string },
   args: unknown,
 ): Promise<{ reply: string } | { refusal: string }> {
@@ -850,6 +857,7 @@ async function editBoard(
 
   const done = await account.applyAllOrNone(plan.steps.map((step) => step.command), plan.watch);
   if (!done.applied) return { refusal: describeRefused(plan, done.stopped, read.changes) };
+  readStoriesMoved(env, ctx, accountName, done.results);
   const titles = new Map(board.cards.map((card) => [card.itemId, card.title.trim() || UNTITLED]));
   return { reply: describeEdited(plan, placeOf(found.panel), done.results, done.inInbox, (itemId) => titles.get(itemId) ?? itemId) };
 }
@@ -893,7 +901,10 @@ async function editWorkspaces(
  * a Dashboard of another account matches nothing.
  */
 async function editDashboards(
+  env: Env,
+  ctx: Pick<ProtectedContext, 'waitUntil'>,
   account: Account,
+  accountName: string,
   app: { grantId: string },
   args: unknown,
 ): Promise<{ reply: string } | { refusal: string }> {
@@ -907,6 +918,7 @@ async function editDashboards(
   const { plan } = planned;
   const done = await account.applyAllOrNone(plan.steps.map((step) => step.command), []);
   if (!done.applied) return { refusal: describeDashboardsRefused(plan, done.stopped, read.changes) };
+  readStoriesMoved(env, ctx, accountName, done.results);
   return { reply: describeDashboardsEdited(plan, done.results) };
 }
 
@@ -918,7 +930,10 @@ async function editDashboards(
  * applies it.
  */
 async function editPanels(
+  env: Env,
+  ctx: Pick<ProtectedContext, 'waitUntil'>,
   account: Account,
+  accountName: string,
   app: { grantId: string },
   args: unknown,
 ): Promise<{ reply: string } | { refusal: string }> {
@@ -932,6 +947,7 @@ async function editPanels(
   const { plan } = planned;
   const done = await account.applyAllOrNone(plan.steps.map((step) => step.command), []);
   if (!done.applied) return { refusal: describePanelsRefused(plan, done.stopped, read.changes) };
+  readStoriesMoved(env, ctx, accountName, done.results);
   return { reply: describePanelsEdited(plan, done.results) };
 }
 

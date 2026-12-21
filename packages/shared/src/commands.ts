@@ -1883,10 +1883,10 @@ export type ClientCommandName = Exclude<CommandName, SelfSentCommandName | 'add_
  * `rewriteAsked` is the row a Merge into an Item whose tickbox asked for a rewrite
  * opened, the Item and the row's id, for the Worker to queue the rewrite *Rewrite*
  * on the form queues ("Merge into an Item: a ticked rewrite is skipped without a
- * word…", issue 2161). Read by the Worker and never sent to the browser. `storiesMoved` names the Items of the reading digest's stories this change moved off the Panel the digest put them on, for the Worker to have each read for what it means once ("Reading digest: unread stories pile up…", issue 2448); read by the Worker and never sent to the browser. `unmergedFrom` is the Item an
+ * word…", issue 2161). Read by the Worker and never sent to the browser. `unmergedFrom` is the Item an
  * applied Undo of such a Merge took its words back from, which stays and is
  * read again; absent where the Undo dismissed the Item a Combine made. Read by
- * the Worker and never sent to the browser either. `descriptionFull` is `true` where a Merge into an Item left a
+ * the Worker and never sent to the browser either. `storiesMoved` names the reading digest's stories the change took out of its hold, for the Worker to have each read once for what it means; read by the Worker and never sent to the browser. `descriptionFull` is `true` where a Merge into an Item left a
  * merged Item's words off the end of its description, since they would take it past what a description holds: they
  * reach the Details tab only ("Merge into an Item: the merged words show only on the Details tab…", issue 2159).
  * `splitTexts` is what an applied Split left each of its Items holding (the

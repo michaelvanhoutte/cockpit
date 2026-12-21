@@ -273,7 +273,7 @@ const DAY = 86_400_000;
  * caller's transaction. Returns how many went.
  */
 export function dismissOldStories(db: AccountDb, tenantId: string, workspaceId: string, zone: string, now: Date): number {
-  // A cheap cut before the calendar is asked: a story must be 4 days old to be 5 calendar days old, whatever the zone.
+  // A cheap cut before the calendar is asked: 5 calendar days are a little over 4 days, so a story under 3 is never one, whatever the zone (a day's change of clock included).
   const cut = new Date(now.getTime() - (STORY_KEPT_DAYS - 2) * DAY).toISOString();
   const rows = db.all<{ itemId: string; createdAt: string }>(sql`
     SELECT i.id AS itemId, i.created_at AS createdAt
@@ -283,9 +283,9 @@ export function dismissOldStories(db: AccountDb, tenantId: string, workspaceId: 
        AND s.left_at IS NOT NULL AND i.updated_at <= s.left_at
        AND ${sql.raw(stillTheDigestsOwn('s'))}
        AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.tenant_id = i.tenant_id AND a.item_id = i.id)
-       AND NOT EXISTS (SELECT 1 FROM item_children c WHERE c.tenant_id = i.tenant_id AND c.parent_id = i.id)
-       AND NOT EXISTS (SELECT 1 FROM item_links l WHERE l.tenant_id = i.tenant_id AND l.from_item_id = i.id)
-       AND NOT EXISTS (SELECT 1 FROM item_links l WHERE l.tenant_id = i.tenant_id AND l.to_item_id = i.id)
+       AND NOT EXISTS (SELECT 1 FROM item_children c WHERE c.tenant_id = i.tenant_id AND c.parent_id = i.id AND c.deleted_at IS NULL)
+       AND NOT EXISTS (SELECT 1 FROM item_links l WHERE l.tenant_id = i.tenant_id AND l.from_item_id = i.id AND l.deleted_at IS NULL)
+       AND NOT EXISTS (SELECT 1 FROM item_links l WHERE l.tenant_id = i.tenant_id AND l.to_item_id = i.id AND l.deleted_at IS NULL)
        AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.tenant_id = i.tenant_id AND r.item_id = i.id)
        AND NOT EXISTS (SELECT 1 FROM item_additions n WHERE n.tenant_id = i.tenant_id AND n.item_id = i.id)
      ORDER BY i.created_at, i.id
@@ -293,14 +293,14 @@ export function dismissOldStories(db: AccountDb, tenantId: string, workspaceId: 
   let gone = 0;
   for (const row of rows) {
     if (calendarDaysBetween(new Date(row.createdAt), now, zone) < STORY_KEPT_DAYS) continue;
-    runCommand(db, tenantId, 'set_dismissed', {
+    const done = runCommand(db, tenantId, 'set_dismissed', {
       commandId: crypto.randomUUID(),
       issuedAt: now.toISOString(),
       workspaceId,
       itemId: row.itemId,
       dismissed: true,
     });
-    gone += 1;
+    if (done.applied) gone += 1;
   }
   return gone;
 }

@@ -131,7 +131,7 @@ import {
 } from './digest-run.js';
 import type { DigestPage } from '@cockpit/shared/digest';
 import { digestPanelIdOf, storiesInWorkspace } from './digest-stories.js';
-import { itemsAMoveNames, ownAmong, unreadAmong } from './digest-own.js';
+import { ownAmong, storiesAChangeMayRelease, unreadAmong } from './digest-own.js';
 import { digestCanRead } from '../gateway/environment.js';
 import {
   deleteAllRows,
@@ -1509,16 +1509,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
     name: N,
     payload: CommandPayload<N>,
   ): Promise<Answer<CommandResult>> {
-    const answer = this.#answer(accountName, (db) => {
-      // Stories the digest still holds that this change may take off its Panel: once moved they are read for what they mean,
-      // as a new capture is, which is what duplicates and similar notes work from ("Reading digest: unread stories pile up…", issue 2448).
-      const held = ownAmong(db, itemsAMoveNames(name, payload));
-      const result = runCommand(db, accountName, name, payload, { mirroring: this.mirroringConnectorIds() });
-      if (held.length === 0 || !result.applied) return result;
-      const still = new Set(ownAmong(db, held));
-      const moved = unreadAmong(db, held.filter((id) => !still.has(id)));
-      return moved.length === 0 ? result : { ...result, storiesMoved: moved };
-    });
+    const answer = this.#answer(accountName, (db) => this.#runCommandNamingStoriesMoved(db, accountName, name, payload));
     if (answer.status === 'ok' && CHANGES_THE_ALARM.has(name)) await this.#arm(accountName);
     // A pulled source that mirrors has its check made due now, and the alarm
     // set for it, so a person's change reaches it within seconds rather than
@@ -1577,6 +1568,20 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   }
 
   /**
+   * `runCommand`, naming the reading digest's stories it took out of the digest's hold: once moved they are read for what they mean, as a
+   * new capture is, which is what duplicates and similar notes work from ("Reading digest: unread stories pile up and disturb filing
+   * suggestions…", issue 2448). **Every way a change is made comes here**, so none skips it: a person's, a connected app's and a list's.
+   */
+  #runCommandNamingStoriesMoved<N extends CommandName>(db: AccountDb, accountName: string, name: N, payload: CommandPayload<N>): CommandResult {
+    const held = storiesAChangeMayRelease(db, accountName, name, payload);
+    const result = runCommand(db, accountName, name, payload, { mirroring: this.mirroringConnectorIds() });
+    if (held.length === 0 || !result.applied) return result;
+    const still = new Set(ownAmong(db, accountName, held));
+    const moved = unreadAmong(db, accountName, held.filter((id) => !still.has(id)));
+    return moved.length === 0 ? result : { ...result, storiesMoved: moved };
+  }
+
+  /**
    * A list of commands that applies all or none ("Whiteboard Panels
    * over MCP", issue 2299): **every command is `runCommand` inside one
    * `transactionSync`**, so the first that is refused (it throws) rolls back the
@@ -1604,7 +1609,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
           if ('edit' in command) {
             results.push(runCommand(db, accountName, 'save_layout', layoutSaveFor(db, accountName, command), { mirroring: this.mirroringConnectorIds() }));
           } else {
-            results.push(runCommand(db, accountName, command.name, command.payload as never, { mirroring: this.mirroringConnectorIds() }));
+            results.push(this.#runCommandNamingStoriesMoved(db, accountName, command.name, command.payload as never));
           }
         }
         return {

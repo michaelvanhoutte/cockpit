@@ -6,6 +6,7 @@ import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, asUser, inTheStore, seedRegis
 import { gmailAnswersAgain, issuerIsForgotten, issuerIsReachable } from '../issuer.js';
 import { deliver, holdTheQueue, nextId, post, queuedJobs, releaseTheQueue } from './digest-world.js';
 import { digestHolds, itemNamed, storiesNamed } from './stories-world.js';
+import { connected, mcp } from '../http/connected-apps.support.js';
 
 /**
  * Integration level: a story the digest still holds takes no part in filing suggestions, similar notes or duplicate marks until it is
@@ -181,6 +182,54 @@ describe('Reading digest', () => {
       await putOnTop(panelId, story);
       await putOnTop(keep, story);
       expect(readsOf(story)).toBe(before + 1);
+    });
+
+    it('is read for what it means when a connected app moves it, as the app’s own move is', async () => {
+      env.EMBEDDINGS_STAND_IN = 'true';
+      await aDigestPanelAndANoteWaiting();
+      await aPanelNamed('Keep');
+      const story = (await itemNamed('Story three')).id;
+      await inTheStore((sql) => sql.exec('DELETE FROM item_meanings WHERE item_id = ?', story));
+      const readsOf = () => queuedJobs().filter((job) => job.kind === 'read-what-a-note-means' && job.itemId === story).length;
+      const before = readsOf();
+      const { token } = await connected();
+
+      const moved = await mcp(token, 'tools/call', { name: 'update_item', arguments: { id: story, add_panels: ['Keep'] } });
+
+      const said = ((await moved.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
+      expect(said.isError ? said.content[0]!.text : '').toBe('');
+      expect(readsOf()).toBe(before + 1);
+    });
+
+    it('is read for what it means when a connected app places it on a whiteboard, which is a list applied whole', async () => {
+      env.EMBEDDINGS_STAND_IN = 'true';
+      await aDigestPanelAndANoteWaiting();
+      const board = nextId();
+      expect((await post('add_panel', { dashboardId: DASHBOARD_ID, panelId: board, name: 'Plan', kind: 'whiteboard' })).status).toBe(200);
+      const story = (await itemNamed('Story three')).id;
+      await inTheStore((sql) => sql.exec('DELETE FROM item_meanings WHERE item_id = ?', story));
+      const readsOf = () => queuedJobs().filter((job) => job.kind === 'read-what-a-note-means' && job.itemId === story).length;
+      const before = readsOf();
+      const { token } = await connected();
+
+      const placed = await mcp(token, 'tools/call', { name: 'edit_whiteboard', arguments: { whiteboard: 'Plan', changes: [{ kind: 'place_card', item: story }] } });
+
+      const said = ((await placed.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
+      expect(said.isError ? said.content[0]!.text : '').toBe('');
+      expect(readsOf()).toBe(before + 1);
+    });
+
+    it('is read for what it means when the Panel the digest used is deleted, since it then sits in the Inbox among the notes', async () => {
+      env.EMBEDDINGS_STAND_IN = 'true';
+      const { panelId } = await aDigestPanelAndANoteWaiting();
+      const stories = await Promise.all(['Story one', 'Story two', 'Story three'].map(async (title) => (await itemNamed(title)).id));
+      await inTheStore((sql) => sql.exec(`DELETE FROM item_meanings WHERE item_id IN (${stories.map(() => '?').join(', ')})`, ...stories));
+      const reads = () => queuedJobs().filter((job) => job.kind === 'read-what-a-note-means' && stories.includes(job.itemId)).length;
+      const before = reads();
+
+      expect((await post('delete_panel', { panelId })).status).toBe(200);
+
+      expect(reads()).toBe(before + 3);
     });
   });
 });

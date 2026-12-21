@@ -1,4 +1,5 @@
 import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { inGroupsOf } from '../domain/attachments.js';
 import type { AccountDb } from './client.js';
 
 /**
@@ -44,6 +45,7 @@ export function isNotStillTheDigests(itemId: SQLWrapper): SQL {
   return sql`NOT ${isStillTheDigests(itemId)}`;
 }
 
+
 /** The commands that can take a story off the Panel the digest put it on, or put it somewhere else, and so name the Items they move. */
 const MOVES = new Set(['move_item_to_panel', 'add_item_to_panel', 'remove_item_from_panel', 'add_children', 'put_inside', 'place_card', 'combine_under_new_parent']);
 
@@ -55,25 +57,45 @@ export function itemsAMoveNames(name: string, payload: object): string[] {
   return ids.filter((id): id is string => typeof id === 'string');
 }
 
+/** A list in groups the store can bind in one query. */
+const GROUP = 90;
+const list = (ids: readonly string[]) => sql.join(ids.map((id) => sql`${id}`), sql`, `);
+
 /** Of these Items, the ones that are stories the digest still holds. */
-export function ownAmong(db: AccountDb, ids: readonly string[]): string[] {
-  if (ids.length === 0) return [];
-  return db
-    .all<{ id: string }>(
-      sql`SELECT s.item_id AS id FROM digest_stories s WHERE s.item_id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) AND ${sql.raw(stillTheDigestsOwn('s'))}`,
-    )
-    .map((row) => row.id);
+export function ownAmong(db: AccountDb, tenantId: string, ids: readonly string[]): string[] {
+  const own: string[] = [];
+  for (const group of inGroupsOf(ids, GROUP)) {
+    own.push(
+      ...db
+        .all<{ id: string }>(sql`SELECT s.item_id AS id FROM digest_stories s WHERE s.tenant_id = ${tenantId} AND s.item_id IN (${list(group)}) AND ${sql.raw(stillTheDigestsOwn('s'))}`)
+        .map((row) => row.id),
+    );
+  }
+  return own;
+}
+
+/**
+ * The stories the digest still holds that a change takes out of its hold: the Items a move names, and for deleting a Panel or a Dashboard
+ * the stories it put there, which leave without being named. Asked before the change is made.
+ */
+export function storiesAChangeMayRelease(db: AccountDb, tenantId: string, name: string, payload: object): string[] {
+  const held = (where: SQL): string[] =>
+    db
+      .all<{ id: string }>(sql`SELECT s.item_id AS id FROM digest_stories s WHERE s.tenant_id = ${tenantId} AND s.item_id IS NOT NULL AND ${where} AND ${sql.raw(stillTheDigestsOwn('s'))}`)
+      .map((row) => row.id);
+  const named = payload as { panelId?: unknown; dashboardId?: unknown };
+  if (name === 'delete_panel' && typeof named.panelId === 'string') return held(sql`s.placed_panel_id = ${named.panelId}`);
+  if (name === 'delete_dashboard' && typeof named.dashboardId === 'string') {
+    return held(sql`s.placed_panel_id IN (SELECT id FROM panels WHERE tenant_id = ${tenantId} AND dashboard_id = ${named.dashboardId})`);
+  }
+  return ownAmong(db, tenantId, itemsAMoveNames(name, payload));
 }
 
 /** Of these Items, the ones nothing has read for what they mean yet. */
-export function unreadAmong(db: AccountDb, ids: readonly string[]): string[] {
-  if (ids.length === 0) return [];
-  const read = new Set(
-    db
-      .all<{ id: string }>(
-        sql`SELECT item_id AS id FROM item_meanings WHERE item_id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) AND json_array_length(reading) > 0`,
-      )
-      .map((row) => row.id),
-  );
+export function unreadAmong(db: AccountDb, tenantId: string, ids: readonly string[]): string[] {
+  const read = new Set<string>();
+  for (const group of inGroupsOf(ids, GROUP)) {
+    for (const row of db.all<{ id: string }>(sql`SELECT item_id AS id FROM item_meanings WHERE tenant_id = ${tenantId} AND item_id IN (${list(group)}) AND json_array_length(reading) > 0`)) read.add(row.id);
+  }
   return ids.filter((id) => !read.has(id));
 }
