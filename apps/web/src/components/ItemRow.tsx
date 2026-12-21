@@ -686,7 +686,6 @@ export function ItemRow({
   const from = useRef<{ pointer: number; x: number; y: number } | null>(null);
   /** That a swipe has just ended, so the click that may follow it on the chip or the link is not a tap (issue 2468). */
   const swiped = useRef(false);
-  const swipedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [gone, setGone] = useState(0);
 
   /**
@@ -809,6 +808,8 @@ export function ItemRow({
   const swipe = {
     onPointerDown: (event: React.PointerEvent) => {
       lastPointerType.current = event.pointerType;
+      // Any press is a new gesture, so a swipe's refusal ends here: every tap starts with one.
+      swiped.current = false;
       if (event.pointerType !== 'touch') {
         // A mouse never holds, so nothing below is its concern - except this
         // reset, which the touch-only one further down never reaches for a
@@ -829,7 +830,6 @@ export function ItemRow({
       // the source link does nothing…", issue 2468), and the row's
       // `onClickCapture` keeps the click that may follow from acting too.
       if ((event.target as Element).closest(OPENS_A_MENU_WHEN_TOUCHED)) return;
-      swiped.current = false;
       // One finger swipes; a second one landing on the row is ignored rather
       // than taken for the first - and must not reset `held` out from under
       // it: a second finger touching down after the first's hold has already
@@ -883,11 +883,7 @@ export function ItemRow({
       setGone(0);
       // Moved far enough that the finger was swiping, not tapping: the click
       // some browsers still send to the control it started on is not a tap.
-      if (Math.abs(event.clientX - start.x) > TAP_SLOP_PX) {
-        swiped.current = true;
-        clearTimeout(swipedTimer.current);
-        swipedTimer.current = setTimeout(() => (swiped.current = false), 500);
-      }
+      swiped.current = Math.abs(event.clientX - start.x) > TAP_SLOP_PX;
       // A gesture that has already picked the row out is finished, whatever the
       // finger did afterwards.
       if (held.current) return;
@@ -2197,7 +2193,7 @@ function underThePointer(transfer: DataTransfer, count: number) {
 }
 
 /** Radix sets this on every control that opens a menu on pointerdown: the ⋮ and the waiting pill. */
-const OPENS_A_MENU_WHEN_TOUCHED = 'input, [aria-haspopup="menu"]';
+const OPENS_A_MENU_WHEN_TOUCHED = '[aria-haspopup="menu"]';
 
 /** How far a finger may drift and still have tapped. */
 const TAP_SLOP_PX = 10;
