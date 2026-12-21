@@ -1125,9 +1125,18 @@ export function ItemRow({
       claudeEntriesFor({
         canSend: Boolean(onSendToClaude && roomBesideTheMenu && !runBlocksAStart(run)),
         sessionHref,
+        // Where a tap opens the Item the chip is text, so what a Ready run's chip opens, when it is not the session, needs
+        // an entry here ("Phone rows: a tap on the source line or the Claude chip opens an external page…", issue 2469).
+        resultHref: tapOpens ? (chip?.href ?? null) : null,
         hasRun: run !== undefined,
       }).map((entry) =>
-        entry === 'send' ? (
+        entry === 'result' ? (
+          <M.Item key="claude-result" asChild className={menuItemClass}>
+            <a href={chip!.href!} target="_blank" rel="noopener noreferrer">
+              Open what Claude made ↗
+            </a>
+          </M.Item>
+        ) : entry === 'send' ? (
           <M.Item
             key="send-to-claude"
             className={menuItemClass}
