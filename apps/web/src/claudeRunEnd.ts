@@ -11,19 +11,22 @@ import { CHANGED_ELSEWHERE, whyNot, type Refused, type Sending } from './bulkEdi
  */
 
 /** What the Claude group of a row's menu holds, in order, so a decision with cases is proved without a drawn menu. */
-export type ClaudeEntry = 'send' | 'session' | 'end';
+export type ClaudeEntry = 'send' | 'session' | 'result' | 'end';
 
 export function claudeEntriesFor(options: {
   /** *Send to Claude…* is on offer: a desk screen, nothing running on the row. */
   canSend: boolean;
   /** Where the run's session opens, or null where it has no link. */
   sessionHref: string | null;
+  /** What the row's run chip opens where the chip is drawn as text, or null; offered only where it is not the session. */
+  resultHref?: string | null;
   /** Whether the Item has an open run. */
   hasRun: boolean;
 }): ClaudeEntry[] {
   return [
     ...(options.canSend ? (['send'] as const) : []),
     ...(options.sessionHref ? (['session'] as const) : []),
+    ...(options.resultHref && options.resultHref !== options.sessionHref ? (['result'] as const) : []),
     ...(options.hasRun ? (['end'] as const) : []),
   ];
 }
