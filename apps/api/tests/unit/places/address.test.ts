@@ -26,6 +26,7 @@ describe('Reading digest', () => {
       { situation: 'a file', typed: 'file:///etc/passwd', why: NOT_AN_ADDRESS },
       { situation: 'an email address', typed: 'mailto:a@example.com', why: NOT_AN_ADDRESS },
       { situation: 'a bare IP address', typed: 'https://93.184.216.34/feed', why: NOT_READ },
+      { situation: 'the Worker’s workers.dev name', typed: 'https://cockpit.some-account.workers.dev/feed', why: NOT_READ },
       { situation: 'a bare IP address without a scheme', typed: '10.0.0.1', why: NOT_READ },
       { situation: 'an IP address written as one number', typed: 'http://2130706433/', why: NOT_READ },
       { situation: 'an IPv6 address', typed: 'http://[::1]/', why: NOT_READ },

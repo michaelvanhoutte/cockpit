@@ -3,7 +3,7 @@
  * address…", issue 2452, decision 7). Pure: an address somebody typed, or one a site sent Cockpit on to, is judged here before anything is
  * asked of it.
  *
- * **Allowed**: `https` or `http` on the usual port, by name. **Never**: a bare IP address, `localhost`, Cockpit's own address, any
+ * **Allowed**: `https` or `http` on the usual port, by name. **Never**: a bare IP address, `localhost`, Cockpit's own address (the configured one and any `workers.dev` name), any
  * other port, or an address holding a password. The same rules judge the address a redirect names.
  */
 
@@ -44,6 +44,8 @@ export function mayContact(url: URL, own: readonly string[]): boolean {
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
   if (!host.includes('.')) return false;
   if (own.includes(host)) return false;
+  // The Worker also answers on its `workers.dev` name, whatever the deployment says it is served at.
+  if (host === 'workers.dev' || host.endsWith('.workers.dev')) return false;
   return true;
 }
 
