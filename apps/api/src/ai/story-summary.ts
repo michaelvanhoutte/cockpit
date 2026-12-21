@@ -24,7 +24,7 @@ export const STORY_SUMMARY_ASKED = 450;
 /**
  * **A summary is plain words, so none of `{ } < > "` or a backslash may be in it.** The model writes the JSON itself and the schema lets it put
  * anything in a string, so it has been seen closing the JSON inside the summary (`…your own data.\"}`) or leaving `</br>`: those ended in an
- * Item's description. The schema asks for it (`STORY_SUMMARY_PATTERN`, which the grammar enforces), and what comes back is checked again here.
+ * Item's description. The schema and the prompt ask for it (`STORY_SUMMARY_PATTERN`), and what comes back is checked again here, since the API does not enforce every schema keyword.
  */
 export const STORY_SUMMARY_PATTERN = '^[^{}<>"\\\\]*$';
 const NOT_PLAIN_WORDS = /[{}<>"\\]/;

@@ -295,7 +295,7 @@ export interface DigestAi {
   chooseStories(brief: StoriesToChooseAmong, callFor: CallFor, model?: string): Promise<ChoiceRead>;
   /**
    * Places that fit what the person wrote, for *Suggest places* (`suggest-places.v1`, issue 2453). **A call a person waits on**: cut off at 20
-   * seconds and never repeated, with no tools. A call that fails or passes the cut-off throws; an answer outside the schema, or one Claude declined, is a discard.
+   * seconds (or at `cutoffMs`, which only the backend suite sets, shorter) and never repeated, with no tools. A call that fails or passes the cut-off throws; an answer outside the schema, or one Claude declined, is a discard.
    */
   suggestPlaces(brief: PlacesToSuggestFor, callFor: CallFor, cutoffMs?: number): Promise<ProposalsRead>;
   /**

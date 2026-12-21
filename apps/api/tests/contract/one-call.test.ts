@@ -115,7 +115,6 @@ describe('Reading digest', () => {
     // A fetch that fails (as Haiku 5.5's did through dynamic filtering) answers `notReadable`, so a summary is what proves the fetch ran.
     const answer = await asking.summariseAStory('https://ladybird.org/posts/alpha/', A_CONTRACT_RUN);
     expect(answer, JSON.stringify(answer)).toHaveProperty('summary');
-    expect((answer as { summary: string }).summary).not.toMatch(/[{}<>"\\]/);
   });
 });
 

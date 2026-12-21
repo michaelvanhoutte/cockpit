@@ -60,7 +60,7 @@ describe('Capture', () => {
       expect(read).toMatchObject({ page: { gist: 'Verify your account', bullets: ['one', 'two', 'three'] } });
     });
 
-    it.each(['refusal', 'pause_turn'])('an answer that stopped as %s is not readable', (stopped) => {
+    it.each(['refusal', 'pause_turn', 'max_tokens'])('an answer that stopped as %s is not readable', (stopped) => {
       expect(readPage([FETCHED, answer(READ)], stopped)).toHaveProperty('notReadable');
     });
 

@@ -29,10 +29,11 @@ const NOT_ASKED = (why: string) => ({ asked: false as const, why });
 export const COULD_NOT_BE_ASKED = 'Claude could not be asked. Paste an address, or try again.';
 
 /**
- * The waits of a press, in seconds: the defaults (`SUGGEST_PLACES_LIMITS`, `DIGEST_SUGGESTED_SECONDS`) unless the environment names shorter. Only the
+ * The waits of a press, in seconds: the defaults (`SUGGEST_PLACES_LIMITS`, `DIGEST_SUGGESTED_SECONDS`) unless the environment names shorter (a longer one is ignored). Only the
  * backend suite sets them, so the cases that wait a cut-off out take a fraction of a second: the timers cannot be faked under the runtime the Worker runs in.
  */
-const waitOf = (configured: string | undefined, fallback: number): number => (configured !== undefined && /^\d+(\.\d+)?$/.test(configured) && Number(configured) > 0 ? Number(configured) : fallback);
+export const waitOf = (configured: string | undefined, fallback: number): number =>
+  configured !== undefined && /^\d+(\.\d+)?$/.test(configured) && Number(configured) > 0 ? Math.min(Number(configured), fallback) : fallback;
 
 export async function suggestPlaces(env: Env, account: Account, ask: SuggestAsk): Promise<SuggestedDigestPlaces> {
   if (ask.guest) return NOT_ASKED('Places are not suggested for the guest.');

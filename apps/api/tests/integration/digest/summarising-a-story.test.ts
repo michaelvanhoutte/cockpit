@@ -5,6 +5,7 @@ import { ACCOUNT_NAME, DASHBOARD_ID, WORKSPACE_ID, inTheStore, keepingPanelOne, 
 import { ANTHROPIC_API, gmailAnswersAgain, issuerIsForgotten, issuerIsReachable } from '../issuer.js';
 import { addsAPlace, connectGmail, daysAgo, deliver, deliversEverything, holdTheQueue, looksThroughTheMailbox, mailboxHolds, addsEvery, nextId, post, queuedJobs, releaseTheQueue } from './digest-world.js';
 import { madeAt, noonDaysAgo, startsByHand } from './stories-world.js';
+import { STORY_SUMMARY_PATTERN } from '../../../src/ai/story-summary.js';
 
 /**
  * Integration level: the summary of a picked web story's article, through the real routes, queue handler and store, every site a made-up
@@ -83,15 +84,15 @@ const delivered = async () => void (await deliversEverything());
 
 /** Claude at the network, answering each article as `says` does, and keeping what it was sent. */
 function claudeReadsArticles(says: (address: string) => Response | object | 'fails' | Promise<Response | object | 'fails'>) {
-  const sent: { model: string; message: string; system: string; tools: unknown[] }[] = [];
+  const sent: { model: string; message: string; system: string; tools: unknown[]; maxTokens: number; summarySchema: { pattern?: string } }[] = [];
   env.DIGEST_STAND_IN = '';
   env.ANTHROPIC_API_KEY = 'a-key-that-proves-nothing-here';
   const before = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     if (url.origin !== ANTHROPIC_API) return before(input, init);
-    const body = JSON.parse(input instanceof Request ? await input.clone().text() : String(init?.body)) as { model: string; system: { text: string }[]; messages: { content: string }[]; tools: unknown[] };
-    sent.push({ model: body.model, message: body.messages[0]!.content, system: body.system.map((block) => block.text).join('\n'), tools: body.tools });
+    const body = JSON.parse(input instanceof Request ? await input.clone().text() : String(init?.body)) as { model: string; system: { text: string }[]; messages: { content: string }[]; tools: unknown[]; max_tokens: number; output_config: { format: { schema: { properties: { summary: { pattern?: string } } } } } };
+    sent.push({ model: body.model, message: body.messages[0]!.content, system: body.system.map((block) => block.text).join('\n'), tools: body.tools, maxTokens: body.max_tokens, summarySchema: body.output_config.format.schema.properties.summary });
     const address = /The article: (\S+)/.exec(body.messages[0]!.content)![1]!;
     const answer = await says(address);
     if (answer === 'fails') return Response.json({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, { status: 529, headers: { 'retry-after-ms': '1' } }); // as an overloaded API asks, so the one retry does not wait out the gateway's half second
@@ -187,6 +188,8 @@ describe('Reading digest', () => {
       for (const one of sent) {
         expect(one.system).not.toContain(WANTS);
         expect(one.system + one.message).not.toMatch(/With its own description|What the site says|Plain|plain-text|anna/);
+        expect(one.maxTokens).toBe(2_000);
+        expect(one.summarySchema.pattern).toBe(STORY_SUMMARY_PATTERN);
         expect(one.tools).toEqual([{ type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 1, max_content_tokens: 20_000, allowed_callers: ['direct'] }]);
       }
       expect(await descriptionOf('With none')).toBe('What the article says\\.');

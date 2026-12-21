@@ -87,7 +87,7 @@ export function readPage(blocks: readonly AnswerBlock[], stopReason: string | nu
 }
 
 /**
- * The text of an answer given after a page was fetched, or why there is none: the model declined or paused, no fetch ran, a fetch
+ * The text of an answer given after a page was fetched, or why there is none: the model declined, paused or was cut off at its room, no fetch ran, a fetch
  * failed, or no text came. **Shared with the digest's summary of a picked story** (`story-summary.ts`), which holds a fetched page to the same terms.
  */
 export function textOfAFetchedPage(blocks: readonly AnswerBlock[], stopReason: string | null): { text: string } | { notReadable: string } {
