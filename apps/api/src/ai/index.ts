@@ -10,7 +10,7 @@ import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
 import { readPage, type AnswerBlock, type PageRead } from './page-summary.js';
 import { buildSplitANewsletter, SPLIT_LIMITS as NEWSLETTER_SPLIT_LIMITS, type NewsletterToSplit } from './prompts/split-a-newsletter.v1.js';
-import { buildChooseStories, CHOOSE_LIMITS, type StoriesToChooseAmong } from './prompts/choose-stories.v1.js';
+import { buildChooseStories, CHOOSE_LIMITS, type StoriesToChooseAmong } from './prompts/choose-stories.v2.js';
 import { readChoice, readSplit as readNewsletterSplit, type ChoiceRead, type SplitRead as NewsletterSplitRead } from './digest-answers.js';
 import { standInChoice, standInSplit } from './digest-stand-in.js';
 import { buildRestateAnItem, PICK_STARTS_OFFERED, RESTATE_LIMITS, type ItemToRestate, type StartToPick } from './prompts/restate-an-item.v2.js';
@@ -74,7 +74,7 @@ const REWRITE_A_DESCRIPTION = 'rewrite-a-description.v1';
 const REWRITE_TOKENS_OUT = 16_000;
 const PROPOSE_A_SPLIT = 'propose-a-split.v3';
 const SPLIT_A_NEWSLETTER = 'split-a-newsletter.v1';
-const CHOOSE_STORIES = 'choose-stories.v1';
+const CHOOSE_STORIES = 'choose-stories.v2';
 
 /** One image of a capture, as the clean-up is sent it: its type and its bytes in base64 ("Capture: a captured chat screenshot is never seen by the reading", issue 2149). */
 export interface ImageToRead {

@@ -1,6 +1,6 @@
 # Reading digest
 
-**A digest, at most one per Workspace, picks stories from the newsletters in the Workspace's mailbox and files them as Items on an ordinary Panel of items.** It is set up in *Settings › Reading digest*, the only place it is.
+**A digest, at most one per Workspace, picks stories from the places and newsletters you add and files them as Items on an ordinary Panel of items.** It is set up in *Settings › Reading digest*, the only place it is.
 
 This file covers the settings page, the morning run, and what a story shows and a thumb teaches.
 
@@ -10,7 +10,15 @@ This file covers the settings page, the morning run, and what a story shows and 
 - **Without a key for Claude, nothing is read.** *Turn on* is off and says why, and no mailbox is looked through.
 - **Not on a phone**, like most of Settings ([accounts.md](accounts.md)).
 - **It works for one Workspace at a time**, chosen at the top of the page and starting on the open one.
-- **Without a mailbox that holds newsletters connected**, the page says so and leads to *Connections*. Which mailboxes can is each connector's own claim; the words on screen use the connector's name.
+- **Without a mailbox that holds newsletters connected**, *Newsletters* says so and leads to *Connections*, and places can still be added. Which mailboxes can is each connector's own claim; the words on screen use the connector's name.
+
+## Places to watch
+
+**A place is a site, added by pasting its address.** *Add* waits up to 10 seconds, finds the site's news feed and names the place by it, or says why it cannot and keeps what was typed. Hacker News works too.
+
+- **Each row shows the name and *Latest:* its newest post**, or *Nothing new for 30 days*, or *Could not be read this morning. Tried again tomorrow.* *Remove* takes it off at once.
+- **At most 30 places a Workspace, and 60 addresses tried an hour.** The same site added twice is one place.
+- **Cockpit asks only a public site's own name on the usual port**, without a cookie or a word of yours. A bare IP address, localhost, Cockpit itself, another port, a password in the address, or a redirect to any of them is refused.
 
 ## Newsletters
 
@@ -42,23 +50,24 @@ This file covers the settings page, the morning run, and what a story shows and 
 
 ## The morning
 
-**Every morning at 05:00 where you are, and once on turning it on, the digest is made without a press.** It looks through each mailbox, splits each new email of an added newsletter into stories, and has Claude pick the best within your two numbers.
+**Every morning at 05:00 where you are, and once on turning it on, the digest is made without a press.** It looks through each mailbox, splits each new email of an added newsletter into stories, reads each place, and has Claude pick the best within your two numbers, once the emails are split and the places read.
 
 - **Only emails of added newsletters from the last 7 days are split**, at most the newest 100. An email that could not be split is tried again on the next 2 mornings, then left.
+- **A place puts forward its 20 newest new posts of the last 7 days**; Hacker News its stories with 60 votes or more, most votes first, at most 60. No email is marked as read for a post. Where more than 400 wait, the sources take turns. A place that cannot be read costs only itself.
 - **Each picked story is an Item** on your Panel, from the source *Reading digest*, not in the Inbox. It shows the story's title and summary and links to the article, or to the email where the story has none. The best is on top.
 - **A story is never made an Item twice**, nor one that tells news an earlier story told. Stories not picked stay passed over.
 - **A story left where the digest put it is dismissed after 5 days**, counted in days where you are: made on Monday, it goes on Saturday morning. It stays if you changed it (its words, category, a note, a file, a child, a link or a Claude run), moved it or finished it. A thumb alone does not keep it.
-- **That happens first thing each morning**, before any mail is looked at, also one with no mail, and never while the digest is off or paused. It teaches nothing, and the Item is kept as any dismissed Item is.
-- **Settings says what became of the last digest**: being made, made with how many stories, or why it could not be made.
-- **A morning that fails costs nothing**: the stories wait, and the next digest chooses among them.
+- **That happens first thing each morning**, also with no mail, never while the digest is off or paused. It teaches nothing.
+- **Settings says what became of the last digest**: being made, made with how many stories from how many places and newsletters, or why it could not be made.
+- **A morning that fails costs nothing**: the stories wait for the next digest.
 - **The emails a digest went through are marked as read in Gmail**, one at a time, and no other mail. A failed morning marks none. Turning the digest off does not undo it.
 
 ## A story, and what a thumb teaches
 
 **A story opens to its article and its newsletters, and a thumb teaches the next digest.**
 
-- **A row on the digest's Panel names its newsletters, then the category where the Panel is grouped by date, or the day it came in where it is not.** It has two thumbs, on a phone too. No other Item has thumbs, and a story has none on a row of another Panel.
-- **The form shows the story on every Panel the Item is on.** *Read on* the article's site, named by the link's host without `www.`; *Where it came from*, with each newsletter, its email's subject and time and *Open email*; and both thumbs. A story with no article says "The whole story is in the email. It links to no article." An email opens as a Gmail Item does on a phone.
+- **A row on the digest's Panel names its newsletters or sites, then the category where the Panel is grouped by date, or the day it came in where it is not.** It has two thumbs, on a phone too. No other Item has thumbs, and a story has none on a row of another Panel.
+- **The form shows the story on every Panel the Item is on.** *Read on* the article's site, without `www.`; *Where it came from*, with each source, its subject or title and time, and *Open email*, *Open post* or *Open discussion* (Hacker News, with votes); and both thumbs. A story with no article says it is all in the email, or "It links to no article." for sites. An email opens as a Gmail Item does on a phone.
 - **Up leaves the Item where it is. Down dismisses it, with Undo, which also brings back the thumb there was.** Pressing the thumb that is on takes it off. Where two devices disagree, the last press holds.
 - **Moving a story counts as interesting**: to another Panel, a whiteboard or inside an Item, finished since or not. Back to the Inbox, *Done*, *Dismiss* and expiry teach nothing, and a thumb wins over a move.
 - **Until moved, a story takes no part in suggestions or duplicate marks**: it is not suggested as a place or a match, nor shown to Claude beside another note, nor marked a duplicate. It counts as moved on a Panel other than the digest's, on a whiteboard or inside an Item, and is read for what it means then, as a new capture is. Moved back, it is the digest's again.

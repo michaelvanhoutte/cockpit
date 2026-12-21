@@ -3,14 +3,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CATEGORY_LENGTH, categoryKey, uuidv7 } from '@cockpit/shared';
 import {
   DIGEST_CATEGORIES_MOST,
+  DIGEST_PLACE_QUIET_DAYS,
   DIGEST_MOST,
   DIGEST_OUTSIDE_DEFAULT,
   DIGEST_WANTS_LENGTH,
   type DigestPage,
+  type DigestPlace,
   type DigestSource,
 } from '@cockpit/shared/digest';
 import type { SetDigestSettingsCommand } from '@cockpit/shared/digest-commands';
-import { digestPageKey, useAskForALook, useDigestPage } from '../api/digest';
+import { digestPageKey, useAddPlace, useAskForALook, useDigestPage } from '../api/digest';
 import { useSendCommand, whyNotDone, type CommandArgs } from '../api/queries';
 import { deviceTimeZone } from '../deviceTimeZone';
 import { useIsOffline } from '../offline';
@@ -25,6 +27,10 @@ import { momentWeekdayDayLabel } from '../dateFormat';
  * **Before it is turned on, everything is a draft** that *Turn on* sends whole; once it is on, each setting is sent when it is
  * finished (on leaving the box, on Enter, or on a pick), alone, so a second tab's change to another setting is not written
  * over. A newsletter is added or taken off at once either way.
+ *
+ * **Places to watch** ("Reading digest: it reads only newsletters: add sites by pasting their address…", issue 2452) are a list of their own
+ * above the newsletters: an address is pasted and *Add* waits on the site, for at most 10 seconds, for the place or the reason it cannot be
+ * added; *Remove* takes one off at once.
  *
  * **The words on screen name no connector**: what a mailbox is called comes with the page, from its connector's manifest.
  * **Nothing of it is saved on the device** (`api/digest.ts`).
@@ -114,6 +120,11 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
   /** Which newsletters this tab has just added or taken off, drawn until the server's answer is read. */
   const [flipped, setFlipped] = useState<ReadonlyMap<string, boolean>>(new Map());
   useEffect(() => setFlipped(new Map()), [page]);
+  const addPlace = useAddPlace(workspaceId);
+  /** The address typed for a place, kept until it is added; and whether the site is being asked, and why the last try failed. */
+  const [typedAddress, setTypedAddress] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [whyNotAdded, setWhyNotAdded] = useState<string | null>(null);
 
   // Where the stories go: a Panel of items that is there, or a new one on a Dashboard that is there or a new one.
   const livePanel = saved?.panelId != null && page.panels.some((one) => one.panelId === saved.panelId) ? saved.panelId : null;
@@ -151,6 +162,8 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
   const mostNumber = wholeNumber(most.value, DIGEST_MOST.min, DIGEST_MOST.max);
   const outsideNumber = wholeNumber(outside.value, 0, mostNumber ?? DIGEST_MOST.max);
   const readCount = page.sources.filter((one) => flipped.get(one.id) ?? one.added).length;
+  /** The places on the list, less the ones this tab has just taken off. */
+  const places = page.places.filter((one) => flipped.get(one.id) !== false);
 
   /** The Panel as the commands name it, or null where none is chosen. */
   const panelChoice = (): NonNullable<SetDigestSettingsCommand['panel']> | null => {
@@ -164,8 +177,8 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
     ? 'Newsletters cannot be read here: this environment has no key for Claude'
     : wants.value.trim() === ''
       ? 'Say what you want to read first'
-      : readCount === 0
-        ? 'Add a newsletter first'
+      : readCount === 0 && places.length === 0
+        ? 'Add a place or a newsletter first'
         : panelChoice() === null
           ? 'Choose a Panel first'
           : mostNumber === null || outsideNumber === null
@@ -263,29 +276,32 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
     if (!done) setFlipped((now) => new Map([...now].filter(([id]) => id !== source.id)));
   };
 
+  const add = async () => {
+    const address = typedAddress.trim();
+    if (address === '' || adding) return;
+    setAdding(true);
+    setWhyNotAdded(null);
+    try {
+      const answer = await addPlace(address);
+      if (answer.added) setTypedAddress('');
+      else setWhyNotAdded(answer.why);
+    } catch {
+      setWhyNotAdded('The place could not be added. Try again in a moment.');
+    } finally {
+      setAdding(false);
+    }
+  };
+  const takeOff = async (place: DigestPlace) => {
+    setFlipped((now) => new Map(now).set(place.id, false));
+    const done = await change({ name: 'set_newsletter_read', payload: { ...envelope(), sourceId: place.id, read: false } });
+    if (!done) setFlipped((now) => new Map([...now].filter(([id]) => id !== place.id)));
+  };
+
   const mailboxNames = [...new Set(page.mailboxes.map((one) => one.connectorName))];
   const where = mailboxNames.length === 0 ? 'mailbox' : mailboxNames.join(' and ');
   const looking = page.mailboxes.some((one) => one.looking);
   const failedLook = page.mailboxes.some((one) => one.failure !== null);
   const manyMailboxes = page.mailboxes.length > 1;
-
-  if (!page.hasConnection) {
-    return (
-      <div className="mt-4">
-        <p className="text-sm text-ink-soft">
-          Every morning Cockpit picks the best stories from the newsletters in your mail. To read them, connect a mailbox that holds
-          them to this Workspace.
-        </p>
-        <button
-          type="button"
-          onClick={() => inSettings?.goTo('connections')}
-          className="mt-3 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover"
-        >
-          Connections
-        </button>
-      </div>
-    );
-  }
 
   const pickedNew = panel === 'new';
   const panelLabel = (id: string) => page.panels.find((one) => one.panelId === id)?.label;
@@ -303,7 +319,7 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
                 ) : (
                   <>
                     <span className="font-semibold">Paused.</span>{' '}
-                    {saved?.paused === 'panel-deleted' ? 'The Panel was deleted. Choose another.' : 'No mailbox that holds newsletters is connected.'}
+                    {saved?.paused === 'panel-deleted' ? 'The Panel was deleted. Choose another.' : 'No place is on the list and no mailbox that holds newsletters is connected.'}
                   </>
                 )}
               </p>
@@ -319,7 +335,7 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
           </div>
         ) : (
           <p className="text-sm text-ink-soft">
-            Every morning Cockpit picks the best stories from the newsletters you add below, and puts them on a Panel as Items.
+            Every morning Cockpit picks the best stories from the places and newsletters you add below, and puts them on a Panel as Items.
           </p>
         )}
 
@@ -413,13 +429,87 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
           )}
         </SettingsPanel>
 
+        <SettingsPanel name="Places to watch" hint="Sites whose news is looked through every morning. Paste a site’s address to add one.">
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void add();
+            }}
+          >
+            <input
+              type="text"
+              aria-label="Address of a site"
+              placeholder="Paste a site’s address"
+              value={typedAddress}
+              onChange={(event) => {
+                setTypedAddress(event.target.value);
+                setWhyNotAdded(null);
+              }}
+              className="min-w-0 flex-1 rounded-md border border-shade/20 bg-field px-3 py-1.5 text-sm text-ink-strong focus:border-accent focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={adding || typedAddress.trim() === ''}
+              className="shrink-0 rounded-md border border-shade/20 px-3.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-accent-tint disabled:text-ink-faint disabled:hover:bg-transparent"
+            >
+              {adding ? 'Adding…' : 'Add'}
+            </button>
+          </form>
+          {whyNotAdded && (
+            <p role="alert" className="mt-1.5 text-sm text-over-ink">
+              {whyNotAdded}
+            </p>
+          )}
+          {adding && (
+            <p role="status" className="mt-2 text-sm text-ink-soft">
+              Looking for the site’s news feed…
+            </p>
+          )}
+          {places.length > 0 && (
+            <ul aria-label="Places to watch" className="mt-2 divide-y divide-shade/10 rounded-xl border border-shade/10 bg-surface px-3.5">
+              {places.map((one) => {
+                const said = placeLine(one, new Date());
+                return (
+                  <li key={one.id} className="flex items-center gap-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-ink-strong">{one.name}</p>
+                      {said.line !== '' && <p className={`truncate text-xs ${said.warm ? 'text-over-ink' : 'text-ink-soft'}`}>{said.line}</p>}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${one.name}`}
+                      onClick={() => void takeOff(one)}
+                      className="w-20 shrink-0 rounded-md border border-shade/20 px-2 py-1 text-sm text-ink-soft hover:bg-accent-tint"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </SettingsPanel>
+
         <SettingsPanel
           name="Newsletters"
-          hint={`Found in this Workspace’s ${where}. Only the ones you add are read. Once they have been in a digest, they are marked as read in ${where}.`}
+          hint={page.hasConnection ? `Found in this Workspace’s ${where}. Only the ones you add are read. Once they have been in a digest, they are marked as read in ${where}.` : undefined}
         >
-          {(looking || (look === 'asking' && page.sources.length === 0)) && <p className="mb-2 text-sm text-ink-soft">Looking through your mail…</p>}
-          {look === 'unavailable' && <p className="mb-2 text-sm text-ink-soft">Nothing is looked through here: this environment has no key for Claude.</p>}
-          {look === 'refused' && (
+          {!page.hasConnection && (
+            <>
+              <p className="text-sm text-ink-soft">To read newsletters, connect a mailbox that holds them to this Workspace.</p>
+              <button
+                type="button"
+                onClick={() => inSettings?.goTo('connections')}
+                className="mt-3 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover"
+              >
+                Connections
+              </button>
+            </>
+          )}
+          {page.hasConnection && (looking || (look === 'asking' && page.sources.length === 0)) && <p className="mb-2 text-sm text-ink-soft">Looking through your mail…</p>}
+          {page.hasConnection && look === 'unavailable' && <p className="mb-2 text-sm text-ink-soft">Nothing is looked through here: this environment has no key for Claude.</p>}
+          {page.hasConnection && look === 'refused' && (
             <p role="alert" className="mb-2 text-sm text-over-ink">
               Your mail could not be looked through. Try again in a moment.
             </p>
@@ -431,7 +521,7 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
                 {one.connectorName}, {one.account}: {one.failure}
               </p>
             ))}
-          {page.sources.length === 0 && look === 'answered' && !looking && !failedLook && (
+          {page.hasConnection && page.sources.length === 0 && look === 'answered' && !looking && !failedLook && (
             <p className="text-sm text-ink-soft">No newsletters were found in the last 30 days.</p>
           )}
           {page.sources.length > 0 && (
@@ -548,8 +638,18 @@ export function lastDigestLine(last: NonNullable<NonNullable<DigestPage['digest'
     const why = last.failure ? `: ${last.failure.replace(/[.\s]+$/, '')}` : '';
     return `${day === 'today' ? 'This morning’s digest' : `The digest of ${day}`} could not be made${why}.${missed}`;
   }
-  const stories = last.stories === 0 ? 'no stories' : `${counted(last.stories, 'story', 'stories')} from ${counted(last.newsletters, 'newsletter', 'newsletters')}`;
+  const sources = [last.places > 0 ? counted(last.places, 'place', 'places') : '', last.newsletters > 0 ? counted(last.newsletters, 'newsletter', 'newsletters') : ''].filter((one) => one !== '');
+  const stories = last.stories === 0 ? 'no stories' : `${counted(last.stories, 'story', 'stories')}${sources.length === 0 ? '' : ` from ${sources.join(' and ')}`}`;
   return `Last digest: ${day}, ${stories}.${missed}`;
+}
+
+/** What a place's row says under its name: that it could not be read this morning, that it has had nothing new for 30 days, or its latest post. */
+export function placeLine(place: DigestPlace, now: Date): { line: string; warm: boolean } {
+  if (place.unreadable) return { line: 'Could not be read this morning. Tried again tomorrow.', warm: true };
+  if (place.latestAt !== null && now.getTime() - Date.parse(place.latestAt) >= DIGEST_PLACE_QUIET_DAYS * 86_400_000) {
+    return { line: `Nothing new for ${DIGEST_PLACE_QUIET_DAYS} days`, warm: true };
+  }
+  return { line: place.latestSubject ? `Latest: ${place.latestSubject}` : '', warm: false };
 }
 
 /** A whole number from `least` to `most`, or null for anything else typed. */

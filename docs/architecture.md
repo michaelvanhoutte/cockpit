@@ -496,7 +496,7 @@ Everything else reads Cockpit's own copy or goes to the queue. Drafting and list
 
 **A connection's schedule is an alarm in its account's own store, not a cron.** The cost then grows with each account, instead of with one central run that has to reach them all. The alarm is set only while the account holds a pulled connection, and the nightly run sets again any that was lost.
 
-**The same alarm starts each Workspace's digest at 05:00 where its person is**, and wakes again 20 minutes into a run to queue a step that stalled.
+**The same alarm starts each Workspace's digest at 05:00 where its person is**, and a run reads its places in one queue message, six at a time. It wakes again 20 minutes into a run to queue a step that stalled.
 
 **Repeating Items need no clock:** the next one is made when the last is finished or dismissed.
 
@@ -722,7 +722,7 @@ These hold for every row:
 | Picking a saved start, in the same call | the Item's Panels; up to 10 starts, each with its 8 latest Items' titles and Panels, from any Workspace | if starts exist and the Item was never sent | descriptions of those Items |
 | Naming what a send asked | the line typed above the Item, 1,500 characters of title and description, labels already used | after Claude has opened, for a send without a start | Workspace, Panels, folders |
 | A newsletter's stories: the split | the newsletter's name, subject and text (at most 60,000 characters) with its links numbered | each morning, for each email of a newsletter you added, without a press; never for the guest | other mail, your words |
-| A newsletter's stories: the choice | your words about what to read, the two numbers, your categories, the titles of up to 300 stories of the last 14 days, and the titles and summaries of up to 400 new ones | each morning, once | the emails themselves |
+| A newsletter's stories: the choice | your words about what to read, the two numbers, your categories, the titles of up to 300 stories of the last 14 days, and the titles, summaries, source names and votes of up to 400 new ones | each morning, once | the emails themselves |
 | *Draft with Claude* | title, 2,000 characters of description, your points, the last 10 messages with sender, time and 4,000 characters each | when pressed, never for the guest | the emails each message quotes |
 | *Split…* | title, and the first 40 blocks at 1,000 characters each, added emails and file names included | when opened on two or more blocks | what is in the files |
 | Text for merged Items | title, the originals' words (at most 50, 1,000 characters each), 2,000 characters of the present description | after a merge into a new Item; not if an original is longer | files |
@@ -754,6 +754,7 @@ These hold for every row:
 | Cloudflare Workers AI, for dictation | the recording | when the person dictates | anything else; the audio is stored nowhere |
 | YouTube, Vimeo, Spotify, TikTok | the pasted link | when a note of your own links there | the note; any credential |
 | Gmail, Outlook | marks on and off; for a draft, the title as subject, or the thread, and Claude's text if asked; for Gmail, UNREAD taken off a digest's emails | Done and reopen; *Email…* and *Reply…*; after a digest | a sent email: Cockpit only makes drafts |
+| Sites you add as places | a plain GET (no cookie, no credential, 2 MB, 10 seconds) to the address typed, the feed its page names, five usual feed addresses; Hacker News through hn.algolia.com | when you add one; each morning, for each place | a word of yours; a bare IP address, localhost, Cockpit itself, another port, an address with a password, or a redirect to one |
 | Microsoft Teams | which message a pasted link names | when a note holds a Teams link | the note |
 | Your own Claude app | the prompt you reviewed, with sender and source, and links to its files | when you press send | anything, before you press |
 | Apps you allowed (MCP, the Android widget) | what the consent page lists: for MCP, every Item whole with one-hour links to its files, whiteboards, and how Cockpit is arranged, Panel settings included; for the widget, Panels | whenever the app asks | other accounts, connections, account settings |

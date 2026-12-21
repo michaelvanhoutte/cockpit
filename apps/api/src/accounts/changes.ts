@@ -269,6 +269,7 @@ export function accountChanges(accountId: string): readonly Change[] {
     PANEL_GROUPED_BY,
     READING_DIGEST,
     READING_DIGEST_STORIES,
+    READING_DIGEST_PLACES,
     // Always last, so the demonstration is written into every column the
     // changes above leave - a Filter's conditions and an Item's start among
     // them. Append new changes above this line. The one exception to never
@@ -3457,6 +3458,33 @@ const DELETES_KEEP_WHAT_THEY_CLEARED: Change = {
     { sql: 'ALTER TABLE `items` ADD COLUMN `stage_cleared_by` text' },
     {
       sql: 'CREATE INDEX IF NOT EXISTS `items_tenant_stage_cleared_by` ON `items` (`tenant_id`,`stage_cleared_by`) WHERE `stage_cleared_by` IS NOT NULL',
+    },
+  ],
+};
+
+/**
+ * Places to watch in the reading digest ("Reading digest: it reads only newsletters: add sites by pasting their address…", issue
+ * 2452): `digest_sources.read_at` and `read_failure`, `digest_editions.votes`, `digest_runs.places_read_at`, and the unique index
+ * that finds a place by its feed's address. `schema.ts` says what each carries. Expand only.
+ *
+ * - **Nothing is deleted, re-seeded, wiped or restored**: four nullable `ADD COLUMN`s (on three tables) with no default and one `CREATE UNIQUE
+ *   INDEX` that covers only rows whose kind is `place`, which none is yet, so no row can break it.
+ * - **Rows the new rules reject:** none; a source is a newsletter until a place is added, and a newsletter's rows hold NULL in all four.
+ * - **If it stops halfway, or runs twice:** the statements and the record that they ran commit in one transaction, so a store
+ *   has all of them or none; once recorded it never runs again, and the index is `IF NOT EXISTS`.
+ * - **Rolled back after it has run:** an older release names its columns on insert and never reads these; a place added meanwhile is
+ *   a source it never reads (its connection is empty), so the digest goes on from newsletters, and it is read again when the release returns.
+ * - **A backup restored from before it:** the restore replays the recorded changes, so this one applies the next time the account is opened.
+ */
+const READING_DIGEST_PLACES: Change = {
+  name: '0157-reading-digest-places',
+  statements: [
+    { sql: 'ALTER TABLE `digest_sources` ADD COLUMN `read_at` text' },
+    { sql: 'ALTER TABLE `digest_sources` ADD COLUMN `read_failure` text' },
+    { sql: 'ALTER TABLE `digest_editions` ADD COLUMN `votes` integer' },
+    { sql: 'ALTER TABLE `digest_runs` ADD COLUMN `places_read_at` text' },
+    {
+      sql: "CREATE UNIQUE INDEX IF NOT EXISTS `digest_sources_one_place_per_address` ON `digest_sources` (`tenant_id`,`workspace_id`,`address`) WHERE kind = 'place'",
     },
   ],
 };

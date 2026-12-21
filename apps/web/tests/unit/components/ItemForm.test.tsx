@@ -7193,6 +7193,32 @@ describe('Reading digest', () => {
       expect(story.getAllByRole('listitem')).toHaveLength(1);
     });
 
+    it('names a place’s post, with its votes where it has them, and opens it as it was stored, even on a phone', async () => {
+      held.phoneLinks = {
+        gmail: { host: 'mail.google.com', path: '/mail/mu/mp/', mailboxParam: 'authuser', conversationFragment: 'cv/All Mail/', draftsFragment: 'tl/Drafts', notAConversationPrefix: 'message:' },
+      };
+      const post = (over: Record<string, unknown>) => ({ ...mail('Hacker News', 'A tool', 'p1', 'https://news.example/item?id=1'), place: true, ...over });
+      held.stories = [aStory({ link: 'https://tool.example/a', mails: [post({ votes: 1700 }), post({ name: 'Secnotes', votes: null, link: 'https://secnotes.example/p' })] })];
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/126.0 Mobile Safari/537.36');
+      await theForm();
+
+      const story = within(screen.getByRole('region', { name: 'Story' }));
+      expect(story.getByText('Hacker News, 1,700 votes')).toBeVisible();
+      expect(story.getByRole('link', { name: 'Open discussion' })).toHaveAttribute('href', 'https://news.example/item?id=1');
+      expect(story.getByRole('link', { name: 'Open post' })).toHaveAttribute('href', 'https://secnotes.example/p');
+      expect(story.queryByRole('link', { name: 'Open email' })).toBeNull();
+      vi.restoreAllMocks();
+    });
+
+    it('says only that it links to no article where every source of the story is a place', async () => {
+      held.stories = [aStory({ link: null, mails: [{ ...mail('Secnotes', 'A post', 'p1', 'https://secnotes.example/p'), place: true }] })];
+      await theForm();
+
+      const story = within(screen.getByRole('region', { name: 'Story' }));
+      expect(story.getByText('It links to no article.')).toBeVisible();
+      expect(story.queryByText(/whole story is in the email/)).toBeNull();
+    });
+
     it('opens an article that is no web address as nothing at all', async () => {
       held.stories = [aStory({ link: 'javascript:alert(1)', mails: [mail('Data Notes', 'Issue 12', 't1', 'javascript:alert(2)')] })];
       await theForm();

@@ -3315,7 +3315,11 @@ export const digestSources = sqliteTable(
     workspaceId: text('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'restrict' }),
-    /** What kind of source: `newsletter` today. */
+    /**
+     * What kind of source: `newsletter`, or `place` ("Reading digest: it reads only newsletters: add sites by pasting their address…", issue 2452).
+     * A place holds its feed's address in `address`, its name in `name` and an empty `connector_id` and `external_account_key`; its latest post is
+     * `latest_subject` and `latest_at`. It is on the list while `added_at` is set.
+     */
     kind: text('kind').notNull(),
     connectorId: text('connector_id').notNull(),
     externalAccountKey: text('external_account_key').notNull(),
@@ -3326,9 +3330,15 @@ export const digestSources = sqliteTable(
     addedAt: text('added_at'),
     latestSubject: text('latest_subject'),
     latestAt: text('latest_at'),
+    /** A place: when it was last read, and why that failed, in words for a log (null when it went well). Null for a newsletter. */
+    readAt: text('read_at'),
+    readFailure: text('read_failure'),
     createdAt: text('created_at').notNull(),
   },
   (t) => [
+    uniqueIndex('digest_sources_one_place_per_address')
+      .on(t.tenantId, t.workspaceId, t.address)
+      .where(sql`kind = 'place'`),
     uniqueIndex('digest_sources_one_per_name').on(t.workspaceId, t.connectorId, t.externalAccountKey, t.address, t.name),
     check('digest_sources_added_at_is_timestamp', isTimestamp('added_at')),
     check('digest_sources_latest_at_is_timestamp', isTimestamp('latest_at')),
@@ -3359,6 +3369,8 @@ export const digestEditions = sqliteTable(
     tries: integer('tries').notNull().default(0),
     /** null, `due`, `done` or `refused`: whether it is to be marked read in the mailbox ("Reading digest: nothing reads the newsletters you added…", issue 2446). */
     readState: text('read_state'),
+    /** The votes a post of a place that counts them (Hacker News) had when the digest took it; null elsewhere. */
+    votes: integer('votes'),
     createdAt: text('created_at').notNull(),
   },
   (t) => [
@@ -3431,7 +3443,7 @@ export const digestStories = sqliteTable(
 /**
  * One make of a digest ("Reading digest: nothing reads the newsletters you added…", issue 2446). `step` is where it is: `look`,
  * `split` or `choose`. `lease_until` is when the account's timer takes it for lost and queues its step again. It ends at
- * `ended_at`, with `picked` stories from `newsletters` newsletters, or with `failure`, in words for a person. A digest turned off
+ * `ended_at`, with `picked` stories from `newsletters` newsletters, or with `failure`, in words for a person. A run still open may hold the `failure` it will end with, kept by `afterTheSplits` where the places are read after the mail. A digest turned off
  * while it is made ends with the failure `stopped`, which no page says. Only one is open for a Workspace at a time.
  */
 export const digestRuns = sqliteTable(
@@ -3448,6 +3460,8 @@ export const digestRuns = sqliteTable(
     startedAt: text('started_at').notNull(),
     leaseUntil: text('lease_until').notNull(),
     endedAt: text('ended_at'),
+    /** When the run's places were read; null while they are, and for a run begun before places existed. */
+    placesReadAt: text('places_read_at'),
     failure: text('failure'),
     picked: integer('picked').notNull().default(0),
     newsletters: integer('newsletters').notNull().default(0),

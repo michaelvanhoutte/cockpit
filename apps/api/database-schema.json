@@ -3746,6 +3746,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "createdAt"
+            },
+            {
+              "name": "votes",
+              "type": "INTEGER",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "votes"
             }
           ],
           "indexes": [
@@ -3978,6 +3987,15 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "newsletters"
+            },
+            {
+              "name": "places_read_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "placesReadAt"
             }
           ],
           "indexes": [
@@ -4116,6 +4134,24 @@
               "primaryKey": null,
               "references": null,
               "queriedAs": "createdAt"
+            },
+            {
+              "name": "read_at",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "readAt"
+            },
+            {
+              "name": "read_failure",
+              "type": "TEXT",
+              "required": false,
+              "default": null,
+              "primaryKey": null,
+              "references": null,
+              "queriedAs": "readFailure"
             }
           ],
           "indexes": [
@@ -4129,6 +4165,16 @@
                 "address",
                 "name"
               ]
+            },
+            {
+              "name": "digest_sources_one_place_per_address",
+              "unique": true,
+              "columns": [
+                "tenant_id",
+                "workspace_id",
+                "address"
+              ],
+              "where": "kind = 'place'"
             }
           ]
         },

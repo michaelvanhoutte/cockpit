@@ -105,6 +105,7 @@ cockpit:
         domain: { name: Domain, what: 'items, panels, filings', code: apps/api/src/domain }
         connectors: { name: Connector host, what: names the connectors, code: apps/api/src/connectors }
         ai: { name: AI, what: 'notes, embeddings, dictation, the name of a pasted video link', code: [apps/api/src/ai, apps/api/src/embeddings, apps/api/src/transcription] }
+        places: { name: Places, what: 'the sites a digest watches: finding their news feeds, reading their posts', code: apps/api/src/places }
         gateway: { name: Provider gateway, what: every paid call, code: apps/api/src/gateway }
         engines: { name: Engines, what: the Claude Code trigger, code: apps/api/src/engines }
       calls:
@@ -162,6 +163,7 @@ cockpit:
         anthropic: { name: Anthropic, what: Claude API }
         workers-ai: { name: Workers AI, what: 'embeddings, Whisper' }
         video-oembed: { name: Video sites, what: 'oEmbed titles: YouTube, Vimeo, Spotify, TikTok' }
+        sites: { name: Sites you add, what: 'the news feeds of a digest''s places; Hacker News search' }
         web-analytics: { name: Cloudflare Web Analytics, what: 'counts page visits; the browser loads its script' }
 
   # Rules inside and across the layers, finer than the layers above.
@@ -176,12 +178,12 @@ cockpit:
       source: System shape ("packages/shared is the contract")
       agreed: false
 
-    - rule: 'The API folders import in one direction only: http, assistant, mcp, jobs, engines, connectors, auth, accounts, db, then ai, embeddings and transcription, then gateway, then domain'
+    - rule: 'The API folders import in one direction only: http, assistant, mcp, jobs, engines, connectors, auth, accounts, db, then ai, embeddings, transcription and places, then gateway, then domain'
       check: import-order
       folder: apps/api/src
       root files: [worker.ts, index.ts, env.ts, share-target.ts]
       shared root files: [env.ts]
-      order: [[http], [assistant], [mcp], [jobs], [engines], [connectors], [auth], [accounts], [db], [ai, embeddings, transcription], [gateway], [domain]]
+      order: [[http], [assistant], [mcp], [jobs], [engines], [connectors], [auth], [accounts], [db], [ai, embeddings, transcription, places], [gateway], [domain]]
       reason: Domain imports nothing from the other layers, which makes its tests a property of the design rather than a mocking exercise.
       source: Hono + Zod on Cloudflare Workers ("The dependency rule is one-directional")
       question: This order lets engines and connectors import auth, which the layers above forbid (Business logic may not call the API layer). Which is right?
@@ -227,6 +229,10 @@ cockpit:
 
     - rule: Only Media titles (the AI part's apps/api/src/ai/media-titles.ts) calls the video sites, at each site's fixed oEmbed address chosen by the link's host, following no redirect
       reason: Unpaid, fixed addresses. The call costs nothing, so it needs no gateway row, and a link can only name which of four fixed addresses is asked, never where the Worker goes.
+      agreed: false
+
+    - rule: Only Places (apps/api/src/places) calls the sites a person adds, with a plain GET to a public name on the usual port, following at most 3 redirects, each judged again
+      reason: Unpaid, and the one place an address a person typed becomes a call, so what may be contacted (no bare IP address, localhost, Cockpit itself, another port, a password in the address) is decided in one file and every call to a place goes through it.
       agreed: false
 
   # Calls the rules do not allow, accepted for the files named and no others.

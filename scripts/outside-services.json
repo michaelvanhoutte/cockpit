@@ -2,6 +2,11 @@
   "$comment": "Every outside service the product or the Harness Monitor reaches (.claude/skills/testing/references/third-parties.md). A service claims its hosts and names a live contract suite in `suite`, or has a `gap` saying why there is none yet; a gap comes off when the suite lands. A host in product or Harness Monitor source that nothing here claims fails scripts/lib/outside-services.test.mjs. A service reached through an SDK or a binding has no host to scan, so it is listed here by hand. `notServices` excuses a host that is not a call, with the reason.",
   "services": [
     {
+      "name": "Hacker News search",
+      "hosts": ["hn.algolia.com"],
+      "suite": "apps/api/tests/contract/hacker-news.test.ts"
+    },
+    {
       "name": "Gmail",
       "hosts": ["gmail.googleapis.com", "www.googleapis.com", "accounts.google.com"],
       "suite": "packages/connectors/gmail/tests/contract/recorded-answers.test.ts"
@@ -65,6 +70,11 @@
     }
   ],
   "notServices": [
+    { "host": "news.ycombinator.com", "reason": "The address of the place Hacker News and the discussion link of its stories; its stories are read through hn.algolia.com, and this host is never called." },
+    { "host": "blocked.example", "reason": "An invented site among the made-up places, on a reserved name, never called." },
+    { "host": "quiet.example", "reason": "An invented site among the made-up places, on a reserved name, never called." },
+    { "host": "tinydb.example", "reason": "An invented site among the made-up places, on a reserved name, never called." },
+    { "host": "boring.example", "reason": "An invented site among the made-up places, on a reserved name, never called." },
     { "host": "mail.google.com", "reason": "A link Cockpit builds to open a message in Gmail, never called." },
     { "host": "outlook.office.com", "reason": "A link Cockpit builds to open a message in Outlook, never called." },
     { "host": "teams.microsoft.com", "reason": "A link Cockpit builds to open a Teams conversation, never called." },

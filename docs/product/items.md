@@ -124,7 +124,7 @@ Capture is meant to be fast, so a note arrives clipped, misspelled and often in 
 - **A title or Next action that is cut off shows its whole text on hover, and only when it is cut.** A tooltip that repeats what you can already read is noise on every row. A finger reaches the whole text by opening the Item.
 - **The row stays plain, and one word says when it is due**: red once the day has passed, amber from today to a week ahead, grey after that. Nothing gets louder than red; only the count goes on. A day is the viewer's own calendar day.
 - **The form holds everything you can change on an Item**: its texts, status, category, priority, due date, colour, repeats and wait; the Panels it is on; its files; and the ways to write an email, split and rewrite. How a form saves, docked, centred or on a phone, is in [across-the-app.md](across-the-app.md).
-- **A story of the Reading digest adds its article, the newsletters it came in and both thumbs to its form**, on every Panel it is on ([reading-digest.md](reading-digest.md)).
+- **A story of the Reading digest adds its article, the newsletters or sites it came from and both thumbs to its form**, on every Panel it is on ([reading-digest.md](reading-digest.md)).
 - **The form lists the Panels an Item is filed on**, and taking it off the last one returns it to the Inbox. A Filter panel that happens to show the Item is not listed, since the Item is not filed there.
 - ***Copy link* copies a link to the Item in the Workspace it is filed in**, which pastes as its title. The form has none while the Item is in the Inbox.
 - **Panels changed in a form with Save are sent after the other fields, one at a time.** A refusal keeps what was already applied and names the Panel.

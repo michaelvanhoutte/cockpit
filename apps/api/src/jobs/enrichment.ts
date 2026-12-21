@@ -109,6 +109,7 @@ export type EnrichmentJob =
   | LookForNewslettersJob
   | SplitANewsletterJob
   | ChooseStoriesJob
+  | ReadPlacesJob
   | MarkNewslettersReadJob;
 
 /**
@@ -346,6 +347,18 @@ export interface SplitANewsletterJob {
   editionId: string;
 }
 
+/**
+ * The places of a run, read ( "Reading digest: it reads only newsletters: add sites by pasting their address…", issue 2452): one message for
+ * the whole run, which reads 6 places at once and writes each in a transaction of its own. It names the account, the Workspace and the run
+ * and never an address: the store says which places are still to be read.
+ */
+export interface ReadPlacesJob {
+  kind: 'read-places';
+  accountName: string;
+  workspaceId: string;
+  runId: string;
+}
+
 export interface ChooseStoriesJob {
   kind: 'choose-stories';
   accountName: string;
@@ -474,6 +487,12 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     workspaceId: z.string().min(1),
     runId: z.uuid(),
     editionId: z.uuid(),
+  }),
+  z.object({
+    kind: z.literal('read-places'),
+    accountName: z.string().min(1),
+    workspaceId: z.string().min(1),
+    runId: z.uuid(),
   }),
   z.object({
     kind: z.literal('choose-stories'),

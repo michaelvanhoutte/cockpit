@@ -21,6 +21,10 @@ export const storyMailSchema = z.object({
   /** The connector the email was read through and its id at that source: what phoneAddress needs to open it as the connector declares. */
   connectorId: z.string(),
   sourceRef: z.string(),
+  /** A post of a place on the list, not an email: `name` is the place, `subject` the post's title and `link` the post or its discussion. */
+  place: z.boolean().optional(),
+  /** The votes a post had when the digest was made, where its place counts them (Hacker News). */
+  votes: z.number().int().nullable().optional(),
 });
 export type StoryMail = z.infer<typeof storyMailSchema>;
 

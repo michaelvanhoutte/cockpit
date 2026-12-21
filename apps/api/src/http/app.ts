@@ -171,7 +171,9 @@ import { guestConnectionGate } from '../auth/guest-connections.js';
 import { digestGate } from './digest-gate.js';
 import { digestConnectorFacts } from '../connectors/newsletters.js';
 import { digestCanRead } from '../gateway/environment.js';
-import { digestOfferedSchema, digestPageSchema } from '@cockpit/shared/digest';
+import { addDigestPlaceSchema, addedDigestPlaceSchema, digestOfferedSchema, digestPageSchema } from '@cockpit/shared/digest';
+import { placesOf } from '../places/index.js';
+import { derivedUuid } from '../domain/derived-uuid.js';
 import { digestCommandSchemas } from '@cockpit/shared/digest-commands';
 import { assistantRoutes } from './assistant.js';
 import { countForGuest, countryOf, referrerHostOf } from '../auth/sign-in-history.js';
@@ -1012,6 +1014,21 @@ const digestLookRoute = createRoute({
   },
 });
 
+const digestAddPlaceRoute = createRoute({
+  method: 'post',
+  path: '/v1/workspaces/{workspaceId}/digest/places',
+  request: {
+    params: z.object({ workspaceId: z.string() }),
+    body: { content: { 'application/json': { schema: addDigestPlaceSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'The place an address leads to, added to the list, with its name and latest post; or why it cannot be added. Waits on the site for at most 10 seconds',
+      content: { 'application/json': { schema: addedDigestPlaceSchema } },
+    },
+  },
+});
+
 const followSentEmailRoute = createRoute({
   method: 'post',
   path: '/v1/workspaces/{workspaceId}/sent-emails/follow',
@@ -1740,6 +1757,30 @@ const routes = [
       await enqueueLookStep(c.env, { accountName, workspaceId, sourceAccountId: one.sourceAccountId, lookId: one.lookId, page: null });
     }
     return c.json({ started: started.length }, 200);
+  }),
+  app.openapi(digestAddPlaceRoute, async (c) => {
+    const { workspaceId } = c.req.valid('param');
+    const { address } = c.req.valid('json');
+    const account = await openAccount(c.env, c.get('visitor').accountName);
+    try {
+      // Counted before the site is asked, so a refused try costs the site nothing.
+      await account.tryDigestPlace(workspaceId);
+      const found = await placesOf(c.env).find(address);
+      if (!found.found) return c.json({ added: false as const, why: found.why }, 200);
+      const place = await account.addDigestPlace(workspaceId, {
+        // Known in its Workspace by its feed's address, so the same address added again, or from another tab, is the same place.
+        id: await derivedUuid(`digest-place\0${workspaceId}\0${found.place.address}`),
+        address: found.place.address,
+        name: found.place.name,
+        latestSubject: found.place.latest?.title ?? null,
+        latestAt: found.place.latest?.at ?? null,
+      });
+      return c.json({ added: true as const, place }, 200);
+    } catch (error) {
+      // What the store refuses is said in words for a person: the Workspace is full, or too many were tried.
+      if (error instanceof RefusedByAccountError) return c.json({ added: false as const, why: error.message }, 200);
+      throw error;
+    }
   }),
   app.openapi(commandRoute('turn_on_digest'), async (c) => c.json(await change(c, 'turn_on_digest', c.req.valid('json')), 200)),
   app.openapi(commandRoute('set_digest_settings'), async (c) => c.json(await change(c, 'set_digest_settings', c.req.valid('json')), 200)),

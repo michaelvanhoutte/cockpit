@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { digestOfferedSchema, digestPageSchema, type DigestPage } from '@cockpit/shared/digest';
+import { addedDigestPlaceSchema, digestOfferedSchema, digestPageSchema, type AddedDigestPlace, type DigestPage } from '@cockpit/shared/digest';
 import { api, refusal } from './client';
 
 /**
@@ -47,4 +47,23 @@ export function useAskForALook(workspaceId: string): () => Promise<void> {
     // The mailboxes now say they are looking.
     await queryClient.invalidateQueries({ queryKey: digestPageKey(workspaceId) });
   }, [queryClient, workspaceId]);
+}
+
+/**
+ * Adds a place by the address typed ("Reading digest: it reads only newsletters: add sites by pasting their address…", issue 2452). The
+ * server waits on the site for at most 10 seconds and answers with the place, or why it cannot be added. The page is read again after
+ * an addition, so the place is on the list the server holds.
+ */
+export function useAddPlace(workspaceId: string): (address: string) => Promise<AddedDigestPlace> {
+  const queryClient = useQueryClient();
+  return useCallback(
+    async (address: string) => {
+      const res = await api.v1.workspaces[':workspaceId'].digest.places.$post({ param: { workspaceId }, json: { address } });
+      if (!res.ok) throw refusal('adding a place', res.status);
+      const answer = addedDigestPlaceSchema.parse(await res.json());
+      if (answer.added) await queryClient.invalidateQueries({ queryKey: digestPageKey(workspaceId) });
+      return answer;
+    },
+    [queryClient, workspaceId],
+  );
 }

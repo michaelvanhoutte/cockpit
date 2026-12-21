@@ -92,8 +92,9 @@
 
 ## Claude and other apps
 
-- **Reading digest**: at most one per Workspace, which picks stories from the newsletters you add and files them as Items on a Panel of items you choose ([reading-digest.md](reading-digest.md)). Not the Inbox, and not a Filter panel.
-- **Story**: one piece of news in a newsletter's email, which a Reading digest picks or passes over. A picked story becomes an Item.
+- **Reading digest**: at most one per Workspace, which picks stories from the places and newsletters you add and files them as Items on a Panel of items you choose ([reading-digest.md](reading-digest.md)). Not the Inbox, and not a Filter panel.
+- **Story**: one piece of news in a newsletter's email or a site's post, which a Reading digest picks or passes over. A picked story becomes an Item.
+- **Place**: a site you add to a Reading digest by pasting its address, read through its news feed.
 - **Newsletter**: a sender whose mail carries an unsubscribe header, told apart by name as well as address. Only the ones you add are read.
 - **Assistant**: the chat beside the Dashboard in which Claude answers questions about your Items ([assistant.md](assistant.md)). A **conversation** there is yours with Claude, not one an Item follows.
 - **Connected app**: an app somebody signed in with Google has allowed into their Cockpit, as Claude is: either to work in it, or only to read its Panels. The **consent page** says which. It belongs to that person, not to a Workspace.
