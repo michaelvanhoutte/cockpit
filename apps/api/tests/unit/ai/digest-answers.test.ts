@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readChoice, readProposals, readSplit } from '../../../src/ai/digest-answers.js';
 
-/** L1: what Claude's two answers come to once read ("Reading digest: nothing reads the newsletters you added…", issue 2446). */
+/** L1: what Claude's answers come to once read ("Reading digest: nothing reads the newsletters you added…", issue 2446). */
 describe('Reading digest', () => {
   describe('Claude’s answers are read, never trusted', () => {
     it('reads the stories of a split, with a link number outside the list taken for no article', () => {

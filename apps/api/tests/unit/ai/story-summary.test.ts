@@ -31,6 +31,12 @@ describe('Reading digest', () => {
       expect(readStorySummary([FETCHED, answer({ ...READ, summary: 'x'.repeat(STORY_SUMMARY_LENGTH + 1) })], 'end_turn')).toHaveProperty('notReadable');
     });
 
+    it('counts characters, not UTF-16 units, so a summary of the longest length with emoji in it is taken', () => {
+      const summary = '😀'.repeat(STORY_SUMMARY_LENGTH);
+
+      expect(readStorySummary([FETCHED, answer({ ...READ, summary })], 'end_turn')).toHaveProperty('summary', summary);
+    });
+
     it.each([
       { situation: 'the model said it cannot be read', blocks: [FETCHED, answer({ readable: false, language: '', summary: '' })] },
       { situation: 'an empty summary', blocks: [FETCHED, answer({ ...READ, summary: '   ' })] },

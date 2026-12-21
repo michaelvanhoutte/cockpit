@@ -285,7 +285,7 @@ export function assistantAiFor(env: Env): AssistantAi | null {
 /**
  * What the reading digest asks of a model ("Reading digest: nothing reads the newsletters you added…", issue 2446). **The
  * morning's calls and the summary of a story are background calls**, so each keeps the gateway's retry, and the morning's are cut off at
- * their own time (`SPLIT_LIMITS`, `CHOOSE_LIMITS`). A call that fails throws, for the queue to try again; an answer outside the schema,
+ * their own time (`NEWSLETTER_SPLIT_LIMITS`, `CHOOSE_LIMITS`). A call that fails throws, for the queue to try again; an answer outside the schema,
  * or one Claude declined, is a discard. *Suggest places* is the one call a person waits on: see `suggestPlaces`.
  */
 export interface DigestAi {

@@ -328,7 +328,8 @@ function Form({ workspaceId, page, look }: { workspaceId: string; page: DigestPa
     setSuggested((now) => (now ? { ...now, places: now.places.filter((other) => other.address !== one.address), added: now.added + 1 } : now));
     setWhyNotTaken((now) => new Map([...now].filter(([address]) => address !== one.address)));
     const putBack = (why: string) => {
-      if (proposals.current !== list) return;
+      // A list asked for since has no place for it: the reason is said where an address's is.
+      if (proposals.current !== list) return setWhyNotAdded(why);
       setSuggested((now) => (now ? { ...now, places: [...now.places, one], added: now.added - 1 } : now));
       setWhyNotTaken((now) => new Map(now).set(one.address, why));
     };

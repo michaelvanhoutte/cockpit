@@ -20,7 +20,8 @@ const oneLine = (max: number) =>
   z
     .string()
     .transform((text) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim())
-    .pipe(z.string().min(1).max(max));
+    // Counted in characters as `SUMMARY_LENGTH` is everywhere else, not in the UTF-16 units `.max()` counts.
+    .pipe(z.string().min(1).refine((text) => [...text].length <= max));
 
 const readableSchema = z.strictObject({
   readable: z.literal(true),
