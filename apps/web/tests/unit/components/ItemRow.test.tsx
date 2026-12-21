@@ -3337,6 +3337,78 @@ const aRun = (overrides: Partial<AgentRun> = {}): AgentRun => ({
   ...overrides,
 });
 
+describe('Triage', () => {
+  /** A phone: a finger for a pointer and no room for the Inbox beside the dashboards, as `ItemRow` asks the screen. */
+  function onAPhone() {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(pointer: coarse)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  }
+  const teams = { source: 'teams' as const, sourceLink: 'https://teams.example/l/message/1' };
+  const FOLLOWED_AT_A_LINK: Conversation = {
+    itemId: 'item-1',
+    source: 'gmail',
+    conversationId: 't-1',
+    link: 'https://mail.google.com/mail/#all/t-1',
+    lastBy: 'them',
+    lastFrom: 'Steven Noels',
+    lastAt: '2026-08-12T09:00:00.000Z',
+    lastExcerpt: 'Thursday?',
+    messageCount: 1,
+    startedAt: '2026-08-12T09:00:00.000Z',
+    withWhom: 'Steven Noels',
+  };
+
+  describe('where a tap opens the Item, no part of a row’s second line leaves Cockpit (issue 2469)', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it.each([
+      { situation: 'the source line', aRowWith: { item: anItem(teams) }, line: /Microsoft Teams/ },
+      {
+        situation: 'the line naming who wrote last in a followed conversation',
+        aRowWith: { item: anItem({ source: 'gmail' }), extra: { conversation: FOLLOWED_AT_A_LINK } },
+        line: /Steven/,
+      },
+      {
+        situation: 'a Claude run chip with a session link',
+        aRowWith: { extra: { openRun: aRun() } },
+        line: /Claude is working/,
+      },
+    ])('$situation is plain text that a touch tap turns into opening the Item', ({ aRowWith, line }) => {
+      onAPhone();
+      const onOpen = vi.fn();
+      aRow({ ...aRowWith, onOpen });
+
+      const text = screen.getByText(line);
+
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(screen.getByRole('listitem').textContent).not.toContain('↗');
+      fireEvent.pointerDown(text, { pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
+      fireEvent.pointerUp(text, { pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
+      fireEvent.click(text);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves them links where the Inbox has room beside the dashboards, even with a finger', () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      aRow({ item: anItem(teams), extra: { openRun: aRun() } });
+
+      expect(screen.getByRole('link', { name: /Microsoft Teams/ })).toHaveAttribute('href', teams.sourceLink);
+      expect(screen.getByRole('link', { name: /Claude is working/ })).toHaveAttribute('href', 'https://claude.ai/code/session_01');
+    });
+  });
+});
+
 /**
  * F1: what the row draws of a run and what its own controls ask for - an Item
  * sent to Claude, and a run an Agent started before Agents were retired

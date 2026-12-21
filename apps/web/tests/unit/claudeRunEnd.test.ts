@@ -21,6 +21,8 @@ describe('Agents', () => {
     it.each([
       { situation: 'a run with a session link', options: { canSend: false, sessionHref: 'https://claude.ai/code/session_01', hasRun: true }, entries: ['session', 'end'] },
       { situation: 'a Sent run with no link yet', options: { canSend: false, sessionHref: null, hasRun: true }, entries: ['end'] },
+      { situation: 'a Ready run on a phone, whose chip opens its result rather than the session', options: { canSend: false, sessionHref: 'https://claude.ai/code/session_01', resultHref: 'https://github.com/o/r/pull/9', hasRun: true }, entries: ['session', 'result', 'end'] },
+      { situation: 'a run on a phone whose chip opens the session', options: { canSend: false, sessionHref: 'https://claude.ai/code/session_01', resultHref: 'https://claude.ai/code/session_01', hasRun: true }, entries: ['session', 'end'] },
       { situation: 'no open run', options: { canSend: true, sessionHref: null, hasRun: false }, entries: ['send'] },
       { situation: 'no open run and nothing to send', options: { canSend: false, sessionHref: null, hasRun: false }, entries: [] },
     ])('holds $entries for $situation', ({ options, entries }) => {

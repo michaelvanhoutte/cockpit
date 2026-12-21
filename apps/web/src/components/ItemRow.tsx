@@ -58,7 +58,7 @@ import { isCutOff } from '../cutOff';
 import { DUE_WORD_INKS, dueDateLabel, dueWordOf } from '../dueDate';
 import { ITEM_BEING_DRAGGED } from '../dropAt';
 import { dragEnded, inTheOrderDrawn, liftItem, useCarriedIds } from '../itemInTheAir';
-import { pickedNow } from '../selection';
+import { pickedNow, useCoarsePointer } from '../selection';
 import { HOLD_MS, stillHolding } from '../hold';
 import { useDockedItem } from '../itemForm';
 import { fromHeadingClass, MailboxChoice, mailboxMenuClass } from './MailboxChoice';
@@ -443,6 +443,10 @@ export function ItemRow({
   };
   /** Whether this is a desk-width screen (768px and up): where the Status submenu has room beside the menu. Watched, so a window resized under an open menu is answered. */
   const roomBesideTheMenu = useRoomForTheInbox();
+  // Where a touch tap opens the Item (the row's click below), so no part of the second line may be a link that takes the tap
+  // out of Cockpit ("Phone rows: a tap on the source line or the Claude chip opens an external page instead of the Item",
+  // issue 2469). Asked of the screen at render, since the click's own pointer type comes too late to decide markup.
+  const tapOpens = useCoarsePointer() && !roomBesideTheMenu;
 
   /**
    * Starting work, and taking that back - no undo bar either way, unlike
@@ -1137,9 +1141,18 @@ export function ItemRow({
       claudeEntriesFor({
         canSend: Boolean(onSendToClaude && roomBesideTheMenu && !runBlocksAStart(run)),
         sessionHref,
+        // Where a tap opens the Item the chip is text, so what a Ready run's chip opens, when it is not the session, needs
+        // an entry here ("Phone rows: a tap on the source line or the Claude chip opens an external page…", issue 2469).
+        resultHref: tapOpens ? (chip?.href ?? null) : null,
         hasRun: run !== undefined,
       }).map((entry) =>
-        entry === 'send' ? (
+        entry === 'result' ? (
+          <M.Item key="claude-result" asChild className={menuItemClass}>
+            <a href={chip!.href!} target="_blank" rel="noopener noreferrer">
+              Open what Claude made ↗
+            </a>
+          </M.Item>
+        ) : entry === 'send' ? (
           <M.Item
             key="send-to-claude"
             className={menuItemClass}
@@ -1774,7 +1787,17 @@ export function ItemRow({
                 a control of the row's own that its handlers step aside for, as
                 the source link below is. */}
             {chip &&
-              (chip.href ? (
+              (chip.href && tapOpens ? (
+                /* Where a tap opens the Item the chip is its text only; the session opens from the menu (issue 2469). */
+                <span
+                  title={chip.hint ?? undefined}
+                  className={`max-w-full truncate rounded-full px-1.5 ${
+                    chip.waiting ? 'bg-due-soft text-due-ink' : 'bg-accent-tint text-accent-deep'
+                  }`}
+                >
+                  {chip.agent ? `${chip.agent} · ` : ''}{chip.text.replace(/ ↗$/, '')}
+                </span>
+              ) : chip.href ? (
                 <a
                   href={chip.href}
                   target="_blank"
@@ -1823,6 +1846,7 @@ export function ItemRow({
                  conversation where it can open. */
               conversationAt ? (
                 <SourceLink
+                  asText={tapOpens}
                   href={conversationAt}
                   title={`${openLabel(shownConversation, conversationSourceName(shownConversation, sourceNames))}
 ${latestText(shownConversation) ?? ''}`}
@@ -1837,8 +1861,9 @@ ${latestText(shownConversation) ?? ''}`}
             ) : atSource ? (
               /* The way back to the original, where the source gave one ("Open an Item at its source", issue 487): the
                  source line itself, a real link in a new tab. It is one of the controls the row's own click handlers step aside
-                 for (`closest('a, …')` above), so following it neither picks the row nor opens its form; a swipe may start on it. */
-              <SourceLink href={atSource.link} title={`Open in ${atSource.name}`}>
+                 for (`closest('a, …')` above), so following it neither picks the row nor opens its form; a swipe may start on
+                 it (issue 2468). Where a tap opens the Item it is plain text instead (issue 2469). */
+              <SourceLink asText={tapOpens} href={atSource.link} title={`Open in ${atSource.name}`}>
                 {sourceLine}
               </SourceLink>
             ) : item.source === 'internal' && !capturingApp(item) ? null : (
@@ -2179,11 +2204,25 @@ const TAP_SLOP_PX = 10;
 
 /**
  * The source line as a link back to the original, in a new tab: quiet at rest,
- * accent and underlined with a ↗ under the pointer, the ↗ always on a touch
- * screen, which has no pointer to bring it. A control of the row's own that its
- * click handlers step aside for, as the chip's link is; a swipe may start on it (issue 2468).
+ * accent and underlined with a ↗ under the pointer. A control of the row's own
+ * that its click handlers step aside for, as the chip's link is; a swipe may
+ * start on it (issue 2468). **`asText` where a tap
+ * opens the Item**: plain text with no ↗, so the tap reaches the row ("Phone rows:
+ * a tap on the source line or the Claude chip opens an external page instead of
+ * the Item", issue 2469); the way out is *Open in …* in the menu.
  */
-function SourceLink({ href, title, children }: { href: string; title: string; children: React.ReactNode }) {
+function SourceLink({
+  href,
+  title,
+  asText,
+  children,
+}: {
+  href: string;
+  title: string;
+  asText: boolean;
+  children: React.ReactNode;
+}) {
+  if (asText) return <span className="truncate">{children}</span>;
   return (
     <a
       href={href}
