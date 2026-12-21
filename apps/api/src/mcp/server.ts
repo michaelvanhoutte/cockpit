@@ -6,7 +6,7 @@ import {
   ListToolsRequestSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
-import { ACCOUNT_WIDE, UNTITLED, stageChoicesOf, textsFromCapture, uuidv7, type Item } from '@cockpit/shared';
+import { ACCOUNT_WIDE, UNTITLED, stageChoicesOf, textsFromCapture, uuidv7, type CommandResult, type Item } from '@cockpit/shared';
 import { ConflictInAccountError, NotFoundInAccountError, RefusedByAccountError, openAccount, putAttachment, type Account } from '../accounts/index.js';
 import type { Env } from '../env.js';
 import { enqueueCleanUp, enqueueReadingItsMeaning, enqueueRepropose, enqueueMergeRewrite } from '../jobs/enrichment.js';
@@ -814,7 +814,7 @@ async function createBoard(
 }
 
 /** A reading digest story a call moved off the Panel the digest put it on is read for what it means, as the app's own move is ("Reading digest: unread stories pile up…", issue 2448). */
-function readStoriesMoved(env: Env, ctx: Pick<ProtectedContext, 'waitUntil'>, accountName: string, results: readonly { storiesMoved?: string[] }[]): void {
+function readStoriesMoved(env: Env, ctx: Pick<ProtectedContext, 'waitUntil'>, accountName: string, results: readonly Pick<CommandResult, 'storiesMoved'>[]): void {
   for (const result of results) for (const itemId of result.storiesMoved ?? []) ctx.waitUntil(enqueueReadingItsMeaning(env, accountName, itemId, 'item-changed'));
 }
 
