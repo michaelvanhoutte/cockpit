@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { DigestPage } from '@cockpit/shared/digest';
+import type { DigestPage, DigestPlace } from '@cockpit/shared/digest';
 import { hasCheck } from '../../../src/savedReads';
-import ManageReadingDigest, { lastDigestLine } from '../../../src/components/ManageReadingDigest';
+import ManageReadingDigest, { lastDigestLine, placeLine } from '../../../src/components/ManageReadingDigest';
 
 /**
  * F1: what Settings › Reading digest draws and what it asks to send ("Reading digest: there is nowhere to say what to read…",
@@ -14,6 +14,7 @@ const held = vi.hoisted(() => ({
   send: null as unknown as ReturnType<typeof vi.fn>,
   page: null as unknown as { current: unknown },
   look: null as unknown as ReturnType<typeof vi.fn<() => Promise<Response>>>,
+  add: null as unknown as ReturnType<typeof vi.fn<(address: string) => Promise<Response>>>,
   offline: false,
   goTo: null as unknown as ReturnType<typeof vi.fn>,
 }));
@@ -30,6 +31,7 @@ vi.mock('../../../src/api/client', () => ({
           digest: {
             $get: () => Promise.resolve(new Response(JSON.stringify(held.page.current))),
             look: { $post: () => held.look() },
+            places: { $post: ({ json }: { json: { address: string } }) => held.add(json.address) },
           },
         },
       },
@@ -51,6 +53,7 @@ const aPage = (over: Partial<DigestPage> = {}): DigestPage => ({
     { id: ID(1), name: 'The Weekly', address: 'weekly@example.test', account: 'newsletters@example.test', latestSubject: 'Agents in practice', latestAt: '2026-12-18T07:00:00.000Z', added: false },
     { id: ID(2), name: 'Daily Dev', address: 'daily@example.test', account: 'newsletters@example.test', latestSubject: null, latestAt: null, added: true },
   ],
+  places: [],
   hasConnection: true,
   canRead: true,
   ...over,
@@ -69,6 +72,8 @@ const turnedOn = (over: Partial<NonNullable<DigestPage['digest']>> = {}): Digest
   ...over,
 });
 
+const aPlace = (over: Partial<DigestPlace> = {}): DigestPlace => ({ id: ID(50), name: 'Secnotes', address: 'https://secnotes.example/feed.xml', latestSubject: 'Hidden text in a pull request', latestAt: '2026-12-19T09:00:00.000Z', unreadable: false, ...over });
+
 function open() {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const page = (workspaceId: string) => (
@@ -85,6 +90,7 @@ beforeEach(() => {
   held.send = vi.fn(() => Promise.resolve({ ok: true, applied: true }));
   held.page = { current: aPage() };
   held.look = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
+  held.add = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
   held.offline = false;
 });
 afterEach(() => vi.restoreAllMocks());
@@ -101,7 +107,7 @@ describe('Reading digest', () => {
       expect(screen.getByText('Say what you want to read first')).toBeVisible();
 
       await user.type(screen.getByRole('textbox', { name: /What you want to read/ }), 'coding agents');
-      expect(screen.getByText('Add a newsletter first')).toBeVisible();
+      expect(screen.getByText('Add a place or a newsletter first')).toBeVisible();
 
       await user.click(screen.getByRole('button', { name: 'Add The Weekly' }));
       expect(await screen.findByText('Makes a first digest from the last 7 days')).toBeVisible();
@@ -311,6 +317,7 @@ describe('Reading digest', () => {
       first: false,
       at: new Date().toISOString(), // clock-ok: the page says today from the real clock
       stories: 3,
+      places: 0,
       newsletters: 1,
       failure: null,
       missed: 0,
@@ -341,6 +348,8 @@ describe('Reading digest', () => {
       ['two newsletters', last({ at: at(20), stories: 5, newsletters: 2 }), 'Last digest: today, 5 stories from 2 newsletters.'],
       ['a morning that failed', last({ state: 'failed', at: at(20), failure: 'Your mailboxes could not be looked through' }), 'This morning’s digest could not be made: Your mailboxes could not be looked through.'],
       ['a morning that failed yesterday', last({ state: 'failed', at: at(19), failure: 'Claude could not choose.' }), 'The digest of yesterday could not be made: Claude could not choose.'],
+      ['places and newsletters', last({ at: at(20), stories: 6, places: 3, newsletters: 2 }), 'Last digest: today, 6 stories from 3 places and 2 newsletters.'],
+      ['one place alone', last({ at: at(20), stories: 2, places: 1, newsletters: 0 }), 'Last digest: today, 2 stories from 1 place.'],
       ['one mailbox missed', last({ at: at(20), missed: 1 }), 'Last digest: today, 3 stories from 1 newsletter. 1 mailbox could not be looked through.'],
     ])('says it for %s', (_case, digest, line) => {
       expect(lastDigestLine(digest, now)).toBe(line);
@@ -474,13 +483,26 @@ describe('Reading digest', () => {
     });
   });
 
-  describe('Settings › Reading digest is not there without a mailbox or a connection', () => {
-    it('points to Connections where the Workspace has none', async () => {
+  describe('Settings › Reading digest works without a mailbox, on places alone', () => {
+    it('points to Connections for newsletters where the Workspace has none, and still offers places', async () => {
+      const user = userEvent.setup();
       held.page.current = aPage({ hasConnection: false, mailboxes: [], sources: [] });
       open();
 
       expect(await screen.findByRole('button', { name: 'Connections' })).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
+      expect(screen.getByRole('textbox', { name: 'Address of a site' })).toBeVisible();
+      await user.type(screen.getByRole('textbox', { name: /What you want to read/ }), 'coding agents');
+      expect(screen.getByText('Add a place or a newsletter first')).toBeVisible();
+    });
+
+    it('lets Turn on be pressed with a place and no newsletter', async () => {
+      const user = userEvent.setup();
+      held.page.current = aPage({ hasConnection: false, mailboxes: [], sources: [], places: [aPlace()] });
+      open();
+
+      await user.type(await screen.findByRole('textbox', { name: /What you want to read/ }), 'coding agents');
+
+      expect(screen.getByRole('button', { name: 'Turn on' })).toBeEnabled();
     });
 
     it('says it needs a connection while offline, and asks nothing', async () => {
@@ -496,6 +518,83 @@ describe('Reading digest', () => {
       await screen.findByRole('button', { name: 'Turn on' });
 
       expect(held.look).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Settings › Reading digest lists the places to watch', () => {
+    const answer = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    const typeAddress = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+      await user.type(await screen.findByRole('textbox', { name: 'Address of a site' }), text);
+    };
+
+    it('adds the address typed, waits for the site, and empties the field once it is added', async () => {
+      const user = userEvent.setup();
+      let finish: (response: Response) => void = () => {};
+      held.add = vi.fn(() => new Promise<Response>((resolve) => (finish = resolve)));
+      open();
+      await typeAddress(user, 'secnotes.example');
+
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+
+      expect(held.add).toHaveBeenCalledWith('secnotes.example');
+      expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled();
+      expect(screen.getByRole('status')).toHaveTextContent('Looking for the site’s news feed…');
+      finish(await answer({ added: true, place: aPlace() }));
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Address of a site' })).toHaveValue(''));
+    });
+
+    it('keeps what was typed and says why, under the address, where the place cannot be added', async () => {
+      const user = userEvent.setup();
+      held.add = vi.fn(() => answer({ added: false, why: 'No news feed was found on plain.example, so it can’t be added.' }));
+      open();
+      await typeAddress(user, 'plain.example');
+
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('No news feed was found on plain.example, so it can’t be added.');
+      expect(screen.getByRole('textbox', { name: 'Address of a site' })).toHaveValue('plain.example');
+      await user.type(screen.getByRole('textbox', { name: 'Address of a site' }), 'x');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says the address could not be added where the server could not be asked', async () => {
+      const user = userEvent.setup();
+      held.add = vi.fn(() => Promise.resolve(new Response('{}', { status: 500 })));
+      open();
+      await typeAddress(user, 'secnotes.example');
+
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('could not be added');
+    });
+
+    it('adds nothing where no address is typed', async () => {
+      open();
+
+      expect(await screen.findByRole('button', { name: 'Add' })).toBeDisabled();
+    });
+
+    it.each([
+      ['its latest post', aPlace(), 'Latest: Hidden text in a pull request'],
+      ['a place with nothing new for 30 days', aPlace({ latestAt: '2026-10-01T09:00:00.000Z' }), 'Nothing new for 30 days'],
+      ['a place that could not be read this morning', aPlace({ unreadable: true }), 'Could not be read this morning. Tried again tomorrow.'],
+      ['a place not readable that is also quiet, which says unreadable', aPlace({ unreadable: true, latestAt: '2026-10-01T09:00:00.000Z' }), 'Could not be read this morning. Tried again tomorrow.'],
+    ])('says, for %s, what is under its name', (_case, place, line) => {
+      expect(placeLine(place, new Date(2026, 11, 20, 9, 30)).line).toBe(line);
+    });
+
+    it('lists each place with its name and takes one off at once, asking the server to', async () => {
+      const user = userEvent.setup();
+      held.page.current = aPage({ places: [aPlace(), aPlace({ id: ID(51), name: 'Dev Digest' })] });
+      open();
+      const list = await screen.findByRole('list', { name: 'Places to watch' });
+      expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+
+      await user.click(within(list).getByRole('button', { name: 'Remove Secnotes' }));
+
+      await waitFor(() => expect(within(screen.getByRole('list', { name: 'Places to watch' })).getAllByRole('listitem')).toHaveLength(1));
+      expect(sent().map((one) => one.name)).toEqual(['set_newsletter_read']);
+      expect(sent()[0]?.payload).toMatchObject({ sourceId: ID(50), read: false });
     });
   });
 

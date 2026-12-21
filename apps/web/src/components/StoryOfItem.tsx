@@ -15,6 +15,8 @@ const momentOf = (instant: string): string => `${momentDayMonthLabel(instant, ne
 /** Where an email opens: as its connector declares on a phone, else the address stored with it; null without a web address. */
 export function mailOpensAt(mail: StoryMail, phone: DeclaredPhoneLinks): string | null {
   if (!isWebAddress(mail.link)) return null;
+  // A post of a place is a page on the web, which no connector opens another way.
+  if (mail.place) return mail.link;
   return phoneAddress(phone, mail.connectorId, mail.link, mail.sourceRef) ?? mail.link;
 }
 
@@ -48,14 +50,17 @@ export function StoryOfItem({ workspaceId, item, story, phoneLinks, openRunId, o
             return (
               <li key={`${mail.connectorId}-${mail.sourceRef}-${at}`} className="flex items-center gap-3 px-3.5 pb-2.5 pt-2">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-ink-strong">{mail.name}</span>
+                  <span className="block truncate text-sm font-medium text-ink-strong">
+                    {mail.name}
+                    {mail.place && mail.votes != null && `, ${mail.votes.toLocaleString('en')} votes`}
+                  </span>
                   <span className="block truncate text-xs text-ink-soft">
                     “{mail.subject}”, {momentOf(mail.receivedAt)}
                   </span>
                 </span>
                 {opens !== null && (
                   <a href={opens} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[13px] font-medium text-accent-deep underline">
-                    Open email
+                    {mail.place ? (mail.votes != null ? 'Open discussion' : 'Open post') : 'Open email'}
                   </a>
                 )}
               </li>
@@ -64,7 +69,7 @@ export function StoryOfItem({ workspaceId, item, story, phoneLinks, openRunId, o
         </ul>
         {noArticle && (
           <p data-story-no-article className="px-3.5 pb-3 text-[13px] text-ink-soft">
-            The whole story is in the email. It links to no article.
+            {story.mails.length > 0 && story.mails.every((mail) => mail.place) ? 'It links to no article.' : 'The whole story is in the email. It links to no article.'}
           </p>
         )}
       </div>

@@ -2,7 +2,7 @@ import type { Message, MessageBatch, ScheduledController } from '@cloudflare/wor
 import type { Env } from '../env.js';
 import { keepEveryAccountsAlarmArmed, openAccount, pruneEveryAccountsHistory, resetGuestAccount } from '../accounts/index.js';
 import { lookStep } from '../connectors/newsletters.js';
-import { chooseStories, markNewslettersRead, splitANewsletter } from '../connectors/digest-steps.js';
+import { chooseStories, markNewslettersRead, readPlaces, splitANewsletter } from '../connectors/digest-steps.js';
 import { purgeOldSignIns } from '../auth/sign-in-history.js';
 import { purgeOldProviderCalls } from '../gateway/record.js';
 import {
@@ -322,6 +322,8 @@ async function run(env: Env, job: EnrichmentJob, delivery: { lastAttempt: boolea
       return lookForNewsletters(env, job, delivery);
     case 'split-a-newsletter':
       return splitANewsletter(env, await openAccount(env, job.accountName), job, delivery);
+    case 'read-places':
+      return readPlaces(env, await openAccount(env, job.accountName), job);
     case 'choose-stories':
       return chooseStories(env, await openAccount(env, job.accountName), job, delivery);
     case 'mark-newsletters-read':
@@ -359,6 +361,7 @@ function describe(job: EnrichmentJob): string {
       return `connection ${job.sourceAccountId} of account ${job.accountName}`;
     case 'split-a-newsletter':
       return `email ${job.editionId} of run ${job.runId}`;
+    case 'read-places':
     case 'choose-stories':
       return `run ${job.runId} of account ${job.accountName}`;
     case 'check-a-pulled-connection':

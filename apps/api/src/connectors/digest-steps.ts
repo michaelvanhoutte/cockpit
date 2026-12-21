@@ -4,6 +4,7 @@ import type { Account } from '../accounts/index.js';
 import { digestAiFor, type CallFor } from '../ai/index.js';
 import { holdTheChoice } from '../domain/digest-choice.js';
 import { derivedUuid } from '../domain/derived-uuid.js';
+import { placesOf } from '../places/index.js';
 import { newsletterWords } from '../domain/newsletter-text.js';
 import { SUMMARY_LENGTH, itemTitleOf } from '../domain/story-text.js';
 import { logged, onDemandHost } from './drafts.js';
@@ -129,7 +130,12 @@ export async function chooseStories(env: Env, account: Account, job: ChooseJob, 
         outsideAtMost: asked.outside,
         categories: asked.categories,
         // A title and a summary are shown as far as an Item shows them, so a long answer of the split cannot swell the choice's prompt.
-        stories: asked.shown.map((one) => ({ title: itemTitleOf(one.title), summary: one.summary === null ? null : [...one.summary.trim()].slice(0, SUMMARY_LENGTH).join('') })),
+        stories: asked.shown.map((one) => ({
+          title: itemTitleOf(one.title),
+          summary: one.summary === null ? null : [...one.summary.trim()].slice(0, SUMMARY_LENGTH).join(''),
+          // Where each came from, and its votes: several sources reporting one story count in its favour.
+          ...(one.source === '' ? {} : { source: itemTitleOf(one.source), votes: one.votes }),
+        })),
         earlier: asked.earlier,
         // What the thumbs and moves say they like, as titles, like every title the prompt carries.
         rated: asked.rated.map((one) => ({ title: itemTitleOf(one.title), interesting: one.interesting })),
@@ -199,4 +205,69 @@ export async function markNewslettersRead(env: Env, account: Account, job: MarkJ
   const outcomes = Object.fromEntries(ask.emails.map((one) => [one.editionId, marked[one.ref] ?? 'later'] as const));
   await account.recordDigestMarked(job.workspaceId, job.sourceAccountId, outcomes);
   logged(connection.connectorId, 'info', 'emails of a digest were marked as read', { sourceAccountId: job.sourceAccountId, asked: ask.emails.length });
+}
+
+export interface ReadPlacesJob {
+  workspaceId: string;
+  runId: string;
+}
+
+/** How many places are read at once. */
+const PLACES_AT_ONCE = 6;
+
+/**
+ * Reads the places the run is still to read, six at once and ten seconds each, and has the store write each in a transaction of its own
+ * ("Reading digest: it reads only newsletters: add sites by pasting their address…", issue 2452). A place that cannot be read costs only
+ * itself: its row says so and the digest is made from the rest. A step that runs again finds the places already read left out of what
+ * the store asks for, so none is read twice. **Nothing here logs an address, a title or a word of a post.**
+ */
+export async function readPlaces(env: Env, account: Account, job: ReadPlacesJob): Promise<void> {
+  const asked = await account.digestPlacesAsk(job.workspaceId, job.runId);
+  // The run ended, moved on to the choice, or was stopped.
+  if (asked === null) return;
+  const places = placesOf(env);
+  const now = new Date();
+  let next = 0;
+  const readOne = async (place: (typeof asked)[number]): Promise<void> => {
+    let result: Parameters<Account['recordDigestPlace']>[3];
+    try {
+      const read = await places.read({ address: place.address }, { now, known: new Set(place.known), newestStoredAt: place.newestStoredAt });
+      if (!read.ok) {
+        result = { ok: false, why: read.why };
+      } else {
+        const posts = await Promise.all(
+          read.posts.map(async (post) => {
+            const editionId = await derivedUuid(`digest-edition\0${job.workspaceId}\0place\0${place.id}\0${post.id}`);
+            return {
+              editionId,
+              storyId: await derivedUuid(`digest-story\0${editionId}\0${0}`),
+              ref: post.id,
+              title: post.title,
+              description: post.description,
+              at: post.at,
+              // A post of Hacker News is talked about at its discussion, which is where a story without an article stays.
+              link: post.discussion ?? post.link ?? place.address,
+              article: post.link,
+              votes: post.votes ?? null,
+            };
+          }),
+        );
+        result = { ok: true, posts };
+      }
+    } catch (error) {
+      logged('digest', 'error', 'a place of a digest could not be read', { runId: job.runId, placeId: place.id, cause: error instanceof Error ? error.message : String(error) });
+      result = { ok: false, why: 'Something went wrong while reading it' };
+    }
+    await account.recordDigestPlace(job.workspaceId, job.runId, place.id, result);
+  };
+  const lane = async (): Promise<void> => {
+    for (;;) {
+      const place = asked[next++];
+      if (place === undefined) return;
+      await readOne(place);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PLACES_AT_ONCE, asked.length) }, lane));
+  await account.finishDigestPlaces(job.workspaceId, job.runId);
+  logged('digest', 'info', 'the places of a digest were read', { runId: job.runId, places: asked.length });
 }

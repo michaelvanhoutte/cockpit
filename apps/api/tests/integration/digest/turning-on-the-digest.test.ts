@@ -167,7 +167,7 @@ describe('Reading digest', () => {
       const answer = await turnOn({ kind: 'new', panelId: nextId(), dashboardId: DASHBOARD_ID });
 
       expect(answer.status).toBe(400);
-      expect(((await answer.json()) as { error: string }).error).toBe('Add a newsletter first');
+      expect(((await answer.json()) as { error: string }).error).toBe('Add a place or a newsletter first');
       await nothingMade(before);
     });
 

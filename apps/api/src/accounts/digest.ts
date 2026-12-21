@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { panelTakesItems, type CommandPayload } from '@cockpit/shared';
 import {
   DIGEST_LOOK_DAYS,
@@ -21,7 +21,8 @@ import {
 } from './command-service.js';
 import { getPanel, getSourceAccount, getWorkspace, listDashboards, listPanels, panelNamesTaken } from './repo.js';
 import { rateStory } from './digest-stories.js';
-import { commands, connectorAccounts, digestEditions, digestMailboxes, digestRuns, digests, digestSources } from './schema.js';
+import { addedPlacesOf, mayPutBack, placesOnTheList, PLACES_FULL } from './digest-places.js';
+import { commands, connectorAccounts, digestEditions, digestMailboxes, digestRuns, digests, digestSources, digestStories } from './schema.js';
 
 /**
  * The reading digest's page, its settings and its look through the mailboxes ("Reading digest: there is nowhere to say what
@@ -206,6 +207,7 @@ export function digestPage(db: AccountDb, tenantId: string, workspaceId: string,
         and(
           eq(digestSources.tenantId, tenantId),
           eq(digestSources.workspaceId, workspaceId),
+          eq(digestSources.kind, 'newsletter'),
           inArray(digestSources.connectorId, [...new Set(connections.map((one) => one.connectorId))]),
         ),
       )
@@ -227,6 +229,7 @@ export function digestPage(db: AccountDb, tenantId: string, workspaceId: string,
     }
   }
 
+  const places = placesOnTheList(db, tenantId, workspaceId);
   const on = row?.turnedOnAt != null;
   const panelThere = row?.panelId != null && panelChoices.some((one) => one.panelId === row.panelId);
   return {
@@ -239,7 +242,7 @@ export function digestPage(db: AccountDb, tenantId: string, workspaceId: string,
           panelId: row.panelId,
           timeZone: row.timeZone,
           on,
-          paused: !on ? null : !panelThere ? 'panel-deleted' : connections.length === 0 ? 'no-mailbox' : null,
+          paused: !on ? null : !panelThere ? 'panel-deleted' : connections.length === 0 && places.length === 0 ? 'no-mailbox' : null,
           last: on ? lastDigest(db, tenantId, workspaceId, mailboxes.filter((one) => one.failure !== null).length) : null,
         }
       : null,
@@ -247,6 +250,7 @@ export function digestPage(db: AccountDb, tenantId: string, workspaceId: string,
     dashboards: dashboardsOf.map((one) => ({ dashboardId: one.id, name: one.name })),
     mailboxes,
     sources,
+    places,
     hasConnection: connections.length > 0,
   };
 }
@@ -262,7 +266,7 @@ function lastDigest(db: AccountDb, tenantId: string, workspaceId: string, missed
   const open = newest(isNull(digestRuns.endedAt));
   if (open) {
     const made = db.select({ id: digestRuns.id }).from(digestRuns).where(and(mine, isNotNull(digestRuns.endedAt), isNull(digestRuns.failure))).limit(1).get();
-    return { state: 'making', first: made === undefined, at: open.startedAt, stories: 0, newsletters: 0, failure: null, missed };
+    return { state: 'making', first: made === undefined, at: open.startedAt, stories: 0, places: 0, newsletters: 0, failure: null, missed };
   }
   const ended = newest();
   if (!ended) return null;
@@ -271,10 +275,36 @@ function lastDigest(db: AccountDb, tenantId: string, workspaceId: string, missed
     first: false,
     at: ended.endedAt,
     stories: ended.picked,
+    places: ended.failure === null ? placesPickedBy(db, tenantId, workspaceId, ended) : 0,
     newsletters: ended.newsletters,
     failure: ended.failure,
     missed,
   };
+}
+
+/**
+ * From how many places the stories of a run came: the places whose stories it picked, which it chose at the moment it ended. Stories
+ * are looked for from 8 days before the run began, which is as far back as any of them was made.
+ */
+function placesPickedBy(db: AccountDb, tenantId: string, workspaceId: string, run: typeof digestRuns.$inferSelect): number {
+  if (run.endedAt === null || run.picked === 0) return 0;
+  const since = new Date(Date.parse(run.startedAt) - 8 * DAY).toISOString();
+  return db
+    .selectDistinct({ sourceId: digestEditions.sourceId })
+    .from(digestStories)
+    .innerJoin(digestEditions, eq(digestEditions.id, digestStories.editionId))
+    .innerJoin(digestSources, eq(digestSources.id, digestEditions.sourceId))
+    .where(
+      and(
+        eq(digestStories.tenantId, tenantId),
+        eq(digestStories.workspaceId, workspaceId),
+        gte(digestStories.createdAt, since),
+        eq(digestStories.chosenAt, run.endedAt),
+        isNotNull(digestStories.itemId),
+        eq(digestSources.kind, 'place'),
+      ),
+    )
+    .all().length;
 }
 
 /** What a run that was stopped, by the digest turned off or its Panel or Workspace gone, says in place of a reason. No page shows it. */
@@ -305,7 +335,7 @@ export function runDigestCommand(
         if (wants === '') throw new DigestRefusedError('Say what you want to read first');
         if (cmd.outside > cmd.most) throw new DigestRefusedError('The stories a little outside what you wrote can’t be more than all of them');
         if (!validTimeZone(cmd.timeZone)) throw new DigestRefusedError('That time zone is not one Cockpit knows');
-        if (addedSourcesOf(database, tenantId, cmd.workspaceId) === 0) throw new DigestRefusedError('Add a newsletter first');
+        if (addedSourcesOf(database, tenantId, cmd.workspaceId) === 0 && addedPlacesOf(database, tenantId, cmd.workspaceId) === 0) throw new DigestRefusedError('Add a place or a newsletter first');
         const panelId = resolvePanel(database, tenantId, cmd.workspaceId, cmd.panel, cmd.issuedAt);
         const held = digestRow(database, tenantId, cmd.workspaceId);
         const values = { panelId, wants, most: cmd.most, outside: cmd.outside, categories: JSON.stringify(cmd.categories), timeZone: cmd.timeZone };
@@ -380,11 +410,13 @@ export function runDigestCommand(
       const cmd = payload as CommandPayload<'set_newsletter_read'>;
       return db.transaction((tx) => {
         const source = tx
-          .select({ id: digestSources.id, addedAt: digestSources.addedAt })
+          .select({ id: digestSources.id, addedAt: digestSources.addedAt, kind: digestSources.kind })
           .from(digestSources)
           .where(and(eq(digestSources.tenantId, tenantId), eq(digestSources.workspaceId, cmd.workspaceId), eq(digestSources.id, cmd.sourceId)))
           .get();
         if (!source) throw new DigestNotFoundError('That newsletter is not in this Workspace');
+        // A place put back on the list by the command that sets whether a source is read is held to the 30 as an added one is.
+        if (cmd.read && !mayPutBack(tx, tenantId, cmd.workspaceId, source)) throw new DigestRefusedError(PLACES_FULL);
         tx.update(digestSources)
           .set({ addedAt: cmd.read ? (source.addedAt ?? at) : null })
           .where(and(eq(digestSources.tenantId, tenantId), eq(digestSources.id, source.id)))

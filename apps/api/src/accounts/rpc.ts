@@ -49,7 +49,9 @@ import type { DraftClick, DraftWantedAnswer } from './drafts.js';
 import type { ListingAsk, SentPick } from './sent.js';
 import type { ConnectorFacts, FoundNewsletterEmail, LookStarted, LookStep } from './digest.js';
 import type { ChoiceAsk, DigestMessage, DigestStart, ItemToMake, MarkAsk, SplitAsk, StorySettledToStore, StoryToStore } from './digest-run.js';
-import type { DigestPage } from '@cockpit/shared/digest';
+import type { DigestPage, DigestPlace } from '@cockpit/shared/digest';
+import type { PlaceToAdd } from './digest-places.js';
+import type { PlaceToRead, PostToStore } from './digest-places-run.js';
 import type { CheckDid } from '../domain/connection-history.js';
 import type { ReadableWorkspaceWithStages, StructureRead } from '../domain/structure-read.js';
 import type { WhiteboardRead } from '../domain/whiteboard-read.js';
@@ -647,6 +649,16 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   digestsOn(accountName: string): Awaitable<Answer<{ workspaceId: string; name: string }[]>>;
   /** A look ended: what the run waiting on it queues next (issue 2446). */
   afterDigestLook(accountName: string, workspaceId: string): Awaitable<Answer<DigestMessage[]>>;
+  /** A try to add a place, counted before the site is asked (issue 2452). */
+  tryDigestPlace(accountName: string, workspaceId: string): Awaitable<Answer<null>>;
+  /** Adds the place the Worker found, or finds the one it is (issue 2452). */
+  addDigestPlace(accountName: string, workspaceId: string, found: PlaceToAdd): Awaitable<Answer<DigestPlace>>;
+  /** The places this run is still to read (issue 2452). */
+  digestPlacesAsk(accountName: string, workspaceId: string, runId: string): Awaitable<Answer<PlaceToRead[] | null>>;
+  /** Writes what one place gave (issue 2452). */
+  recordDigestPlace(accountName: string, workspaceId: string, runId: string, placeId: string, result: { ok: true; posts: PostToStore[] } | { ok: false; why: string }): Awaitable<Answer<null>>;
+  /** The run's places are read: queues the choice where the mail is split too (issue 2452). */
+  finishDigestPlaces(accountName: string, workspaceId: string, runId: string): Awaitable<Answer<DigestMessage[]>>;
   /** The email to split, with what opens its connection, or `skip`, or null where this delivery is not the one to take (issue 2446). */
   digestSplitAsk(accountName: string, workspaceId: string, runId: string, editionId: string): Awaitable<Answer<{ ask: SplitAsk; connection: ListingAsk } | 'skip' | null>>;
   /** Stores an email's stories; returns the choice where this was the last split (issue 2446). */

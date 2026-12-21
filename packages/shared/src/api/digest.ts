@@ -21,6 +21,21 @@ export const DIGEST_SOURCES_SHOWN = 200;
 export const DIGEST_LOOK_DAYS = 30;
 /** The most emails a first look goes through; a later one only covers what came in since, and runs to its end. */
 export const DIGEST_LOOK_EMAILS = 1_000;
+/**
+ * Places to watch ("Reading digest: it reads only newsletters: add sites by pasting their address…", issue 2452): how many a Workspace
+ * has, how many tries to add one an account gets in an hour, and the days without a new post after which a row says so.
+ */
+export const DIGEST_PLACES_MOST = 30;
+export const DIGEST_PLACE_TRIES_PER_HOUR = 60;
+export const DIGEST_PLACE_QUIET_DAYS = 30;
+/** What one place puts forward in a morning: at most this many of its newest new posts. */
+export const DIGEST_PLACE_POSTS_MOST = 20;
+/** Hacker News puts forward more, most votes first, of those with at least this many votes and at most this many days old (7 the first time). */
+export const DIGEST_HN_POSTS_MOST = 60;
+export const DIGEST_HN_VOTES_LEAST = 60;
+export const DIGEST_HN_DAYS = 3;
+/** How far back a place's posts are looked for, the first morning and where a morning was missed. */
+export const DIGEST_PLACE_DAYS = 7;
 
 export const digestWantsSchema = z.string().trim().max(DIGEST_WANTS_LENGTH);
 export const digestMostSchema = z.number().int().min(DIGEST_MOST.min).max(DIGEST_MOST.max);
@@ -61,6 +76,29 @@ export const digestSourceSchema = z.object({
 });
 export type DigestSource = z.infer<typeof digestSourceSchema>;
 
+/** One place to watch, as the list shows it. `unreadable` is that this morning's read of it failed. */
+export const digestPlaceSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  /** Its feed's address. */
+  address: z.string(),
+  latestSubject: z.string().nullable(),
+  latestAt: z.iso.datetime().nullable(),
+  unreadable: z.boolean(),
+});
+export type DigestPlace = z.infer<typeof digestPlaceSchema>;
+
+/** Adding a place: the address as typed, which the server finds a feed for. */
+export const addDigestPlaceSchema = z.object({ address: z.string().max(2_000) });
+export type AddDigestPlace = z.infer<typeof addDigestPlaceSchema>;
+
+/** The answer: the place with its name and latest story, or why it cannot be added, in words for a person. */
+export const addedDigestPlaceSchema = z.discriminatedUnion('added', [
+  z.object({ added: z.literal(true), place: digestPlaceSchema }),
+  z.object({ added: z.literal(false), why: z.string() }),
+]);
+export type AddedDigestPlace = z.infer<typeof addedDigestPlaceSchema>;
+
 /** A Panel a digest can fill: one of items, named `Dashboard › Panel`. */
 export const digestPanelChoiceSchema = z.object({
   panelId: z.string(),
@@ -86,6 +124,8 @@ export const digestLastSchema = z.object({
   first: z.boolean(),
   at: z.iso.datetime().nullable(),
   stories: z.number().int(),
+  /** From how many places and how many newsletters the stories came. */
+  places: z.number().int(),
   newsletters: z.number().int(),
   failure: z.string().nullable(),
   missed: z.number().int(),
@@ -113,6 +153,8 @@ export const digestPageSchema = z.object({
   dashboards: z.array(z.object({ dashboardId: z.string(), name: z.string() })),
   mailboxes: z.array(digestMailboxSchema),
   sources: z.array(digestSourceSchema).max(DIGEST_SOURCES_SHOWN),
+  /** The places to watch, newest added first. */
+  places: z.array(digestPlaceSchema).max(DIGEST_PLACES_MOST),
   /** Whether a mailbox that reads newsletters is connected in the Workspace. */
   hasConnection: z.boolean(),
   /** Whether this environment can read them: it holds a key for Claude, or the stand-in that answers in its place. Without, *Turn on* is off and nothing is looked through. */

@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { expect } from 'vitest';
 import type { CommandName } from '@cockpit/shared';
-import type { DigestPage } from '@cockpit/shared/digest';
+import type { DigestPage, DigestPlace } from '@cockpit/shared/digest';
 import type { EnrichmentJob } from '../../../src/jobs/enrichment.js';
 import { handleQueue } from '../../../src/jobs/index.js';
 import { seal, sealingKey } from '../../../src/connectors/credential-crypto.js';
@@ -202,4 +202,14 @@ export async function addsEvery(page: DigestPage, workspaceId = WORKSPACE_ID): P
   for (const source of page.sources) {
     expect((await post('set_newsletter_read', { sourceId: source.id, read: true }, workspaceId)).status).toBe(200);
   }
+}
+
+/** An address typed into Places to watch, as the visitor sends it; the sites are the made-up ones, since the digest's switch is set. */
+export async function addsAPlace(address: string, workspaceId = WORKSPACE_ID): Promise<{ status: number; body: { added: true; place: DigestPlace } | { added: false; why: string } }> {
+  const res = await asUser(`http://cockpit.test/v1/workspaces/${workspaceId}/digest/places`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ address }),
+  });
+  return { status: res.status, body: (await res.json()) as { added: true; place: DigestPlace } };
 }

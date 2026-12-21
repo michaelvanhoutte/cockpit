@@ -129,7 +129,9 @@ import {
   type StorySettledToStore,
   type StoryToStore,
 } from './digest-run.js';
-import type { DigestPage } from '@cockpit/shared/digest';
+import type { DigestPage, DigestPlace } from '@cockpit/shared/digest';
+import { addAPlace, tryAPlace, type PlaceToAdd } from './digest-places.js';
+import { finishPlaces, placesAsk, recordPlace, type PlaceToRead, type PostToStore } from './digest-places-run.js';
 import { digestPanelIdOf, storiesInWorkspace } from './digest-stories.js';
 import { ownAmong, storiesAChangeMayRelease, unreadAmong } from './digest-own.js';
 import { digestCanRead } from '../gateway/environment.js';
@@ -1853,6 +1855,37 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   async afterDigestLook(accountName: string, workspaceId: string): Promise<Answer<DigestMessage[]>> {
     const answer = this.#answer(accountName, (db) => afterALook(db, accountName, workspaceId, this.digestConnectorFacts(), new Date()));
     return this.#thenQueue(accountName, workspaceId, answer);
+  }
+
+  /** A try to add a place, counted before the site is asked; refused where the Workspace is full or the account has tried too often (issue 2452). */
+  tryDigestPlace(accountName: string, workspaceId: string): Answer<null> {
+    return this.#answer(accountName, (db) => {
+      tryAPlace(db, accountName, workspaceId, new Date());
+      return null;
+    });
+  }
+
+  /** Adds the place the Worker found, or finds the one it is (issue 2452). */
+  addDigestPlace(accountName: string, workspaceId: string, found: PlaceToAdd): Answer<DigestPlace> {
+    return this.#answer(accountName, (db) => addAPlace(db, accountName, workspaceId, found, new Date()));
+  }
+
+  /** The places this run is still to read (issue 2452). */
+  digestPlacesAsk(accountName: string, workspaceId: string, runId: string): Answer<PlaceToRead[] | null> {
+    return this.#answer(accountName, (db) => placesAsk(db, accountName, workspaceId, runId, new Date()));
+  }
+
+  /** Writes what one place gave (issue 2452). */
+  recordDigestPlace(accountName: string, workspaceId: string, runId: string, placeId: string, result: { ok: true; posts: PostToStore[] } | { ok: false; why: string }): Answer<null> {
+    return this.#answer(accountName, (db) => {
+      recordPlace(db, accountName, workspaceId, runId, placeId, result, new Date());
+      return null;
+    });
+  }
+
+  /** The run's places are read: queues the choice where the mail is split too (issue 2452). */
+  async finishDigestPlaces(accountName: string, workspaceId: string, runId: string): Promise<Answer<DigestMessage[]>> {
+    return this.#thenQueue(accountName, workspaceId, this.#answer(accountName, (db) => finishPlaces(db, accountName, workspaceId, runId, new Date())));
   }
 
   /** The email to split, with what opens its connection (issue 2446). */

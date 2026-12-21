@@ -21,6 +21,24 @@ describe('Reading digest', () => {
       expect(prompt.message).toContain('The stories:\n1 (earlier day): "Old story"\n2: "New story" - "What it says."');
     });
 
+    it('names the source of a new story and its votes where it has them, and of an earlier one nothing', () => {
+      const shown = buildChooseStories({
+        wants: 'x',
+        atMost: 3,
+        outsideAtMost: 0,
+        categories: [],
+        earlier: 1,
+        rated: [],
+        stories: [
+          { title: 'Old story', summary: null },
+          { title: 'Hacker story', summary: null, source: 'Hacker News', votes: 1699 },
+          { title: 'Site story', summary: 'Says.', source: 'Secnotes', votes: null },
+        ],
+      });
+
+      expect(shown.message).toContain('1 (earlier day): "Old story"\n2: "Hacker story" [from "Hacker News", 1699 votes]\n3: "Site story" - "Says." [from "Secnotes"]');
+    });
+
     it('quotes what the person wrote, gives the two numbers and the categories', () => {
       expect(prompt.message).toContain('in their own words: "coding agents, \\"no funding news\\""');
       expect(prompt.message).toContain('The most stories to pick: 10');

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { panelTakesItems, TITLE_LENGTH, itemCategorySchema } from '@cockpit/shared';
 import { DIGEST_EMAILS_MOST, DIGEST_READ_DAYS } from '@cockpit/shared/digest';
 import { nextDigestStart } from '../domain/digest-time.js';
@@ -18,6 +18,8 @@ import {
   type ConnectorFacts,
 } from './digest.js';
 import { dismissOldStories, tasteForTheChoice } from './digest-stories.js';
+import { addedPlacesOf, placesPending } from './digest-places.js';
+import { takeTurns } from '../domain/digest-turns.js';
 import type { Taste } from '../domain/digest-taste.js';
 import { getItem, getWorkspace, listPanelsInWorkspace, listWorkspaces } from './repo.js';
 import { commands, connectorAccounts, digestEditions, digestMailboxes, digestRuns, digests, digestStories, digestSources } from './schema.js';
@@ -32,8 +34,8 @@ import { commands, connectorAccounts, digestEditions, digestMailboxes, digestRun
  * the stories Claude made of it. Names, subjects and words never go in the command log or an announcement: a line says how many.
  */
 
-type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
-type RunRow = typeof digestRuns.$inferSelect;
+export type InATransaction = Parameters<Parameters<AccountDb['transaction']>[0]>[0];
+export type RunRow = typeof digestRuns.$inferSelect;
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -57,6 +59,7 @@ const CHUNK = 50;
 export type DigestMessage =
   | { kind: 'look-for-newsletters'; workspaceId: string; sourceAccountId: string; lookId: string; page: null }
   | { kind: 'split-a-newsletter'; workspaceId: string; runId: string; editionId: string }
+  | { kind: 'read-places'; workspaceId: string; runId: string }
   | { kind: 'choose-stories'; workspaceId: string; runId: string }
   | { kind: 'mark-newsletters-read'; workspaceId: string; sourceAccountId: string };
 
@@ -75,7 +78,7 @@ function openRunOf(db: AccountDb | InATransaction, tenantId: string, workspaceId
 }
 
 /** What a run did, as the command log says it: counts only, so a tab that is open reads the Workspace again. */
-function logRun(tx: InATransaction, tenantId: string, workspaceId: string, said: Record<string, number | boolean | string>, now: Date): void {
+export function logRun(tx: InATransaction, tenantId: string, workspaceId: string, said: Record<string, number | boolean | string>, now: Date): void {
   const at = now.toISOString();
   tx.insert(commands)
     .values({ commandId: crypto.randomUUID(), tenantId, workspaceId, name: 'digest_run', payload: JSON.stringify(said), issuedAt: at, receivedAt: at })
@@ -110,12 +113,14 @@ export function startDigestRun(
     const row = digestRow(inside, tenantId, workspaceId);
     if (!row || row.turnedOnAt === null) return { started: false, why: 'The digest is off' };
     if (!panelIsLive(inside, tenantId, workspaceId, row.panelId)) return { started: false, why: 'The digest’s Panel is gone' };
-    if (readingConnections(inside, tenantId, workspaceId, connectors).length === 0) return { started: false, why: 'No mailbox that reads newsletters is connected' };
+    const connections = readingConnections(inside, tenantId, workspaceId, connectors);
+    const places = addedPlacesOf(inside, tenantId, workspaceId);
+    if (connections.length === 0 && places === 0) return { started: false, why: 'No mailbox that reads newsletters is connected' };
     // Stories left where the digest put them for 5 days go first, whether or not this morning brings any mail ("Reading digest: unread
     // stories pile up…", issue 2448). Not while the digest is off or paused, which returned above; one made again is found already done.
     const dismissed = dismissOldStories(inside, tenantId, workspaceId, row.timeZone, now);
     if (dismissed > 0) logRun(tx, tenantId, workspaceId, { dismissed }, now);
-    if (addedSourcesOf(inside, tenantId, workspaceId) === 0) return { started: false, why: 'No newsletter is added' };
+    if (addedSourcesOf(inside, tenantId, workspaceId) === 0 && places === 0) return { started: false, why: 'No place or newsletter is added' };
     if (openRunOf(tx, tenantId, workspaceId)) return { started: false, why: 'A digest is being made already' };
     const runId = crypto.randomUUID();
     tx.insert(digestRuns)
@@ -127,16 +132,18 @@ export function startDigestRun(
         step: 'look',
         startedAt: now.toISOString(),
         leaseUntil: new Date(now.getTime() + LEASE).toISOString(),
+        // With no place on the list there is nothing to wait for.
+        placesReadAt: places === 0 ? now.toISOString() : null,
       })
       .run();
     const looks = startLooks(inside, tenantId, workspaceId, connectors, now, { again: true });
     logRun(tx, tenantId, workspaceId, { started: true }, now);
-    // Where every look was under way already, their ends queue the splits.
-    return {
-      started: true,
-      runId,
-      messages: looks.map((one) => ({ kind: 'look-for-newsletters' as const, workspaceId, sourceAccountId: one.sourceAccountId, lookId: one.lookId, page: null })),
-    };
+    const messages: DigestMessage[] = looks.map((one) => ({ kind: 'look-for-newsletters' as const, workspaceId, sourceAccountId: one.sourceAccountId, lookId: one.lookId, page: null }));
+    if (places > 0) messages.push({ kind: 'read-places', workspaceId, runId });
+    // With no mailbox to look through nothing else will move the run on: it goes on at once, to wait for its places. Where every look
+    // was under way already, their ends queue the splits.
+    if (connections.length === 0) messages.push(...settle(tx, openRunOf(tx, tenantId, workspaceId)!, connectors, now, false));
+    return { started: true, runId, messages };
   });
 }
 
@@ -234,7 +241,16 @@ function endRun(
   // Every email that was split and holds no story still waiting is due, whether or not a story was picked from it.
   tx.update(digestEditions)
     .set({ readState: 'due' })
-    .where(and(eq(digestEditions.tenantId, run.tenantId), eq(digestEditions.workspaceId, run.workspaceId), isNotNull(digestEditions.splitAt), isNull(digestEditions.readState)))
+    .where(
+      and(
+        eq(digestEditions.tenantId, run.tenantId),
+        eq(digestEditions.workspaceId, run.workspaceId),
+        isNotNull(digestEditions.splitAt),
+        isNull(digestEditions.readState),
+        // A post of a place is never marked as read: there is nothing at the site to mark.
+        sql`NOT EXISTS (SELECT 1 FROM digest_sources WHERE digest_sources.id = ${digestEditions.sourceId} AND digest_sources.kind = 'place')`,
+      ),
+    )
     .run();
   return markingFor(tx, run.tenantId, run.workspaceId);
 }
@@ -264,7 +280,15 @@ function markingFor(db: AccountDb | InATransaction, tenantId: string, workspaceI
  * After the last split: the choice where stories wait for one, and otherwise the end of the run, with 0 stories. `noneRead` is why
  * there are none where the run had emails and could split not one of them: that morning failed, and is not one without news.
  */
-function afterTheSplits(tx: InATransaction, run: RunRow, now: Date, noneRead: string | null = null): DigestMessage[] {
+export function afterTheSplits(tx: InATransaction, run: RunRow, now: Date, noneRead: string | null = null): DigestMessage[] {
+  // The choice is made once the mail is split and the places are read, whichever comes last: where the places are not, it waits for them.
+  if (placesPending(tx, run)) {
+    tx.update(digestRuns)
+      .set({ step: 'split', leaseUntil: new Date(now.getTime() + LEASE).toISOString() })
+      .where(eq(digestRuns.id, run.id))
+      .run();
+    return [];
+  }
   const waiting = tx
     .select({ id: digestStories.id })
     .from(digestStories)
@@ -280,7 +304,7 @@ function afterTheSplits(tx: InATransaction, run: RunRow, now: Date, noneRead: st
 }
 
 /** The emails of a run's Workspace still to be split by it: its own, and what it takes up now. */
-function toSplit(tx: InATransaction, run: RunRow): { id: string }[] {
+export function toSplit(tx: InATransaction, run: RunRow): { id: string }[] {
   return tx
     .select({ id: digestEditions.id })
     .from(digestEditions)
@@ -294,6 +318,16 @@ function toSplit(tx: InATransaction, run: RunRow): { id: string }[] {
  * a step whose 20 minutes ran out (`stalled`), that step again. Ends the run where nothing more can come of it.
  */
 function settle(tx: InATransaction, run: RunRow, connectors: ConnectorFacts, now: Date, stalled: boolean): DigestMessage[] {
+  const messages = settleTheStep(tx, run, connectors, now, stalled);
+  // A step that ran out its 20 minutes while the places were still being read is queued again with the rest.
+  if (stalled) {
+    const after = tx.select().from(digestRuns).where(eq(digestRuns.id, run.id)).get();
+    if (after && after.endedAt === null && placesPending(tx, after)) messages.push({ kind: 'read-places', workspaceId: run.workspaceId, runId: run.id });
+  }
+  return messages;
+}
+
+function settleTheStep(tx: InATransaction, run: RunRow, connectors: ConnectorFacts, now: Date, stalled: boolean): DigestMessage[] {
   const inside = tx as unknown as AccountDb;
   if (stalled && now.getTime() - Date.parse(run.startedAt) > GIVE_UP_AFTER) {
     return endRun(tx, run, { failure: 'This morning’s digest took too long and was stopped. The next one covers it.' }, now);
@@ -317,6 +351,10 @@ function settle(tx: InATransaction, run: RunRow, connectors: ConnectorFacts, now
       const row = rowOf(one);
       return row !== undefined && row.failure === null && row.cursor === null && row.lookedAt !== null;
     });
+    if (looked.length === 0 && addedPlacesOf(inside, run.tenantId, run.workspaceId) > 0) {
+      // No mail was looked through, and places can make a digest alone: it goes on without any.
+      return afterTheSplits(tx, run, now);
+    }
     if (looked.length === 0) {
       const why = connections.length === 0 ? 'No mailbox that reads newsletters is connected' : (connections.map((one) => rowOf(one)?.failure).find((one) => one != null) ?? 'Your mailboxes could not be looked through');
       return endRun(tx, run, { failure: why }, now);
@@ -378,9 +416,9 @@ export function afterALook(db: AccountDb, tenantId: string, workspaceId: string,
 }
 
 /** The run, where it is open, at this step, and its digest is still on with a live Panel; ends it, stopped, where it is not. */
-function runStillGoing(tx: InATransaction, tenantId: string, workspaceId: string, runId: string, step: RunRow['step'], now: Date): RunRow | null {
+export function runStillGoing(tx: InATransaction, tenantId: string, workspaceId: string, runId: string, step: RunRow['step'] | readonly RunRow['step'][], now: Date): RunRow | null {
   const run = tx.select().from(digestRuns).where(and(eq(digestRuns.tenantId, tenantId), eq(digestRuns.id, runId))).get();
-  if (!run || run.endedAt !== null || run.workspaceId !== workspaceId || run.step !== step) return null;
+  if (!run || run.endedAt !== null || run.workspaceId !== workspaceId || !(typeof step === 'string' ? [step] : step).includes(run.step)) return null;
   const inside = tx as unknown as AccountDb;
   const row = digestRow(inside, tenantId, workspaceId);
   if (!getWorkspace(inside, tenantId, workspaceId) || !row || row.turnedOnAt === null || !panelIsLive(inside, tenantId, workspaceId, row.panelId)) {
@@ -561,6 +599,10 @@ export interface StoryShown {
   advertisement: boolean;
   /** The Item's article address, where the story has one. */
   link: string | null;
+  /** The newsletter's or place's name, which the choice is told so that the same news from several sources counts in its favour. */
+  source: string;
+  /** The votes a post had, where its place counts them; null elsewhere. */
+  votes: number | null;
 }
 
 export interface ChoiceAsk {
@@ -585,7 +627,8 @@ export function choiceAsk(db: AccountDb, tenantId: string, workspaceId: string, 
     const run = runStillGoing(tx, tenantId, workspaceId, runId, 'choose', now);
     if (!run) return null;
     const row = digestRow(tx as unknown as AccountDb, tenantId, workspaceId)!;
-    const waiting = tx
+    // Every story waiting but those of a place taken off meanwhile, newest first; where more than 400 wait, the sources take turns.
+    const waitingAll = tx
       .select({
         id: digestStories.id,
         title: digestStories.title,
@@ -594,13 +637,24 @@ export function choiceAsk(db: AccountDb, tenantId: string, workspaceId: string, 
         link: digestStories.link,
         receivedAt: digestEditions.receivedAt,
         position: digestStories.position,
+        sourceId: digestEditions.sourceId,
+        source: digestSources.name,
+        votes: digestEditions.votes,
       })
       .from(digestStories)
       .innerJoin(digestEditions, eq(digestEditions.id, digestStories.editionId))
-      .where(and(eq(digestStories.tenantId, tenantId), eq(digestStories.workspaceId, workspaceId), isNull(digestStories.chosenAt)))
+      .innerJoin(digestSources, eq(digestSources.id, digestEditions.sourceId))
+      .where(
+        and(
+          eq(digestStories.tenantId, tenantId),
+          eq(digestStories.workspaceId, workspaceId),
+          isNull(digestStories.chosenAt),
+          sql`NOT (${digestSources.kind} = 'place' AND ${digestSources.addedAt} IS NULL)`,
+        ),
+      )
       .orderBy(desc(digestEditions.receivedAt), asc(digestStories.position), asc(digestStories.id))
-      .limit(NEW_STORIES_MOST)
       .all();
+    const waiting = takeTurns(waitingAll, NEW_STORIES_MOST);
     const reach = new Date(now.getTime() - EARLIER_DAYS * DAY).toISOString();
     const earlier = tx
       .select({ id: digestStories.id, title: digestStories.title, advertisement: digestStories.advertisement, link: digestStories.link })
@@ -623,8 +677,8 @@ export function choiceAsk(db: AccountDb, tenantId: string, workspaceId: string, 
       outside: row.outside,
       categories: categoriesOf(row.categories),
       shown: [
-        ...earlier.map((one) => ({ id: one.id, title: one.title, summary: null, advertisement: one.advertisement, link: one.link })),
-        ...waiting.map((one) => ({ id: one.id, title: one.title, summary: one.summary, advertisement: one.advertisement, link: one.link })),
+        ...earlier.map((one) => ({ id: one.id, title: one.title, summary: null, advertisement: one.advertisement, link: one.link, source: '', votes: null })),
+        ...waiting.map((one) => ({ id: one.id, title: one.title, summary: one.summary, advertisement: one.advertisement, link: one.link, source: one.source, votes: one.votes })),
       ],
       earlier: earlier.length,
       rated: tasteForTheChoice(tx as unknown as AccountDb, tenantId, workspaceId),
@@ -764,7 +818,8 @@ export function recordChoice(
             .select({ sourceId: digestEditions.sourceId })
             .from(digestStories)
             .innerJoin(digestEditions, eq(digestEditions.id, digestStories.editionId))
-            .where(inArray(digestStories.id, items.map((one) => one.storyId)))
+            .innerJoin(digestSources, eq(digestSources.id, digestEditions.sourceId))
+            .where(and(inArray(digestStories.id, items.map((one) => one.storyId)), eq(digestSources.kind, 'newsletter')))
             .all()
             .map((one) => one.sourceId),
     );

@@ -40,6 +40,8 @@ interface MailRow {
   editionId: string;
   connectorId: string;
   sourceRef: string;
+  place: boolean;
+  votes: number | null;
 }
 
 /** The stories of the Items one read carries: found by Item id, so a thousand stories with no Item are never read. */
@@ -68,14 +70,14 @@ export function storiesInWorkspace(
     if (!held.some((one) => one.editionId === row.editionId)) held.push(row);
     mails.set(row.itemId, held);
   };
-  for (const row of own) add({ itemId: row.itemId, name: row.name, subject: row.subject, receivedAt: row.receivedAt, link: row.editionLink, editionId: row.editionId, connectorId: row.connectorId, sourceRef: row.sourceRef });
-  for (const row of repeats) add({ itemId: row.itemId, name: row.name, subject: row.subject, receivedAt: row.receivedAt, link: row.editionLink, editionId: row.editionId, connectorId: row.connectorId, sourceRef: row.sourceRef });
+  for (const row of own) add({ itemId: row.itemId, name: row.name, subject: row.subject, receivedAt: row.receivedAt, link: row.editionLink, editionId: row.editionId, connectorId: row.connectorId, sourceRef: row.sourceRef, place: row.kind === 'place', votes: row.votes });
+  for (const row of repeats) add({ itemId: row.itemId, name: row.name, subject: row.subject, receivedAt: row.receivedAt, link: row.editionLink, editionId: row.editionId, connectorId: row.connectorId, sourceRef: row.sourceRef, place: row.kind === 'place', votes: row.votes });
   return [...byItem.values()].map((story) => ({
     ...story,
     mails: (mails.get(story.itemId) ?? [])
       .sort((a, b) => (a.receivedAt < b.receivedAt ? -1 : a.receivedAt > b.receivedAt ? 1 : a.editionId < b.editionId ? -1 : 1))
       .map(
-        (one): StoryMail => ({ name: one.name, subject: one.subject, receivedAt: one.receivedAt, link: one.link === '' ? null : one.link, connectorId: one.connectorId, sourceRef: one.sourceRef }),
+        (one): StoryMail => ({ name: one.name, subject: one.subject, receivedAt: one.receivedAt, link: one.link === '' ? null : one.link, connectorId: one.connectorId, sourceRef: one.sourceRef, ...(one.place ? { place: true, votes: one.votes } : {}) }),
       ),
   }));
 }
@@ -94,6 +96,8 @@ export function storiesOfTheRead(db: AccountDb, tenantId: string, workspaceId: s
       name: digestSources.name,
       connectorId: digestSources.connectorId,
       sourceRef: digestEditions.sourceRef,
+      kind: digestSources.kind,
+      votes: digestEditions.votes,
     })
     .from(items)
     .innerJoin(digestStories, eq(digestStories.itemId, items.id))
@@ -141,6 +145,8 @@ export function repeatsOfTheRead(db: AccountDb, tenantId: string, workspaceId: s
       name: digestSources.name,
       connectorId: digestSources.connectorId,
       sourceRef: digestEditions.sourceRef,
+      kind: digestSources.kind,
+      votes: digestEditions.votes,
     })
     .from(first)
     .innerJoin(digestStories, and(eq(digestStories.tenantId, tenantId), eq(digestStories.sameAsId, first.id)))

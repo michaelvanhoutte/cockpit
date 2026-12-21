@@ -269,8 +269,16 @@
           <strong>Each morning, without a press</strong>, once you turn on the Reading digest, the
           text of the newsletters you added goes to Claude to be split into stories. Then your
           words about what you want to read, your numbers and categories, and the titles and
-          summaries of the new stories, with the titles of stories from the last two weeks, go to
-          Claude to choose among them. The shared guest account has no digest.
+          summaries of the new stories, the names of the places and newsletters they came from
+          and, for Hacker News, their votes, with the titles of stories from the last two weeks, go
+          to Claude to choose among them. The shared guest account has no digest.
+        </li>
+        <li>
+          <strong>When you add a place to the Reading digest</strong>, Cockpit asks that site, with
+          a plain request that carries no cookie, no credential and none of your words, for its
+          news feed, and again each morning for the posts. For Hacker News it asks its search
+          service. Cockpit does not ask an address that is a bare IP address, localhost, Cockpit
+          itself or on another port.
         </li>
       </ul>
 
