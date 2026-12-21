@@ -684,6 +684,8 @@ export function ItemRow({
    * two fingers and, past the threshold, dismissed an item nobody swiped.
    */
   const from = useRef<{ pointer: number; x: number; y: number } | null>(null);
+  /** That a swipe has just ended, so the click that may follow it on the chip or the link is not a tap (issue 2468). */
+  const swiped = useRef(false);
   const [gone, setGone] = useState(0);
 
   /**
@@ -806,6 +808,8 @@ export function ItemRow({
   const swipe = {
     onPointerDown: (event: React.PointerEvent) => {
       lastPointerType.current = event.pointerType;
+      // Any press is a new gesture, so a swipe's refusal ends here: every tap starts with one.
+      swiped.current = false;
       if (event.pointerType !== 'touch') {
         // A mouse never holds, so nothing below is its concern - except this
         // reset, which the touch-only one further down never reaches for a
@@ -815,14 +819,17 @@ export function ItemRow({
         held.current = false;
         return;
       }
-      // A touch that starts on a control belongs to that control. The menu
-      // opens on pointerdown and the same event bubbles up here, so without
-      // this, tapping the three dots both opened the menu and began a swipe -
-      // and the release then landed on a menu entry in a portal outside this
-      // row, so no pointerup ever arrived to end it and the row stayed shifted
-      // sideways. The tick is a control for the same reason: picking a row out
-      // is not a gesture across it.
-      if ((event.target as Element).closest('a, button, input')) return;
+      // A touch that starts on a control that opens a menu belongs to that
+      // control. The menu opens on pointerdown and the same event bubbles up
+      // here, so without this, tapping the three dots both opened the menu and
+      // began a swipe - and the release then landed on a menu entry in a portal
+      // outside this row, so no pointerup ever arrived to end it and the row
+      // stayed shifted sideways. Every other control - the chip, the source
+      // link, the fold arrow - acts on the click, so a swipe may start on it
+      // ("Swiping rows on a phone: a swipe starting on the suggestion chip or
+      // the source link does nothing…", issue 2468), and the row's
+      // `onClickCapture` keeps the click that may follow from acting too.
+      if ((event.target as Element).closest(OPENS_A_MENU_WHEN_TOUCHED)) return;
       // One finger swipes; a second one landing on the row is ignored rather
       // than taken for the first - and must not reset `held` out from under
       // it: a second finger touching down after the first's hold has already
@@ -832,7 +839,9 @@ export function ItemRow({
       from.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
       setGone(0);
       held.current = false;
-      if (selecting) {
+      // A press resting on the chip, the link or the fold arrow is that
+      // control's, and picks nothing: only a swipe may start there.
+      if (selecting && !(event.target as Element).closest('a, button')) {
         holding.current = setTimeout(() => {
           holding.current = null;
           held.current = true;
@@ -872,6 +881,9 @@ export function ItemRow({
       from.current = null;
       letGo();
       setGone(0);
+      // Moved far enough that the finger was swiping, not tapping: the click
+      // some browsers still send to the control it started on is not a tap.
+      swiped.current = Math.abs(event.clientX - start.x) > TAP_SLOP_PX;
       // A gesture that has already picked the row out is finished, whatever the
       // finger did afterwards.
       if (held.current) return;
@@ -1359,6 +1371,14 @@ export function ItemRow({
       // Outlined and tinted while a drop would put a dragged row inside this one (issue 1857).
       data-receiving={receiving ? '' : undefined}
       {...swipe}
+      // The click after a swipe that started on the chip or the link: refused before either hears it, and the link's
+      // own navigation with it. A tap, which moves no further than the slop, never sets the flag.
+      onClickCapture={(event) => {
+        if (!swiped.current || !(event.target as Element).closest('a, button')) return;
+        swiped.current = false;
+        event.stopPropagation();
+        event.preventDefault();
+      }}
       // The whole row, rather than a grip on it: a row is a card, and what a
       // person aims at when moving one is the card. It is what makes a mouse
       // drag across the text a move rather than a selection, which is the trade
@@ -1836,9 +1856,9 @@ ${latestText(shownConversation) ?? ''}`}
               )
             ) : atSource ? (
               /* The way back to the original, where the source gave one ("Open an Item at its source", issue 487): the
-                 source line itself, a real link in a new tab. It is one of the controls the row's own handlers step aside
-                 for (`closest('a, …')` above), so following it neither picks the row nor opens its form. Where a tap opens
-                 the Item it is plain text instead (issue 2469). */
+                 source line itself, a real link in a new tab. It is one of the controls the row's own click handlers step aside
+                 for (`closest('a, …')` above), so following it neither picks the row nor opens its form; a swipe may start on
+                 it (issue 2468). Where a tap opens the Item it is plain text instead (issue 2469). */
               <SourceLink asText={tapOpens} href={atSource.link} title={`Open in ${atSource.name}`}>
                 {sourceLine}
               </SourceLink>
@@ -1852,7 +1872,7 @@ ${latestText(shownConversation) ?? ''}`}
                 than the model's" lives, the reason written for this hover and
                 nothing else. `stopPropagation` here is belt-and-suspenders:
                 the row's own `closest('button')` guard already refuses any
-                click landing inside a button, chip included. */}
+                click landing inside a button, chip included; a swipe may start on it, and `onClickCapture` refuses the click after one. */}
             {routingProposal && onAcceptRouting && (
               <button
                 type="button"
@@ -2172,10 +2192,17 @@ function underThePointer(transfer: DataTransfer, count: number) {
   setTimeout(() => label.remove(), 0);
 }
 
+/** Radix sets this on every control that opens a menu on pointerdown: the ⋮ and the waiting pill. */
+const OPENS_A_MENU_WHEN_TOUCHED = '[aria-haspopup="menu"]';
+
+/** How far a finger may drift and still have tapped. */
+const TAP_SLOP_PX = 10;
+
 /**
  * The source line as a link back to the original, in a new tab: quiet at rest,
  * accent and underlined with a ↗ under the pointer. A control of the row's own
- * that its handlers step aside for, as the chip's link is. **`asText` where a tap
+ * that its click handlers step aside for, as the chip's link is; a swipe may
+ * start on it (issue 2468). **`asText` where a tap
  * opens the Item**: plain text with no ↗, so the tap reaches the row ("Phone rows:
  * a tap on the source line or the Claude chip opens an external page instead of
  * the Item", issue 2469); the way out is *Open in …* in the menu.
