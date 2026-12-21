@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
 import type { AccountDb } from './client.js';
 import { afterTheSplits, logRun, runStillGoing, toSplit, type DigestMessage } from './digest-run.js';
 import { digestEditions, digestRuns, digestSources, digestStories } from './schema.js';
@@ -44,6 +44,7 @@ export function placesAsk(db: AccountDb, tenantId: string, workspaceId: string, 
           eq(digestSources.workspaceId, workspaceId),
           eq(digestSources.kind, 'place'),
           isNotNull(digestSources.addedAt),
+          lte(digestSources.createdAt, run.startedAt),
           or(isNull(digestSources.readAt), lt(digestSources.readAt, run.startedAt)),
         ),
       )

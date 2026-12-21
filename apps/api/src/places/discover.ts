@@ -111,8 +111,17 @@ export async function readFeedAt(address: string, rules: SiteRules): Promise<{ o
   const judged = judgeTyped(address, rules.own);
   if (!judged.ok) return { ok: false, why: judged.why };
   const answer = await readSite(judged.url, rules);
-  if (!answer.ok) return { ok: false, why: answer.why === 'status' ? `The site answered ${answer.status}` : answer.why };
+  if (!answer.ok) return { ok: false, why: whyUnread(answer) };
   const feed = parseFeed(answer.text);
   if (!feed) return { ok: false, why: 'Its answer is no longer a feed' };
   return { ok: true, posts: feed.posts, title: feed.title };
+}
+
+/** Why a place could not be read, as a short sentence for the row it is kept on. */
+function whyUnread(answer: Extract<Answered, { ok: false }>): string {
+  if (answer.why === 'status') return `The site answered ${answer.status}`;
+  if (answer.why === 'timeout') return 'The site did not answer in time';
+  if (answer.why === 'redirects') return 'The site sent Cockpit around too many times';
+  if (answer.why === 'refused') return 'The site sent Cockpit to an address it does not read';
+  return 'The site could not be reached';
 }

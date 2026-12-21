@@ -142,6 +142,18 @@ describe('Reading digest', () => {
       expect(feedsNamedBy(html)).toEqual(['/atom.xml', 'https://feeds.example.org/rss']);
     });
 
+    it('names a feed written with bare values, ignores `data-` look-alikes and a link in a comment', () => {
+      const html = `<head><!-- <link rel="alternate" type="application/rss+xml" href="/commented"> --><link data-href="/lazy" rel=alternate type=application/rss+xml href=/index.xml></head>`;
+
+      expect(feedsNamedBy(html)).toEqual(['/index.xml']);
+    });
+
+    it('drops a link too long to keep', () => {
+      const feed = parseFeed(rss(item(`<title>Long</title><link>https://a.example/${'x'.repeat(3_000)}</link>`)));
+
+      expect(feed?.posts[0]).toMatchObject({ link: null, id: expect.stringMatching(/^title:Long/) });
+    });
+
     it('takes the newest by time, else the first listed', () => {
       const feed = parseFeed(rss(item('<title>Old</title><guid>1</guid><pubDate>Mon, 14 Dec 2026 09:00:00 GMT</pubDate>') + item('<title>New</title><guid>2</guid><pubDate>Tue, 15 Dec 2026 09:00:00 GMT</pubDate>')))!;
       const timeless = parseFeed(rss(item('<title>A</title><guid>1</guid>') + item('<title>B</title><guid>2</guid>')))!;

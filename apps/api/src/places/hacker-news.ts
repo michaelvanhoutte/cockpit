@@ -62,7 +62,7 @@ export async function readHackerNews(rules: SiteRules, { since }: { since: numbe
   for (const hit of hits) {
     const id = typeof hit.objectID === 'string' ? hit.objectID : typeof hit.objectID === 'number' ? String(hit.objectID) : '';
     const title = typeof hit.title === 'string' ? hit.title.replace(/\s+/g, ' ').trim() : '';
-    if (id === '' || title === '' || typeof hit.points !== 'number' || typeof hit.created_at_i !== 'number') continue;
+    if (id === '' || title === '' || typeof hit.points !== 'number' || typeof hit.created_at_i !== 'number' || !Number.isFinite(new Date(hit.created_at_i * 1000).getTime())) continue;
     posts.push({
       id,
       title,

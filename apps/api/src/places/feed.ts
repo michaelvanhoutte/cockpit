@@ -195,15 +195,17 @@ function wholePostsOf(body: string): { index: number; block: string }[] {
 }
 
 function attribute(attributes: string, name: string): string | null {
-  const found = new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, 'i').exec(attributes);
-  return found ? decodeEntities(found[2] ?? found[3] ?? '') : null;
+  // The name stands alone (not the end of `data-href`), and its value is quoted or, as minified pages write it, bare.
+  const found = new RegExp(`(?:^|[\\s"'/])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(attributes);
+  return found ? decodeEntities(found[1] ?? found[2] ?? found[3] ?? '') : null;
 }
 
 function webAddress(text: string | null): string | null {
   if (text === null || text === '') return null;
   try {
     const url = new URL(text.trim());
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+    // Longer than a store row should hold for an address: no link at all.
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.href.length <= 2_000 ? url.href : null;
   } catch {
     return null;
   }
@@ -257,7 +259,7 @@ export function parseFeed(text: string): Feed | null {
     const own = firstElement(block, ['guid', 'id']);
     const ownId = own ? textOf(own.inner).slice(0, 500) : '';
     const description = cut(textOf(firstElement(block, ['description', 'summary', 'content:encoded', 'content'])?.inner ?? ''), DESCRIPTION_MOST);
-    posts.push({ id: ownId !== '' ? ownId : (link ?? `title:${title}`), title, link, description, at: timeOf(block) });
+    posts.push({ id: ownId !== '' ? ownId : (link ?? `title:${title}`).slice(0, 500), title, link, description, at: timeOf(block) });
   }
   return { title: cut(textOf(header?.inner ?? ''), TITLE_MOST), posts };
 }
@@ -265,7 +267,7 @@ export function parseFeed(text: string): Feed | null {
 /** The feeds a page names in its `<head>`, in the order it names them, as written. */
 export function feedsNamedBy(html: string): string[] {
   const named: string[] = [];
-  for (const attributes of startTags(html, 'link')) {
+  for (const attributes of startTags(withoutSpans(html, '<!--', '-->'), 'link')) {
     const rel = (attribute(attributes, 'rel') ?? '').toLowerCase().split(/\s+/);
     const type = (attribute(attributes, 'type') ?? '').toLowerCase();
     const href = attribute(attributes, 'href');
