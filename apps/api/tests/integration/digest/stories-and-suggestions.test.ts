@@ -225,11 +225,13 @@ describe('Reading digest', () => {
       const stories = await Promise.all(['Story one', 'Story two', 'Story three'].map(async (title) => (await itemNamed(title)).id));
       await inTheStore((sql) => sql.exec(`DELETE FROM item_meanings WHERE item_id IN (${stories.map(() => '?').join(', ')})`, ...stories));
       const reads = () => queuedJobs().filter((job) => job.kind === 'read-what-a-note-means' && stories.includes(job.itemId)).length;
+      // A story dismissed already is gone, and no reason to read it.
+      expect((await post('set_dismissed', { itemId: stories[0]!, dismissed: true })).status).toBe(200);
       const before = reads();
 
       expect((await post('delete_panel', { panelId })).status).toBe(200);
 
-      expect(reads()).toBe(before + 3);
+      expect(reads()).toBe(before + 2);
     });
   });
 });

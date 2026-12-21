@@ -1570,7 +1570,7 @@ export abstract class AccountStoreBase extends DurableObject<Env> implements Acc
   /**
    * `runCommand`, naming the reading digest's stories it took out of the digest's hold: once moved they are read for what they mean, as a
    * new capture is, which is what duplicates and similar notes work from ("Reading digest: unread stories pile up and disturb filing
-   * suggestions…", issue 2448). **Every way a change is made comes here**, so none skips it: a person's, a connected app's and a list's.
+   * suggestions…", issue 2448). **Every change a person or a connected app makes comes here**, so none skips it: one, a batch and a list.
    */
   #runCommandNamingStoriesMoved<N extends CommandName>(db: AccountDb, accountName: string, name: N, payload: CommandPayload<N>): CommandResult {
     const held = storiesAChangeMayRelease(db, accountName, name, payload);

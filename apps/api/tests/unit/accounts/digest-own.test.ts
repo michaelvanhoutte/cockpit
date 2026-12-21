@@ -16,7 +16,7 @@ describe('Reading digest', () => {
       { situation: 'filed on another Panel', name: 'move_item_to_panel', payload: { itemId: story, panelId: 'p' }, named: [story] },
       { situation: 'also put on another Panel', name: 'add_item_to_panel', payload: { itemId: story, panelId: 'p' }, named: [story] },
       { situation: 'taken off its Panel', name: 'remove_item_from_panel', payload: { itemId: story, panelId: 'p' }, named: [story] },
-      { situation: 'dropped onto a row to go inside it', name: 'put_inside', payload: { itemId: story, parentId: other }, named: [story] },
+      { situation: 'dropped onto a row to go inside it', name: 'put_inside', payload: { parentId: other, childIds: [story] }, named: [story] },
       { situation: 'put inside an Item with others', name: 'add_children', payload: { parentId: other, childIds: [story, 'x'] }, named: [story, 'x'] },
       { situation: 'placed on a whiteboard', name: 'place_card', payload: { itemId: story, panelId: 'p' }, named: [story] },
       { situation: 'combined under a new Item', name: 'combine_under_new_parent', payload: { parentId: other, childIds: [story, 'x'] }, named: [story, 'x'] },

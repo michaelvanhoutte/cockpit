@@ -45,7 +45,6 @@ export function isNotStillTheDigests(itemId: SQLWrapper): SQL {
   return sql`NOT ${isStillTheDigests(itemId)}`;
 }
 
-
 /** The commands that can take a story off the Panel the digest put it on, or put it somewhere else, and so name the Items they move. */
 const MOVES = new Set(['move_item_to_panel', 'add_item_to_panel', 'remove_item_from_panel', 'add_children', 'put_inside', 'place_card', 'combine_under_new_parent']);
 
@@ -81,7 +80,7 @@ export function ownAmong(db: AccountDb, tenantId: string, ids: readonly string[]
 export function storiesAChangeMayRelease(db: AccountDb, tenantId: string, name: string, payload: object): string[] {
   const held = (where: SQL): string[] =>
     db
-      .all<{ id: string }>(sql`SELECT s.item_id AS id FROM digest_stories s WHERE s.tenant_id = ${tenantId} AND s.item_id IS NOT NULL AND ${where} AND ${sql.raw(stillTheDigestsOwn('s'))}`)
+      .all<{ id: string }>(sql`SELECT s.item_id AS id FROM digest_stories s JOIN items i ON i.id = s.item_id WHERE s.tenant_id = ${tenantId} AND i.deleted_at IS NULL AND i.completed_at IS NULL AND ${where} AND ${sql.raw(stillTheDigestsOwn('s'))}`)
       .map((row) => row.id);
   const named = payload as { panelId?: unknown; dashboardId?: unknown };
   if (name === 'delete_panel' && typeof named.panelId === 'string') return held(sql`s.placed_panel_id = ${named.panelId}`);
