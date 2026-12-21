@@ -3,28 +3,27 @@ import { describe, expect, it } from 'vitest';
 import styles from '../../src/styles.css?raw';
 
 /**
- * The phone sheet rule as the production build writes it. The build minifies
- * with this same optimizer, and the dev server does not, so no browser walk
- * sees what the minifier does to the rule.
+ * Every declaration the phone rules put on a sheet itself, as the production
+ * build writes them. The build minifies with this same optimizer and the dev
+ * server does not, so no browser walk sees what the minifier does to them.
  */
-function builtPhoneSheetRule(source: string): string {
-  const media = /@media \(max-width: 767px\) \{\s*(\[data-sheet\] \{[^}]*\})/.exec(source)?.[1];
-  if (!media) throw new Error('the phone sheet rule is not in styles.css');
-  const built = optimize(`@media (max-width: 767px) { ${media} }`, { minify: true }).code;
-  return /\[data-sheet\]\{([^}]*)\}/.exec(built)?.[1] ?? '';
+function builtSheetDeclarations(source: string): string[] {
+  const start = source.indexOf('@media (max-width: 767px) {\n  [data-sheet] {');
+  if (start < 0) throw new Error('the phone sheet rules are not in styles.css');
+  const block = source.slice(start, source.indexOf('\n}\n', start) + 2);
+  // The rules on the sheet alone, not on what is inside it.
+  const own = [...block.matchAll(/\[data-sheet\](?:\[data-sheet\])* \{[^}]*\}/g)].map((m) => m[0]).join('\n');
+  const built = optimize(`@media (max-width: 767px) { ${own} }`, { minify: true }).code;
+  return [...built.matchAll(/\[data-sheet\](?:\[data-sheet\])*\{([^}]*)\}/g)].flatMap((m) => m[1]!.split(';'));
 }
 
 describe('Phone shell', () => {
   describe('a form that opens full screen sits at the screen’s corner in the stylesheet as built', () => {
-    it('cancels the desk centring shift, which the minifier would otherwise leave half off the screen', () => {
-      const rule = builtPhoneSheetRule(styles);
-      // The desk shift reaches a form through `translate` (Tailwind's
-      // `-translate-x-1/2`), which the minifier folds into `transform` and
-      // forgets; the two variables it reads are what cannot be folded away.
-      const cancelsTranslate = /(^|;)translate:none!important/.test(rule);
-      const cancelsVariables =
-        /(^|;)--tw-translate-x:0!important/.test(rule) && /(^|;)--tw-translate-y:0!important/.test(rule);
-      expect(cancelsTranslate || cancelsVariables).toBe(true);
+    it('takes every transform off the sheet, so the desk centring shift is gone and its top bar stays put', () => {
+      const moves = builtSheetDeclarations(styles).filter((d) => /^(transform|translate):/.test(d));
+      // Both turned off, and nothing else: the desk shift reaches a form through `translate`, and any transform,
+      // `translate(0)` included, makes the sheet the box its fixed top bar scrolls with.
+      expect(moves.sort()).toEqual(['transform:none!important', 'translate:none!important']);
     });
   });
 });
