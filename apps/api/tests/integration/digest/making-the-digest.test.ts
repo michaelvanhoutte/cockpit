@@ -86,8 +86,11 @@ const facts = () =>
     items: [...sql.exec<{ id: string; title: string; description: string | null; source: string; source_id: string | null; source_link: string | null; sender: string | null; workspace_decided: number; captured_message: string | null }>(
       "SELECT id, title, description, source_connector AS source, source_id, source_link, sender, workspace_decided, captured_message FROM items WHERE id IN (SELECT item_id FROM digest_stories WHERE item_id IS NOT NULL) ORDER BY id",
     )],
-    onPanel: (panelId: string) =>
-      [...sql.exec<{ item_id: string }>('SELECT item_id FROM panel_items WHERE panel_id = ? ORDER BY position', panelId)].map((one) => one.item_id),
+    // Read here, inside the store: a function that reads later runs outside it, which workerd refuses under coverage.
+    onPanel: [...sql.exec<{ panel_id: string; item_id: string }>('SELECT panel_id, item_id FROM panel_items ORDER BY panel_id, position')].reduce<Record<string, string[]>>(
+      (panels, one) => ({ ...panels, [one.panel_id]: [...(panels[one.panel_id] ?? []), one.item_id] }),
+      {},
+    ),
     stories: [...sql.exec<{ id: string; title: string; summary: string; link: string | null; pick: string | null; item_id: string | null; same_as_id: string | null; chosen_at: string | null; edition_id: string; position: number }>(
       'SELECT id, title, summary, link, pick, item_id, same_as_id, chosen_at, edition_id, position FROM digest_stories ORDER BY created_at, edition_id, position',
     )],
@@ -113,7 +116,7 @@ describe('Reading digest', () => {
       expect(held.items.map((one) => one.sender).sort()).toEqual(['Data Notes', 'Weekly']);
       expect(held.items.every((one) => one.source === 'reading-digest')).toBe(true);
       expect(held.inbox).toEqual([]);
-      expect([...held.onPanel(panelId)].sort()).toEqual(held.items.map((one) => one.id).sort());
+      expect([...(held.onPanel[panelId] ?? [])].sort()).toEqual(held.items.map((one) => one.id).sort());
       expect(held.stories.every((one) => one.item_id !== null && one.pick === 'fits')).toBe(true);
       expect(held.runs).toMatchObject([{ reason: 'morning', ended_at: expect.any(String), failure: null, picked: 2, newsletters: 2 }]);
       expect((await pageOf()).body.digest?.last).toMatchObject({ state: 'made', first: false, stories: 2, newsletters: 2, failure: null });
@@ -125,7 +128,7 @@ describe('Reading digest', () => {
       await runsTheDigest();
 
       const held = await facts();
-      const order = held.onPanel(panelId).map((id) => held.items.find((one) => one.id === id)!.source_id);
+      const order = (held.onPanel[panelId] ?? []).map((id) => held.items.find((one) => one.id === id)!.source_id);
       const answered = held.stories.map((one) => one.id);
       expect(order[0]).toBe(answered[0]);
       expect(order).toEqual(answered);
@@ -152,7 +155,7 @@ describe('Reading digest', () => {
       const held = await facts();
       expect(held.items).toHaveLength(2);
       expect(held.stories.filter((one) => one.pick === 'no')).toHaveLength(1);
-      expect(held.onPanel(panelId)).toHaveLength(2);
+      expect(held.onPanel[panelId] ?? []).toHaveLength(2);
     });
 
     it('stores no word of an email on a command, and queues messages that name no email', async () => {
