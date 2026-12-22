@@ -62,10 +62,13 @@ const COMMAND_FOR = {
   'numbered list': wrapInOrderedListCommand,
 } as const;
 
-/** Whether a pointer is down anywhere, noted before anything it lands on can move the focus. */
+/**
+ * Whether the main button or a finger is down anywhere, noted before anything it lands on can move the focus. A right-click is
+ * left out: its menu can take the release, so the press would never end.
+ */
 let pointerHeld = false;
 if (typeof document !== 'undefined') {
-  document.addEventListener('pointerdown', () => (pointerHeld = true), true);
+  document.addEventListener('pointerdown', (event) => (pointerHeld = event.button === 0), true);
   for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => (pointerHeld = false), true);
 }
 

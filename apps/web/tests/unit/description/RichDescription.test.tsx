@@ -550,6 +550,13 @@ describe('Item editing', () => {
       await pause();
       expect(written()).toBe(true);
 
+      // A right-click's menu takes its release, so the row does not wait for one.
+      act(() => elsewhere.focus());
+      await pause();
+      fireEvent.pointerDown(box, { button: 2 });
+      act(() => box.focus());
+      expect(written()).toBe(true);
+
       // A press the browser takes over, as a long press, ends it as well, and leaves nothing behind for the next one.
       fireEvent.pointerDown(elsewhere);
       act(() => elsewhere.focus());
