@@ -2,6 +2,38 @@
   "enabledPlugins": {
     "mattpocock-skills@claude-plugins-official": true
   },
+  "permissions": {
+    "deny": [
+      "Read(//**/backup-tokens.json)",
+      "Read(//**/.dev.vars)",
+      "Bash(git reset *--hard*)",
+      "Bash(git restore . *)",
+      "Bash(git restore * .)",
+      "Bash(git restore * . *)",
+      "Bash(git checkout . *)",
+      "Bash(git checkout * .)",
+      "Bash(git checkout * . *)",
+      "Bash(git clean *)",
+      "Bash(git -C * reset *--hard*)",
+      "Bash(git -C * restore .)",
+      "Bash(git -C * restore . *)",
+      "Bash(git -C * restore * .)",
+      "Bash(git -C * restore * . *)",
+      "Bash(git -C * checkout .)",
+      "Bash(git -C * checkout . *)",
+      "Bash(git -C * checkout * .)",
+      "Bash(git -C * checkout * . *)",
+      "Bash(git -C * clean -*)",
+      "PowerShell(git reset *--hard*)",
+      "PowerShell(git restore . *)",
+      "PowerShell(git restore * .)",
+      "PowerShell(git restore * . *)",
+      "PowerShell(git checkout . *)",
+      "PowerShell(git checkout * .)",
+      "PowerShell(git checkout * . *)",
+      "PowerShell(git clean *)"
+    ]
+  },
   "hooks": {
     "Stop": [
       {
