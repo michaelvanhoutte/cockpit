@@ -7,16 +7,9 @@ description: Cockpit's steps from finished work to a merged pull request - which
 
 ## Review findings
 
-**Run the reviews yourself before pushing.** They are the only review a change gets. The first line `node scripts/local-changes.mjs` prints picks the row:
+**Run the reviews yourself before pushing.** They are the only review a change gets. `node scripts/local-changes.mjs` prints which ones it needs, and at what level, on its `Reviews:` line.
 
-| Change | `/code-review` | `/security-review` |
-|---|---|---|
-| `documentation only` | `low` | none |
-| `tests only (…)`, or the unit's recommended model is `haiku` | `medium` | none |
-| `product changed` | `high` | none |
-| `product changed (stored data)` | `xhigh` | none |
-| `product changed (security)` | `high`, or `xhigh` with stored data | as its own agent |
-
+- **Commit, then mark each review's start and end**, as the table of phases in [build.md](../../commands/build.md) says. The start records the commit the review reads, and is refused while a tracked file has uncommitted changes.
 - **Type the level**: a bare `/code-review` reuses the last one typed. Never `max`, which is too slow, nor `ultra`, which is billed and only the user can start.
 - **`/code-review` runs inline.**
 - **`/security-review` runs as a foreground `general-purpose` `Agent` call**, on the session's model or stronger. Run inline, its closing instruction ends your own turn before the fixes and the push.
@@ -26,7 +19,7 @@ description: Cockpit's steps from finished work to a merged pull request - which
 
 **Recheck the fixes, not the whole diff**: one `/code-review` over the files they touched, and a `/security-review` only where a fix touches a security path. Fix or decline what it finds, without another pass.
 
-Run the full row again only where a fix touches a stored-data path, or the fixes change more than 25% of the original diff or 40 lines, whichever is larger.
+Run every review the change needs again only where a fix touches a stored-data path, or the fixes change more than 25% of the original diff or 40 lines, whichever is larger.
 
 ## Opening it
 

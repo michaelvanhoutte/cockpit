@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   BLOCK_END,
@@ -397,5 +402,83 @@ describe('the block carries the outcome and the CI wait, and reads them back', (
       { at: '2026-09-21T10:00:00.000Z', phase: 'start' },
       { at: '2026-09-21T10:05:00.000Z', phase: 'review-end', kind: 'code-review', level: 'high', count: 2 },
     ]);
+  });
+});
+
+describe('a review is recorded with the commit it read', () => {
+  const head = 'a'.repeat(40);
+  const review = ['review-start', 'code-review', 'high'];
+
+  it('keeps the last commit on the start of a review of committed work', () => {
+    const [entry] = markPhase([], review, at('2026-12-22T10:00:00.000Z'), () => ({ head, changed: [] }));
+    assert.deepEqual(entry, { phase: 'review-start', kind: 'code-review', level: 'high', commit: head, at: '2026-12-22T10:00:00.000Z' });
+  });
+
+  it('refuses to start one while files have changes no commit holds, naming them', () => {
+    assert.throws(() => markPhase([], review, undefined, () => ({ head, changed: ['scripts/a.mjs'] })), /Commit first: .*scripts\/a\.mjs\.$/);
+    assert.throws(() => markPhase([], review, undefined, () => ({ head, changed: ['1', '2', '3', '4', '5', '6', '7'] })), /1, 2, 3, 4, 5 and 2 more\.$/);
+  });
+
+  it('refuses to start one where there is no commit to read', () => {
+    assert.throws(() => markPhase([], review, undefined, () => ({ head: '', changed: [] })), /Could not read the last commit/);
+  });
+
+  it('refuses a commit typed after the level, since it comes from git', () => {
+    assert.throws(() => markPhase([], [...review, head], undefined, () => ({ head, changed: [] })), /takes only a kind and a level/);
+  });
+
+  it('asks nothing of the working tree for any other mark, a review’s end included', () => {
+    const mustNotBeCalled = () => assert.fail('asked for the working tree');
+    for (const words of [['built'], ['pushed'], ['review-end', 'code-review', 'high', '2']]) assert.equal(markPhase([], words, undefined, mustNotBeCalled).length, 1);
+  });
+
+  it('writes the commit on the start’s line and reads it back, leaving the end’s line as every reader knows it', () => {
+    const entries = [
+      { phase: 'review-start', kind: 'code-review', level: 'high', commit: head, at: '2026-12-22T10:00:00.000Z' },
+      { phase: 'review-end', kind: 'code-review', level: 'high', count: 2, at: '2026-12-22T10:10:00.000Z' },
+    ];
+    const lines = renderBlock(entries).split('\n');
+    assert.ok(lines.includes(`- 2026-12-22T10:00:00.000Z review-start code-review high:${head}`));
+    assert.ok(lines.includes('- 2026-12-22T10:10:00.000Z review-end code-review high:2'));
+    assert.deepEqual(readBlock(applyBlock('', renderBlock(entries))), entries);
+  });
+
+  it('reads a start written before commits were recorded, and one whose commit is cut short, as carrying none', () => {
+    const body = [BLOCK_START, '- 2026-12-22T10:00:00.000Z review-start code-review high', '- 2026-12-22T10:01:00.000Z review-start code-review high:abc1234', BLOCK_END].join('\n');
+    assert.deepEqual(
+      readBlock(body).map(({ kind, level, commit }) => [kind, level, commit]),
+      [['code-review', 'high', undefined], ['code-review', 'high', undefined]],
+    );
+  });
+
+  describe('from the command line, in a repository', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cockpit-session-record-'));
+    after(() => rmSync(dir, { recursive: true, force: true }));
+    const git = (...args) => {
+      const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const mark = (...words) => spawnSync(process.execPath, [fileURLToPath(new URL('../session-record.mjs', import.meta.url)), 'mark', ...words], { cwd: dir, encoding: 'utf8' });
+    const record = () => parseRecord(readFileSync(join(dir, '.git', recordFileName('main')), 'utf8'));
+
+    it('records HEAD with an untracked file about, and refuses once a tracked one is changed or staged, recording nothing', () => {
+      git('init', '-q', '-b', 'main');
+      writeFileSync(join(dir, 'a.txt'), 'one\n');
+      git('add', 'a.txt');
+      git('commit', '-q', '-m', 'one');
+      writeFileSync(join(dir, 'notes.txt'), 'scratch\n');
+      assert.equal(mark(...review).status, 0);
+      assert.deepEqual(record().map(({ commit }) => commit), [git('rev-parse', 'HEAD')]);
+
+      writeFileSync(join(dir, 'a.txt'), 'two\n');
+      const refused = mark(...review);
+      assert.equal(refused.status, 2);
+      assert.match(refused.stderr, /Commit first: .*a\.txt/);
+      git('add', 'a.txt');
+      assert.equal(mark(...review).status, 2);
+      assert.equal(record().length, 1);
+      assert.equal(mark('built').status, 0, 'other marks do not need committed work');
+    });
   });
 });

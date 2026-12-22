@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 //
-// What Review findings' table calls the change on this branch - the classifier
+// The class of the change on this branch and the reviews it needs - the classifier
 // scripts/lib/what-changed.mjs already answers for a CI diff
 // (`scripts/what-changed.mjs`), asked instead of a working tree, so a session
 // reads its answer rather than judging it by eye ("Scale a session's own checks
@@ -82,7 +82,7 @@ function packages() {
 const paths = changedPaths();
 if (paths === null) {
   console.error(printable("Could not diff against origin/main or main. So this answers 'product changed (security, stored data)'."));
-  console.log('product changed (security, stored data)');
+  console.log(localChangeAnswer([], () => []));
   console.log('Could not read the changed files, so the tests to run are not named.');
 } else {
   console.log(localChangeAnswer(paths, packages));
