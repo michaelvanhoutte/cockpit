@@ -13,6 +13,19 @@ describe('No document or script outside the fallback calls a gh subcommand that 
     assert.deepEqual(graphqlCommandLines(source), [2, 3, 4, 5]);
   });
 
+  it('names the line of one passed as quoted arguments, as a script writes it', () => {
+    const source = [
+      "gh('pr', 'view', number, '--json', 'body')",
+      "gh('api', `repos/{owner}/{repo}/pulls/${number}`, '--jq', '.body')",
+      'gh(["issue", "view", "5"])',
+      "spawnSync('gh', ['label', 'create', 'x'])",
+      "gh(['api', 'graphql', '-f', 'query=…'])",
+      "execFileSync(\n  'gh',\n  ['pr', 'list'],\n)",
+      "gh('run', 'download', id)",
+    ].join('\n');
+    assert.deepEqual(graphqlCommandLines(source), [1, 3, 4, 5, 7]);
+  });
+
   it('leaves REST calls and prose that merely contains the letters alone', () => {
     assert.deepEqual(graphqlCommandLines('gh api repos/{owner}/{repo}/pulls/5\nthe high priority issue\nnpm run ghpr list'), []);
   });

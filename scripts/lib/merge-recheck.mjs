@@ -166,6 +166,12 @@ export async function inMergedTree({ repo, dir, head, tip, prepare = async () =>
   }
 }
 
+/** Fetches all history behind `refs` where `repo` is a shallow clone, as a cloud session's is: an older branch otherwise shares no commit with main in it. */
+export function completeHistory(repo, refs) {
+  if (git(repo, ['rev-parse', '--is-shallow-repository']) !== 'true') return;
+  git(repo, ['fetch', '--quiet', '--unshallow', 'origin', ...refs]);
+}
+
 /** The paths changed by commits in `base..tip` that `head` does not contain. */
 export function gainedPaths(repo, base, head, tip) {
   const out = execFileSync('git', ['log', '--format=', '--name-only', '--no-renames', '-z', `${base}..${tip}`, `^${head}`], {

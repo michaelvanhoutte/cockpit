@@ -22,6 +22,9 @@ export async function cloudThenGraphql({ cloud, graphql }) {
   }
 }
 
+/** The `gh` arguments that send a GraphQL query or mutation. */
+export const graphqlArgs = (query, ...fields) => ['api', 'graphql', '-f', `query=${query}`, ...fields];
+
 /** The GraphQL query for a pull request's review threads. */
 export const THREADS_QUERY =
   'query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){reviewThreads(first:100){nodes{id isResolved isOutdated path line comments(first:100){nodes{databaseId}}}}}}}';

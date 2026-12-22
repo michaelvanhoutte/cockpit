@@ -29,6 +29,7 @@ describe('Harness Monitor', () => {
       env = { ...process.env, HOME: root, USERPROFILE: root, GIT_CONFIG_GLOBAL: join(root, 'none'), GIT_CONFIG_NOSYSTEM: '1' };
       delete env.GIT_AUTHOR_NAME;
       delete env.GIT_COMMITTER_NAME;
+      delete env.GIT_CONFIG_COUNT; // A cloud session sets git configuration here; a fresh runner has none.
       run(root, 'init', '--bare', '-b', 'main', 'remote.git');
       run(root, 'clone', join(root, 'remote.git'), 'work');
       writeFileSync(join(root, 'work', 'pnpm-lock.yaml'), 'one\n');

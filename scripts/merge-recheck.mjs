@@ -30,7 +30,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
-import { baseFromCheckoutLog, gainedPaths, inMergedTree, recheck, WEB_BUILD } from './lib/merge-recheck.mjs';
+import { baseFromCheckoutLog, completeHistory, gainedPaths, inMergedTree, recheck, WEB_BUILD } from './lib/merge-recheck.mjs';
 import { command } from './lib/processes.mjs';
 import { LIMITS_FILE, overLimits, refusedRaise } from './lib/document-limits.mjs';
 import { checkTestTime, LIMIT_FILE, testTimeFromMonitor, whatGrew } from './lib/test-time-limit.mjs';
@@ -60,6 +60,7 @@ function sh(file, args, options = {}) {
 const git = (...args) => sh('git', args);
 const gh = (...args) => sh('gh', args);
 
+completeHistory(root, ['main', `refs/pull/${number}/head`]);
 git('fetch', '--quiet', 'origin', 'main');
 git('fetch', '--quiet', 'origin', `refs/pull/${number}/head`);
 const head = git('rev-parse', 'FETCH_HEAD');
@@ -186,7 +187,7 @@ const raised = refusedRaise({
   // From where the branch left main, so a limit main has lowered since does not read as raised here.
   mainText: textAt(git('merge-base', head, tip), LIMITS_FILE),
   headText: textAt(head, LIMITS_FILE),
-  body: gh('pr', 'view', number, '--json', 'body', '--jq', '.body'),
+  body: gh('api', `repos/{owner}/{repo}/pulls/${number}`, '--jq', '.body // ""'),
 });
 if (raised) {
   console.error(raised);
@@ -217,7 +218,7 @@ if (tooLong.length > 0) {
 const result = await recheck({
   testTimeLimit: () =>
     checkTestTime({
-      body: () => gh('pr', 'view', number, '--json', 'body', '--jq', '.body'),
+      body: () => gh('api', `repos/{owner}/{repo}/pulls/${number}`, '--jq', '.body // ""'),
       changedPaths: () => git('diff', '--name-only', '-z', '--no-renames', `${tip}...${head}`).split('\0').filter(Boolean),
       limitAt: (where) => textAt(where === 'head' ? head : tip),
       answer: () => testTimeFromMonitor(monitorUrl()),

@@ -9,13 +9,17 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 
-const SUBCOMMAND = /\bgh\s+(?:issue|pr|label)\s+[a-z]|\bgh\s+api\s+graphql\b/;
+/** Typed as a shell command. */
+const SHELL = /\bgh\s+(?:issue|pr|label)\s+[a-z]|\bgh\s+api\s+graphql\b/g;
 
-/** The 1-based line numbers of `source` that name such a command. */
+/** Passed as quoted arguments, to a function named gh or after a quoted 'gh', as a list or one by one. */
+const ARGUMENTS = /\bgh['"`]?\s*[(,]\s*\[?\s*(['"`])(?:(?:issue|pr|label)\1\s*,|api\1\s*,\s*(['"`])graphql\2)/g;
+
+/** The 1-based line numbers of `source` where such a command starts. */
 export function graphqlCommandLines(source) {
-  return source
-    .split('\n')
-    .flatMap((line, index) => (SUBCOMMAND.test(line) ? [index + 1] : []));
+  // Over the whole text, since an argument list may start on the line after `gh`.
+  const lines = [SHELL, ARGUMENTS].flatMap((pattern) => [...source.matchAll(pattern)].map((match) => source.slice(0, match.index).split('\n').length));
+  return [...new Set(lines)].sort((a, b) => a - b);
 }
 
 /** Files that may name them: the fallback module, whose GraphQL is the point of it. */

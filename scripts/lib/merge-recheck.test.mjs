@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
-import { baseFromCheckoutLog, gainedPaths, inMergedTree, recheck } from './merge-recheck.mjs';
+import { baseFromCheckoutLog, completeHistory, gainedPaths, inMergedTree, recheck } from './merge-recheck.mjs';
 
 const HEAD = 'h'.repeat(40);
 const BASE = 'b'.repeat(40);
@@ -281,5 +282,33 @@ describe('the re-check leaves the branch and the working tree exactly as it foun
     run(repo, 'merge', '-q', '--no-edit', 'main');
     assert.deepEqual(gainedPaths(repo, base, run(repo, 'rev-parse', 'HEAD'), tip), []);
     rmSync(repo, { recursive: true, force: true });
+  });
+});
+
+describe('a clone holding only the newest commits, as a cloud session has, is completed before anything is compared', () => {
+  it('finds where an older branch left main, and leaves a complete clone alone', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'recheck-shallow-'));
+    try {
+      const run = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+      const source = join(dir, 'source');
+      const commit = (message) => run(source, 'commit', '--allow-empty', '-m', message);
+      run(dir, 'init', '-b', 'main', 'source');
+      commit('left here');
+      const left = run(source, 'rev-parse', 'HEAD');
+      run(source, 'switch', '-c', 'older');
+      commit('on the branch');
+      run(source, 'switch', 'main');
+      commit('main moved');
+      commit('main moved again');
+      run(dir, 'clone', '--depth', '1', '--no-single-branch', pathToFileURL(source).href, 'clone');
+      const clone = join(dir, 'clone');
+      assert.throws(() => run(clone, 'merge-base', 'origin/older', 'origin/main'));
+
+      completeHistory(clone, ['main', 'older']);
+      assert.equal(run(clone, 'merge-base', 'origin/older', 'origin/main'), left);
+      assert.doesNotThrow(() => completeHistory(clone, ['main', 'older']));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
