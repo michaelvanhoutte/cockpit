@@ -6,8 +6,8 @@ name: Reviews
 #
 # **`pull_request_target`, so `main`'s copy of this file and of the rules judges
 # the pull request**, and a pull request cannot weaken the rules that judge it.
-# It could still add a job of its own with this check's name.
-# A change to either counts only once merged. That trigger is safe only while
+# A change to either counts only once merged. A pull request could still add a
+# job of its own with this check's name. The trigger is safe only while
 # nothing of the pull request runs here: `main` is checked out, the pull
 # request's commits are fetched to be diffed, no secret is named, and the token
 # only reads.
