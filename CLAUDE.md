@@ -26,6 +26,8 @@ This repeats `docs/deployment.md`, the document of record, because it has to hol
 
 `git checkout <ref> -- .`, `git restore .` and `git reset --hard` take the whole working tree, with nothing to recover from. Commit first.
 
+**Measuring or investigating there only reads.** Say what it reads, and that it changes nothing, before proposing it, and leave any click that changes data to the person or to a local copy of the same shape, since an offer to "time a few actions" in production left unsaid whether it would write ("Show an Item or filing change the moment you make it, with a saving sign while the server answers", issue 1329).
+
 ## Writing
 
 **Say it once, in as few sentences as it takes.** This holds for documents, issues, pull requests and review replies.
