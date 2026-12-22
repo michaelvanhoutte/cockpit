@@ -9,7 +9,7 @@ description: Cockpit's process for turning a scoped ticket into something builda
 
 ## Where to start
 
-Read the ticket, then start from what it already carries. Nothing here calls another skill.
+Read the ticket, then start from what it already carries. It never runs `scoping` itself.
 
 | The ticket has | Start at |
 |---|---|
@@ -70,7 +70,7 @@ The ticket (its number is what you are given), [architecture.md](../../../docs/a
 - **Draw the path, and a branch only where it changes the count**, such as an announcement landing while a read is still in flight, since a diagram carrying every condition is too dense to challenge.
 - **Name parts and the platform, never this repository's code**, as everywhere in the design.
 
-**Where the work is a script, report or batch job rather than something people click through, design how it is built instead**: what it reads, what it works out from that, and what it writes, since that is what an engineer can challenge. How its output is later loaded or served gets no row and no diagram unless the work changes it; the first design on "Architecture page: the Harness Monitor is missing and nothing shows where the code departs from the intended design…" (issue 1651) traced how its static pages load from GitHub Pages, and had to be redone.
+**Where the work is a script, report or batch job rather than something people click through, design how it is built instead**: what it reads, what it works out from that, and what it writes, since that is what an engineer can challenge. How its output is later loaded or served gets no row and no diagram unless the work changes it.
 
 **Measure only a trigger row, and never by changing deployed data**: time reads and their size on the deployed app, and time a change locally or while the person makes it, since "Deployed data is real" in CLAUDE.md forbids sending one there to time it.
 
@@ -110,7 +110,7 @@ Name which trigger fired. If none can be named, record "No design needed" with t
 
 **A column the work stops using is a row, marked unused**, and stays in the table until a contract step drops it, so nobody reads it later as live. Where the work changes no structure, the lens line reads "No schema change", having checked the migrations rather than assumed it.
 
-**Draw the delta, not the world.** Each diagram shows the slice the change touches and one hop around it; the whole is on the architecture page, and a drawing that repeats it is one nobody reads. **Every drawing opens with one sentence saying what to read from it**, and uses only terms the architecture page or `docs/product/glossary.md` defines, with no container invented for it beyond step 2's boundary boxes; a drawing whose point the sentence cannot state is cut. **Keep each drawing to a handful of boxes with short labels, and where it needs more, split it or move the detail into a table under it** rather than into the boxes, since a diagram is scaled to fit the page and the more words it carries the smaller they are drawn: the build drawing on "Architecture page: the Harness Monitor is missing and nothing shows where the code departs from the intended design…" (issue 1651) was unreadable until redrawn as two drawings of eight short nodes each with a table of what each step is. **Mark change in the label, not the colour**, since GitHub drops some Mermaid styling and a text reader sees none. **Every diagram is Mermaid**, because the design lives in the issue and nothing else renders there. **The lens prefixes each question in step 4** ("Stored shape: a Teams message arrives while the app is closed …"), so the engineer knows which judgment to bring without losing the scenario it is judged on.
+**Draw the delta, not the world.** Each diagram shows the slice the change touches and one hop around it; the whole is on the architecture page, and a drawing that repeats it is one nobody reads. **Every drawing opens with one sentence saying what to read from it**, and uses only terms the architecture page or `docs/product/glossary.md` defines, with no container invented for it beyond step 2's boundary boxes; a drawing whose point the sentence cannot state is cut. **Keep each drawing to a handful of boxes with short labels, and where it needs more, split it or move the detail into a table under it** rather than into the boxes, since a diagram is scaled to fit the page and the more words it carries the smaller they are drawn. **Mark change in the label, not the colour**, since GitHub drops some Mermaid styling and a text reader sees none. **Every diagram is Mermaid**, because the design lives in the issue and nothing else renders there. **The lens prefixes each question in step 4** ("Stored shape: a Teams message arrives while the app is closed …"), so the engineer knows which judgment to bring without losing the scenario it is judged on.
 
 ### 4. Walk the decisions the change forces
 
@@ -150,8 +150,6 @@ One entry per decision, four lines at most: the decision as an arrangement of pa
 - **What is actually in each environment?** Real data in both staging and production — see "The environments" in `docs/deployment.md` for what that forbids.
 - **At which exact moments can it be interrupted, and what has to be true at each?** List them. "Before the swap" and "during the swap" are different questions with different right answers.
 
-"Make the database enforce the schema conventions, not just the callers" (pull request 69) took five rounds of review to find four ways one change could destroy data, the first being a rebuild that would have emptied staging and production. The fourth question, answered by two greps, would have found it.
-
 The answers become rows in the statement lists step 9 writes: *a re-run after an interruption loses nothing* is one statement with a row per interruption window.
 
 ### 7. Gate: is the design agreed?
@@ -181,11 +179,11 @@ It runs after design because the cut depends on it: a design that needs an expan
 
 One unit of work is one narrow but complete path through every layer it touches (schema, API, UI, tests): demoable on its own, and sized to fit a single fresh context window.
 
-**A context window is one measure of size, and elapsed time is the other.** `main` merges roughly one pull request an hour, and a branch pays for every one that lands while it is open — twelve landed under "Edit an item's title and description on a form of its own" (pull request 163) in fifteen hours, costing six merges that each re-resolved the Item model, capture and the row, and a full re-run of three test tiers apiece. Ask whether the slice can be *merged today*, not only whether it fits a sitting; where it cannot, split it again.
+**A context window is one measure of size, and elapsed time is the other.** `main` merges roughly one pull request an hour, and a branch pays for every one that lands while it is open. Ask whether the slice can be *merged today*, not only whether it fits a sitting; where it cannot, split it again.
 
 If the request doesn't fit, split it into units in dependency order, each declaring what it is **blocked by**. Work the frontier of unblocked units first; if they get filed, that is also the filing order.
 
-**Where an approved POC is the spec, ask the engineer before filing about anything a unit would ship that the POC does not do**: a stopgap until a later unit, or a row marked inferred. Say what they would see, then cut the units so that each ships only what the POC does, or so that the stopgap is one they agreed. Each unit lands on staging, where the engineer checks it against the POC, and a deviation named only in the pull request reads as the POC not being built: the board by due date's first unit drew tabs until the third unit folded its columns ("Due-date board: four columns at every width, never tabs, as the approved POC draws it", pull request 2258).
+**Where an approved POC is the spec, ask the engineer before filing about anything a unit would ship that the POC does not do**: a stopgap until a later unit, or a row marked inferred. Say what they would see, then cut the units so that each ships only what the POC does, or so that the stopgap is one they agreed. Each unit lands on staging, where the engineer checks it against the POC, and a deviation named only in the pull request reads as the POC not being built.
 
 **Exception:** a wide mechanical refactor (rename a shared symbol, retype a column) can't be sliced vertically. Sequence it as expand (add the new form beside the old) → migrate in batches, each its own unit blocked by the expand → contract (delete the old form), blocked by every batch.
 
