@@ -2340,7 +2340,7 @@ export function rewriteHistoryForItem(db: AccountDb, tenantId: string, itemId: s
 
 /**
  * Every correction this account has ever made, oldest first - what a title or
- * description proposal reads whole, with no retrieval step ("Learn how you
+ * description proposal draws its own from, with no retrieval step ("Learn how you
  * write from the titles you correct", issue 394). Read whole here, and
  * narrowed to the last 30 days by `textLearningContext` (`store.ts`) before a
  * proposal ever sees it ("Cap the text-learning prompt to the last 30 days,

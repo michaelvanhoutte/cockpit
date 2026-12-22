@@ -1,5 +1,5 @@
 // Draws the made-up chat screenshots the clean-up's behaviour suite reads
-// (apps/api/tests/contract/clean-up-a-note.v25.test.ts, "Capture: a captured chat
+// (apps/api/tests/contract/clean-up-a-note.v26.test.ts, "Capture: a captured chat
 // screenshot is never seen by the reading", issue 2149). Every name, number and
 // message here is invented; no real conversation is drawn. Run it from anywhere
 // with `node apps/api/tests/contract/screenshots/generate.mjs`: it rewrites the

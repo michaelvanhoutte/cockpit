@@ -58,7 +58,7 @@ Capture is meant to be fast, so a note arrives clipped, misspelled and often in 
 ### What it may see and remember
 
 - **Claude sees your Workspace, Dashboard and Panel names only when the note says a place, and never another Item.** One reading lifts the words out, and a second matches them to the names.
-- **Your corrections of the last 30 days, from every Workspace, go into each new reading**: what Cockpit proposed and what you made of it, so it learns how you write. Never another account's, and nothing older, because nothing else tells when an example of your writing is out of date.
+- **Your newest corrections of the last 30 days, from every Workspace, go into each new reading**, [as many as fit](../text-learning.md#what-goes-into-the-prompt): what Cockpit proposed and what you made of it, so it learns how you write. Never another account's, and nothing older, because nothing else tells when an example of your writing is out of date.
 - **A correction shapes later captures only.** It never re-reads an Item already there. A Next action you set is not a correction, though it settles the texts.
 - **Cockpit writes what it changed on the *Suggestions* tab**, with the value before and after. Nothing there waits to be accepted.
 

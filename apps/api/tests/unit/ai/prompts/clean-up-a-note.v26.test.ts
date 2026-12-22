@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
 import { CHAT_APP_NAMES, GUIDANCE_FAITHFUL_TEXT } from '@cockpit/shared';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, IMAGES_OF_A_CHAT, LINK_NAMES, LINK_NAMES_MARKER, NO_ID_IN_TITLE, NO_WORDS_MARKER, renderLinkNames } from '../../../../src/ai/prompts/clean-up-a-note.v25.js';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, IMAGES_OF_A_CHAT, LINK_NAMES, LINK_NAMES_MARKER, NO_ID_IN_TITLE, NO_WORDS_MARKER, renderLinkNames } from '../../../../src/ai/prompts/clean-up-a-note.v26.js';
 import type { TextCorrectionEntry, WhatStood } from '../../../../src/domain/text-corrections.js';
 
 /**
@@ -23,6 +23,29 @@ function systemFor(corrections: readonly TextCorrectionEntry[], stood: WhatStood
 /** The system prompt as the model reads it, its three parts in order. */
 function whole(prompt: ReturnType<typeof buildCleanUpANote>): string {
   return [prompt.system.instructions, prompt.system.stable, prompt.system.recent].join('\n\n');
+}
+
+function correction(i: number): TextCorrectionEntry {
+  return {
+    itemId: `item-${i}`,
+    capturedMessage: `correction ${i}`,
+    proposedTitle: 'Proposed',
+    proposedDescription: null,
+    settledTitle: `Settled ${i}`,
+    settledDescription: null,
+    recordedAt: new Date(Date.UTC(2026, 1, 1, 0, i)).toISOString(),
+  };
+}
+
+/** One whose note alone is long enough that only some of a hundred fit. */
+function longCorrection(i: number): TextCorrectionEntry {
+  return { ...correction(i), capturedMessage: 'n'.repeat(300) };
+}
+
+/** The lines under the corrections' heading, one for each correction shown. */
+function correctionLines(corrections: readonly TextCorrectionEntry[], stood: WhatStood | null = null): string[] {
+  const { stable } = buildCleanUpANote(corrections, stood, null).system;
+  return stable.slice(stable.indexOf('Corrections')).split('\n\n')[0]!.split('\n').slice(1);
 }
 
 const A_CORRECTION: TextCorrectionEntry = {
@@ -109,27 +132,88 @@ describe('Capture', () => {
       expect(system).toContain('Novy bellen');
     });
 
-    it('renders every correction handed to it, with no cap of its own - the caller already windowed them', () => {
-      const corrections = Array.from({ length: 60 }, (_, i) => ({
-        itemId: `item-${i}`,
-        capturedMessage: `correction ${i}`,
-        proposedTitle: 'Proposed',
-        proposedDescription: null,
-        settledTitle: `Settled ${i}`,
-        settledDescription: null,
-        recordedAt: `2026-02-${String((i % 28) + 1).padStart(2, '0')}T00:00:00.000Z`,
-      }));
-
-      const system = systemFor(corrections, null);
-
-      for (const correction of corrections) expect(system).toContain(correction.settledTitle);
-    });
-
     it('renders the ratio and a sample of what stood, when the caller hands one in', () => {
       const system = systemFor([], A_STOOD_SAMPLE);
 
       expect(system).toContain('2 of 10 proposed texts were corrected');
       expect(system).toContain('A title that stood');
+    });
+  });
+
+  describe('a clean-up is shown the newest corrections that fit, oldest first', () => {
+    it('shows every correction, whole, where they all fit', () => {
+      const corrections = Array.from({ length: 60 }, (_, i) => correction(i));
+
+      expect(correctionLines(corrections)).toEqual(
+        corrections.map((c) => `"${c.capturedMessage}" — title "${c.proposedTitle}" became "${c.settledTitle}"`),
+      );
+    });
+
+    it('shows the newest within 15,000 characters where more were made, and still counts the whole 30 days', () => {
+      const corrections = Array.from({ length: 100 }, (_, i) => longCorrection(i));
+      const stood: WhatStood = { proposedTotal: 400, correctedTotal: 100, sample: ['A title that stood'] };
+
+      const lines = correctionLines(corrections, stood);
+      const size = lines.reduce((total, line) => total + line.length + 1, 0);
+
+      expect(size).toBeLessThanOrEqual(15_000);
+      // Full: one more line of this length would not have fitted.
+      expect(size + lines[0]!.length + 1).toBeGreaterThan(15_000);
+      expect(lines.map((line) => /Settled (\d+)/.exec(line)![1])).toEqual(
+        corrections.slice(-lines.length).map((c) => c.itemId.replace('item-', '')),
+      );
+      expect(systemFor(corrections, stood)).toContain('100 of 400 proposed texts were corrected');
+    });
+  });
+
+  describe('a long text in a correction is cut to its first 300 characters and marked as cut', () => {
+    const start = 'a'.repeat(300);
+    const long = `${start} and the rest`;
+
+    it.each([
+      { situation: 'the note', over: { capturedMessage: long } },
+      { situation: 'the proposed description', over: { proposedDescription: long } },
+      { situation: 'the settled description', over: { settledDescription: long } },
+    ])('shows the start of $situation, with the mark outside the quotes', ({ over }) => {
+      const [line] = correctionLines([{ ...correction(1), proposedDescription: 'Before', settledDescription: 'After', ...over }]);
+
+      expect(line).toContain(`"${start}…" (cut short here)`);
+      expect(line).not.toContain('and the rest');
+    });
+
+    it('shows a text of exactly 300 characters whole, with no mark', () => {
+      const [line] = correctionLines([{ ...correction(1), capturedMessage: start }]);
+
+      expect(line).toContain(`"${start}" — `);
+      expect(line).not.toContain('cut short');
+    });
+
+    it('leaves out whole an emoji the cut would fall inside', () => {
+      const [line] = correctionLines([{ ...correction(1), capturedMessage: `${'a'.repeat(299)}😀 and the rest` }]);
+
+      expect(line).toContain(`"${'a'.repeat(299)}…" (cut short here)`);
+    });
+
+    it('leaves out a correction whose only edit is beyond the cut, taking no room from the others', () => {
+      const corrections = Array.from({ length: 100 }, (_, i) => longCorrection(i));
+      const editedBeyondTheCut: TextCorrectionEntry = {
+        ...longCorrection(100),
+        settledTitle: 'Proposed',
+        proposedDescription: `${start} as proposed`,
+        settledDescription: `${start} as settled`,
+      };
+
+      expect(correctionLines([...corrections, editedBeyondTheCut])).toEqual(correctionLines(corrections));
+      expect(systemFor([editedBeyondTheCut], null)).not.toContain('Corrections');
+    });
+
+    it('shows the title change alone where the description’s edit is beyond the cut', () => {
+      const [line] = correctionLines([
+        { ...correction(1), proposedDescription: `${start} as proposed`, settledDescription: `${start} as settled` },
+      ]);
+
+      expect(line).toContain('title "Proposed" became "Settled 1"');
+      expect(line).not.toContain('message');
     });
   });
 
@@ -393,10 +477,10 @@ describe('Capture', () => {
 
 describe('Capture', () => {
   describe('the clean-up is the next prompt version, and carries the one rule for words a person wrote', () => {
-    it('is v25 and tells the model to keep the meaning and leave an unclear phrase as typed', () => {
+    it('is v26 and tells the model to keep the meaning and leave an unclear phrase as typed', () => {
       const prompt = buildCleanUpANote([], null, null);
 
-      expect(prompt.version).toBe('v25');
+      expect(prompt.version).toBe('v26');
       expect(prompt.system.instructions).toContain(GUIDANCE_FAITHFUL_TEXT);
       expect(GUIDANCE_FAITHFUL_TEXT).toContain('leave a phrase whose meaning is unclear exactly as it was typed');
     });

@@ -12,7 +12,7 @@ import {
 import { aiFor } from '../ai/index.js';
 import { CLEAN_UP_STAND_IN } from '../ai/chat-stand-in.js';
 import { noteAsRead } from '../ai/note-texts.js';
-import { NOTE_MARKER_LINE } from '../ai/prompts/clean-up-a-note.v25.js';
+import { NOTE_MARKER_LINE } from '../ai/prompts/clean-up-a-note.v26.js';
 import { imagesStored, nextWait, readImages } from './capture-images.js';
 import { workOutFilings } from './filing-step.js';
 import type { Trigger } from '../gateway/attempts.js';

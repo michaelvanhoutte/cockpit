@@ -36,14 +36,14 @@ Both sections cover the last 30 days. Writing style has no Panel that could disa
 
 | Section | What it shows | When it is left out |
 |---|---|---|
-| Corrections | The note, what Cockpit wrote and what you made of it, oldest first | No correction in the window. One is enough to show it. |
+| Corrections | The newest that fit in 15,000 characters, oldest first: the note, what Cockpit wrote and what you made of it, each cut to 300 characters and marked | No correction left to show. One is enough. |
 | What stood | How many proposals were corrected, and up to ten titles you left alone | Fewer than three texts stood, since that few shows no pattern. |
 
 **That ratio is the point of the second section.** Without it, the model sees only its mistakes and cannot tell five corrections in four hundred from five in six. The sample stays small so that it does not drown the corrections.
 
 An empty section is left out. Older examples are never brought in to fill it.
 
-There is no search for similar notes here, as there is for filing: a month of corrections is short enough to send whole.
+There is no search for similar notes here, as there is for filing: the newest corrections are sent, within a limit that stops their cost growing with use.
 
 The examples written into the prompt itself stay. They teach things your corrections do not, such as answering in the note's own language.
 

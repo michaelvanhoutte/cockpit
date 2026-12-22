@@ -14,7 +14,7 @@ import { aModelThatReads, asked, historyOf, isACleanUp, nextId, postChange, theM
  * is uploaded through the real upload route into a real bucket, the job is the one the queue hands over (handleQueue),
  * and the store is real; what is faked is the model, at the network. The queue is held, so a case hands over what it sent and
  * reads the delay it asked for. Whether the real model reads a screenshot as asked is the contract tier's
- * (apps/api/tests/contract/clean-up-a-note.v25.test.ts).
+ * (apps/api/tests/contract/clean-up-a-note.v26.test.ts).
  */
 
 aModelThatReads();

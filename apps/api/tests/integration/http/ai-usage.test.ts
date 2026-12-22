@@ -240,7 +240,7 @@ describe('AI usage', () => {
 
       expect(record).toMatchObject({
         operation: 'clean-up-a-note',
-        prompt_version: 'clean-up-a-note.v25',
+        prompt_version: 'clean-up-a-note.v26',
         triggered_by: 'captured-in-app',
         account_name: ACCOUNT_NAME,
         user_id: USER_ID,
@@ -313,9 +313,9 @@ describe('AI usage', () => {
 
       const [record] = await untilThereAre(1);
 
-      // 1200 × $2 + 3400 × $0.20 + 560 × $2.50 + 78 × $10 per million, on Sonnet 5.5;
+      // 1200 × $2 + 3400 × $0.10 + 560 × $2.50 + 78 × $10 per million, on Sonnet 5.5;
       // the arithmetic itself is tests/unit/gateway/prices.test.ts's.
-      expect(record).toMatchObject({ model: 'claude-sonnet-5-5', cost_usd: 0.00526 });
+      expect(record).toMatchObject({ model: 'claude-sonnet-5-5', cost_usd: 0.00492 });
     });
   });
 
