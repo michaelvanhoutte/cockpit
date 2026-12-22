@@ -540,6 +540,27 @@ describe('Item editing', () => {
       fireEvent.pointerUp(elsewhere);
       await pause();
       expect(written()).toBe(false);
+
+      // Pressed into the text, the row waits for the press to end too, so that nothing moves under it.
+      fireEvent.pointerDown(box);
+      act(() => box.focus());
+      await pause();
+      expect(written()).toBe(false);
+      fireEvent.pointerUp(box);
+      await pause();
+      expect(written()).toBe(true);
+
+      // A press the browser takes over, as a long press, ends it as well, and leaves nothing behind for the next one.
+      fireEvent.pointerDown(elsewhere);
+      act(() => elsewhere.focus());
+      fireEvent.pointerCancel(elsewhere);
+      await pause();
+      expect(written()).toBe(false);
+      fireEvent.pointerDown(box);
+      act(() => box.focus());
+      fireEvent.pointerUp(box);
+      await pause();
+      expect(written()).toBe(true);
     });
   });
 

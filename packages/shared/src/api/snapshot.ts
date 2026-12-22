@@ -241,6 +241,11 @@ export const workspaceSnapshotSchema = z.object({
    */
   phoneLinks: z.record(z.string(), phoneLinkSchema).optional(),
   /**
+   * The sources whose Items are emails, by connector id ("Item form: a story links to its article twice, and a phone wastes space above the text…", issue 2478): the form offers *Open email* for
+   * them. Optional for the reason `sourceNames` is: without it the form says *Open in* and the source's name.
+   */
+  mailSources: z.array(z.string()).optional(),
+  /**
    * The story of each Item above that is one of the reading digest's: its thumb, article and newsletters ("Reading digest: a story
    * does not show its article or newsletters and teaches nothing…", issue 2447), found by Item id. **Optional rather than
    * defaulted**: a copy saved by a release that did not send it holds no story, and its rows draw as any Item's.

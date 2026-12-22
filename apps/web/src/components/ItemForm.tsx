@@ -444,8 +444,7 @@ function TheForm({
         item,
         story,
         conversation: conversationOf(data?.conversations, itemId),
-        conversations: data?.conversations,
-        mailboxes: data?.mailboxes,
+        mailSources: data?.mailSources,
         sourceNames: data?.sourceNames,
         messageLinks: data?.messageLinks,
         phone: phoneLinksOnThisDevice(data?.phoneLinks),
@@ -2344,8 +2343,8 @@ function TheForm({
                   />
                 </label>
 
-                {/* Where this came from and every way back to it, each address once ("Item form: links once, one row of fields,
-                    no gap above the text", issue 2478). Above the tabs so it shows on all of them. */}
+                {/* Where this came from and every way back to it, each address once ("Item form: a story links to its article twice, and a phone
+                    wastes space above the text…", issue 2478). Above the tabs so it shows on all of them. */}
                 <SourceLines lines={sourceLines} />
 
                 {/* The tabs: the form, its files ("Give an Item's

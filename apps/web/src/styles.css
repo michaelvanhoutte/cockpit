@@ -534,8 +534,8 @@ html[data-app-dark] .milled {
  * long press picks it, the Item page edits in place", issue 2330): no box round
  * the description, whose text lines up with the title and is as tall as its
  * words, and its toolbar - bold, italic and the rest - there only while writing
- * in it, moving the text down a row ("Item form: links once, one row of fields,
- * no gap above the text", issue 2478). `data-item-page` is on the form only
+ * in it, moving the text down a row ("Item form: a story links to its article
+ * twice, and a phone wastes space above the text…", issue 2478). `data-item-page` is on the form only
  * where it is a page.
  */
 [data-item-page] [data-description-box] {

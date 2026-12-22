@@ -320,6 +320,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         // What the Workspace calls each source (issue 927).
         sourceNames: { teams: 'Microsoft Teams', gmail: 'Gmail', ...held.alsoNamed },
         ...(held.phoneLinks ? { phoneLinks: held.phoneLinks } : {}),
+        mailSources: ['gmail', 'outlook'],
         ...(held.whiteboards ? { whiteboards: held.whiteboards } : {}),
         messageLinks: {
           teams: ['teams.microsoft.com', 'teams.live.com', 'teams.cloud.microsoft'].map((host) => ({ host, pathStart: '/l/message/' })),
@@ -3776,13 +3777,13 @@ describe('Item editing', () => {
 
     /** "Take source names out of the shared contract", issue 927. */
     it.each([
-      { situation: 'Gmail as "Gmail", never by its id', source: 'gmail', reads: 'Gmail', hidden: /\bgmail\b/ },
-      { situation: 'a source the Workspace does not name by its id', source: 'outlook', reads: 'outlook', hidden: null },
-    ])('names an item from $situation', async ({ source, reads, hidden }) => {
+      { situation: 'Gmail as "Gmail", never by its id', source: 'gmail', line: 'Gmail - Anna', link: 'Open email', hidden: /\bgmail\b/ },
+      { situation: 'a source the Workspace does not name by its id', source: 'notion', line: 'From notion - Anna', link: 'Open in notion', hidden: null },
+    ])('names an item from $situation', async ({ source, line, link, hidden }) => {
       await theForm(anItem({ source, sender: 'Anna', sourceLink: 'https://mail.example/1' }));
 
-      expect(screen.getByText(new RegExp(`From ${reads} - Anna`))).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: `Open in ${reads}` })).toBeInTheDocument();
+      expect(screen.getByText(line)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: link })).toBeInTheDocument();
       if (hidden) expect(screen.queryByText(hidden)).toBeNull();
     });
 
@@ -3952,7 +3953,7 @@ describe('Item editing', () => {
       expect(screen.queryByRole('link', { name: 'Open email' })).toBeNull();
     });
 
-    /** "Item form: links once, one row of fields, no gap above the text", issue 2478. */
+    /** "Item form: a story links to its article twice, and a phone wastes space above the text…", issue 2478. */
     describe('the email button opens the conversation as it now stands, and the section repeats no link', () => {
       const cameFrom = 'https://mail.google.com/mail/#all/first';
       const newest = 'https://mail.google.com/mail/#all/t-1';
@@ -3966,7 +3967,6 @@ describe('Item editing', () => {
       ])('$device', ({ userAgent }) => {
         beforeEach(() => {
           vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
-          held.mailboxes = [{ sourceAccountId: 'sa-gmail', connectorId: 'gmail', name: 'anna@example.com' }];
         });
         afterEach(() => {
           vi.restoreAllMocks();

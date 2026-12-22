@@ -7,14 +7,13 @@ import {
   type DeclaredPhoneLinks,
   type DigestStory,
   type Item,
-  type Mailbox,
   type StoryMail,
 } from '@cockpit/shared';
 import { conversationOpensAt, openEntryFor } from './conversationLine';
 import { capturingApp, sourceNamed, type MessageLinks, type PhoneLinks, type SourceNames } from './itemSource';
 
 /**
- * Every link an Item's form draws to where it came from ("Item form: links once, one row of fields, no gap above the text", issue
+ * Every link an Item's form draws to where it came from ("Item form: a story links to its article twice, and a phone wastes space above the text…", issue
  * 2478): a line for each source, each address once. Worked out here alone, so the source line and the *Conversation* box, which
  * drops its *Open ↗* for an address drawn here, cannot disagree.
  */
@@ -57,20 +56,11 @@ function storyLines(story: DigestStory, phone: DeclaredPhoneLinks | undefined): 
   return lines.length > 0 || first.length === 0 ? lines : [{ name: null, links: first }];
 }
 
-/**
- * Whether a source's Items are emails, told without naming a connector: only mail is followed as a conversation, and only mail has
- * a mailbox *Write…* can use.
- */
-function isMail(source: string, mailboxes: readonly Mailbox[] | undefined, conversations: readonly Conversation[] | undefined): boolean {
-  return !!mailboxes?.some((one) => one.connectorId === source) || !!conversations?.some((one) => one.source === source);
-}
-
 export function itemLinks({
   item,
   story,
   conversation,
-  conversations,
-  mailboxes,
+  mailSources,
   sourceNames,
   messageLinks,
   phone,
@@ -79,8 +69,8 @@ export function itemLinks({
   story: DigestStory | undefined;
   /** The conversation the Item follows, as the Workspace read holds it: a draft being made has not changed it yet. */
   conversation: Conversation | undefined;
-  conversations: readonly Conversation[] | undefined;
-  mailboxes: readonly Mailbox[] | undefined;
+  /** The sources whose Items are emails, as their connectors declare; absent from a saved read of an older release. */
+  mailSources: readonly string[] | undefined;
   sourceNames: SourceNames;
   messageLinks: MessageLinks | undefined;
   /** Given only where the device is a phone. */
@@ -89,7 +79,7 @@ export function itemLinks({
   if (story) return storyLines(story, phone);
   const atSource = openEntryFor(item, conversation, sourceNames, messageLinks, phone);
   const app = capturingApp(item);
-  const mail = item.source !== 'internal' && !app && isMail(item.source, mailboxes, conversations);
+  const mail = item.source !== 'internal' && !app && !!mailSources?.includes(item.source);
   const named = `${app ?? sourceNamed(sourceNames, item.source)}${item.sender && !app ? ` - ${item.sender}` : ''}`;
   const name = item.source === 'internal' ? null : mail ? named : `From ${named}`;
 

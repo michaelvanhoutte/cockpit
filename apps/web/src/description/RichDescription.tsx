@@ -176,7 +176,30 @@ export default function RichDescription({
   const chosen = useRef<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [writing, setWriting] = useState(false);
-  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const unsettle = useRef(() => {});
+  useEffect(() => () => unsettle.current(), []);
+  /** Shows or hides the row, once a press under way has ended: the row coming or going moves what is under it. The last word counts. */
+  const settleWriting = (next: boolean) => {
+    unsettle.current();
+    const held = pointerHeld;
+    if (next && !held) {
+      setWriting(true);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ends = ['pointerup', 'pointercancel'] as const;
+    const ended = () => {
+      for (const end of ends) document.removeEventListener(end, ended, true);
+      // After the click the press makes.
+      timer = setTimeout(() => setWriting(next));
+    };
+    unsettle.current = () => {
+      clearTimeout(timer);
+      for (const end of ends) document.removeEventListener(end, ended, true);
+    };
+    if (held) for (const end of ends) document.addEventListener(end, ended, true);
+    else ended();
+  };
   const headingsRead = useRef((_doc: Parameters<typeof outlineOf>[0]) => {});
   headingsRead.current = (doc) => {
     const next = outlineOf(doc);
@@ -468,23 +491,14 @@ export default function RichDescription({
   return (
     <div
       // Whether the caret, or one of the toolbar's own controls, has the focus: what a phone's page draws the toolbar by (styles.css).
-      // Gone only once the press that took the focus away has landed, since the row going moves what is under it.
       data-writing={writing ? '' : undefined}
       onFocus={(event) => {
         // The Sections menu is no writing: the row coming for it would move it from under the press.
         if ((event.target as Element).closest('[data-outline]')) return;
-        clearTimeout(leaving.current);
-        setWriting(true);
+        settleWriting(true);
       }}
       onBlur={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget)) return;
-        clearTimeout(leaving.current);
-        const leave = () => {
-          leaving.current = setTimeout(() => setWriting(false));
-        };
-        // A mouse moves the focus as its button goes down, a finger only once it has lifted.
-        if (pointerHeld) document.addEventListener('pointerup', leave, { once: true });
-        else leave();
+        if (!event.currentTarget.contains(event.relatedTarget)) settleWriting(false);
       }}
       className={
         fill
