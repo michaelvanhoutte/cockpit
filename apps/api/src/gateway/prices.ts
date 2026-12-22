@@ -10,7 +10,7 @@ import type { AttemptRecord } from './attempts.js';
 /** US dollars per million tokens, as Anthropic publishes them. */
 interface Rates {
   input: number;
-  /** A cache read: a tenth of the input rate. */
+  /** A cache read: a tenth of the input rate, unless the model's page gives its own. */
   cacheRead: number;
   /** A five-minute cache write: 1.25 times the input rate. Nothing writes the one-hour cache, billed at twice. */
   cacheWrite: number;
@@ -27,18 +27,18 @@ interface Price extends Rates {
   longPrompt?: { overTokens: number; rates: Rates };
 }
 
-/** Rates at the input and output a model is published at, with the cache rates derived from the input. */
-function rates(input: number, output: number): Rates {
-  return { input, cacheRead: input / 10, cacheWrite: input * 1.25, output };
+/** Rates at the input and output a model is published at, with the cache rates derived from the input where not given. */
+function rates(input: number, output: number, cacheRead: number = input / 10): Rates {
+  return { input, cacheRead, cacheWrite: input * 1.25, output };
 }
 
 /**
  * What Cockpit's Anthropic key pays, for each model a prompt under
- * `src/ai/prompts/` names (Anthropic's published API rates, October 2026). A
+ * `src/ai/prompts/` names (Anthropic's published API rates, December 2026). A
  * prompt moved to a model missing here records no cost until it is added.
  */
 const PRICES: Readonly<Record<string, Price>> = Object.freeze({
-  'claude-sonnet-5-5': rates(2, 10),
+  'claude-sonnet-5-5': rates(2, 10, 0.1),
   'claude-haiku-5-5': { ...rates(0.1, 0.5), longPrompt: { overTokens: 100_000, rates: rates(0.5, 2.5) } },
   'claude-haiku-4-5': rates(1, 5),
 });

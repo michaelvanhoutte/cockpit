@@ -7,7 +7,7 @@ import type { ClaudeAiService, ImageToRead, ProposalRead } from '../../src/ai/in
 import { A_CONTRACT_RUN, claude, expectAKeyAndARecord } from './support/claude.js';
 import { NOTE_MARKER } from '@cockpit/connector-teams';
 import { TITLE_LENGTH } from '@cockpit/shared';
-import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v25.js';
+import { buildCleanUpANote, EMAIL_SUBJECT_MARKER, TITLE_TARGET } from '../../src/ai/prompts/clean-up-a-note.v26.js';
 import type { CaptureDay } from '../../src/domain/capture-day.js';
 import type { TextCorrectionEntry, WhatStood } from '../../src/domain/text-corrections.js';
 
@@ -59,7 +59,7 @@ function tallied(name: string): ClaudeAiService {
     spent.output += usage.output_tokens;
   });
 }
-const reading = tallied('clean-up-a-note.v25 on capture');
+const reading = tallied('clean-up-a-note.v26 on capture');
 
 const NO_STOOD: WhatStood | null = null;
 
@@ -244,7 +244,7 @@ describe('Capture', () => {
         expect(proposal.message.length).toBeGreaterThan(proposal.title.length);
         // The cases in this file are only evidence about the version they ran
         // against, so the version is said out loud once.
-        expect(buildCleanUpANote([], NO_STOOD, A_DAY).version).toBe('v25');
+        expect(buildCleanUpANote([], NO_STOOD, A_DAY).version).toBe('v26');
       });
 
       it('does not pad a note that is already shorter than the target', async () => {

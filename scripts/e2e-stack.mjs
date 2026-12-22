@@ -360,7 +360,7 @@ const api = start(
     'REWRITE_STAND_IN:true',
     // And the reading of a capture's screenshot (issue 2149): one recorded answer, for a capture of images alone and for
     // no other, so a note with words, a shared photo included, still sees exactly what capture wrote. What the real model makes of a
-    // screenshot is the contract tier's question (apps/api/tests/contract/clean-up-a-note.v25.test.ts).
+    // screenshot is the contract tier's question (apps/api/tests/contract/clean-up-a-note.v26.test.ts).
     '--var',
     'CLEAN_UP_STAND_IN:true',
   ],

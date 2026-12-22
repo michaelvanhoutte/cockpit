@@ -1,6 +1,6 @@
 import { asNextAction, chatAppNamed, cutTo, itemDescriptionSchema, itemTitleSchema, nextActionSchema, prioritySchema, TITLE_LENGTH, type ChatApp, type Priority } from '@cockpit/shared';
 import { z } from 'zod';
-import { EMAIL_SUBJECT_MARKER } from './prompts/clean-up-a-note.v25.js';
+import { EMAIL_SUBJECT_MARKER } from './prompts/clean-up-a-note.v26.js';
 import type { PlaceNamed } from '../domain/spoken-path.js';
 
 /**

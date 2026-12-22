@@ -4,7 +4,7 @@ import { callThrough, inRealTime, type CallAbout, type Outcome, type Recorder, t
 import { hasClaudeKey } from '../gateway/environment.js';
 import { costOf } from '../gateway/prices.js';
 import { recorderFor } from '../gateway/send.js';
-import { buildCleanUpANote, NO_WORDS_MARKER } from './prompts/clean-up-a-note.v25.js';
+import { buildCleanUpANote, NO_WORDS_MARKER } from './prompts/clean-up-a-note.v26.js';
 import { buildSuggestAFiling, type FilingOffer, type NoteToFile } from './prompts/suggest-a-filing.v3.js';
 import { buildResolveAPlace } from './prompts/resolve-a-place.v1.js';
 import { buildSummariseAPage } from './prompts/summarise-a-page.v1.js';
@@ -64,7 +64,7 @@ export type { SplitProposed } from './split-cards.js';
  * The prompt file each call is built from, as a record names it -
  * changed with the import above them when a prompt gets a new version.
  */
-const CLEAN_UP_A_NOTE = 'clean-up-a-note.v25';
+const CLEAN_UP_A_NOTE = 'clean-up-a-note.v26';
 const SUGGEST_A_FILING = 'suggest-a-filing.v3';
 const RESOLVE_A_PLACE = 'resolve-a-place.v1';
 const RESTATE_AN_ITEM = 'restate-an-item.v2';

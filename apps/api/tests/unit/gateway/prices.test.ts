@@ -20,9 +20,9 @@ describe('AI usage', () => {
     it.each([
       {
         situation: 'a Sonnet 5.5 call with input, cache read, cache write and output',
-        // 1200 × $2 + 3400 × $0.20 + 560 × $2.50 + 78 × $10, per million
+        // 1200 × $2 + 3400 × $0.10 + 560 × $2.50 + 78 × $10, per million
         record: call(),
-        cost: 0.00526,
+        cost: 0.00492,
       },
       {
         situation: 'a Haiku 4.5 call',

@@ -361,7 +361,7 @@ const CHAT_ANSWER = {
  * (`docs/text-learning.md`, "What is wrong today"). `corrections` and `stood`
  * are that evidence, each already bounded to the last 30 days by the caller
  * (`store.ts`'s `textLearningContext`) before it reaches here - `corrections`
- * with no minimum count, `stood` handed in as `null` wherever fewer than 3
+ * with no minimum count (its size is limited here since `v26`), `stood` handed in as `null` wherever fewer than 3
  * texts stood in the window, since a floor that low is a coin flip rather
  * than a pattern. Read per account, not per Workspace - how you write is a
  * property of you, not of which Workspace a note landed in (`docs/text-
@@ -454,6 +454,8 @@ const CHAT_ANSWER = {
  * **`v23` never builds a title from an id in a link** ("Capture video links: the clean-up titles an unreadable link with the id in its URL", issue 2100): `NO_ID_IN_TITLE` beside the title rule and three worked examples: a note with words beside an id-only link, a bare numeric video link (*Link on <site>*), and a link whose readable words surround an id. Nothing is added to the schema.
  *
  * **`v24` is given the names of the links the job read** ("Capture link summaries: a title keeps the intent in your own words, and uses the page's headline only where you wrote nothing but the link", issue 2125): `LINK_NAMES` in the instructions, and the names themselves in `recent` under `LINK_NAMES_MARKER` (`renderLinkNames`), for a note with words beside its links. A name only fills in what the words point at, and no field is read from it. Nothing is added to the schema.
+ *
+ * **`v26` limits the corrections it is sent** ("Capture clean-up costs about $29 a month because every note is sent with all your corrections in full: limit them to the newest, cut short", issue 2479): each quoted text is cut to `QUOTED_TEXT_LIMIT` and marked as cut, and the newest that fit in `CORRECTIONS_LIMIT` are kept. What is stored, and what `stood` counts, stay the whole window.
  */
 export function buildCleanUpANote(
   corrections: readonly TextCorrectionEntry[],
@@ -464,7 +466,7 @@ export function buildCleanUpANote(
   /** Whether the call carries the capture's images, which adds `chat` to what it answers. */
   withImages = false,
 ): {
-  version: 'v25';
+  version: 'v26';
   model: string;
   effort: 'low';
   system: { instructions: string; stable: string; recent: string };
@@ -496,11 +498,11 @@ export function buildCleanUpANote(
   const stable = styleEvidence === '' ? '' : ["Everything below is this account's own, read fresh for this note.", styleEvidence].join('\n\n');
 
   return {
-    version: 'v25',
+    version: 'v26',
 
     /**
      * Sonnet 5.5, on the 20-capture comparison above, and held to the same
-     * contract suite Opus 5 was (`tests/contract/clean-up-a-note.v25.test.ts`).
+     * contract suite Opus 5 was (`tests/contract/clean-up-a-note.v26.test.ts`).
      * Haiku 5.5 was compared too and gave three titles of another note and
      * three rejected answers, so this is the cheapest model that held the
      * comparison, not the cheapest there is.
@@ -631,47 +633,59 @@ export function renderCaptureDay(day: CaptureDay | null): string {
   return `Captured on: ${day.weekday} ${day.date}, on the calendar of the person who captured it.`;
 }
 
+/** Characters of each quoted text a correction shows, since one long email would otherwise fill the list. */
+const QUOTED_TEXT_LIMIT = 300;
+/** Characters all the corrections take together, since they are sent with every note and would otherwise grow with use. */
+const CORRECTIONS_LIMIT = 15_000;
+
+/** A text in its quotes, cut to its start and marked outside them where it is longer than `QUOTED_TEXT_LIMIT`. */
+function quoted(text: string): string {
+  if (text.length <= QUOTED_TEXT_LIMIT) return `"${text}"`;
+  // Never half of a surrogate pair: a code point above U+FFFF starting on the last unit is left out whole.
+  const end = text.codePointAt(QUOTED_TEXT_LIMIT - 1)! > 0xffff ? QUOTED_TEXT_LIMIT - 1 : QUOTED_TEXT_LIMIT;
+  return `"${text.slice(0, end)}…" (cut short here)`;
+}
+
 /**
- * Every correction this account made in the last 30 days, oldest first - a
- * wrong answer named beside the right one, so it is read as the stronger of
- * the two kinds of evidence `docs/text-learning.md` describes ("What goes
- * into the prompt"). No minimum count: even a single correction in the
- * window is the strongest signal this whole prompt carries, regardless of
- * how many others exist alongside it.
- *
- * **Bounded by the caller, not here.** `corrections` arrives already windowed
- * to the last 30 days (`store.ts`'s `textLearningContext`) - unlike `v7`,
- * which capped a whole-table read at a fixed count in this render
- * (`CORRECTIONS_LIMIT`), the same shift `decisionHistoryForWorkspace`
- * (`repo.ts`) already made for the routing prompt ("Cap the routing prompt to
- * the last 50 decisions on panels that still exist, and drop the correction
- * override", issue 450).
+ * A wrong answer named beside the right one, or `null` where there is nothing
+ * to show: reverted, or edited only beyond where the texts are cut.
  */
 function renderOneTextCorrection(entry: TextCorrectionEntry): string | null {
   if (!correctionStillVisible(entry)) return null;
   const changes: string[] = [];
-  if (entry.proposedTitle !== entry.settledTitle) {
-    changes.push(`title "${entry.proposedTitle}" became "${entry.settledTitle}"`);
+  const sides = [
+    ['title', entry.proposedTitle, entry.settledTitle],
+    ['message', entry.proposedDescription ?? '(nothing)', entry.settledDescription ?? '(nothing)'],
+  ] as const;
+  for (const [name, proposed, settled] of sides) {
+    const before = quoted(proposed);
+    const after = quoted(settled);
+    if (before !== after) changes.push(`${name} ${before} became ${after}`);
   }
-  if (entry.proposedDescription !== entry.settledDescription) {
-    changes.push(
-      `message "${entry.proposedDescription ?? '(nothing)'}" became "${entry.settledDescription ?? '(nothing)'}"`,
-    );
-  }
-  return `"${entry.capturedMessage}" — ${changes.join('; ')}`;
+  if (changes.length === 0) return null;
+  return `${quoted(entry.capturedMessage)} — ${changes.join('; ')}`;
 }
 
 /**
- * `null` where the window carries nothing to show - no qualifying rows, or
- * every one of them a reverted correction `renderOneTextCorrection` skips -
- * so the section is simply absent from the prompt rather than a placeholder
- * line claiming there is nothing to learn from (`docs/text-learning.md`,
- * "What goes into the prompt"; issue 451).
+ * The newest of `corrections` (handed in oldest first, already windowed to the
+ * last 30 days) whose lines fit in `CORRECTIONS_LIMIT`, rendered oldest first -
+ * the stronger of the two kinds of evidence `docs/text-learning.md` describes.
+ * No minimum count: even a single correction is worth showing.
+ *
+ * `null` where there is none to show, so the section is simply absent from the
+ * prompt rather than a placeholder line claiming there is nothing to learn from
+ * (issue 451).
  */
 function renderCorrections(corrections: readonly TextCorrectionEntry[]): string | null {
   const lines = corrections.map(renderOneTextCorrection).filter((line): line is string => line !== null);
-  if (lines.length === 0) return null;
-  return `Corrections, oldest first:\n${lines.join('\n')}`;
+  let first = lines.length;
+  let size = 0;
+  while (first > 0 && size + lines[first - 1]!.length + 1 <= CORRECTIONS_LIMIT) {
+    first -= 1;
+    size += lines[first]!.length + 1;
+  }
+  if (first === lines.length) return null;
+  return `Corrections, the newest ones, oldest first (a text marked "(cut short here)" goes on beyond what is shown, so the cut is not this person's edit):\n${lines.slice(first).join('\n')}`;
 }
 
 /**

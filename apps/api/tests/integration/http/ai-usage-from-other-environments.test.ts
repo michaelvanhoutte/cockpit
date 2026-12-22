@@ -204,7 +204,7 @@ describe('AI usage', () => {
 
   describe('a record sent to production is priced by production and keeps the user it was sent with', () => {
     it.each([
-      { situation: 'a Sonnet record with its four counts', record: {}, cost: 0.00526 },
+      { situation: 'a Sonnet record with its four counts', record: {}, cost: 0.00492 },
       { situation: 'a model production has no price for', record: { model: 'claude-future-9' }, cost: null },
       { situation: 'a failed attempt, which reported no counts', record: { outcome: 'error', status: 529, tokensIn: null, cacheRead: null, cacheWrite: null, tokensOut: null }, cost: null },
     ])('records $situation with cost $cost', async ({ record, cost }) => {
