@@ -186,7 +186,7 @@ const raised = refusedRaise({
   // From where the branch left main, so a limit main has lowered since does not read as raised here.
   mainText: textAt(git('merge-base', head, tip), LIMITS_FILE),
   headText: textAt(head, LIMITS_FILE),
-  body: gh('pr', 'view', number, '--json', 'body', '--jq', '.body'),
+  body: gh('api', `repos/{owner}/{repo}/pulls/${number}`, '--jq', '.body // ""'),
 });
 if (raised) {
   console.error(raised);
@@ -217,7 +217,7 @@ if (tooLong.length > 0) {
 const result = await recheck({
   testTimeLimit: () =>
     checkTestTime({
-      body: () => gh('pr', 'view', number, '--json', 'body', '--jq', '.body'),
+      body: () => gh('api', `repos/{owner}/{repo}/pulls/${number}`, '--jq', '.body // ""'),
       changedPaths: () => git('diff', '--name-only', '-z', '--no-renames', `${tip}...${head}`).split('\0').filter(Boolean),
       limitAt: (where) => textAt(where === 'head' ? head : tip),
       answer: () => testTimeFromMonitor(monitorUrl()),

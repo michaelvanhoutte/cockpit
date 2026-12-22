@@ -19,7 +19,7 @@
 //
 
 import { gh, readPull, writeRecordToBody } from './lib/gh.mjs';
-import { cloudThenGraphql, READY_MUTATION, RESOLVE_MUTATION, THREADS_QUERY, threadIdOfComment, unresolvedThreads } from './lib/pull-request-github.mjs';
+import { cloudThenGraphql, graphqlArgs, READY_MUTATION, RESOLVE_MUTATION, THREADS_QUERY, threadIdOfComment, unresolvedThreads } from './lib/pull-request-github.mjs';
 
 const [number, command, argument] = process.argv.slice(2);
 const usage = 'Usage: node scripts/pull-request.mjs <number> body | ready | threads | resolve <comment id>';
@@ -29,7 +29,7 @@ if (!/^\d+$/.test(number ?? '') || !['body', 'ready', 'threads', 'resolve'].incl
 }
 
 const api = (path, ...more) => gh(['api', `repos/{owner}/{repo}/pulls/${number}${path}`, ...more]);
-const graphql = (query, ...fields) => JSON.parse(gh(['api', 'graphql', '-f', `query=${query}`, ...fields]));
+const graphql = (query, ...fields) => JSON.parse(gh(graphqlArgs(query, ...fields)));
 const threadsOverGraphql = () => graphql(THREADS_QUERY, '-F', 'owner={owner}', '-F', 'repo={repo}', '-F', `n=${number}`);
 
 try {
