@@ -31,7 +31,7 @@
 // `changeClass`, below, answers a second, related question this same
 // allowlist already had half the answer to: not just "does the mechanical
 // suite need to run", but which of the three classes CLAUDE.md's Tests section
-// and the pull-request skill's Review findings table scale a session's own checks to. `scripts/local-changes.mjs` asks it of a
+// and `reviewsFor` scale a session's own checks to. `scripts/local-changes.mjs` asks it of a
 // working tree the same way `scripts/what-changed.mjs` asks `classify` of a
 // CI diff, so a session reads the answer instead of judging it by eye
 // ("Scale a session's own checks to what the change touches, as CI already
@@ -256,7 +256,7 @@ const BACKUP_RESTORE_GUEST_RESET = [
 ];
 
 /**
- * Paths Review findings' table calls security: sign-in and the register
+ * Paths a change to which needs a security review: sign-in and the register
  * (`auth/`), the Android widget (it keeps a sign-in token on a phone), the web session, a connector, the gate composition and the
  * Google OIDC and ingress-webhook routes it mounts (`http/app.ts` - there is
  * no perimeter to fall back on for this app's auth model), the CI workflows,
@@ -269,7 +269,7 @@ const BACKUP_RESTORE_GUEST_RESET = [
  * deleting an entry here - would otherwise classify itself as harmless and
  * skip the one review that would have caught it. Since "Remove the remote
  * code and security reviews" that review is the local `/security-review`
- * Review findings' table asks for, so every file between a path and that
+ * `reviewsFor` asks for, so every file between a path and that
  * answer is named: `scripts/what-changed.mjs` (the CI wrapper),
  * `scripts/local-changes.mjs` (which is what asks this of a working tree,
  * and so is now the only reader of the security answer), and
@@ -295,7 +295,7 @@ const SECURITY_PATHS = [
 ];
 
 /**
- * Paths Review findings' table calls stored data: the migrations, both
+ * Paths a change to which counts as stored data: the migrations, both
  * schema files (`accounts/schema.ts` for the account's own tables,
  * `db/schema.ts` for the Durable Object's), the account store's change list,
  * and the account store itself (`accounts/store.ts` - the Durable Object
@@ -315,12 +315,12 @@ const STORED_DATA_PATHS = [
   ...BACKUP_RESTORE_GUEST_RESET,
 ];
 
-/** Whether `path` is one Review findings' table calls a security path. */
+/** Whether `path` is a security path. */
 export function isSecurityPath(path) {
   return matchesAny(String(path ?? ''), SECURITY_PATHS);
 }
 
-/** Whether `path` is one Review findings' table calls a stored-data path. */
+/** Whether `path` is a stored-data path. */
 export function isStoredDataPath(path) {
   return matchesAny(String(path ?? ''), STORED_DATA_PATHS);
 }
@@ -344,11 +344,11 @@ export function widgetChanged(paths) {
 }
 
 /**
- * The class of a change - what CLAUDE.md's Tests section and the pull-request skill's Review findings table name, in code: `'docs'` (only
+ * The class of a change - what CLAUDE.md's Tests section names, in code: `'docs'` (only
  * `docs/`, `.claude/` or root Markdown), `'tests'` (every product path is a
  * package's own test, `packages` naming which), or `'product'` (anything
  * else, including nothing this could classify at all), carrying `security`
- * and `storedData` - which Review findings' own table reads to answer the
+ * and `storedData` - which `reviewsFor` reads to answer the
  * `/code-review` level and whether `/security-review` runs at all.
  *
  * `paths` is every path a change touches, gathered however the caller found
@@ -361,7 +361,7 @@ export function widgetChanged(paths) {
  * read, and the safe direction on a failure is the one that costs a run
  * rather than a merge - both flags true here for the same reason, since a
  * change nothing could classify is exactly "a path it cannot read", which
- * Review findings' table answers security.
+ * `reviewsFor` answers with both reviews.
  */
 export function changeClass({ paths, packages } = {}) {
   const files = normalize(paths);
@@ -371,6 +371,24 @@ export function changeClass({ paths, packages } = {}) {
   const testPackages = testOnlyPackages(product, packages);
   if (testPackages !== null) return { class: 'tests', packages: testPackages };
   return { class: 'product', security: product.some(isSecurityPath), storedData: product.some(isStoredDataPath) };
+}
+
+/**
+ * The reviews a change needs before it is pushed, and at what level, from what
+ * `changeClass` answers: `{ codeReview, securityReview }`, the second `null`
+ * where the change needs none. The only place the levels are written: the
+ * pull-request skill points here.
+ */
+export function reviewsFor({ class: kind, security, storedData }) {
+  if (kind === 'docs') return { codeReview: 'low', securityReview: null };
+  if (kind === 'tests') return { codeReview: 'medium', securityReview: null };
+  const level = storedData ? 'xhigh' : 'high';
+  return { codeReview: level, securityReview: security ? level : null };
+}
+
+/** The reviews as the line a session reads and runs. */
+function reviewsLine({ codeReview, securityReview }) {
+  return `Reviews: /code-review ${codeReview}${securityReview === null ? '' : `, and /security-review recorded as ${securityReview}`}`;
 }
 
 /**
@@ -392,39 +410,41 @@ export function changeClass({ paths, packages } = {}) {
  * can't place: the safe direction on a failure is the one that costs a
  * review rather than a merge.
  *
- * The first line is always that row; a second, ARCHITECTURE_NOTE, follows
- * only where `docs/architecture.md` is among `paths`.
+ * The first line is always the class, the second the reviews it needs; a
+ * third, ARCHITECTURE_NOTE, follows only where `docs/architecture.md` is among
+ * `paths`.
  */
 export function localChangeAnswer(paths, packages) {
-  const answer = changeAnswer(paths, packages);
-  const architecture = normalize(paths).includes(ARCHITECTURE_DOC);
-  return architecture ? `${answer}\n${ARCHITECTURE_NOTE}` : answer;
+  const change = localChangeClass(paths, packages);
+  const lines = [classLine(change), reviewsLine(reviewsFor(change))];
+  if (normalize(paths).includes(ARCHITECTURE_DOC)) lines.push(ARCHITECTURE_NOTE);
+  return lines.join('\n');
 }
 
 /** The document whose rules a build may not relax without the engineer agreeing. */
 const ARCHITECTURE_DOC = 'docs/architecture.md';
 
 /**
- * The second line of the answer where `docs/architecture.md` changed - added,
+ * The last line of the answer where `docs/architecture.md` changed - added,
  * modified, deleted or renamed, since the diff is taken without rename
- * detection. The first line stays one of the review table's rows, so that table
- * still maps it; this line is what `/build` stops on.
+ * detection. This line is what `/build` stops on.
  */
 const ARCHITECTURE_NOTE = `${ARCHITECTURE_DOC} changed: the issue's Technical design must have decided it, or the engineer agrees it before the push.`;
 
-/** The first line: the row of the pull-request skill's Review findings table this change maps to. */
-function changeAnswer(paths, packages) {
+/** `changeClass` for a working tree, asking for the workspace only where the answer needs it. */
+function localChangeClass(paths, packages) {
   const files = normalize(paths);
-  if (files.length > 0 && productPaths(files).length === 0) return 'documentation only';
-
-  let resolved;
+  if (files.length > 0 && productPaths(files).length === 0) return { class: 'docs' };
   try {
-    resolved = packages();
+    return changeClass({ paths: files, packages: packages() });
   } catch {
-    return 'product changed (security, stored data)';
+    return { class: 'product', security: true, storedData: true };
   }
+}
 
-  const result = changeClass({ paths: files, packages: resolved });
+/** The first line: the class of the change, in words. */
+function classLine(result) {
+  if (result.class === 'docs') return 'documentation only';
   if (result.class === 'tests') return `tests only (${result.packages.join(', ')})`;
   const tags = [];
   if (result.security) tags.push('security');

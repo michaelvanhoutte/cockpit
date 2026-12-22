@@ -7,7 +7,7 @@
 // the two readers, prints what it is told to, and writes both outputs;
 // `security_changed` is written for a reader that no workflow currently is,
 // since scripts/local-changes.mjs answers the same question of a working
-// tree for Review findings' table.
+// tree for the reviews it needs.
 //
 // Usage: node scripts/what-changed.mjs   (on a runner, with GITHUB_OUTPUT set)
 //

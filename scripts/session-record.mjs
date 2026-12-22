@@ -12,6 +12,9 @@
 //   e.g.  mark start          mark review-start code-review high   mark review-end code-review high 3
 //         mark review-outcome code-review high 2 1   (fixed, then declined)   mark ci-start   mark ci-end success
 //
+// `mark review-start` also records the last commit, which is what the review
+// reads, and refuses while a tracked file has changes no commit holds.
+//
 // The record is a file per branch in this worktree's own git directory, so it
 // is never tracked, two worktrees never share one, and a branch started after
 // another in the same worktree begins empty. The test runners append their own
@@ -20,6 +23,7 @@
 // where nothing has been recorded.
 //
 
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 
 import { applyBlock, markPhase, parseRecord, renderBlock, serialiseRecord } from './lib/session-record.mjs';
@@ -33,12 +37,20 @@ if (where === null) {
 const recordFile = where.file;
 const entries = () => (existsSync(recordFile) ? parseRecord(readFileSync(recordFile, 'utf8')) : []);
 
+const git = (...args) => execFileSync('git', args, { cwd: where.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+/** The last commit, and every tracked file staged or changed since. */
+const workingTree = () => ({
+  head: git('rev-parse', 'HEAD').trim(),
+  changed: git('diff', '--name-only', '-z', 'HEAD').split('\0').filter(Boolean),
+});
+
 const [command, ...words] = process.argv.slice(2);
 
 try {
   if (command === 'mark') {
     // The record is read to check a mark that depends on an earlier one (an outcome, a CI wait's end); only the new mark is appended.
-    const [mark] = markPhase(entries(), words).slice(-1);
+    const [mark] = markPhase(entries(), words, undefined, workingTree).slice(-1);
     appendFileSync(recordFile, serialiseRecord([mark]));
     console.log(`${mark.at} ${mark.phase}`);
   } else if (command === 'body' && words.length === 0) {

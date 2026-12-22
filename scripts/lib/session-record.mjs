@@ -128,12 +128,28 @@ export function serialiseRecord(entries) {
 }
 
 /**
- * The record with one more mark on the end, stamped by `now` - the real clock unless a test hands another. A phase marked again adds an entry rather than replacing one, so two review rounds keep both.
+ * The record with one more mark on the end, stamped by `now` - the real clock unless a test hands another. A phase marked again adds an entry rather than replacing one, so two review rounds keep both. `workingTree` answers `{ head, changed }` from git and is asked only where a review starts, which is recorded with the commit it reads.
  */
-export function markPhase(entries, words, now = () => new Date()) {
+export function markPhase(entries, words, now = () => new Date(), workingTree = undefined) {
   const mark = parseMark(words);
   checkAgainstRecord(entries, mark);
-  return [...entries, { ...mark, at: now().toISOString() }];
+  const read = mark.phase === 'review-start' && workingTree ? { commit: commitUnderReview(workingTree()) } : {};
+  return [...entries, { ...mark, ...read, at: now().toISOString() }];
+}
+
+/** A full commit id. */
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/**
+ * The commit a review starting now reads, from `{ head, changed }`: the last commit, and the tracked files changed since. Throws where files are changed, since no commit holds what the review would read, and where there is no commit.
+ */
+function commitUnderReview({ head, changed }) {
+  if (changed.length > 0) {
+    const named = changed.slice(0, 5).join(', ');
+    throw new Error(`Commit first: a review is recorded with the commit it reads, and ${changed.length === 1 ? 'this file has' : 'these files have'} changes no commit holds: ${named}${changed.length > 5 ? ` and ${changed.length - 5} more` : ''}.`);
+  }
+  if (!COMMIT.test(head)) throw new Error('Could not read the last commit, so there is nothing to record the review against.');
+  return head;
 }
 
 /**
@@ -157,10 +173,13 @@ function checkAgainstRecord(entries, mark) {
 
 /**
  * One mark as the line the block carries: `- <time> <phase>[ <kind> <level>]`. A review's count rides on its level as `<level>:<count>`, so a reader that knows only four words per line still sees the same phase, kind and level word.
+ *
+ * The commit a review read rides on its start, as `<level>:<commit>`, never on its end: the Harness Monitor (apps/harness-monitor/src/session-record.ts) reads what follows an end's level as the finding count alone.
  */
-function line({ at, phase, kind, level, count, fixed, declined, outcome }) {
+function line({ at, phase, kind, level, count, commit, fixed, declined, outcome }) {
   // A review's outcome rides on its level as `<level>:<fixed>/<declined>`, a CI wait's as a word after `ci-end`.
-  const levelWord = level === undefined ? undefined : fixed !== undefined ? `${level}:${fixed}/${declined}` : count === undefined ? level : `${level}:${count}`;
+  const rider = fixed !== undefined ? `${fixed}/${declined}` : phase === 'review-start' ? commit : count;
+  const levelWord = level === undefined || rider === undefined ? level : `${level}:${rider}`;
   return `- ${at} ${[phase, kind, levelWord, outcome].filter(Boolean).join(' ')}`;
 }
 
@@ -241,6 +260,7 @@ export function readBlock(body) {
       const [word, count] = level === undefined ? [] : level.split(':');
       const outcome = phase === REVIEW_OUTCOME ? /^(\d+)\/(\d+)$/.exec(count ?? '') : null;
       if (phase === REVIEW_OUTCOME) return outcome ? { at, phase, kind, level: word, fixed: Number(outcome[1]), declined: Number(outcome[2]) } : null;
+      if (phase === 'review-start') return { at, phase, ...(kind ? { kind, level: word } : {}), ...(COMMIT.test(count ?? '') ? { commit: count } : {}) };
       return { at, phase, ...(kind ? { kind, level: word } : {}), ...(count !== undefined && /^\d+$/.test(count) ? { count: Number(count) } : {}) };
     })
     .filter(Boolean);

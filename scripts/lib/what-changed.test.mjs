@@ -27,6 +27,7 @@ import {
   printable,
   productChanged,
   productPaths,
+  reviewsFor,
   widgetChanged,
 } from './what-changed.mjs';
 
@@ -318,7 +319,7 @@ describe('isSecurityPath and isStoredDataPath', () => {
   it('calls its own classifier security, so a change that weakens it cannot classify itself out of review', () => {
     // A change to the classifier itself has to be on this list, or it would
     // classify itself as harmless and skip the one review that would have
-    // caught it - the local `/security-review` Review findings' table asks
+    // caught it - the local `/security-review` `reviewsFor` asks
     // for, since "Remove the remote code and security reviews".
     // local-changes.mjs is on it because that removal left it the only
     // reader of the security answer: weaken it and nothing else notices.
@@ -357,7 +358,31 @@ describe('widgetChanged', () => {
   });
 });
 
+describe("a change's reviews follow from its class", () => {
+  for (const { situation, change, codeReview, securityReview } of [
+    { situation: 'documentation only', change: { class: 'docs' }, codeReview: 'low', securityReview: null },
+    { situation: 'tests only', change: { class: 'tests', packages: ['@cockpit/api'] }, codeReview: 'medium', securityReview: null },
+    { situation: 'product code', change: { class: 'product', security: false, storedData: false }, codeReview: 'high', securityReview: null },
+    { situation: 'stored data', change: { class: 'product', security: false, storedData: true }, codeReview: 'xhigh', securityReview: null },
+    { situation: 'a security path', change: { class: 'product', security: true, storedData: false }, codeReview: 'high', securityReview: 'high' },
+    { situation: 'a security path and stored data', change: { class: 'product', security: true, storedData: true }, codeReview: 'xhigh', securityReview: 'xhigh' },
+    { situation: 'a change that could not be read', change: changeClass({ paths: [] }), codeReview: 'xhigh', securityReview: 'xhigh' },
+  ]) {
+    it(`${situation}: /code-review ${codeReview}, ${securityReview ? `/security-review ${securityReview}` : 'no security review'}`, () => {
+      assert.deepEqual(reviewsFor(change), { codeReview, securityReview });
+    });
+  }
+});
+
 describe('localChangeAnswer', () => {
+  /** The class, which is always the first line. */
+  const classOf = (paths, packagesOf) => localChangeAnswer(paths, packagesOf).split('\n')[0];
+
+  it('prints the reviews to run on the line under the class, the security review only where one is needed', () => {
+    assert.equal(localChangeAnswer(['docs/deployment.md'], () => []), 'documentation only\nReviews: /code-review low');
+    assert.equal(localChangeAnswer(['apps/api/src/accounts/backup.ts'], () => []), 'product changed (security, stored data)\nReviews: /code-review xhigh, and /security-review recorded as xhigh');
+  });
+
   const packages = [
     { name: '@cockpit/api', dir: 'apps/api' },
     { name: '@cockpit/web', dir: 'apps/web' },
@@ -368,46 +393,46 @@ describe('localChangeAnswer', () => {
 
   it("never asks for the workspace on a documentation-only diff - the pnpm -r list a docs-only push has no reason to pay for", () => {
     const paths = ['docs/deployment.md', 'docs/design-system.md'];
-    assert.equal(localChangeAnswer(paths, mustNotBeCalled), 'documentation only');
+    assert.equal(classOf(paths, mustNotBeCalled), 'documentation only');
   });
 
   it('names the package a test-only diff belongs to', () => {
     const paths = ['apps/api/tests/unit/commands.test.ts'];
-    assert.equal(localChangeAnswer(paths, () => packages), 'tests only (@cockpit/api)');
+    assert.equal(classOf(paths, () => packages), 'tests only (@cockpit/api)');
   });
 
   it('answers product changed on a mix of docs and product paths, without needing to ask why', () => {
     const paths = ['docs/deployment.md', 'apps/web/src/main.tsx'];
-    assert.equal(localChangeAnswer(paths, () => packages), 'product changed');
+    assert.equal(classOf(paths, () => packages), 'product changed');
   });
 
   it('tags stored data, security, or both, onto a product change that touches either list', () => {
-    assert.equal(localChangeAnswer(['apps/api/src/accounts/schema.ts'], () => packages), 'product changed (stored data)');
-    assert.equal(localChangeAnswer(['apps/api/src/auth/session.ts'], () => packages), 'product changed (security)');
-    assert.equal(localChangeAnswer(['apps/api/src/accounts/backup.ts'], () => packages), 'product changed (security, stored data)');
+    assert.equal(classOf(['apps/api/src/accounts/schema.ts'], () => packages), 'product changed (stored data)');
+    assert.equal(classOf(['apps/api/src/auth/session.ts'], () => packages), 'product changed (security)');
+    assert.equal(classOf(['apps/api/src/accounts/backup.ts'], () => packages), 'product changed (security, stored data)');
   });
 
   describe('a change to the architecture document', () => {
     const named = 'docs/architecture.md changed: the issue\'s Technical design must have decided it, or the engineer agrees it before the push.';
 
     it('is named beside "documentation only" when it is all that changed', () => {
-      assert.equal(localChangeAnswer(['docs/architecture.md'], mustNotBeCalled), `documentation only\n${named}`);
+      assert.equal(localChangeAnswer(['docs/architecture.md'], mustNotBeCalled), `documentation only\nReviews: /code-review low\n${named}`);
     });
 
     it('is named beside the product answer when product code changed with it', () => {
-      assert.equal(localChangeAnswer(['docs/architecture.md', 'apps/web/src/main.tsx'], () => packages), `product changed\n${named}`);
+      assert.equal(localChangeAnswer(['docs/architecture.md', 'apps/web/src/main.tsx'], () => packages), `product changed\nReviews: /code-review high\n${named}`);
     });
 
     it('is named, and the answer still the safe one, where the workspace could not be read', () => {
       const unreadable = () => {
         throw new Error('pnpm -r list failed: exit 1');
       };
-      assert.equal(localChangeAnswer(['docs/architecture.md', 'apps/web/src/main.tsx'], unreadable), `product changed (security, stored data)\n${named}`);
+      assert.equal(localChangeAnswer(['docs/architecture.md', 'apps/web/src/main.tsx'], unreadable), `product changed (security, stored data)\nReviews: /code-review xhigh, and /security-review recorded as xhigh\n${named}`);
     });
 
     it('is not mentioned where it did not change', () => {
-      assert.equal(localChangeAnswer(['docs/deployment.md'], mustNotBeCalled), 'documentation only');
-      assert.equal(localChangeAnswer(['apps/web/src/main.tsx'], () => packages), 'product changed');
+      assert.equal(classOf(['docs/deployment.md'], mustNotBeCalled), 'documentation only');
+      assert.equal(classOf(['apps/web/src/main.tsx'], () => packages), 'product changed');
     });
 
     it('is named when deleted or renamed, which the diff reports as the old path alone and the new one added', () => {
@@ -415,7 +440,7 @@ describe('localChangeAnswer', () => {
       assert.ok(localChangeAnswer(['docs/architecture.md', 'docs/design/architecture.md'], mustNotBeCalled).endsWith(named), 'a rename');
     });
 
-    it('starts with one of the review table rows, whatever else the change is', () => {
+    it('starts with the class, whatever else the change is', () => {
       const rows = /^(documentation only|tests only \(.+\)|product changed( \((security|stored data|security, stored data)\))?)$/;
       for (const paths of [['docs/architecture.md'], ['docs/architecture.md', 'apps/api/tests/unit/commands.test.ts'], ['docs/architecture.md', 'apps/api/src/auth/session.ts']]) {
         const [first] = localChangeAnswer(paths, () => packages).split('\n');
@@ -430,7 +455,7 @@ describe('localChangeAnswer', () => {
     // so this still asks for the workspace.
     let asked = false;
     assert.equal(
-      localChangeAnswer([], () => {
+      classOf([], () => {
         asked = true;
         return packages;
       }),
@@ -442,7 +467,7 @@ describe('localChangeAnswer', () => {
   it('answers product changed, security and stored data - the safe direction - where the workspace could not be read', () => {
     const paths = ['apps/web/src/main.tsx'];
     assert.equal(
-      localChangeAnswer(paths, () => {
+      classOf(paths, () => {
         throw new Error('pnpm -r list failed: exit 1');
       }),
       'product changed (security, stored data)',

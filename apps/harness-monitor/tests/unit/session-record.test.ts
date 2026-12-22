@@ -12,6 +12,12 @@ describe('Harness Monitor', () => {
       expect(reviewCounts(body)).toEqual({ rounds: 3, findings: 3 });
     });
 
+    it('reads the same rounds and findings where a review start carries the commit it read', () => {
+      const body = record(`review-start code-review high:${'a1'.repeat(20)}`, 'review-end code-review high:2');
+
+      expect(reviewCounts(body)).toEqual({ rounds: 1, findings: 2 });
+    });
+
     it('counts the rounds but leaves findings unknown where a review end has no count', () => {
       const body = record('review-start code-review high', 'review-end code-review high:2', 'review-start security-review high', 'review-end security-review high');
 
