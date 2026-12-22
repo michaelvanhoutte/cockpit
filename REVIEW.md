@@ -26,7 +26,7 @@ Unless it is on the Important list:
 - **Style only**, where no written rule is broken.
 - **Documents**: one that does not mention the change. One the change made false is a finding.
 - **Tests**: one that repeats lower-level coverage, or cannot fail at its level.
-- **Deliberate**: sharing code between tools kept apart by design.
+- **Deliberate**: sharing code between tools kept apart by design; leaving old deployed rows in place in an expand step, since removing them belongs to the contract step.
 - **Already bounded**: another security layer where an existing control limits the risk.
 
 ## Nits
