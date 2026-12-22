@@ -1,0 +1,85 @@
+name: Engineer approval
+
+# Waits for the engineer where a pull request changes something hard to undo
+# (scripts/lib/engineer-approval.mjs): one job decides, one waits in the
+# environment `engineer-approval`, whose required reviewer is the engineer, and
+# the last one always reports and is the check the merge waits for.
+#
+# **`pull_request_target`, for the reason reviews.yml gives**, and with its
+# limits: `main` is checked out, the pull request is only diffed, no secret is
+# named, and the token only reads. An edited description does not start it, so
+# nobody is asked twice about the same commit.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+
+permissions: {}
+
+# A newer push takes back the request for the older one.
+concurrency:
+  group: engineer-approval-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  decide:
+    name: What needs approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      answer: ${{ steps.decide.outputs.answer }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for a listed path
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --quiet origin "$HEAD_SHA"
+          node scripts/engineer-approval.mjs decide "$NUMBER"
+
+  ask:
+    name: Ask the engineer
+    needs: decide
+    if: needs.decide.outputs.answer == 'ask'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: engineer-approval
+      deployment: false
+    steps:
+      - run: echo "Approved, or nobody was asked. The next job tells which."
+
+  verdict:
+    # The name the required check goes by. It runs whatever the others did, since
+    # GitHub counts a skipped job as passed.
+    name: Engineer approval
+    needs: [decide, ask]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Say whether it may merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECIDED: ${{ needs.decide.result }}
+          ANSWER: ${{ needs.decide.outputs.answer }}
+          ASKED: ${{ needs.ask.result }}
+        run: node scripts/engineer-approval.mjs verdict

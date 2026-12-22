@@ -44,6 +44,7 @@ The body holds:
 1. **Run `node scripts/ci-wait.mjs <number>`**, from inside the repository. It writes the session record into the body and prints each check.
 2. **Run it in the background where the session is woken when a command ends**, and elsewhere in the foreground with the longest timeout (600000 ms), again if it is cut off. The task is not finished while it runs: carry on when it returns.
 3. **Fix what fails**, and push again.
+4. **On exit 3, stop and give the user the link it prints**, to approve on GitHub. Never approve it yourself. Then wait again.
 
 Where you skip the wait, write the record yourself: `node scripts/pull-request.mjs <number> body`. Do that when you open it and mark it ready too.
 
@@ -75,7 +76,7 @@ gh api -X PUT repos/{owner}/{repo}/pulls/<number>/merge -f merge_method=squash
 - **Over the limit on test time, no feature merges.** The next change makes the tests faster, moves them to a cheaper kind or removes them, and says so in its body: `Lowers test time: <from> to <to>, <how>`. Adding runners does not count.
 - **Only the engineer raises a limit**, on test time or on a document's length, or lets an urgent fix past one. The body quotes them, in the words the script prints.
 
-**Before you finish, read the rules `main` gained while you worked**, since this session read its copy at the start. Compare with the commit you started from; the merge-base moves when you merge `main` in.
+**Before you finish, read the rules `main` gained while you worked.**
 
 ```bash
 git fetch origin main

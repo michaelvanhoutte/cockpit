@@ -1,0 +1,9 @@
+{
+  "reviewers": [
+    {
+      "type": "User",
+      "id": 43439790
+    }
+  ],
+  "prevent_self_review": false
+}

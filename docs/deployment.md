@@ -620,11 +620,20 @@ The steps below are settings on GitHub. Most need the repository owner's account
    gh api repos/michaelvanhoutte/cockpit/vulnerability-alerts --silent && echo enabled || echo disabled
    ```
 
-   Add no `.github/dependabot.yml`: routine version updates are off on purpose, since each would cost a full CI run. Leave the code scanning failure threshold at its default.
+   Add no `.github/dependabot.yml`: routine version updates are off on purpose, since each would cost a full CI run.
 
-5. **Switch on GitHub Pages**: Settings, Pages, Source: **GitHub Actions**. Until then the `Publish` jobs of `main-after-ci.yml` and `nightly.yml` fail. CI cannot switch it on without a stored personal access token, which is not worth keeping for one click.
+5. **Switch on GitHub Pages**: Settings, Pages, Source: **GitHub Actions**. Until then the `Publish` jobs of `main-after-ci.yml` and `nightly.yml` fail.
 
 6. **Set up the Harness Monitor and the Android widget's release key**, each under its own heading in "The environments".
+
+7. **Set up the checks that judge a pull request by `main`'s rules.** GitHub blocks their trigger on a public repository until a policy allows it, and makes a missing environment without a reviewer:
+
+   ```bash
+   gh api -X POST -H "X-GitHub-Api-Version: 2026-03-10" repos/michaelvanhoutte/cockpit/actions/policies --input .github/actions-policy.json
+   gh api -X PUT repos/michaelvanhoutte/cockpit/environments/engineer-approval --input .github/engineer-approval.json
+   ```
+
+   Leave `prevent_self_review` off: the engineer approves their own pull requests.
 
 ### Changing a required check
 
@@ -671,8 +680,6 @@ git config --global user.email "43439790+michaelvanhoutte@users.noreply.github.c
 
 - which addresses reach the Worker and which get the start page (`run_worker_first` in `apps/api/wrangler.jsonc`)
 - which page visits the service worker answers from its own copy (`navigateFallbackDenylist` in `apps/web/vite.config.ts`)
-
-The service worker's update is tested, in `tests/e2e/updating.test.ts`, against a server that imitates Cloudflare.
 
 ## 9. Diagnosing a broken environment
 
