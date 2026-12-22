@@ -455,7 +455,7 @@ const CHAT_ANSWER = {
  *
  * **`v24` is given the names of the links the job read** ("Capture link summaries: a title keeps the intent in your own words, and uses the page's headline only where you wrote nothing but the link", issue 2125): `LINK_NAMES` in the instructions, and the names themselves in `recent` under `LINK_NAMES_MARKER` (`renderLinkNames`), for a note with words beside its links. A name only fills in what the words point at, and no field is read from it. Nothing is added to the schema.
  *
- * **`v26` limits the corrections it is sent** ("Capture clean-up: every past correction is resent in full with each note, so a note costs $0.10", issue 2479): each quoted text is cut to `QUOTED_TEXT_LIMIT` and marked as cut, and the newest that fit in `CORRECTIONS_LIMIT` are kept. What is stored, and what `stood` counts, stay the whole window.
+ * **`v26` limits the corrections it is sent** ("Capture clean-up costs about $29 a month because every note is sent with all your corrections in full: limit them to the newest, cut short", issue 2479): each quoted text is cut to `QUOTED_TEXT_LIMIT` and marked as cut, and the newest that fit in `CORRECTIONS_LIMIT` are kept. What is stored, and what `stood` counts, stay the whole window.
  */
 export function buildCleanUpANote(
   corrections: readonly TextCorrectionEntry[],
