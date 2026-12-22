@@ -327,6 +327,9 @@ describe('isSecurityPath and isStoredDataPath', () => {
       'scripts/lib/what-changed.mjs',
       'scripts/what-changed.mjs',
       'scripts/local-changes.mjs',
+      'scripts/lib/review-check.mjs',
+      'scripts/review-check.mjs',
+      'scripts/lib/session-record.mjs',
       '.github/actions/setup/action.yml',
     ]) {
       assert.equal(isSecurityPath(path), true, `${path} decides or asserts the verdict and should be a security path`);

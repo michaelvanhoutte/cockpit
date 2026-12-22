@@ -3,7 +3,8 @@
 // The I/O around scripts/lib/ci-wait.mjs, which holds every decision. A session
 // runs this in the background after each push: it waits for the head commit's
 // checks, marks `ci-start` and `ci-end <conclusion>` on the session record, and
-// writes the record back to the pull request body itself.
+// writes the record to the pull request body itself, before the wait and after
+// it. Each write starts the `Reviews` check again, so it waits for that one last.
 //
 // Usage: node scripts/ci-wait.mjs <pull request number> [--no-record]
 //
@@ -35,7 +36,7 @@ const interval = Number(process.env.CI_WAIT_INTERVAL_MS) || POLL_MS;
 const io = {
   readPull: async () => readPull(number, process.cwd()),
   checkRuns: async (sha) =>
-    gh(['api', '--paginate', `repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`, '--jq', '.check_runs[] | {name, status, conclusion}'])
+    gh(['api', '--paginate', `repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`, '--jq', '.check_runs[] | {id, suite: .check_suite.id, name, status, conclusion, startedAt: .started_at}'])
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line)),

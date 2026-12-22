@@ -5,7 +5,7 @@ description: Cockpit's process for closing a long session - reading its conversa
 
 # Closing a session
 
-A correction that stays in the session teaches nobody else. Find the ones worth a rule, ask, and write only what the person picks. It works the same inside `/build` and by hand.
+Find the corrections worth a rule, ask, and write only what the person picks.
 
 ## 1. Find the corrections
 
@@ -65,7 +65,8 @@ Follow the [pull-request](../pull-request/SKILL.md) skill from there, with these
 
 - **Open it ready, not as a draft**, since the person approved the content. It needs no issue.
 - **In place of "How to see it work", the body has one line per edit**: what the agent will do differently, and the correction behind it. Leave out the suggestions the person did not pick.
-- **Wait with `node scripts/ci-wait.mjs <number> --no-record`**, and write no session record, since that times an issue.
+- **Mark only the reviews**, since any other phase times an issue, and open with the record in the body: `node scripts/session-record.mjs body < <file>`.
+- **Wait with `node scripts/ci-wait.mjs <number> --no-record`**.
 - **Merge it even where the session's own pull request is on hold**, but only while `git diff --name-only origin/main...HEAD` lists only `CLAUDE.md`, Markdown files in `.claude/` and `docs/`, and `scripts/document-limits.json`. Otherwise leave it open and say why.
 
 Confirm it merged (`gh api repos/{owner}/{repo}/pulls/<number> --jq .merged`), remove the worktree, and give the person the pull request's number.

@@ -1,0 +1,47 @@
+name: Reviews
+
+# Whether the pull request's session record shows the reviews its change needs
+# (scripts/lib/review-check.mjs). Beside CI rather than in it, so writing the
+# record into the description restarts this and never CI.
+#
+# **`pull_request_target`, so `main`'s copy of this file and of the rules judges
+# the pull request**, and a pull request cannot weaken the check that judges it.
+# A change to either counts only once merged. That trigger is safe only while
+# nothing of the pull request runs here: `main` is checked out, the pull
+# request's commits are fetched to be diffed, no secret is named, and the token
+# only reads.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+    branches: [main]
+
+permissions: {}
+
+# The last start wins: it reads the newest description.
+concurrency:
+  group: reviews-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  reviews:
+    # The name the required check goes by. No `if:` here: GitHub counts a skipped job as passed.
+    name: Reviews
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Judge the session record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --quiet origin "$HEAD_SHA"
+          node scripts/review-check.mjs "$NUMBER"

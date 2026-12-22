@@ -26,7 +26,7 @@ export function gh(args, { input, cwd } = {}) {
 export const readPull = (number, cwd) => JSON.parse(gh(['api', `repos/{owner}/{repo}/pulls/${number}`], { cwd }));
 
 /**
- * Writes this branch's session-record block into the pull request's body over REST, replacing the block already there and leaving the text around it. Reads the body, then writes it: an edit landing in between is overwritten.
+ * Writes this branch's session-record block into the pull request's body over REST, replacing the block already there and leaving the text around it. Reads the body, then writes it: an edit landing in between is overwritten. Returns when GitHub took the write, by its own clock, or `null` where the body already held the block.
  */
 export function writeRecordToBody(number, cwd = process.cwd()) {
   const where = locateSessionRecord(cwd);
@@ -34,6 +34,6 @@ export function writeRecordToBody(number, cwd = process.cwd()) {
   const entries = existsSync(where.file) ? parseRecord(readFileSync(where.file, 'utf8')) : [];
   const body = readPull(number, cwd).body ?? '';
   const next = applyBlock(body, renderBlock(entries));
-  if (next === body) return;
-  gh(['api', '-X', 'PATCH', `repos/{owner}/{repo}/pulls/${number}`, '--input', '-'], { input: JSON.stringify({ body: next }), cwd });
+  if (next === body) return null;
+  return JSON.parse(gh(['api', '-X', 'PATCH', `repos/{owner}/{repo}/pulls/${number}`, '--input', '-'], { input: JSON.stringify({ body: next }), cwd })).updated_at;
 }

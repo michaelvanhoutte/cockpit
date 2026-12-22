@@ -275,7 +275,8 @@ const BACKUP_RESTORE_GUEST_RESET = [
  * and so is now the only reader of the security answer), and
  * `.github/actions/setup/action.yml` (a sibling of `.github/workflows/`, not
  * a path under it, so the directory-prefix entry above does not already
- * cover it).
+ * cover it). So are the `Reviews` check and the session record it reads: a
+ * weaker one lets a pull request through unreviewed.
  */
 const SECURITY_PATHS = [
   'apps/api/src/auth/',
@@ -291,6 +292,9 @@ const SECURITY_PATHS = [
   'scripts/lib/what-changed.mjs',
   'scripts/what-changed.mjs',
   'scripts/local-changes.mjs',
+  'scripts/lib/review-check.mjs',
+  'scripts/review-check.mjs',
+  'scripts/lib/session-record.mjs',
   ...BACKUP_RESTORE_GUEST_RESET,
 ];
 
