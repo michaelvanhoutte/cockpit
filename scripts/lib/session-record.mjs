@@ -266,6 +266,18 @@ export function readBlock(body) {
     .filter(Boolean);
 }
 
+/**
+ * The body with this record in it, and with whatever its block already held that the record lacks: a session that goes on in another worktree starts an empty record, and must not erase the reviews an earlier one recorded. A test run of the body's that starts when one of the record's does is that same run.
+ */
+export function writeRecord(body, entries) {
+  if (entries.length === 0) return body;
+  const lines = new Set(entries.filter((entry) => !isRun(entry)).map(line));
+  const starts = new Set(entries.filter(isRun).map((run) => time(run.start)));
+  const earlier = [...readBlock(body).filter((mark) => !lines.has(line(mark))), ...readRuns(body).filter((run) => !starts.has(time(run.start)))];
+  const at = (entry) => time(entry.at ?? entry.start);
+  return applyBlock(body, renderBlock(earlier.length === 0 ? entries : [...earlier, ...entries].sort((a, b) => at(a) - at(b))));
+}
+
 /** Where the block sits in a body, `null` where it has none. Throws where exactly one marker is there, or they appear out of order or more than once. */
 function blockSpan(body) {
   const starts = occurrences(body, BLOCK_START);

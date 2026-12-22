@@ -11,6 +11,7 @@ describe('The CI waiter stops only once the head commit’s checks have settled'
   const cases = [
     { situation: 'no check runs registered yet', runs: [], previous: [], head: 'abc', expected: false },
     { situation: 'every run complete, but the set differs from the previous poll', runs: both, previous: keys(run('a')), head: 'abc', expected: false },
+    { situation: 'only Reviews has run, and CI has not started', runs: [run('Reviews')], previous: keys(run('Reviews')), head: 'abc', expected: false },
     { situation: 'one run still queued or in progress', runs: [run('a'), run('b', 'in_progress')], previous: keys(run('a'), run('b', 'in_progress')), head: 'abc', expected: false },
     { situation: 'the pull request’s head is not yet the commit waited on', runs: both, previous: keys(...both), head: 'old', expected: false },
     { situation: 'the same complete set two polls running, head is the commit', runs: both, previous: keys(...both), head: 'abc', expected: true },
@@ -211,6 +212,12 @@ describe('A conflict that GitHub computes after the push, and a wait that never 
     const { code } = await waitForChecks({ io, sha: 'abc' });
     assert.equal(code, 1);
     assert.deepEqual(steps(calls), ['mark ci-start', 'body', 'mark ci-end cancelled', 'body']);
+    assert.match(calls.join('\n'), /Conflicted/);
+  });
+
+  it('dirty on a later poll while only Reviews has run: refused with exit 1, never green', async () => {
+    const { io, calls } = waiter({ pulls: [at('abc', 'unknown'), at('abc', 'unknown'), at('abc', 'unknown'), at('abc', 'dirty')], polls: [[run('Reviews')]] });
+    assert.deepEqual(await waitForChecks({ io, sha: 'abc' }).then(({ code, conclusion: ended }) => ({ code, ended })), { code: 1, ended: 'cancelled' });
     assert.match(calls.join('\n'), /Conflicted/);
   });
 

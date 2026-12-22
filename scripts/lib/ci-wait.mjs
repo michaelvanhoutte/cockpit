@@ -40,14 +40,17 @@ export function reviewsReadIt(runs, written) {
   return runs.filter((run) => run.name === REVIEWS).every((run) => Date.parse(run.startedAt) >= Date.parse(written));
 }
 
+/** Whether CI has started on the commit. `Reviews` does not say so: GitHub runs it on a conflicted pull request too, and it can finish before CI's jobs are listed. */
+const ciStarted = (runs) => runs.some((run) => run.name !== REVIEWS);
+
 /** A run set as a comparable list, one `name:status` per run. */
 export const runKeys = (runs) => runs.map((run) => `${run.name}:${run.status}`).sort();
 
 /**
- * Whether the wait is over: runs exist, every one is complete, the set is the one the previous poll saw (a commit's checks register as their jobs start, so a complete set can still be missing a job), and the pull request's head is still the commit waited on (GitHub's head lags a push by seconds).
+ * Whether the wait is over: CI has started, every run is complete, the set is the one the previous poll saw (a commit's checks register as their jobs start, so a complete set can still be missing a job), and the pull request's head is still the commit waited on (GitHub's head lags a push by seconds).
  */
 export function settled({ runs, previous, head, sha }) {
-  if (runs.length === 0 || head !== sha || previous === null) return false;
+  if (!ciStarted(runs) || head !== sha || previous === null) return false;
   const keys = runKeys(runs);
   if (keys.some((key) => !key.endsWith(':completed'))) return false;
   return keys.length === previous.length && keys.every((key, index) => key === previous[index]);
@@ -136,7 +139,7 @@ export async function waitForChecks({ io, record = true, sha, limitMs = LIMIT_MS
     try {
       const pull = await io.readPull();
       const head = pull.head.sha;
-      if (conflicted(pull, awaited) && runs.length === 0) {
+      if (conflicted(pull, awaited) && !ciStarted(runs)) {
         io.log('Conflicted: GitHub runs no checks on a conflicted pull request. Merge main in, fix the conflicts and push, then wait again.');
         return finish('cancelled', 1);
       }

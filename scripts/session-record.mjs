@@ -26,7 +26,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 
-import { applyBlock, markPhase, parseRecord, renderBlock, serialiseRecord } from './lib/session-record.mjs';
+import { markPhase, parseRecord, serialiseRecord, writeRecord } from './lib/session-record.mjs';
 import { locateSessionRecord } from './lib/test-run-record.mjs';
 
 const where = locateSessionRecord(process.cwd());
@@ -54,7 +54,7 @@ try {
     appendFileSync(recordFile, serialiseRecord([mark]));
     console.log(`${mark.at} ${mark.phase}`);
   } else if (command === 'body' && words.length === 0) {
-    process.stdout.write(applyBlock(readFileSync(0, 'utf8'), renderBlock(entries())));
+    process.stdout.write(writeRecord(readFileSync(0, 'utf8'), entries()));
   } else {
     console.error('Usage: node scripts/session-record.mjs mark <phase> [<kind> <level> [<count> | <fixed> <declined>] | <outcome>]\n       node scripts/session-record.mjs body < body.md');
     process.exit(2);
