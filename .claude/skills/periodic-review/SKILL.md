@@ -69,7 +69,7 @@ Give each group an impact, and rank by it:
 | **Medium** | it reached production or stopped a deployment, or happened at least five times |
 | **Low** | anything else |
 
-**Show the top three, and fewer where fewer reach Medium.** Within one level, what cost the person most comes first, then what happened most. Prefer a fix a test or check can enforce, then an edit to an existing rule, and a new rule last. A fix for what reviews report goes to "What a review leaves out" in the [pull-request](../pull-request/SKILL.md) skill.
+**Show the top three, and fewer where fewer reach Medium.** Within one level, what cost the person most comes first, then what happened most. Prefer a fix a test or check can enforce, then an edit to an existing rule, and a new rule last. A fix for what reviews report goes to [REVIEW.md](../../../REVIEW.md).
 
 ## 6. Show them
 

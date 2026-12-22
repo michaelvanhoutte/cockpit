@@ -1,6 +1,6 @@
 ---
 name: pull-request
-description: Cockpit's steps from finished work to a merged pull request - which review a change gets and at what level, what a review leaves out, opening the draft, waiting for checks, answering review comments and merging. Use before the first push of any change, documents included, and again for every later push, review comment or merge. `/build` follows it too.
+description: Cockpit's steps from finished work to a merged pull request - which review a change gets and at what level, opening the draft, waiting for checks, answering review comments and merging. Use before the first push of any change, documents included, and again for every later push, review comment or merge. `/build` follows it too.
 ---
 
 # From finished work to a merged pull request
@@ -20,21 +20,7 @@ description: Cockpit's steps from finished work to a merged pull request - which
 - **Type the level**: a bare `/code-review` reuses the last one typed. Never `max`, which is too slow, nor `ultra`, which is billed and only the user can start.
 - **`/code-review` runs inline.**
 - **`/security-review` runs as a foreground `general-purpose` `Agent` call**, on the session's model or stronger. Run inline, its closing instruction ends your own turn before the fixes and the push.
-
-### What a review leaves out
-
-**Put this list in the prompt of every agent that reviews**, since it does not load this skill by itself. Each of these is declined on sight, and a decline still costs a read and a written reason:
-
-- **Already decided**: what the issue, its design, its Decisions or the approved POC specify, wording included.
-- **Outside the work**: another issue's scope, code the issue neither builds nor touches, a deliberate copy of a sibling path's rule.
-- **Not worth a round**: an efficiency point at a small bounded size, an edge needing an unlikely coincidence, a style-only point.
-- **Untraced**: an unguarded state or a race whose writers or event order you have not traced. Trace them, and report it only if they reach it.
-- **Not in a document**: a document that does not mention the change. One the change made false is a finding.
-- **Wrong level**: a test that re-proves lower-level coverage, or one its level cannot fail.
-- **Deliberate**: sharing code between tools kept apart by design; blanking or deleting deployed rows in an expand step, which belongs to the contract step.
-- **Already bounded**, in a security review: another layer where an existing control limits the risk.
-
-A defect that was there before, in what the issue builds or touches, is a finding and gets fixed. One in unrelated code goes elsewhere, per "Working in parallel" in CLAUDE.md.
+- **What counts as a finding is in [REVIEW.md](../../../REVIEW.md)**, which `/code-review` reads from `main` by itself. `/security-review` does not, so tell its agent to run `git show origin/main:REVIEW.md` first and follow it.
 
 ### After the fixes
 
