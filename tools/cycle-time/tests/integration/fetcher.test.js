@@ -75,6 +75,16 @@ describe('Cycle time', () => {
       expect(pulls[0].commits[1].checks).toHaveLength(1);
     });
 
+    it('leaves out Reviews, which starts again with every edited description and is no part of a round of CI', async () => {
+      const run = (id, name, conclusion) => ({ id, name, status: 'completed', conclusion, started_at: '2026-09-10T09:05:00Z', completed_at: '2026-09-10T09:15:00Z', check_suite: { id } });
+      const api = stubApi({
+        listing: [listed(1, '2026-09-11T00:00:00Z')],
+        override: (url) => (url.includes('/check-runs') ? ok({ total_count: 3, check_runs: [run(1, 'Test', 'success'), run(2, 'Reviews', 'failure'), run(3, 'Reviews', 'success')] }) : undefined),
+      });
+      const { pulls } = await collectFrom(api);
+      expect(pulls[0].commits[1].checks.map((check) => check.name)).toEqual(['Test']);
+    });
+
     it('fails the run, saying so, where the rate limit is spent mid-fetch, and stops asking', async () => {
       const spent = refuse(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1790000000' });
       const api = stubApi({

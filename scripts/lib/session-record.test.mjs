@@ -12,6 +12,7 @@ import {
   CI_OUTCOMES,
   PHASES,
   applyBlock,
+  writeRecord,
   markPhase,
   mergeRuns,
   parseRecord,
@@ -149,6 +150,31 @@ describe('the pull request body keeps its record however often it is rewritten',
 });
 
 const run = (scopes, start, end) => ({ run: 'test', scopes, start: `2026-09-21T${start}.000Z`, end: `2026-09-21T${end}.000Z` });
+
+describe('a session that goes on in another worktree keeps what the body already held', () => {
+  const review = [
+    { phase: 'review-start', kind: 'code-review', level: 'high', commit: 'a'.repeat(40), at: '2026-01-01T09:00:00.000Z' },
+    { phase: 'review-end', kind: 'code-review', level: 'high', count: 0, at: '2026-01-01T09:10:00.000Z' },
+  ];
+  const test = { run: 'test', scopes: ['@cockpit/web'], start: '2026-01-01T09:20:00.000Z', end: '2026-01-01T09:21:00.000Z' };
+  const wait = [{ phase: 'ci-start', at: '2026-01-01T11:00:00.000Z' }];
+
+  it('adds its own marks after the earlier ones, and keeps the earlier test runs', () => {
+    const body = writeRecord(writeRecord('Text.\n', [...review, test]), wait);
+    assert.deepEqual(readBlock(body), [...review, ...wait]);
+    assert.deepEqual(readRuns(body), [test]);
+    assert.match(body, /^Text\.\n/);
+  });
+  it('writes a record that grew in the same worktree once, not twice', () => {
+    const first = writeRecord('Text.\n', [...review, test]);
+    const later = { ...test, start: '2026-01-01T10:00:00.000Z', end: '2026-01-01T10:01:00.000Z' };
+    assert.equal(writeRecord(first, [...review, test, ...wait, later]), writeRecord('Text.\n', [...review, test, ...wait, later]));
+  });
+  it('leaves the body alone where this worktree recorded nothing', () => {
+    const body = writeRecord('Text.\n', review);
+    assert.equal(writeRecord(body, []), body);
+  });
+});
 
 describe('the browser pass is marked like a review', () => {
   it('keeps browser-start and browser-end, stamped by the clock', () => {

@@ -17,13 +17,15 @@ description: Cockpit's steps from finished work to a merged pull request - which
 
 ### After the fixes
 
-**Recheck the fixes, not the whole diff**: one `/code-review` over the files they touched, and a `/security-review` only where a fix touches a security path. Fix or decline what it finds, without another pass.
+**Commit the fixes, then recheck them, not the whole diff**: one `/code-review` over the files they touched, and a `/security-review` only where a fix touches a security path. Mark each recheck too. Fix or decline what it finds, without another pass. Fixes to documents or tests alone need none.
 
-Run every review the change needs again only where a fix touches a stored-data path, or the fixes change more than 25% of the original diff or 40 lines, whichever is larger.
+Run every review the change needs again only where a fix touches a stored-data path, or the fixes change more than 25% of the original diff or 40 lines, whichever is larger. A conflict resolved by hand counts as a fix.
+
+**The `Reviews` check judges this from the session record** and names what is missing. Run that review; never mark one that did not run.
 
 ## Opening it
 
-**Open a draft while the work is unfinished, and mark it ready when it is done.** The draft is a signal to whoever reads the list; checks run on both.
+**Open a draft while the work is unfinished, and mark it ready when it is done.**
 
 ```bash
 gh api repos/{owner}/{repo}/pulls -f title="..." -f head=<branch> -f base=main -F body=@<file> -F draft=true
@@ -39,8 +41,8 @@ The body holds:
 
 ## After every push
 
-1. **Run `node scripts/ci-wait.mjs <number>`**, from inside the repository. It writes the session record into the body and prints each check. Do not poll by hand.
-2. **Run it in the background where the session is woken when a command ends**, as the desktop app does, and elsewhere in the foreground with the longest timeout (600000 ms), again if it is cut off. The task is not finished while it runs: carry on when it returns.
+1. **Run `node scripts/ci-wait.mjs <number>`**, from inside the repository. It writes the session record into the body and prints each check.
+2. **Run it in the background where the session is woken when a command ends**, and elsewhere in the foreground with the longest timeout (600000 ms), again if it is cut off. The task is not finished while it runs: carry on when it returns.
 3. **Fix what fails**, and push again.
 
 Where you skip the wait, write the record yourself: `node scripts/pull-request.mjs <number> body`. Do that when you open it and mark it ready too.

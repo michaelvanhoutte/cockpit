@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { conclusion, settled, waitForChecks } from './ci-wait.mjs';
+import { conclusion, newestRuns, settled, waitForChecks } from './ci-wait.mjs';
 
 const run = (name, status = 'completed', conclusionOf = 'success') => ({ name, status, conclusion: status === 'completed' ? conclusionOf : null });
 const keys = (...runs) => runs.map((r) => `${r.name}:${r.status}`).sort();
@@ -11,6 +11,7 @@ describe('The CI waiter stops only once the head commit’s checks have settled'
   const cases = [
     { situation: 'no check runs registered yet', runs: [], previous: [], head: 'abc', expected: false },
     { situation: 'every run complete, but the set differs from the previous poll', runs: both, previous: keys(run('a')), head: 'abc', expected: false },
+    { situation: 'only Reviews has run, and CI has not started', runs: [run('Reviews')], previous: keys(run('Reviews')), head: 'abc', expected: false },
     { situation: 'one run still queued or in progress', runs: [run('a'), run('b', 'in_progress')], previous: keys(run('a'), run('b', 'in_progress')), head: 'abc', expected: false },
     { situation: 'the pull request’s head is not yet the commit waited on', runs: both, previous: keys(...both), head: 'old', expected: false },
     { situation: 'the same complete set two polls running, head is the commit', runs: both, previous: keys(...both), head: 'abc', expected: true },
@@ -39,7 +40,7 @@ describe('ci-end carries the first conclusion that is not success, neutral or sk
 });
 
 /** A waiter whose I/O is scripted; `polls` are the check-run sets each poll returns, `pulls` the pull requests each read returns (the last repeating), both advancing per call. */
-function waiter({ pull = { mergeable_state: 'clean', head: { sha: 'abc' } }, pulls = [pull], polls = [[run('a')]], failBody = false } = {}) {
+function waiter({ pull = { mergeable_state: 'clean', head: { sha: 'abc' } }, pulls = [pull], polls = [[run('a')]], failBody = false, writes = [] } = {}) {
   const calls = [];
   let poll = 0;
   let read = 0;
@@ -51,6 +52,7 @@ function waiter({ pull = { mergeable_state: 'clean', head: { sha: 'abc' } }, pul
     writeBody: async () => {
       calls.push('body');
       if (failBody) throw new Error('HTTP 500');
+      return writes.shift() ?? null;
     },
     sleep: async (ms) => {
       clock += ms;
@@ -84,19 +86,19 @@ describe('A conflicted pull request stops the waiter before ci-start, saying so'
 });
 
 describe('When the wait ends, the pull request body holds the record with that wait’s ci-end', () => {
-  it('wait ends green: body written once, after ci-end', async () => {
+  it('wait ends green: body written before the first poll, and again after ci-end', async () => {
     const { io, calls } = waiter();
     const { code } = await waitForChecks({ io, sha: 'abc' });
     assert.equal(code, 0);
     const steps = calls.filter((c) => !c.startsWith('log'));
-    assert.deepEqual(steps, ['mark ci-start', 'mark ci-end success', 'body']);
+    assert.deepEqual(steps, ['mark ci-start', 'body', 'mark ci-end success', 'body']);
   });
 
   it('wait ends red: the same with the failing conclusion, and a non-zero exit', async () => {
     const { io, calls } = waiter({ polls: [[run('a', 'completed', 'failure')]] });
     const { code } = await waitForChecks({ io, sha: 'abc' });
     assert.equal(code, 1);
-    assert.deepEqual(calls.filter((c) => !c.startsWith('log')), ['mark ci-start', 'mark ci-end failure', 'body']);
+    assert.deepEqual(calls.filter((c) => !c.startsWith('log')), ['mark ci-start', 'body', 'mark ci-end failure', 'body']);
   });
 
   it('the body write fails: ci-end is marked, the cause printed, the exit non-zero', async () => {
@@ -138,19 +140,68 @@ describe('When the wait ends, the pull request body holds the record with that w
   });
 });
 
+describe('Of a check that ran more than once on a commit, only the newest result counts', () => {
+  const one = (id, suite, name, conclusionOf) => ({ id, suite, ...run(name, 'completed', conclusionOf) });
+  it('an older failed run beside a newer passed one: the passed one', () => {
+    assert.deepEqual(newestRuns([one(9, 2, 'Reviews', 'success'), one(3, 1, 'Reviews', 'failure'), one(4, 5, 'Test', 'success')]).map(({ id }) => id), [9, 4]);
+  });
+  it('keeps every job that shares a name within one run', () => {
+    assert.deepEqual(newestRuns([one(1, 1, 'Test', 'failure'), one(2, 1, 'Test', 'success')]).map(({ id }) => id), [1, 2]);
+  });
+});
+
+describe('The waiter returns once Reviews has judged the last record written', () => {
+  const [EARLIER, FIRST, BETWEEN, LAST, LATER] = ['10:00:00', '10:01:00', '10:02:00', '10:20:00', '10:20:04'].map((clock) => `2026-12-22T${clock}Z`);
+  const reviews = (id, startedAt, conclusionOf = 'success', status = 'completed') => ({ id, suite: id, startedAt, ...run('Reviews', status, conclusionOf) });
+  const ci = { id: 1, suite: 1, startedAt: EARLIER, ...run('Test') };
+
+  it('passes over the failure from before the record was written', async () => {
+    const stale = [ci, reviews(2, EARLIER, 'failure')];
+    const { io, calls } = waiter({ writes: [FIRST], polls: [stale, stale, stale, [...stale, reviews(3, BETWEEN)]] });
+    assert.deepEqual(await waitForChecks({ io, sha: 'abc' }), { code: 0, conclusion: 'success' });
+    assert.ok(!calls.join('\n').includes('Reviews\tfailure'));
+  });
+
+  it('waits for the run the final write starts, and exits red where that one fails, naming it', async () => {
+    const before = [ci, reviews(3, BETWEEN)];
+    const { io, calls } = waiter({ writes: [FIRST, LAST], polls: [before, before, before, [...before, reviews(4, LATER, null, 'in_progress')], [...before, reviews(4, LATER, 'failure')]] });
+    const { code } = await waitForChecks({ io, sha: 'abc' });
+    assert.equal(code, 1);
+    assert.match(calls.at(-1), /Reviews\tfailure, on the final record/);
+  });
+
+  it('gives up with exit 2 where that run never comes, and says to run it again', async () => {
+    const { io, calls } = waiter({ writes: [FIRST, LAST], polls: [[ci, reviews(3, BETWEEN)]] });
+    const { code } = await waitForChecks({ io, sha: 'abc' });
+    assert.equal(code, 2);
+    assert.match(calls.at(-1), /Reviews had not judged the final record/);
+  });
+
+  it('does not wait for it on a commit that has no such check', async () => {
+    const { io } = waiter({ writes: [FIRST, LAST], polls: [[ci]] });
+    assert.equal((await waitForChecks({ io, sha: 'abc' })).code, 0);
+  });
+
+  it('Reviews fails: exits red, naming it', async () => {
+    const { io, calls } = waiter({ writes: [FIRST], polls: [[ci, reviews(3, BETWEEN, 'failure')]] });
+    assert.equal((await waitForChecks({ io, sha: 'abc' })).code, 1);
+    assert.ok(calls.includes('log Reviews\tfailure'));
+  });
+});
+
 describe('The waiter waits on the commit just pushed', () => {
   it('keeps waiting while the pull request’s head is still the previous commit, then settles on the pushed one', async () => {
     const { io, calls } = waiter({ pulls: [at('old'), at('old'), at('old'), at('new')], polls: [[run('a')]] });
     const { code } = await waitForChecks({ io, sha: 'new' });
     assert.equal(code, 0);
-    assert.deepEqual(steps(calls), ['mark ci-start', 'mark ci-end success', 'body']);
+    assert.deepEqual(steps(calls), ['mark ci-start', 'body', 'mark ci-end success', 'body']);
   });
 
   it('a head that is neither the old nor the awaited commit (a later push) ends the wait with exit 2, marking no ci-end and writing no body', async () => {
     const { io, calls } = waiter({ pulls: [at('old'), at('later')] });
     const { code } = await waitForChecks({ io, sha: 'new' });
     assert.equal(code, 2);
-    assert.deepEqual(steps(calls), ['mark ci-start']);
+    assert.deepEqual(steps(calls), ['mark ci-start', 'body']);
     assert.match(calls.join('\n'), /a later push/);
   });
 });
@@ -160,7 +211,13 @@ describe('A conflict that GitHub computes after the push, and a wait that never 
     const { io, calls } = waiter({ pulls: [at('abc', 'unknown'), at('abc', 'unknown'), at('abc', 'dirty')], polls: [[]] });
     const { code } = await waitForChecks({ io, sha: 'abc' });
     assert.equal(code, 1);
-    assert.deepEqual(steps(calls), ['mark ci-start', 'mark ci-end cancelled', 'body']);
+    assert.deepEqual(steps(calls), ['mark ci-start', 'body', 'mark ci-end cancelled', 'body']);
+    assert.match(calls.join('\n'), /Conflicted/);
+  });
+
+  it('dirty on a later poll while only Reviews has run: refused with exit 1, never green', async () => {
+    const { io, calls } = waiter({ pulls: [at('abc', 'unknown'), at('abc', 'unknown'), at('abc', 'unknown'), at('abc', 'dirty')], polls: [[run('Reviews')]] });
+    assert.deepEqual(await waitForChecks({ io, sha: 'abc' }).then(({ code, conclusion: ended }) => ({ code, ended })), { code: 1, ended: 'cancelled' });
     assert.match(calls.join('\n'), /Conflicted/);
   });
 
@@ -168,7 +225,7 @@ describe('A conflict that GitHub computes after the push, and a wait that never 
     const { io, calls } = waiter({ polls: [[run('a', 'in_progress')]] });
     const { code } = await waitForChecks({ io, sha: 'abc', limitMs: 5 * 60_000 });
     assert.equal(code, 2);
-    assert.deepEqual(steps(calls), ['mark ci-start', 'mark ci-end timed_out', 'body']);
+    assert.deepEqual(steps(calls), ['mark ci-start', 'body', 'mark ci-end timed_out', 'body']);
   });
 
   it('polls that stay unreadable end with cancelled and exit 2, not a dangling ci-start', async () => {
@@ -178,7 +235,7 @@ describe('A conflict that GitHub computes after the push, and a wait that never 
     };
     const { code } = await waitForChecks({ io, sha: 'abc' });
     assert.equal(code, 2);
-    assert.deepEqual(steps(calls), ['mark ci-start', 'mark ci-end cancelled', 'body']);
+    assert.deepEqual(steps(calls), ['mark ci-start', 'body', 'mark ci-end cancelled', 'body']);
   });
 
   it('dirty on the old head just after a push does not refuse, at the first read or in the loop', async () => {

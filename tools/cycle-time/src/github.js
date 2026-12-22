@@ -268,12 +268,15 @@ async function listAll(path, key, ctx, { paged }) {
   }
 }
 
-/** Every check run on one commit, the earlier attempts of a re-run included. @returns {Promise<CheckRun[]>} */
+/** The check that reads the session record (.github/workflows/reviews.yml): it starts again whenever the description changes, so it says nothing about a round of CI. */
+const REVIEWS = 'Reviews';
+
+/** Every check run on one commit but `Reviews`, the earlier attempts of a re-run included. @returns {Promise<CheckRun[]>} */
 export async function listChecks({ repo, sha, ...ctx }) {
   const raw = await listAll(`/repos/${repo}/commits/${sha}/check-runs?filter=all`, 'check_runs', ctx, {
     paged: byTotal,
   });
-  return raw.map(normalizeCheck);
+  return raw.filter((check) => check.name !== REVIEWS).map(normalizeCheck);
 }
 
 /**
