@@ -1,5 +1,5 @@
 import { RECORDED_NEWSLETTERS, type RecordedStory } from './digest-stand-in-recordings.js';
-import type { Proposal } from '../places/suggest.js';
+import type { Proposal } from '@cockpit/shared/digest';
 
 /**
  * What the two local stacks answer for the reading digest's Claude calls, in

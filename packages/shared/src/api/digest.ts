@@ -198,3 +198,11 @@ export type DigestPage = z.infer<typeof digestPageSchema>;
 /** Whether the visitor is offered the page: everyone but the guest. */
 export const digestOfferedSchema = z.object({ offered: z.boolean() });
 export type DigestOffered = z.infer<typeof digestOfferedSchema>;
+
+/** One place as Claude proposed it: its name, a feed's address and a site's address (either may be empty, not both), and why it fits. */
+export interface Proposal {
+  name: string;
+  feed: string;
+  site: string;
+  why: string;
+}

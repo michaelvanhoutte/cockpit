@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DIGEST_SUGGESTED_PROPOSED } from '@cockpit/shared/digest';
 import type { ChoiceEntry } from '../domain/digest-choice.js';
-import type { Proposal } from '../places/suggest.js';
+import type { Proposal } from '@cockpit/shared/digest';
 
 /**
  * Reading what Claude answered to the reading digest's questions ("Reading digest: nothing reads the newsletters you added…",

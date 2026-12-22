@@ -1,5 +1,7 @@
-import { DIGEST_PLACE_QUIET_DAYS, DIGEST_SUGGESTED_AT_ONCE, DIGEST_SUGGESTED_PROPOSED, DIGEST_SUGGESTED_SHOWN } from '@cockpit/shared/digest';
+import { DIGEST_PLACE_QUIET_DAYS, DIGEST_SUGGESTED_AT_ONCE, DIGEST_SUGGESTED_PROPOSED, DIGEST_SUGGESTED_SHOWN, type Proposal } from '@cockpit/shared/digest';
 import type { Finding } from './discover.js';
+
+export type { Proposal };
 
 /**
  * Which of the places Claude proposed are shown ("Reading digest: you can add only sites you already know…", issue 2453, decision 4):
@@ -7,14 +9,6 @@ import type { Finding } from './discover.js';
  * before showing it**, so a place that cannot be read, has had no news in 30 days, is on the list already or is a second way to a feed
  * already shown is left out, and at most 6 are shown, in the order Claude gave them. Nothing here contacts a site: `find` does.
  */
-
-/** One place as Claude proposed it: its name, a feed's address and a site's address (either may be empty, not both), and why it fits. */
-export interface Proposal {
-  name: string;
-  feed: string;
-  site: string;
-  why: string;
-}
 
 /** A place that works, as the page shows it. `address` is its feed's, as `find` found it. */
 export interface Checked {
