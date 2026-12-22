@@ -522,6 +522,7 @@ describe('printable', () => {
     // one sitting right after it, so every `::` is broken up as well.
     assert.equal(printable(`apps/x.ts${NEWLINE}::stop-commands::4f1a`), 'apps/x.ts?: :stop-commands: :4f1a');
     assert.equal(printable('::error::forged'), ': :error: :forged');
+    assert.equal(printable('a##[set-output name=answer]none'), 'a# #[set-output name=answer]none');
   });
 
   it('leaves an ordinary path, and anything not a string, alone', () => {

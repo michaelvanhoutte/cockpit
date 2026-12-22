@@ -47,7 +47,12 @@ const STATEMENTS = [
   { situation: 'a new nullable column', sql: ['ALTER TABLE `items` ADD COLUMN `colour` text'], adds: true },
   { situation: 'an index that is not unique on a table that was there', sql: ['CREATE INDEX IF NOT EXISTS `items_colour` ON `items` (`colour`) WHERE `colour` IS NOT NULL'], adds: true },
   { situation: 'a unique index on a table that was there', sql: ['CREATE UNIQUE INDEX `items_colour` ON `items` (`colour`)'] },
-  { situation: 'a unique index on a table it only claims to create', sql: ['CREATE TABLE IF NOT EXISTS `ITEMS` (`id` text)', 'CREATE TABLE IF NOT EXISTS `users` (`id` text)', 'CREATE UNIQUE INDEX `u` ON `users` (`id`)', 'CREATE UNIQUE INDEX `i` ON `items` (`id`)'] },
+  { situation: 'an index on several columns, for some rows', sql: ["CREATE INDEX `i` ON `items` (`id`,`colour` DESC) WHERE `items`.`colour` = 'red' AND id IS NOT NULL"], adds: true },
+  { situation: 'an index that works something out for every row', sql: ["CREATE INDEX `i` ON `items` (json_extract(`id`, '$.a'))"] },
+  { situation: 'an index whose condition works something out for every row', sql: ["CREATE INDEX `i` ON `items` (`id`) WHERE json_extract(`id`, '$.a') = 1"] },
+  { situation: 'a table that was there', sql: ['CREATE TABLE IF NOT EXISTS `items` (`id` text)'] },
+  { situation: 'the table that records which changes ran', sql: ['CREATE TABLE IF NOT EXISTS `account_changes` (`id` text)'] },
+  { situation: 'a table of wrangler’s', sql: ['CREATE TABLE IF NOT EXISTS `d1_migrations` (`id` text)'] },
   { situation: 'a column that may not be empty', sql: ["ALTER TABLE `items` ADD COLUMN `colour` text DEFAULT 'red' NOT NULL"] },
   { situation: 'a column with a rule', sql: ['ALTER TABLE `items` ADD COLUMN `colour` text CHECK(colour IS NOT NULL)'] },
   { situation: 'rows updated', sql: ["UPDATE `items` SET `colour` = 'red'"] },
@@ -87,6 +92,8 @@ describe('In an account’s store, only a whole new change counts as adding', ()
     { situation: 'a change with more than a name and statements', after: inserted(declared(column)).replace("name: '0002-new-change',", "name: '0002-new-change',\n  leavesAlone: x,") },
     { situation: 'a change under a name already used', after: inserted(declared(column)).replace('0002-new-change', '0001-old-change') },
     { situation: 'a change that is never listed', after: BEFORE.replace('const after', `${declared(column)}const after`) },
+    { situation: 'a change listed inside the SQL of a shipped one', after: inserted(declared(column)).replace('    NEW_CHANGE,\n', '').replace("name: '0001-old-change',\n", "name: '0001-old-change',\n    NEW_CHANGE,\n") },
+    { situation: 'a change listed before a shipped one', after: inserted(declared(column)).replace('    OLD_CHANGE,\n    NEW_CHANGE,\n', '    NEW_CHANGE,\n    OLD_CHANGE,\n') },
     { situation: 'a change listed twice', after: inserted(declared(column)).replace('    NEW_CHANGE,\n', '    NEW_CHANGE,\n    NEW_CHANGE,\n') },
     { situation: 'a shipped change edited', after: BEFORE.replace('`id` text)', '`id` integer)') },
     { situation: 'a shipped change edited beside a new one', after: inserted(declared(column)).replace('CREATE TABLE \`items\`', 'CREATE TABLE \`item\`') },
@@ -101,9 +108,9 @@ describe('In an account’s store, only a whole new change counts as adding', ()
 
   it('reads the real list: what it holds today is no change, and one more column only adds', () => {
     const real = readFileSync(join(root, CHANGES), 'utf8').replaceAll('\r\n', '\n');
-    const first = /^return \[\n( {4}[A-Z_]+,\n)/m.exec(real.replaceAll('  return', 'return'))?.[1];
-    assert.ok(first, 'the list starts with a named change');
-    const more = `${real.replace(first, `${first}    TRIED_BY_A_TEST,\n`)}\nconst TRIED_BY_A_TEST: Change = {\n  name: '9999-tried-by-a-test',\n  statements: [{ sql: 'ALTER TABLE \`panels\` ADD COLUMN \`tried\` text' }],\n};\n`;
+    const last = '    // Always last,';
+    assert.equal(real.split(last).length, 2, 'the list says which change stays last');
+    const more = `${real.replace(last, `    TRIED_BY_A_TEST,\n${last}`)}\nconst TRIED_BY_A_TEST: Change = {\n  name: '9999-tried-by-a-test',\n  statements: [{ sql: 'ALTER TABLE \`panels\` ADD COLUMN \`tried\` text' }],\n};\n`;
     assert.equal(accountAdds(more, real), true);
     assert.equal(accountAdds(more.replace('ADD COLUMN', 'DROP COLUMN'), real), false);
   });
@@ -118,6 +125,10 @@ describe('In the register, only a new migration file counts as adding', () => {
   it('a migration edited or removed asks', () => {
     assert.equal(migrationAdds(sql, { before: `${sql}-- more` }), false);
     assert.equal(migrationAdds(null, { before: sql }), false);
+  });
+  it('a row deletion between two lines that only look like comments asks', () => {
+    assert.equal(migrationAdds("CREATE TABLE `a` (`x` text DEFAULT '\n--'); DELETE FROM users; CREATE TABLE `b` (`y` text DEFAULT '\n');\n"), false);
+    assert.equal(migrationAdds("CREATE TABLE `a` (`x` text DEFAULT \"'\" '\n--'); DELETE FROM users; CREATE TABLE `b` (`y` text DEFAULT \"'\" '\n');\n"), false);
   });
   it('an empty file, another kind of file, and SQL behind a comment on its line ask', () => {
     assert.equal(migrationAdds('-- Nothing.\n'), false);

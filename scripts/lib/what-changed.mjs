@@ -129,7 +129,7 @@ const DELETE = 0x7f;
  * characters closes that route; it does not close `::stop-commands::4f1a` as a
  * *path itself*, since every printed line already carries a two-space indent
  * ahead of it and a runner that strips leading whitespace before matching a
- * command would still read it there — so this breaks every `::` up as well.
+ * command would still read it there — so this breaks every `::` up as well, and `##[`, the older form of a command.
  */
 export function printable(text) {
   return [...String(text ?? '')]
@@ -138,7 +138,8 @@ export function printable(text) {
       return code < FIRST_PRINTABLE || code === DELETE ? '?' : character;
     })
     .join('')
-    .replace(/::/g, ': :');
+    .replace(/::/g, ': :')
+    .replace(/##\[/g, '# #[');
 }
 
 /**

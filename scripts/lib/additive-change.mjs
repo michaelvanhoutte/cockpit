@@ -34,14 +34,21 @@ export function onlyAdds({ path, before, after, register }) {
 
 const unixLines = (text) => text.replaceAll('\r\n', '\n');
 
-/** A migration file's statements, or `null` where a comment is anywhere but on a line of its own. */
+const QUOTED = /'[^']*'|"[^"]*"|`[^`]*`/g;
+
+/**
+ * A migration file's statements, or `null` where a comment is anywhere but on
+ * a line of its own, or a quote is open at the end of a line: what looks like a
+ * comment on the next line would then be text, and SQL after it would run unread.
+ */
 function migrationStatements(text) {
-  const sql = unixLines(text)
+  const lines = unixLines(text)
     .split('--> statement-breakpoint')
     .join(';')
     .split('\n')
-    .filter((line) => !line.trimStart().startsWith('--'))
-    .join('\n');
+    .filter((line) => !line.trimStart().startsWith('--'));
+  if (lines.some((line) => /['"`[]/.test(line.replace(QUOTED, '')))) return null;
+  const sql = lines.join('\n');
   if (sql.includes('--') || sql.includes('/*')) return null;
   return sql.split(';').map((statement) => statement.trim()).filter(Boolean);
 }
@@ -50,7 +57,8 @@ function migrationStatements(text) {
  * The SQL of the changes `after` adds to the account store's list, or `null`
  * where it does anything else. Each new change and its line in the list are
  * taken out again, and what is left has to be `before`: so an edit to anything
- * that was there, a shipped change above all, is never read as adding.
+ * that was there, a shipped change above all, is never read as adding. The line
+ * has to be in the list itself, after every change that was named there.
  */
 function addedStatements(before, after) {
   const declaration = /^const ([A-Z][A-Z0-9_]*): Change = \{$/;
@@ -64,8 +72,8 @@ function addedStatements(before, after) {
     const start = commentStart(lines, at);
     const found = end === -1 ? null : changeStatements(lines.slice(at + 1, end).join('\n'), before);
     if (found === null || start === null) return null;
-    const listed = lines.indexOf(`    ${name},`);
-    if (listed === -1 || (listed >= start && listed <= end)) return null;
+    const listed = placeInList(lines, name, had);
+    if (listed === -1) return null;
     statements.push(...found);
     lines.splice(start, end - start + 1);
     lines.splice(listed > end ? listed - (end - start + 1) : listed, 1);
@@ -73,6 +81,17 @@ function addedStatements(before, after) {
   }
   const kept = (all) => all.filter((line) => line.trim() !== '').join('\n');
   return kept(lines) === kept(before.split('\n')) ? statements : null;
+}
+
+/** The line that lists the new change `name`, or -1 where it is not in the list after the changes that `had` names. */
+function placeInList(lines, name, had) {
+  const opens = lines.findIndex((line, at) => line === '  return [' && lines[at - 1]?.startsWith('export function accountChanges('));
+  const closes = lines.indexOf('  ];', opens);
+  if (opens === -1 || closes === -1) return -1;
+  const list = lines.slice(opens, closes);
+  const last = list.findLastIndex((line) => had.has(/^ {4}([A-Z][A-Z0-9_]*),$/.exec(line)?.[1]));
+  const at = list.indexOf(`    ${name},`, last + 1);
+  return at === -1 ? -1 : opens + at;
 }
 
 /** The first line of the comment that ends above line `at`, `at` itself where there is none, and `null` for one that is not plainly a comment. */
@@ -115,7 +134,13 @@ function changeStatements(body, before) {
 const ID = '(?:`(\\w+)`|"(\\w+)"|(\\w+))';
 const NEW_TABLE = new RegExp(`^CREATE TABLE (?:IF NOT EXISTS )?${ID} ?\\(.*\\)(?: STRICT)?$`, 'i');
 const NEW_COLUMN = new RegExp(`^ALTER TABLE ${ID} ADD (?:COLUMN )?${ID} (?:text|integer|real|numeric|blob)$`, 'i');
-const NEW_INDEX = new RegExp(`^CREATE (UNIQUE )?INDEX (?:IF NOT EXISTS )?${ID} ON ${ID} ?\\(.*\\)(?: WHERE .*)?$`, 'i');
+// Plain columns and plain tests alone: SQLite works an expression out for every row that is there, and one row it fails on stops the change.
+const PLAIN = '(?:`\\w+`|"\\w+"|\\w+)';
+const TEST = `${PLAIN}(?:\\.${PLAIN})? (?:IS (?:NOT )?NULL|= (?:'[^']*'|\\d+))`;
+const NEW_INDEX = new RegExp(`^CREATE (UNIQUE )?INDEX (?:IF NOT EXISTS )?${ID} ON ${ID} ?\\( ?${PLAIN}(?: (?:ASC|DESC))?(?: ?, ?${PLAIN}(?: (?:ASC|DESC))?)* ?\\)(?: WHERE ${TEST}(?: AND ${TEST})*)?$`, 'i');
+
+/** Tables made outside the two files read here: the account store's own record of its changes, wrangler's, SQLite's and Cloudflare's. */
+const MADE_ELSEWHERE = /^(?:account_changes|d1_migrations|sqlite_.*|_.*)$/i;
 
 /** Whether every statement only adds. `existing` is the text of what was there: a table it names anywhere is not a new one. */
 function additive(statements, existing) {
@@ -128,7 +153,8 @@ function additive(statements, existing) {
       const table = NEW_TABLE.exec(sql);
       if (table !== null) {
         const name = table.slice(1, 4).find(Boolean);
-        if (!new RegExp(`\\b${name}\\b`, 'i').test(existing)) created.add(name.toLowerCase());
+        if (MADE_ELSEWHERE.test(name) || new RegExp(`\\b${name}\\b`, 'i').test(existing)) return false;
+        created.add(name.toLowerCase());
         return true;
       }
       if (NEW_COLUMN.test(sql)) return true;
