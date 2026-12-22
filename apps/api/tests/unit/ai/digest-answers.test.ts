@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readChoice, readSplit } from '../../../src/ai/digest-answers.js';
+import { readChoice, readProposals, readSplit } from '../../../src/ai/digest-answers.js';
 
-/** L1: what Claude's two answers come to once read ("Reading digest: nothing reads the newsletters you added…", issue 2446). */
+/** L1: what Claude's answers come to once read ("Reading digest: nothing reads the newsletters you added…", issue 2446). */
 describe('Reading digest', () => {
   describe('Claude’s answers are read, never trusted', () => {
     it('reads the stories of a split, with a link number outside the list taken for no article', () => {
@@ -41,6 +41,35 @@ describe('Reading digest', () => {
       });
 
       expect(readChoice(raw)).toEqual({ entries: [{ story: 1, sameAs: null, category: 'Security', pick: 'fits' }] });
+    });
+
+    it('reads the places proposed, with whitespace folded and what is too long cut, and leaves out one with no name or no address', () => {
+      const raw = JSON.stringify({
+        places: [
+          { name: ' Hacker  News ', feed: '', site: 'https://news.ycombinator.com/', why: 'What\ndevelopers share' },
+          { name: 'Secnotes', feed: 'https://secnotes.example/feed.xml', site: '', why: 'x'.repeat(500) },
+          { name: '', feed: 'https://a.example/feed', site: '', why: 'no name' },
+          { name: 'No address', feed: ' ', site: '', why: 'nothing to read' },
+          { nonsense: true },
+        ],
+      });
+
+      expect(readProposals(raw)).toEqual({
+        places: [
+          { name: 'Hacker News', feed: '', site: 'https://news.ycombinator.com/', why: 'What developers share' },
+          { name: 'Secnotes', feed: 'https://secnotes.example/feed.xml', site: '', why: 'x'.repeat(300) },
+        ],
+      });
+    });
+
+    it('reads no more than 12 places, and discards an answer that is not JSON or not a list of places', () => {
+      const many = Array.from({ length: 20 }, (_, at) => ({ name: `Site ${at}`, feed: `https://s${at}.example/feed`, site: '', why: 'fits' }));
+
+      expect(readProposals(JSON.stringify({ places: many }))).toMatchObject({ places: expect.any(Array) });
+      expect((readProposals(JSON.stringify({ places: many })) as { places: unknown[] }).places).toHaveLength(12);
+      expect(readProposals(undefined)).toEqual({ discarded: 'the answer carried no text' });
+      expect(readProposals('nope')).toEqual({ discarded: 'the answer was not JSON' });
+      expect(readProposals('{"places": 3}')).toEqual({ discarded: 'the answer was not a list of places' });
     });
   });
 });

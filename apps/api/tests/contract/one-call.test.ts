@@ -102,6 +102,20 @@ describe('Reading digest', () => {
     );
     expect(answer, JSON.stringify(answer)).toHaveProperty('entries');
   });
+
+  it('suggest-places.v1 answers with places, not a discard', async () => {
+    const answer = await asking.suggestPlaces(
+      { wants: 'practical experience with coding agents', listed: [{ name: 'Hacker News', address: 'https://news.ycombinator.com/' }] },
+      A_CONTRACT_RUN,
+    );
+    expect(answer, JSON.stringify(answer)).toHaveProperty('places');
+  });
+
+  it('summarise-a-story.v2 fetches a public article and answers with its summary in plain words', async () => {
+    // A fetch that fails (as Haiku 5.5's did through dynamic filtering) answers `notReadable`, so a summary is what proves the fetch ran.
+    const answer = await asking.summariseAStory('https://ladybird.org/posts/alpha/', A_CONTRACT_RUN);
+    expect(answer, JSON.stringify(answer)).toHaveProperty('summary');
+  });
 });
 
 describe('Triage', () => {

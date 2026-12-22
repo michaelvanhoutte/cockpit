@@ -10,6 +10,9 @@ import { TITLE_LENGTH } from '@cockpit/shared';
 /** What the story's summary is cut to, in characters, before it is escaped. */
 export const SUMMARY_LENGTH = 600;
 
+/** The longest article address sent to Claude to be summarised: Anthropic's web fetch refuses a longer one, so such a story keeps its place's description. */
+export const ARTICLE_ADDRESS_LENGTH_MOST = 250;
+
 /** Each of these written after a backslash is the character itself, as Markdown spells it (`plain-words.ts` reads the same set back). */
 const ESCAPED = '\\`*_{}[]()#+.!<>~-|';
 
@@ -39,4 +42,15 @@ export function itemTitleOf(title: string): string {
 /** An Item's description from a story's summary: cut to `SUMMARY_LENGTH` characters, then escaped. */
 export function itemDescriptionOf(summary: string): string {
   return escapedWords([...summary.trim()].slice(0, SUMMARY_LENGTH).join(''));
+}
+
+/** An address an Item may link to: `http` or `https`, at most 2,000 characters. */
+export function webAddressOf(address: string | null): string | null {
+  if (address === null || address.length > 2_000) return null;
+  try {
+    const url = new URL(address);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? address : null;
+  } catch {
+    return null;
+  }
 }

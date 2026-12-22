@@ -15,6 +15,7 @@ const held = vi.hoisted(() => ({
   page: null as unknown as { current: unknown },
   look: null as unknown as ReturnType<typeof vi.fn<() => Promise<Response>>>,
   add: null as unknown as ReturnType<typeof vi.fn<(address: string) => Promise<Response>>>,
+  suggest: null as unknown as ReturnType<typeof vi.fn<(words: string) => Promise<Response>>>,
   offline: false,
   goTo: null as unknown as ReturnType<typeof vi.fn>,
 }));
@@ -32,6 +33,7 @@ vi.mock('../../../src/api/client', () => ({
             $get: () => Promise.resolve(new Response(JSON.stringify(held.page.current))),
             look: { $post: () => held.look() },
             places: { $post: ({ json }: { json: { address: string } }) => held.add(json.address) },
+            'suggest-places': { $post: ({ json }: { json: { words: string } }) => held.suggest(json.words) },
           },
         },
       },
@@ -91,6 +93,7 @@ beforeEach(() => {
   held.page = { current: aPage() };
   held.look = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
   held.add = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
+  held.suggest = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
   held.offline = false;
 });
 afterEach(() => vi.restoreAllMocks());
@@ -595,6 +598,144 @@ describe('Reading digest', () => {
       await waitFor(() => expect(within(screen.getByRole('list', { name: 'Places to watch' })).getAllByRole('listitem')).toHaveLength(1));
       expect(sent().map((one) => one.name)).toEqual(['set_newsletter_read']);
       expect(sent()[0]?.payload).toMatchObject({ sourceId: ID(50), read: false });
+    });
+  });
+
+  describe('Settings › Reading digest lets Claude suggest places to watch', () => {
+    const answer = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    const proposal = (name: string, over: Record<string, unknown> = {}) => ({ name, address: `https://${name.toLowerCase().replace(/ /g, '')}.example/feed`, why: `why ${name}`, latestSubject: `Latest of ${name}`, latestAt: '2026-12-19T09:00:00.000Z', ...over });
+    const asked = (places: ReturnType<typeof proposal>[]) => answer({ asked: true, places });
+    const press = async (user: ReturnType<typeof userEvent.setup>) => user.click(await screen.findByRole('button', { name: 'Suggest places' }));
+
+    beforeEach(() => {
+      held.page.current = aPage({ digest: turnedOn({ wants: 'coding agents' }) });
+    });
+
+    it('says Claude is looking while it is, then lists each place with the reason and its latest post', async () => {
+      const user = userEvent.setup();
+      let finish: (response: Response) => void = () => {};
+      held.suggest = vi.fn(() => new Promise<Response>((resolve) => (finish = resolve)));
+      open();
+
+      await press(user);
+
+      expect(held.suggest).toHaveBeenCalledWith('coding agents');
+      expect(screen.getByRole('status')).toHaveTextContent('Claude is looking for places that fit, and checking that each can be read…');
+      finish(await asked([proposal('Secnotes'), proposal('Dev Digest'), proposal('Hacker News'), proposal('Tiny DB'), proposal('Quiet Site'), proposal('Weekly Agents')]));
+      const list = await screen.findByRole('list', { name: 'Suggested places' });
+      expect(within(list).getAllByRole('listitem')).toHaveLength(6);
+      expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('Secnotes · why Secnotes');
+      expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('Latest: Latest of Secnotes');
+      expect(screen.queryByText(/found nothing more/)).toBeNull();
+    });
+
+    it('sends the words as they stand, though they are not saved, and is greyed while there are none', async () => {
+      const user = userEvent.setup();
+      held.page.current = aPage();
+      held.suggest = vi.fn(() => asked([proposal('Secnotes'), proposal('Dev Digest'), proposal('Tiny DB')]));
+      open();
+      const button = await screen.findByRole('button', { name: 'Suggest places' });
+      expect(button).toBeDisabled();
+
+      await user.type(screen.getByRole('textbox', { name: /read/i }), 'security');
+      await user.click(button);
+
+      expect(held.suggest).toHaveBeenCalledWith('security');
+      expect(sent()).toEqual([]);
+    });
+
+    it('says so, with an address to paste, where only one place is left, and where none is', async () => {
+      const user = userEvent.setup();
+      held.suggest = vi.fn(() => asked([proposal('Secnotes')]));
+      open();
+      await press(user);
+      expect(await screen.findByText('Claude found nothing more that fits. You can paste an address.')).toBeInTheDocument();
+      expect(screen.getByRole('list', { name: 'Suggested places' })).toBeInTheDocument();
+
+      held.suggest = vi.fn(() => asked([]));
+      await press(user);
+
+      await waitFor(() => expect(screen.queryByRole('list', { name: 'Suggested places' })).toBeNull());
+      expect(screen.getByText('Claude found nothing more that fits. You can paste an address.')).toBeInTheDocument();
+    });
+
+    it('moves a place to the list with Add, adding it by its feed, and says when all of them are added', async () => {
+      const user = userEvent.setup();
+      held.suggest = vi.fn(() => asked([proposal('Secnotes'), proposal('Dev Digest'), proposal('Tiny DB')]));
+      held.add = vi.fn(() => answer({ added: true, place: aPlace() }));
+      open();
+      await press(user);
+
+      await user.click(await screen.findByRole('button', { name: 'Add Secnotes' }));
+
+      expect(held.add).toHaveBeenCalledWith('https://secnotes.example/feed');
+      await waitFor(() => expect(within(screen.getByRole('list', { name: 'Suggested places' })).getAllByRole('listitem')).toHaveLength(2));
+      await user.click(screen.getByRole('button', { name: 'Add Dev Digest' }));
+      await user.click(screen.getByRole('button', { name: 'Add Tiny DB' }));
+      expect(await screen.findByText('You added all of them.')).toBeInTheDocument();
+    });
+
+    it('puts a place back with the reason where it cannot be added', async () => {
+      const user = userEvent.setup();
+      held.suggest = vi.fn(() => asked([proposal('Secnotes'), proposal('Dev Digest'), proposal('Tiny DB')]));
+      held.add = vi.fn(() => answer({ added: false, why: 'Secnotes could not be read just now.' }));
+      open();
+      await press(user);
+
+      await user.click(await screen.findByRole('button', { name: 'Add Secnotes' }));
+
+      expect(await screen.findByText('Secnotes could not be read just now.')).toBeInTheDocument();
+      expect(within(screen.getByRole('list', { name: 'Suggested places' })).getAllByRole('listitem')).toHaveLength(3);
+    });
+
+    it('puts a failed place back only into the list it was taken from, not into one asked for since', async () => {
+      const user = userEvent.setup();
+      let fail: (response: Response) => void = () => {};
+      held.suggest = vi.fn(() => asked([proposal('Secnotes'), proposal('Dev Digest'), proposal('Tiny DB')]));
+      held.add = vi.fn(() => new Promise<Response>((resolve) => (fail = resolve)));
+      open();
+      await press(user);
+      await user.click(await screen.findByRole('button', { name: 'Add Secnotes' }));
+
+      held.suggest = vi.fn(() => asked([proposal('Weekly Agents'), proposal('Quiet Site'), proposal('Hacker News')]));
+      await press(user);
+      expect(await screen.findByRole('button', { name: 'Add Weekly Agents' })).toBeInTheDocument();
+      fail(await answer({ added: false, why: 'Secnotes could not be read just now.' }));
+
+      await waitFor(() => expect(held.add).toHaveBeenCalledTimes(1));
+      expect(within(screen.getByRole('list', { name: 'Suggested places' })).getAllByRole('listitem')).toHaveLength(3);
+      expect(screen.queryByRole('button', { name: 'Add Secnotes' })).toBeNull();
+    });
+
+    it('forgets the places with Close, and keeps none the next time the page opens', async () => {
+      const user = userEvent.setup();
+      held.suggest = vi.fn(() => asked([proposal('Secnotes'), proposal('Dev Digest'), proposal('Tiny DB')]));
+      const first = open();
+      await press(user);
+      await screen.findByRole('list', { name: 'Suggested places' });
+
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('list', { name: 'Suggested places' })).toBeNull();
+
+      await press(user);
+      await screen.findByRole('list', { name: 'Suggested places' });
+      first.unmount();
+      open();
+      await screen.findByRole('button', { name: 'Suggest places' });
+      expect(screen.queryByRole('list', { name: 'Suggested places' })).toBeNull();
+    });
+
+    it('says why Claude was not asked, and that it could not be where the server fails', async () => {
+      const user = userEvent.setup();
+      held.suggest = vi.fn(() => answer({ asked: false, why: 'Places were suggested too often in the last hour. Try again later, or paste an address.' }));
+      open();
+      await press(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Places were suggested too often in the last hour.');
+
+      held.suggest = vi.fn(() => Promise.resolve(new Response('{}', { status: 500 })));
+      await press(user);
+
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Claude could not be asked. Paste an address, or try again.'));
     });
   });
 

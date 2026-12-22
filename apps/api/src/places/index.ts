@@ -17,8 +17,11 @@ import { rulesFor, SITE_SECONDS, type SiteFetch } from './site.js';
  */
 
 export interface Places {
-  /** Which feed an address leads to, within the 10 seconds a person waits. */
-  find(typed: string): Promise<Finding>;
+  /**
+   * Which feed an address leads to, within the 10 seconds a person waits, or within `seconds` for one of the places Claude proposed.
+   * Given several addresses, the next is tried where one leads nowhere, all within the one wait.
+   */
+  find(typed: string | readonly string[], seconds?: number): Promise<Finding>;
   /** What one place puts forward this morning, or why it could not be read. */
   read(place: { address: string }, known: WhatIsKnown): Promise<{ ok: true; posts: PutForward[] } | { ok: false; why: string }>;
 }
@@ -32,7 +35,15 @@ export function placesOf(env: Pick<Env, 'DIGEST_STAND_IN' | 'APP_ORIGIN'>, fetch
   const own = ownHostsOf([env.APP_ORIGIN]);
   const now = () => Date.now();
   return {
-    find: (typed) => findPlace(typed, rulesFor(fetchWith, own, now)),
+    async find(typed, seconds = SITE_SECONDS) {
+      const rules = rulesFor(fetchWith, own, now, seconds);
+      let last: Finding = { found: false, why: 'No address was given.' };
+      for (const address of typeof typed === 'string' ? [typed] : typed) {
+        last = await findPlace(address, rules);
+        if (last.found) return last;
+      }
+      return last;
+    },
     async read(place, known) {
       const rules = rulesFor(fetchWith, own, now, SITE_SECONDS);
       if (isHackerNewsAddress(place.address)) {
@@ -48,3 +59,5 @@ export function placesOf(env: Pick<Env, 'DIGEST_STAND_IN' | 'APP_ORIGIN'>, fetch
 
 export { HACKER_NEWS_ADDRESS };
 export type { Finding, Post, PutForward, WhatIsKnown };
+export { checkProposals } from './suggest.js';
+export type { Checked, Proposal } from './suggest.js';

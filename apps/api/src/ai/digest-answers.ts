@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { DIGEST_SUGGESTED_PROPOSED } from '@cockpit/shared/digest';
 import type { ChoiceEntry } from '../domain/digest-choice.js';
+import type { Proposal } from '@cockpit/shared/digest';
 
 /**
- * Reading what Claude answered to the reading digest's two questions ("Reading digest: nothing reads the newsletters you added…",
+ * Reading what Claude answered to the reading digest's questions ("Reading digest: nothing reads the newsletters you added…",
  * issue 2446). Pure and apart from the calls, as `ask-label.ts` is: every way an answer can be unusable ends in a discard, which
  * the job reads as a split given up for the day or a choice that fails the run, never as a half-used answer.
  *
@@ -92,4 +94,34 @@ export function readChoice(raw: string | undefined): ChoiceRead {
     if (entry.success) entries.push(entry.data);
   }
   return { entries };
+}
+
+export type ProposalsRead = { places: Proposal[] } | { discarded: string };
+
+/** The longest a place's name, an address and a reason are kept: a limit on what Claude can make us show. */
+const NAME_KEPT = 100;
+const ADDRESS_KEPT = 2_000;
+const WHY_KEPT = 300;
+
+const placesShape = z.object({ places: z.array(z.unknown()) });
+const placeShape = z.object({ name: z.string(), feed: z.string(), site: z.string(), why: z.string() });
+
+/** The places proposed in an answer to *Suggest places*, at most 12; one with no name, or neither address, is left out. */
+export function readProposals(raw: string | undefined): ProposalsRead {
+  const got = parsed(raw);
+  if ('discarded' in got) return got;
+  const answer = placesShape.safeParse(got.json);
+  if (!answer.success) return { discarded: 'the answer was not a list of places' };
+  const places: Proposal[] = [];
+  for (const one of answer.data.places) {
+    const place = placeShape.safeParse(one);
+    if (!place.success) continue;
+    const name = oneLine(place.data.name).slice(0, NAME_KEPT).trim();
+    const feed = oneLine(place.data.feed).slice(0, ADDRESS_KEPT);
+    const site = oneLine(place.data.site).slice(0, ADDRESS_KEPT);
+    if (name === '' || (feed === '' && site === '')) continue;
+    places.push({ name, feed, site, why: oneLine(place.data.why).slice(0, WHY_KEPT).trim() });
+    if (places.length === DIGEST_SUGGESTED_PROPOSED) break;
+  }
+  return { places };
 }

@@ -4,6 +4,7 @@ import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 // true to Gmail (packages/connectors/gmail/tests/contract).
 import { messageModifyAnswer, modifyAnswer } from '../../../../packages/connectors/gmail/tests/gmail-payloads.js';
 import { GRAPH_API, graphAnswer, graphIsEmpty } from './graph.js';
+import { madeUpSites } from '../../src/places/made-up-sites.js';
 
 /**
  * A Google that can be reached from inside a test.
@@ -127,6 +128,8 @@ export async function issuerIsReachable(): Promise<void> {
     if (url.origin === GMAIL_API) return gmailAnswer(url, init);
     if (url.origin === ANTHROPIC_API) return claudeAnswer(input, init);
     if (url.origin === GRAPH_API) return graphAnswer(url, init);
+    // The made-up sites the digest's places are read through, where Claude is faked at the network and the places are not the stand-in's.
+    if (url.hostname.endsWith('.example') || url.hostname === 'news.ycombinator.com' || url.hostname === 'hn.algolia.com') return madeUpSites(url.href, init ?? {});
     if (url.origin !== ISSUER) {
       throw new Error(`nothing in a test may reach ${url.origin}`);
     }
@@ -308,14 +311,19 @@ export const refreshes: string[] = [];
 export const ANTHROPIC_API = 'https://api.anthropic.com';
 
 /** Every request Claude was asked, oldest first: the model, the room for the answer, what it was told and what it was shown. */
-export const claudeAsked: { model: string; maxTokens: number; system: string; message: string }[] = [];
+export const claudeAsked: { model: string; maxTokens: number; system: string; message: string; tools: unknown[] }[] = [];
 
-type ClaudeWill = { writes: { language: string; body: string } } | { answers: number } | 'goes silent';
+type ClaudeWill = { writes: { language: string; body: string } } | { says: unknown } | { answers: number } | 'goes silent';
 let claudeWill: ClaudeWill = { writes: { language: 'English', body: 'Hi,\n\nThanks for your mail.\n\nAnna' } };
 
 /** Claude writing this body in this language, from now on. */
 export function claudeWrites(body: string, language = 'English'): void {
   claudeWill = { writes: { language, body } };
+}
+
+/** Claude answering every request with this, as the JSON its prompt asks for. */
+export function claudeSays(answer: unknown): void {
+  claudeWill = { says: answer };
 }
 
 /** Claude answering every request with this error status, as an overloaded API does. */
@@ -339,12 +347,14 @@ async function claudeAnswer(input: RequestInfo | URL, init?: RequestInit): Promi
     max_tokens: number;
     system: { text: string }[];
     messages: { content: string }[];
+    tools?: unknown[];
   };
   claudeAsked.push({
     model: sent.model,
     maxTokens: sent.max_tokens,
     system: sent.system.map((block) => block.text).join('\n\n'),
     message: sent.messages[0]!.content,
+    tools: sent.tools ?? [],
   });
   if (claudeWill === 'goes silent') {
     return new Promise<Response>((_, reject) => {
@@ -361,7 +371,7 @@ async function claudeAnswer(input: RequestInfo | URL, init?: RequestInit): Promi
     type: 'message',
     role: 'assistant',
     model: sent.model,
-    content: [{ type: 'text', text: JSON.stringify(claudeWill.writes) }],
+    content: [{ type: 'text', text: JSON.stringify('says' in claudeWill ? claudeWill.says : claudeWill.writes) }],
     stop_reason: 'end_turn',
     usage: { input_tokens: 1200, output_tokens: 150 },
   });

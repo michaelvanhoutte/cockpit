@@ -3,7 +3,7 @@ import { PREPARED_NEWSLETTER_KEYS, newsletterInOwnWords, newsletterThreads, prep
 import { standInChoice, standInSplit, type StoriesChosen, type StoriesToChoose, type StoryToChoose } from '../../../src/ai/digest-stand-in.js';
 
 /**
- * L1: the digest's two Claude calls, answered by hand for the made-up newsletters
+ * L1: the digest's Claude calls, answered by hand for the made-up newsletters
  * ("Local development: the made-up mailbox has no newsletters…", issue 2440). The
  * newsletters (scripts/lib/stub-newsletters.mjs) and the answers
  * (src/ai/digest-stand-in-recordings.ts) never read each other, so the first

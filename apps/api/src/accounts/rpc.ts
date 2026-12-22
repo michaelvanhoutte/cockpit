@@ -653,6 +653,12 @@ export interface AccountStoreRpc extends Rpc.DurableObjectBranded {
   tryDigestPlace(accountName: string, workspaceId: string): Awaitable<Answer<null>>;
   /** Adds the place the Worker found, or finds the one it is (issue 2452). */
   addDigestPlace(accountName: string, workspaceId: string, found: PlaceToAdd): Awaitable<Answer<DigestPlace>>;
+  /** A press of *Suggest places*, counted before Claude is asked; answers the places already on the list (issue 2453). */
+  trySuggestingDigestPlaces(accountName: string, workspaceId: string): Awaitable<Answer<{ name: string; address: string }[]>>;
+  /** The address of a picked web story's article to summarise, or null where its Item is no longer as the digest left it (issue 2453). */
+  digestSummaryAsk(accountName: string, workspaceId: string, storyId: string): Awaitable<Answer<{ address: string } | null>>;
+  /** Writes a picked web story's summary as its Item's description, only while the Item is as the digest left it (issue 2453). */
+  recordDigestSummary(accountName: string, workspaceId: string, storyId: string, summary: string): Awaitable<Answer<boolean>>;
   /** The places this run is still to read (issue 2452). */
   digestPlacesAsk(accountName: string, workspaceId: string, runId: string): Awaitable<Answer<PlaceToRead[] | null>>;
   /** Writes what one place gave (issue 2452). */

@@ -406,6 +406,12 @@ export interface Env {
    */
   REPROPOSE_DEBOUNCE_SECONDS?: string;
   /**
+   * Shorter waits for *Suggest places* (`connectors/digest-suggest.ts`), in seconds: how long Claude may take, and how long each proposed
+   * site may. Unset everywhere but the backend suite, whose cases about the waits would otherwise wait out 20 and 5 seconds.
+   */
+  SUGGEST_CLAUDE_SECONDS?: string;
+  SUGGEST_SITE_SECONDS?: string;
+  /**
    * Connectors registered beside the registry's own list
    * (`connectors/registry.ts`). Set by nothing in any deployment, nor in
    * `pnpm dev`: the backend suite puts fake connectors here, so a rule of the

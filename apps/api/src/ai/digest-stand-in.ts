@@ -1,7 +1,8 @@
 import { RECORDED_NEWSLETTERS, type RecordedStory } from './digest-stand-in-recordings.js';
+import type { Proposal } from '@cockpit/shared/digest';
 
 /**
- * What the two local stacks answer for the reading digest's two Claude calls, in
+ * What the two local stacks answer for the reading digest's Claude calls, in
  * place of Claude (`DIGEST_STAND_IN`, "Local development: the made-up mailbox has no
  * newsletters…", issue 2440): scripts/dev.mjs and scripts/e2e-stack.mjs hold no key
  * worth spending, as they hold a stand-in for a reply (`reply-stand-in.ts`).
@@ -133,4 +134,49 @@ export function standInChoice({ atMost, outsideAtMost, categories, stories, earl
   const fitting = answers.filter((one) => one.open === 'fits').slice(0, Math.max(0, atMost - outside.length));
   const picked = new Map<number, 'fits' | 'outside'>([...outside.map((one) => [one.story, 'outside'] as const), ...fitting.map((one) => [one.story, 'fits'] as const)]);
   return { stories: answers.map(({ story, sameAs, category }) => ({ story, sameAs, category, pick: picked.get(story) ?? 'no' })) };
+}
+
+/**
+ * **Suggest places**, in place of Claude: the same eight proposals for anybody's words, which every made-up site (`places/made-up-sites.ts`)
+ * answers to, so the path from the press to the list is worked by hand. Some cannot be read, or are quiet, or are on the person's list
+ * already, as a real answer's would be: the page shows the four that work. Like Claude's, an address may be a site's or a feed's.
+ */
+export function standInProposals(_brief: { readonly wants: string }): { readonly places: readonly Proposal[] } {
+  return {
+    places: [
+      { name: 'Hacker News', feed: '', site: 'https://news.ycombinator.com/', why: 'what developers share and vote on' },
+      { name: 'Secnotes', feed: '', site: 'https://secnotes.example/', why: 'short notes on security that affects software you run' },
+      { name: 'Dev Digest', feed: 'https://devdigest.example/feed', site: 'https://devdigest.example/', why: 'habits for working with code and terminal assistants' },
+      { name: 'Quiet Site', feed: 'https://quiet.example/feed.xml', site: '', why: 'a site that has said nothing for a long time' },
+      { name: 'Blocked Weekly', feed: '', site: 'https://blocked.example/', why: 'a weekly with a page that turns robots away' },
+      { name: 'Nofeed', feed: '', site: 'https://nofeed.example/', why: 'a site that offers no news feed' },
+      { name: 'Nowhere', feed: '', site: 'https://nowhere.example/', why: 'a site that cannot be reached' },
+      { name: 'Made Up Again', feed: 'https://secnotes.example/feed.xml', site: '', why: 'the same feed as Secnotes, told a second way' },
+    ],
+  };
+}
+
+/** What the stand-in says of each made-up article, by its address; any other address gets a plain sentence naming its site. */
+const RECORDED_SUMMARIES: Readonly<Record<string, string>> = {
+  'https://secnotes.example/hidden-text-review-bot':
+    'White-on-white instructions in a code change were followed by an automated reviewer. The article shows the change, what the bot did and how to make a reviewer ignore hidden text.',
+  'https://secnotes.example/rotating-signing-keys': 'Publish the new signing key beside the old one, switch over, and retire the old one a week later, so no release is ever unsigned.',
+  'https://tinydb.example/launch': 'A small database that fits in one file is launched, with its design, what it leaves out and how fast it is on a laptop.',
+};
+
+/** The addresses the stand-in cannot read, as an article behind a sign-in or a paywall cannot be. */
+const UNREADABLE_ARTICLES: ReadonlySet<string> = new Set(['https://blocked.example/post']);
+
+/** **Summarise a picked story**, in place of Claude: recorded for the made-up articles, and not readable for one behind a wall. */
+export function standInStorySummary(address: string): { summary: string; language: string } | { notReadable: string } {
+  if (UNREADABLE_ARTICLES.has(address)) return { notReadable: 'the page could not be fetched' };
+  const recorded = RECORDED_SUMMARIES[address];
+  if (recorded !== undefined) return { summary: recorded, language: 'English' };
+  let host = address;
+  try {
+    host = new URL(address).hostname;
+  } catch {
+    // An address that is no address is named as it is.
+  }
+  return { summary: `A summary of the article at ${host}, written by the stand-in.`, language: 'English' };
 }

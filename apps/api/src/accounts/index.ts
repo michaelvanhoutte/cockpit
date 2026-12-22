@@ -490,6 +490,12 @@ export interface Account {
   tryDigestPlace(workspaceId: string): Promise<null>;
   /** Adds the place the Worker found, or finds the one it is (issue 2452). */
   addDigestPlace(workspaceId: string, found: PlaceToAdd): Promise<DigestPlace>;
+  /** A press of *Suggest places*, counted before Claude is asked; answers the places already on the list (issue 2453). */
+  trySuggestingDigestPlaces(workspaceId: string): Promise<{ name: string; address: string }[]>;
+  /** The address of a picked web story's article to summarise, or null where its Item is no longer as the digest left it (issue 2453). */
+  digestSummaryAsk(workspaceId: string, storyId: string): Promise<{ address: string } | null>;
+  /** Writes a picked web story's summary as its Item's description, only while the Item is as the digest left it (issue 2453). */
+  recordDigestSummary(workspaceId: string, storyId: string, summary: string): Promise<boolean>;
   /** The places this run is still to read (issue 2452). */
   digestPlacesAsk(workspaceId: string, runId: string): Promise<PlaceToRead[] | null>;
   /** Writes what one place gave (issue 2452). */
@@ -755,6 +761,9 @@ export async function openAccount(env: Env, accountName: string): Promise<Accoun
     afterDigestLook: async (workspaceId) => unwrap(await store.afterDigestLook(accountName, workspaceId)),
     tryDigestPlace: async (workspaceId) => unwrap(await store.tryDigestPlace(accountName, workspaceId)),
     addDigestPlace: async (workspaceId, found) => unwrap(await store.addDigestPlace(accountName, workspaceId, found)),
+    trySuggestingDigestPlaces: async (workspaceId) => unwrap(await store.trySuggestingDigestPlaces(accountName, workspaceId)),
+    digestSummaryAsk: async (workspaceId, storyId) => unwrap(await store.digestSummaryAsk(accountName, workspaceId, storyId)),
+    recordDigestSummary: async (workspaceId, storyId, summary) => unwrap(await store.recordDigestSummary(accountName, workspaceId, storyId, summary)),
     digestPlacesAsk: async (workspaceId, runId) => unwrap(await store.digestPlacesAsk(accountName, workspaceId, runId)),
     recordDigestPlace: async (workspaceId, runId, placeId, result) => unwrap(await store.recordDigestPlace(accountName, workspaceId, runId, placeId, result)),
     finishDigestPlaces: async (workspaceId, runId) => unwrap(await store.finishDigestPlaces(accountName, workspaceId, runId)),

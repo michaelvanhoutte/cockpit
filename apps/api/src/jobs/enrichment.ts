@@ -110,6 +110,7 @@ export type EnrichmentJob =
   | SplitANewsletterJob
   | ChooseStoriesJob
   | ReadPlacesJob
+  | SummariseAStoryJob
   | MarkNewslettersReadJob;
 
 /**
@@ -359,6 +360,18 @@ export interface ReadPlacesJob {
   runId: string;
 }
 
+/**
+ * The summary of a picked web story's article, one message for each, queued after the run has ended ("Reading digest: you can add only sites you
+ * already know…", issue 2453). It names the account, the Workspace and the story, never an address or a word of the article: the store says
+ * which article, and only for a story it made an Item of.
+ */
+export interface SummariseAStoryJob {
+  kind: 'summarise-a-story';
+  accountName: string;
+  workspaceId: string;
+  storyId: string;
+}
+
 export interface ChooseStoriesJob {
   kind: 'choose-stories';
   accountName: string;
@@ -493,6 +506,12 @@ export const enrichmentJobSchema = z.discriminatedUnion('kind', [
     accountName: z.string().min(1),
     workspaceId: z.string().min(1),
     runId: z.uuid(),
+  }),
+  z.object({
+    kind: z.literal('summarise-a-story'),
+    accountName: z.string().min(1),
+    workspaceId: z.string().min(1),
+    storyId: z.uuid(),
   }),
   z.object({
     kind: z.literal('choose-stories'),

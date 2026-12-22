@@ -264,5 +264,18 @@ describe('Reading digest', () => {
       expect(asked.origin + asked.pathname).toBe('https://hn.algolia.com/api/v1/search_by_date');
       expect(asked.searchParams.get('numericFilters')).toBe('points>=60,created_at_i>1');
     });
+
+    it.each([
+      { situation: 'has no url field, as an Ask HN story has none', hit: { objectID: '7', title: 'Ask HN: what do you use?', points: 120, created_at_i: 10 } },
+      { situation: 'has a null url', hit: { objectID: '7', title: 'Ask HN: what do you use?', url: null, points: 120, created_at_i: 10 } },
+    ])('takes a story that $situation as a discussion with no link', async ({ hit }) => {
+      const rules = rulesFor(() => Promise.resolve(new Response(JSON.stringify({ hits: [hit] }))), own, () => NOW);
+
+      const read = await readHackerNews(rules, { since: 1_500 });
+
+      expect(read.ok && read.posts).toEqual([
+        { id: '7', title: 'Ask HN: what do you use?', link: null, description: '', at: '1970-01-01T00:00:10.000Z', votes: 120, discussion: 'https://news.ycombinator.com/item?id=7' },
+      ]);
+    });
   });
 });

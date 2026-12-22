@@ -1,5 +1,5 @@
 import { and, count, desc, eq, gt, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
-import { DIGEST_PLACE_TRIES_PER_HOUR, DIGEST_PLACES_MOST, type DigestPlace } from '@cockpit/shared/digest';
+import { DIGEST_PLACE_TRIES_PER_HOUR, DIGEST_PLACES_MOST, DIGEST_SUGGESTIONS_PER_HOUR, type DigestPlace } from '@cockpit/shared/digest';
 import type { AccountDb } from './client.js';
 import { WorkspaceNotFoundError } from './command-service.js';
 import { DigestRefusedError } from './digest.js';
@@ -78,6 +78,28 @@ export function tryAPlace(db: AccountDb, tenantId: string, workspaceId: string, 
     if (tries >= DIGEST_PLACE_TRIES_PER_HOUR) throw new DigestRefusedError('Too many addresses were tried in the last hour. Try again later.');
     const at = now.toISOString();
     tx.insert(commands).values({ commandId: crypto.randomUUID(), tenantId, workspaceId, name: 'try_digest_place', payload: '{}', issuedAt: at, receivedAt: at }).run();
+  });
+}
+
+/**
+ * A press of *Suggest places*, counted before Claude is asked ("Reading digest: you can add only sites you already know…", issue 2453):
+ * refused where the account has pressed it 10 times in the last hour, and otherwise answers the places already on the list, which is all
+ * of the account Claude is told besides the person's words. A press is kept as a line of the command log with no word of anything, so the
+ * count outlives the Worker. **A press whose answer failed counts**, since Claude was asked. Nothing else is stored.
+ */
+export function trySuggesting(db: AccountDb, tenantId: string, workspaceId: string, now: Date): { name: string; address: string }[] {
+  return db.transaction((tx) => {
+    if (!getWorkspace(db, tenantId, workspaceId)) throw new WorkspaceNotFoundError(workspaceId);
+    const presses =
+      tx
+        .select({ total: count() })
+        .from(commands)
+        .where(and(eq(commands.tenantId, tenantId), eq(commands.name, 'try_digest_suggestion'), gt(commands.receivedAt, new Date(now.getTime() - HOUR).toISOString())))
+        .get()?.total ?? 0;
+    if (presses >= DIGEST_SUGGESTIONS_PER_HOUR) throw new DigestRefusedError('Places were suggested too often in the last hour. Try again later, or paste an address.');
+    const at = now.toISOString();
+    tx.insert(commands).values({ commandId: crypto.randomUUID(), tenantId, workspaceId, name: 'try_digest_suggestion', payload: '{}', issuedAt: at, receivedAt: at }).run();
+    return placesOnTheList(tx, tenantId, workspaceId).map((one) => ({ name: one.name, address: one.address }));
   });
 }
 
