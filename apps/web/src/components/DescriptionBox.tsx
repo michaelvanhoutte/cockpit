@@ -181,7 +181,7 @@ export function DescriptionBox({
           // into the dialog's own once the two shared a box ("Give the
           // item's form more room, and put clutter out of the way", issue
           // 480).
-          className="mt-1 min-h-0 flex-1 resize-none rounded-md border border-shade/10 bg-field px-3 py-2 font-mono text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
+          className={`mt-1 min-h-0 flex-1 resize-none rounded-md border border-shade/10 bg-field px-3 py-2 font-mono text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40${onAPage ? ' min-h-40 [field-sizing:content]' : ''}`}
         />
       ) : (
         // `RichDescription`'s own `fill` skips its usual border/background/
@@ -197,7 +197,7 @@ export function DescriptionBox({
               fallback={
                 <>
                   {rowOfItsOwn}
-                  <Arriving value={value} />
+                  <Arriving value={value} onAPage={onAPage} />
                 </>
               }
             >
@@ -241,7 +241,7 @@ export function DescriptionBox({
  * editable. Read-only rather than a working box, so the cursor is never taken
  * out of someone's hands by the editor arriving under it.
  */
-function Arriving({ value }: { value: string }) {
+function Arriving({ value, onAPage = false }: { value: string; onAPage?: boolean }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Borderless: the formatted view's own box (above) now supplies it,
@@ -251,7 +251,7 @@ function Arriving({ value }: { value: string }) {
         readOnly
         aria-label="Description"
         value={value}
-        className="min-h-0 flex-1 resize-none rounded-md bg-shade/5 px-3 py-2 font-mono text-sm font-normal normal-case tracking-normal text-ink-soft outline-none"
+        className={`min-h-0 flex-1 resize-none rounded-md bg-shade/5 px-3 py-2 font-mono text-sm font-normal normal-case tracking-normal text-ink-soft outline-none${onAPage ? ' min-h-40 [field-sizing:content]' : ''}`}
       />
       {/* A status rather than a paragraph: it is a live region, so a screen
           reader is told the editor arrived rather than having to go and look. */}

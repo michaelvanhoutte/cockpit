@@ -62,6 +62,16 @@ const COMMAND_FOR = {
   'numbered list': wrapInOrderedListCommand,
 } as const;
 
+/**
+ * Whether the main button or a finger is down anywhere, noted before anything it lands on can move the focus. A right-click is
+ * left out: its menu can take the release, so the press would never end.
+ */
+let pointerHeld = false;
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', (event) => (pointerHeld = event.button === 0), true);
+  for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => (pointerHeld = false), true);
+}
+
 export interface RichDescriptionProps {
   /** The Markdown to start from. Read once: after that the document is the editor's. */
   initial: string;
@@ -168,6 +178,31 @@ export default function RichDescription({
   const [current, setCurrent] = useState(0);
   const chosen = useRef<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const unsettle = useRef(() => {});
+  useEffect(() => () => unsettle.current(), []);
+  /** Shows or hides the row, once a press under way has ended: the row coming or going moves what is under it. The last word counts. */
+  const settleWriting = (next: boolean) => {
+    unsettle.current();
+    const held = pointerHeld;
+    if (next && !held) {
+      setWriting(true);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ends = ['pointerup', 'pointercancel'] as const;
+    const ended = () => {
+      for (const end of ends) document.removeEventListener(end, ended, true);
+      // After the click the press makes.
+      timer = setTimeout(() => setWriting(next));
+    };
+    unsettle.current = () => {
+      clearTimeout(timer);
+      for (const end of ends) document.removeEventListener(end, ended, true);
+    };
+    if (held) for (const end of ends) document.addEventListener(end, ended, true);
+    else ended();
+  };
   const headingsRead = useRef((_doc: Parameters<typeof outlineOf>[0]) => {});
   headingsRead.current = (doc) => {
     const next = outlineOf(doc);
@@ -458,6 +493,16 @@ export default function RichDescription({
 
   return (
     <div
+      // Whether the caret, or one of the toolbar's own controls, has the focus: what a phone's page draws the toolbar by (styles.css).
+      data-writing={writing ? '' : undefined}
+      onFocus={(event) => {
+        // The Sections menu is no writing: the row coming for it would move it from under the press.
+        if ((event.target as Element).closest('[data-outline]')) return;
+        settleWriting(true);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) settleWriting(false);
+      }}
       className={
         fill
           ? 'flex min-h-0 flex-1 flex-col'
@@ -472,6 +517,9 @@ export default function RichDescription({
           // panel - so there is never a second one on the screen to tell it
           // apart from.
           aria-label="Formatting"
+          // On a phone's page the row is there only while writing (styles.css), so a press must not take the caret out of
+          // the text: the row would be gone before the press counted.
+          onMouseDown={endOfToolbar ? (event) => event.preventDefault() : undefined}
           className={`flex gap-1 border-b border-shade/10 ${
             expandedAs ? 'bg-shade/5 px-6 py-2.5' : 'px-2 py-1.5'
           } ${endOfToolbar ? 'items-center overflow-x-auto whitespace-nowrap' : 'flex-wrap items-center'}`}
@@ -630,7 +678,12 @@ export default function RichDescription({
       )}
 
       {shown && outline === 'menu' && (
-        <div data-outline className="relative shrink-0 border-b border-shade/10 px-2 py-1">
+        <div
+          data-outline
+          // Keeps the caret, and so the toolbar, where they are while the menu is used (a phone's page).
+          onMouseDown={endOfToolbar ? (event) => event.preventDefault() : undefined}
+          className="relative shrink-0 border-b border-shade/10 px-2 py-1"
+        >
           <button
             type="button"
             aria-expanded={menuOpen}
@@ -659,6 +712,7 @@ export default function RichDescription({
         ) : (
           <div
             ref={host}
+            data-description-text=""
             className={
               fill
                 ? 'min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3'

@@ -448,7 +448,8 @@ test.describe('Phone shell', () => {
    * "Phone shell: tap opens an Item, long press picks it, the Item page edits in place" (issue 2330). What the header
    * counts is apps/web/tests/unit/components/ItemForm.test.tsx's, what each answer to the bar's question does is
    * PhoneShell.test.tsx's, and the long press is selecting.test.ts's; this walk is the tap, the page's layout and the bar
-   * within reach under it, which need a touch screen and a layout engine.
+   * within reach under it, which need a touch screen and a layout engine. That the text gets the room ("Item form: links
+   * once, one row of fields, no gap above the text", issue 2478) is layout and focus too.
    */
   test.describe('a phone’s tap opens an Item, and the Item page edits in place', () => {
     test('opens editable at once with Close, counts changes in Cancel · N changes · Save, asks before the bar leaves one, and keeps the page open on Save', async ({
@@ -456,9 +457,14 @@ test.describe('Phone shell', () => {
       isMobile,
     }) => {
       test.skip(!isMobile, 'the desk’s own form is item-editing.test.ts’s');
-      const title = uniqueTitle('Page');
+      const title = uniqueTitle('Page with a title far too long to stand on one line of a phone, so it has to wrap');
+      const full = uniqueTitle('Full');
       await openFirstWorkspace(page, isMobile);
-      await giveToTheInbox(page, [title]);
+      const [, fullId] = await giveToTheInbox(page, [title, full]);
+      await arrange(page, 'set_item_category', { itemId: fullId, category: 'Office move and everything with it' });
+      await arrange(page, 'set_priority', { itemId: fullId, priority: 'high' });
+      await arrange(page, 'set_due_date', { itemId: fullId, dueDate: '2099-01-19' });
+      await arrange(page, 'set_description', { itemId: fullId, description: Array.from({ length: 30 }, (_, at) => `Paragraph ${at + 1} of a very long text.`).join('\n\n') });
       await page.reload();
       await phoneBar(page).getByRole('link', { name: /Inbox/ }).tap();
       await expect(inbox(page)).toBeVisible();
@@ -480,12 +486,28 @@ test.describe('Phone shell', () => {
       const chips = form.getByRole('group', { name: 'Fields' });
       await expect(chips.getByRole('button')).toHaveText(['To do', 'Category', 'Priority', 'Due date', 'More…']);
       await expect(chips.getByRole('button', { name: '+ Attach' })).toHaveCount(0);
+
+      // The long title is whole, on more than one line; the fields and More… share a row; and the text, lined up with the
+      // title, starts right under them, what follows it right under that.
+      const boxOf = async (locator: Locator) => (await locator.boundingBox())!;
+      const titled = await boxOf(titleBox);
+      expect(titled.height).toBeGreaterThan(50);
+      expect(await titleBox.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+      const fields = await boxOf(chips);
+      expect((await boxOf(chips.getByRole('button', { name: 'More…' }))).y).toBe((await boxOf(chips.getByRole('button', { name: 'To do' }))).y);
+      const text = await boxOf(description);
+      expect(text.y - (fields.y + fields.height)).toBeLessThanOrEqual(17);
+      expect(text.x).toBe(titled.x);
+      const under = await boxOf(form.getByRole('group', { name: 'On panels' }));
+      expect(under.y - (text.y + text.height)).toBeLessThan(48);
+
       await chips.getByRole('button', { name: 'More…' }).tap();
       await expect(chips.getByRole('button', { name: '+ Attach' })).toBeVisible();
 
       // The toolbar is there only while writing in the description.
       await description.tap();
-      await expect(form.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
+      const toolbar = form.getByRole('toolbar', { name: 'Formatting' });
+      await expect(toolbar).toBeVisible();
 
       // Cancel · N changes · Save once something has changed, and Cancel puts it back.
       await titleBox.fill(`${title} again`);
@@ -504,6 +526,19 @@ test.describe('Phone shell', () => {
       await expect(titleBox).toHaveValue(title);
       await expect(form.getByRole('button', { name: 'Close' })).toBeVisible();
 
+      // The buttons come above the text, a press on one works and keeps them, and they go when the caret leaves.
+      await description.tap();
+      await page.keyboard.type('words');
+      await page.keyboard.press('ControlOrMeta+a');
+      const row = await boxOf(toolbar);
+      expect(row.y + row.height).toBeLessThanOrEqual((await boxOf(description)).y);
+      await toolbar.getByRole('button', { name: 'bold' }).tap();
+      await expect(description.locator('strong')).toHaveText('words');
+      await expect(toolbar).toBeVisible();
+      await titleBox.tap();
+      await expect(toolbar).toBeHidden();
+      await form.getByRole('button', { name: 'Cancel' }).tap();
+
       // Save sends them and keeps the page open, back at Close.
       await titleBox.fill(`${title} saved`);
       await form.getByRole('button', { name: 'Save' }).tap();
@@ -519,6 +554,17 @@ test.describe('Phone shell', () => {
       await expect(titleBox).toBeVisible();
       await form.getByRole('button', { name: 'Close' }).tap();
       await expect(itemRow(page, `${title} saved`)).toBeVisible();
+
+      // Long values: the fields scroll sideways with More… still on their row and on screen. A very long text scrolls the
+      // page, never a box inside it.
+      await itemRow(page, full).tap();
+      await expect(description).toContainText('Paragraph 30');
+      const scroller = chips.locator('[data-fields-row]');
+      expect(await scroller.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      const more = chips.getByRole('button', { name: 'More…' });
+      await expect(more).toBeInViewport({ ratio: 1 });
+      expect((await boxOf(more)).y).toBe((await boxOf(chips.getByRole('button', { name: 'To do' }))).y);
+      expect(await form.locator('[data-description-text]').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
     });
   });
   test.describe('a phone’s forms are full screen with the way out on the left and the answer on the right', () => {

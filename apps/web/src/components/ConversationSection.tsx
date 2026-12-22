@@ -6,7 +6,8 @@ import { conversationCountLine, conversationOpensAt, openLabel, whoWroteWhen } f
 /**
  * The conversation an Item follows, under its description ("Show the
  * conversation an Item follows in its form", issue 1706): who wrote last and
- * when, *Open ↗* to the conversation at its source, the latest message's first
+ * when, *Open ↗* to the conversation at its source where the form's source line
+ * does not open it, the latest message's first
  * lines, and who it is with and how many messages since when. Drawn from the
  * conversation row the Workspace read already carries, so opening the form
  * waits on nothing. An Item that follows none has no section: the caller draws
@@ -19,6 +20,7 @@ export function ConversationSection({
   now,
   reply,
   phoneLinks,
+  linked,
 }: {
   conversation: Conversation;
   /** What the source is called, by its connector's name for it (*Gmail*), never its id. */
@@ -28,8 +30,11 @@ export function ConversationSection({
   reply?: ReactNode;
   /** How the source's website wants an address on a phone, given only where this is a phone (issue 1837). */
   phoneLinks?: PhoneLinks;
+  /** The addresses the form's source line already links, which get no second *Open ↗* (issue 2478). */
+  linked: readonly string[];
 }) {
-  const opensAt = conversationOpensAt(conversation, phoneLinks);
+  const address = conversationOpensAt(conversation, phoneLinks);
+  const opensAt = address !== null && linked.includes(address) ? null : address;
   const countLine = conversationCountLine(conversation, now);
   return (
     <section aria-label="Conversation" className="flex flex-col gap-1.5">

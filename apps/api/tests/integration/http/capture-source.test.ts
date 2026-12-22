@@ -167,10 +167,11 @@ describe('Connector management', () => {
       if (unset) delete settings[unset];
       try {
         const snapshot = await asUser(`http://cockpit.test/v1/workspaces/${WORKSPACE_ID}/snapshot`);
-        const { phoneLinks } = workspaceSnapshotSchema.parse(await snapshot.json());
+        const { phoneLinks, mailSources } = workspaceSnapshotSchema.parse(await snapshot.json());
         expect(phoneLinks?.gmail).toMatchObject({ host: 'mail.google.com', path: '/mail/mu/mp/', mailboxParam: 'authuser' });
         expect(phoneLinks?.outlook).toBeUndefined();
         expect(phoneLinks?.teams).toBeUndefined();
+        expect([...(mailSources ?? [])].sort()).toEqual(['gmail', 'outlook']);
       } finally {
         delete env.TEST_CONNECTORS;
         if (unset) settings[unset] = kept;

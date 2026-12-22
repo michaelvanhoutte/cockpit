@@ -320,6 +320,7 @@ vi.mock('../../../src/api/queries', async (importOriginal) => ({
         // What the Workspace calls each source (issue 927).
         sourceNames: { teams: 'Microsoft Teams', gmail: 'Gmail', ...held.alsoNamed },
         ...(held.phoneLinks ? { phoneLinks: held.phoneLinks } : {}),
+        mailSources: ['gmail', 'outlook'],
         ...(held.whiteboards ? { whiteboards: held.whiteboards } : {}),
         messageLinks: {
           teams: ['teams.microsoft.com', 'teams.live.com', 'teams.cloud.microsoft'].map((host) => ({ host, pathStart: '/l/message/' })),
@@ -3776,13 +3777,13 @@ describe('Item editing', () => {
 
     /** "Take source names out of the shared contract", issue 927. */
     it.each([
-      { situation: 'Gmail as "Gmail", never by its id', source: 'gmail', reads: 'Gmail', hidden: /\bgmail\b/ },
-      { situation: 'a source the Workspace does not name by its id', source: 'outlook', reads: 'outlook', hidden: null },
-    ])('names an item from $situation', async ({ source, reads, hidden }) => {
+      { situation: 'Gmail as "Gmail", never by its id', source: 'gmail', line: 'Gmail - Anna', link: 'Open email', hidden: /\bgmail\b/ },
+      { situation: 'a source the Workspace does not name by its id', source: 'notion', line: 'From notion - Anna', link: 'Open in notion', hidden: null },
+    ])('names an item from $situation', async ({ source, line, link, hidden }) => {
       await theForm(anItem({ source, sender: 'Anna', sourceLink: 'https://mail.example/1' }));
 
-      expect(screen.getByText(new RegExp(`From ${reads} - Anna`))).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: `Open in ${reads}` })).toBeInTheDocument();
+      expect(screen.getByText(line)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: link })).toBeInTheDocument();
       if (hidden) expect(screen.queryByText(hidden)).toBeNull();
     });
 
@@ -3908,7 +3909,7 @@ describe('Item editing', () => {
       expect(section.queryByRole('button', { name: /Reply/ })).toBeNull();
     });
 
-    describe('on a phone the form’s Open in Gmail and the section’s Open go to the conversation on Gmail’s phone website (issue 1837)', () => {
+    describe('on a phone the form’s Open email goes to the conversation on Gmail’s phone website, and the section adds no second link', () => {
       const phoneAt = 'https://mail.google.com/mail/mu/mp/?authuser=anna%40example.com#cv/All%20Mail/t-1';
       const stored = 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t-1';
 
@@ -3933,9 +3934,9 @@ describe('Item editing', () => {
         held.conversations = [aConversation()];
         await theForm(anItem({ source: 'gmail', sender: 'Steven', sourceLink: stored, sourceId: 't-1' }));
 
-        expect(screen.getByRole('link', { name: 'Open in Gmail' })).toHaveAttribute('href', href);
+        expect(screen.getByRole('link', { name: 'Open email' })).toHaveAttribute('href', href);
         const section = within(screen.getByRole('region', { name: 'Conversation' }));
-        expect(section.getByRole('link', { name: 'Open the latest email in Gmail' })).toHaveAttribute('href', href);
+        expect(section.queryByRole('link')).toBeNull();
         vi.restoreAllMocks();
       });
     });
@@ -3947,9 +3948,90 @@ describe('Item editing', () => {
 
       const section = within(screen.getByRole('region', { name: 'Conversation' }));
       expect(section.getByText('LinkedIn')).toBeVisible();
-      expect(section.getByRole('link', { name: 'Open the conversation in LinkedIn' })).toHaveAttribute('href', link);
+      expect(section.queryByRole('link')).toBeNull();
       expect(screen.getByRole('link', { name: 'Open in LinkedIn' })).toHaveAttribute('href', link);
-      expect(screen.queryByRole('link', { name: 'Open in Gmail' })).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Open email' })).toBeNull();
+    });
+
+    /** "Item form: a story links to its article twice, and a phone wastes space above the text…", issue 2478. */
+    describe('the email button opens the conversation as it now stands, and the section repeats no link', () => {
+      const cameFrom = 'https://mail.google.com/mail/#all/first';
+      const newest = 'https://mail.google.com/mail/#all/t-1';
+      const theMail = () => anItem({ source: 'gmail', sender: 'An Peeters', sourceLink: cameFrom });
+      const openers = () => within(document.querySelector<HTMLElement>('[data-source-lines]')!).getAllByRole('link');
+      const inTheSection = () => within(screen.getByRole('region', { name: 'Conversation' })).queryByRole('link');
+
+      describe.each([
+        { device: 'on a computer’s address', userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0 Safari/537.36' },
+        { device: 'on a phone’s address', userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/126.0 Mobile Safari/537.36' },
+      ])('$device', ({ userAgent }) => {
+        beforeEach(() => {
+          vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+        });
+        afterEach(() => {
+          vi.restoreAllMocks();
+        });
+
+        it.each([
+          { situation: 'a conversation with two replies', over: { messageCount: 3 }, words: 'Open email', href: newest },
+          { situation: 'a draft of yours unsent', over: { draftStarted: true }, words: 'Open draft', href: newest },
+          { situation: 'a draft of Claude’s unsent', over: { draftStarted: true, claudeDrafted: true }, words: 'Open draft', href: newest },
+          { situation: 'a draft the source has not made yet', over: { draftStarted: true, conversationId: 'draft:1', link: '' }, words: 'Open email', href: cameFrom },
+          { situation: 'a conversation with no web address', over: { link: 'javascript:alert(1)' }, words: 'Open email', href: cameFrom },
+        ])('$situation', async ({ over, words, href }) => {
+          held.conversations = [aConversation({ link: newest, ...over })];
+          await theForm(theMail());
+
+          expect(screen.getByText('Gmail - An Peeters')).toBeVisible();
+          expect(openers().map((link) => [link.textContent, link.getAttribute('href')])).toEqual([[words, href]]);
+          expect(inTheSection()).toBeNull();
+        });
+
+        it('opens the email the Item came from where it follows no conversation', async () => {
+          await theForm(theMail());
+
+          expect(openers().map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Open email', cameFrom]]);
+        });
+
+        it('opens the newer conversation once a read brings it, with the form open', async () => {
+          held.conversations = [aConversation({ link: newest })];
+          await theForm(theMail());
+
+          held.conversations = [aConversation({ link: `${newest}-reply`, messageCount: 5 })];
+          await theClient.invalidateQueries();
+
+          await waitFor(() => expect(openers()[0]).toHaveAttribute('href', `${newest}-reply`));
+        });
+      });
+
+      it('opens the email as before while the draft a click asked for is still being made', async () => {
+        held.mailboxes = [{ sourceAccountId: 'sa-gmail', connectorId: 'gmail', name: 'anna@example.com' }];
+        held.conversations = [aConversation({ link: newest })];
+        let answer: ((link: string) => void) | undefined;
+        vi.mocked(makeADraft).mockReturnValue(new Promise<string>((resolve) => (answer = resolve)));
+        vi.spyOn(window, 'open').mockReturnValue(null);
+        const user = await theForm(theMail());
+
+        await user.click(await screen.findByRole('button', { name: 'Reply…' }));
+
+        expect(await screen.findByText(/Draft started/)).toBeInTheDocument();
+        expect(openers().map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Open email', newest]]);
+        expect(inTheSection()).toBeNull();
+        // Answered before the next case, since the draft being made is remembered for the whole tab.
+        answer!(newest);
+        await waitFor(() => expect(screen.queryByText(/Draft started/)).toBeNull());
+        vi.restoreAllMocks();
+      });
+
+      it.each([
+        { situation: 'an Item of your own', item: () => anItem() },
+        { situation: 'an Item from Teams', item: () => anItem({ source: 'teams', sender: 'Anna', sourceLink: 'https://teams.example/l/1' }) },
+      ])('keeps Open in the section for $situation that follows a Gmail conversation', async ({ item }) => {
+        held.conversations = [aConversation()];
+        await theForm(item());
+
+        expect(inTheSection()).toHaveAccessibleName('Open the latest email in Gmail');
+      });
     });
 
     it('says You wrote where your message came last', async () => {
@@ -7151,6 +7233,29 @@ describe('Item editing', () => {
   });
 });
 
+describe('Item editing', () => {
+  describe('a title is one line of text, however it is typed on a phone', () => {
+    const original = window.innerWidth;
+    beforeEach(() => Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 }));
+    afterEach(() => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: original });
+    });
+
+    it('takes Enter as no line break and sends nothing, and a pasted line break as a space', async () => {
+      await theForm(anItem({ title: 'Ask Novy' }));
+      const title = screen.getByLabelText('Title');
+      expect(title.tagName).toBe('TEXTAREA');
+
+      // False where the key's own action, the line break, was stopped.
+      expect(fireEvent.keyDown(title, { key: 'Enter' })).toBe(false);
+      expect(held.send).not.toHaveBeenCalled();
+
+      fireEvent.change(title, { target: { value: 'Ask Novy\nabout part 11' } });
+      expect(title).toHaveValue('Ask Novy about part 11');
+    });
+  });
+});
+
 describe('Reading digest', () => {
   describe('an Item’s form says where its story came from, on any Panel', () => {
     const mail = (name: string, subject: string, ref: string, link: string | null = `https://mail.google.com/mail/?authuser=anna%40example.com#all/${ref}`) => ({
@@ -7169,78 +7274,93 @@ describe('Reading digest', () => {
       ...over,
     });
 
-    it('offers Read on the article’s site, and each newsletter with its subject, time and Open email', async () => {
-      held.stories = [aStory({ mails: [mail('Data Notes', 'Issue 12', 't1'), mail('Weekly', 'Week 51', 't2')] })];
+    /** Each line as drawn: the source's name, then its links' words. */
+    const lines = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-source-line]')].map((line) => [
+        line.querySelector('span')?.textContent,
+        ...within(line)
+          .queryAllByRole('link')
+          .map((link) => link.textContent),
+      ]);
+    const theArticle = 'https://www.example.com/a/1';
+    const post = (name: string, ref: string, link: string, votes: number | null = null) => ({ ...mail(name, 'A post', ref, link), place: true, votes });
+
+    it.each([
+      { situation: 'one newsletter', story: {}, reads: [['Data Notes', 'Read article', 'Open email']] },
+      { situation: 'no article', story: { link: null }, reads: [['Data Notes', 'Open email']] },
+      {
+        situation: 'Hacker News, with its votes',
+        story: { mails: [post('Hacker News', 'p1', 'https://news.example/item?id=1', 1700)] },
+        reads: [['Hacker News, 1,700 votes', 'Read article', 'Open discussion']],
+      },
+      { situation: 'a site whose post is the article', story: { mails: [post('Secnotes', 'p1', theArticle)] }, reads: [['Secnotes', 'Read article']] },
+      {
+        situation: 'a site whose post is another page than the article',
+        story: { mails: [post('Secnotes', 'p1', 'https://secnotes.example/p')] },
+        reads: [['Secnotes', 'Read article', 'Open post']],
+      },
+      {
+        situation: 'three sources',
+        story: { mails: [mail('Data Notes', 'Issue 12', 't1'), mail('Weekly', 'Week 51', 't2'), post('Hacker News', 'p1', 'https://news.example/item?id=1', 312)] },
+        reads: [
+          ['Data Notes', 'Read article', 'Open email'],
+          ['Weekly', 'Open email'],
+          ['Hacker News, 312 votes', 'Open discussion'],
+        ],
+      },
+      {
+        situation: 'two sources with one address',
+        story: { link: null, mails: [post('Secnotes', 'p1', 'https://secnotes.example/p'), post('Planet', 'p2', 'https://secnotes.example/p')] },
+        reads: [['Secnotes', 'Open post'], ['Planet']],
+      },
+      { situation: 'a source without a web address', story: { link: null, mails: [mail('Data Notes', 'Issue 12', 't1', null)] }, reads: [['Data Notes']] },
+      { situation: 'no web address anywhere', story: { link: 'javascript:alert(1)', mails: [mail('Data Notes', 'Issue 12', 't1', 'javascript:alert(2)')] }, reads: [['Data Notes']] },
+    ])('links each address once, on the line of its source: $situation', async ({ story, reads }) => {
+      held.stories = [aStory(story)];
+      // On a Panel that is no digest's, which draws the same.
+      held.panels = [aPanelNamed('p-own', 'Falcon')];
+      held.filings = [{ panelId: 'p-own', itemId: 'item-1', position: 0 }];
       await theForm();
 
-      const story = within(screen.getByRole('region', { name: 'Story' }));
-      expect(story.getByRole('link', { name: 'Read on example.com' })).toHaveAttribute('href', 'https://www.example.com/a/1');
-      const came = within(story.getByRole('heading', { name: 'Where it came from' }).closest('div')!);
-      expect(came.getAllByRole('listitem')).toHaveLength(2);
-      expect(came.getByText('Data Notes')).toBeVisible();
-      // The day and time are the device's own (`dateFormat.ts`), so only that both are there is asked.
-      expect(came.getByText(/^“Week 51”, .*Dec.*\d:\d\d/)).toBeVisible();
-      expect(came.getAllByRole('link', { name: 'Open email' })[0]).toHaveAttribute('href', 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t1');
+      expect(lines()).toEqual(reads);
+      expect(screen.queryByText(/links to no article|Where it came from/)).toBeNull();
     });
 
-    it('says the whole story is in the email, and offers no Read on, where the story links to no article', async () => {
-      held.stories = [aStory({ link: null })];
-      await theForm();
-
-      const story = within(screen.getByRole('region', { name: 'Story' }));
-      expect(story.getByText('The whole story is in the email. It links to no article.')).toBeVisible();
-      expect(story.queryByRole('link', { name: /^Read on/ })).toBeNull();
-      expect(story.getAllByRole('listitem')).toHaveLength(1);
-    });
-
-    it('names a place’s post, with its votes where it has them, and opens it as it was stored, even on a phone', async () => {
+    it('opens the email on a phone as its connector declares, a post as stored, and on a computer both as stored', async () => {
       held.phoneLinks = {
         gmail: { host: 'mail.google.com', path: '/mail/mu/mp/', mailboxParam: 'authuser', conversationFragment: 'cv/All Mail/', draftsFragment: 'tl/Drafts', notAConversationPrefix: 'message:' },
       };
-      const post = (over: Record<string, unknown>) => ({ ...mail('Hacker News', 'A tool', 'p1', 'https://news.example/item?id=1'), place: true, ...over });
-      held.stories = [aStory({ link: 'https://tool.example/a', mails: [post({ votes: 1700 }), post({ name: 'Secnotes', votes: null, link: 'https://secnotes.example/p' })] })];
+      held.stories = [aStory({ mails: [mail('Data Notes', 'Issue 12', 't1'), post('Secnotes', 'p1', 'https://secnotes.example/p')] })];
+      const opens = (name: string) => screen.getByRole('link', { name });
       vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/126.0 Mobile Safari/537.36');
       await theForm();
-
-      const story = within(screen.getByRole('region', { name: 'Story' }));
-      expect(story.getByText('Hacker News, 1,700 votes')).toBeVisible();
-      expect(story.getByRole('link', { name: 'Open discussion' })).toHaveAttribute('href', 'https://news.example/item?id=1');
-      expect(story.getByRole('link', { name: 'Open post' })).toHaveAttribute('href', 'https://secnotes.example/p');
-      expect(story.queryByRole('link', { name: 'Open email' })).toBeNull();
-      vi.restoreAllMocks();
-    });
-
-    it('says only that it links to no article where every source of the story is a place', async () => {
-      held.stories = [aStory({ link: null, mails: [{ ...mail('Secnotes', 'A post', 'p1', 'https://secnotes.example/p'), place: true }] })];
-      await theForm();
-
-      const story = within(screen.getByRole('region', { name: 'Story' }));
-      expect(story.getByText('It links to no article.')).toBeVisible();
-      expect(story.queryByText(/whole story is in the email/)).toBeNull();
-    });
-
-    it('opens an article that is no web address as nothing at all', async () => {
-      held.stories = [aStory({ link: 'javascript:alert(1)', mails: [mail('Data Notes', 'Issue 12', 't1', 'javascript:alert(2)')] })];
-      await theForm();
-
-      const story = within(screen.getByRole('region', { name: 'Story' }));
-      expect(story.queryByRole('link')).toBeNull();
-      expect(story.getByText('The whole story is in the email. It links to no article.')).toBeVisible();
-    });
-
-    it('opens the email on a phone as its connector declares, and on a computer as it was stored', async () => {
-      held.phoneLinks = {
-        gmail: { host: 'mail.google.com', path: '/mail/mu/mp/', mailboxParam: 'authuser', conversationFragment: 'cv/All Mail/', draftsFragment: 'tl/Drafts', notAConversationPrefix: 'message:' },
-      };
-      held.stories = [aStory()];
-      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/126.0 Mobile Safari/537.36');
-      await theForm();
-      expect(screen.getByRole('link', { name: 'Open email' })).toHaveAttribute('href', 'https://mail.google.com/mail/mu/mp/?authuser=anna%40example.com#cv/All%20Mail/t1');
+      expect(opens('Read article')).toHaveAttribute('href', theArticle);
+      expect(opens('Open email')).toHaveAttribute('href', 'https://mail.google.com/mail/mu/mp/?authuser=anna%40example.com#cv/All%20Mail/t1');
+      expect(opens('Open post')).toHaveAttribute('href', 'https://secnotes.example/p');
       vi.restoreAllMocks();
       cleanup();
 
       await theForm();
-      expect(screen.getByRole('link', { name: 'Open email' })).toHaveAttribute('href', 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t1');
+      expect(opens('Open email')).toHaveAttribute('href', 'https://mail.google.com/mail/?authuser=anna%40example.com#all/t1');
+    });
+
+    it.each([
+      { situation: 'a phone', width: 390 },
+      { situation: 'a desk', width: 1280 },
+    ])('draws the thumbs under the text and before the Panels on $situation', async ({ width }) => {
+      const original = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+      try {
+        held.stories = [aStory()];
+        await theForm();
+
+        const thumbs = screen.getByRole('button', { name: 'Interesting' });
+        const after = (first: Node, second: Node) => !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(after(screen.getByLabelText('Description'), thumbs)).toBe(true);
+        expect(after(thumbs, await screen.findByRole('group', { name: 'On panels' }))).toBe(true);
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: original });
+      }
     });
 
     it('has both thumbs, the one on pressed, and sends a thumb', async () => {

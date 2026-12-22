@@ -371,11 +371,11 @@ test.describe("Triage", () => {
       await expect(
         conversation.getByText("“Thursday is tricky, how about Friday?”"),
       ).toBeVisible();
+      // Its source line opens the newest email, and the conversation links it no second time (issue 2478).
       await expect(
-        conversation.getByRole("link", {
-          name: "Open the latest email in Gmail",
-        }),
+        page.getByRole("dialog").getByRole("link", { name: "Open email" }),
       ).toHaveAttribute("href", new RegExp(`#all/${reply}$`));
+      await expect(conversation.getByRole("link")).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(conversation).toBeHidden();
 

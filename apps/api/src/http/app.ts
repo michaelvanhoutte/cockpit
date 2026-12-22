@@ -185,7 +185,7 @@ import {
   signInAsGuest,
   signInWithGoogle,
 } from '../auth/register.js';
-import { connectors, getConnector, messageLinks, phoneLinks, pulledConnectorIds, pushedConnectorIds, sourceNames } from '../connectors/registry.js';
+import { connectors, getConnector, messageLinks, phoneLinks, pulledConnectorIds, pushedConnectorIds, sourceNames, sourcesTitledBySubject } from '../connectors/registry.js';
 import { handlePush } from '../connectors/push-host.js';
 import { DraftNotMadeError, checkableOf, claudeMayDraft, mailboxesOf, makeTheDraft } from '../connectors/drafts.js';
 import { combineCommandSchemas } from '@cockpit/shared/combine-commands';
@@ -1643,6 +1643,8 @@ const routes = [
         sourceNames: sourceNames(c.env),
         messageLinks: messageLinks(c.env),
         phoneLinks: phoneLinks(c.env),
+        // An email's title is its subject, so the sources that declare that are the mail ones.
+        mailSources: [...sourcesTitledBySubject(c.env).keys()],
         generatedAt: new Date().toISOString(),
       },
       200,

@@ -39,21 +39,24 @@ export function useRateStory(workspaceId: string, item: Pick<Item, 'id' | 'title
 }
 
 const THUMB = (
-  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M7 10v11H3V10z" />
     <path d="M7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.3 7.5a2 2 0 0 1-2 1.7H7" />
   </svg>
 );
 
-const BUTTON = 'flex h-7 w-[30px] shrink-0 items-center justify-center rounded-md border';
+const BUTTON = 'flex shrink-0 items-center justify-center rounded-md border';
+const ON_A_ROW = 'h-7 w-[30px] [&_svg]:size-3.5';
+const IN_THE_FORM = 'h-8 w-9 [&_svg]:size-4';
 const ON = 'border-accent bg-accent text-on-accent';
 const OFF = 'border-shade/20 bg-transparent text-ink-soft hover:bg-accent-tint hover:text-accent-deep';
 
 /** The two buttons. Not part of the row's own click: a press here neither picks the row nor opens its form. */
-export function StoryThumbs({ workspaceId, item, story, onDismissed, openRunId }: { workspaceId: string; item: Item; story: DigestStory; onDismissed?: () => void; openRunId?: string | undefined }) {
+export function StoryThumbs({ workspaceId, item, story, onDismissed, openRunId, inTheForm = false }: { workspaceId: string; item: Item; story: DigestStory; onDismissed?: () => void; openRunId?: string | undefined; inTheForm?: boolean }) {
+  const button = `${BUTTON} ${inTheForm ? IN_THE_FORM : ON_A_ROW}`;
   const rate = useRateStory(workspaceId, item, story, onDismissed, openRunId);
   return (
-    <span data-story-thumbs className="flex shrink-0 items-center gap-1 self-center">
+    <span data-story-thumbs className={`flex shrink-0 items-center self-center ${inTheForm ? 'gap-2' : 'gap-1'}`}>
       <button
         type="button"
         aria-label="Interesting"
@@ -63,7 +66,7 @@ export function StoryThumbs({ workspaceId, item, story, onDismissed, openRunId }
           event.stopPropagation();
           rate('up');
         }}
-        className={`${BUTTON} ${story.rating === 'up' ? ON : OFF}`}
+        className={`${button} ${story.rating === 'up' ? ON : OFF}`}
       >
         {THUMB}
       </button>
@@ -76,7 +79,7 @@ export function StoryThumbs({ workspaceId, item, story, onDismissed, openRunId }
           event.stopPropagation();
           rate('down');
         }}
-        className={`${BUTTON} ${story.rating === 'down' ? ON : OFF}`}
+        className={`${button} ${story.rating === 'down' ? ON : OFF}`}
       >
         <span className="flex rotate-180">{THUMB}</span>
       </button>

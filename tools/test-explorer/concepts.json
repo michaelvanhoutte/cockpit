@@ -470,8 +470,7 @@
         "apps/api/src/places/**",
         "apps/api/src/domain/digest-taste.ts",
         "packages/shared/src/domain/digest-story.ts",
-        "apps/web/src/components/StoryThumbs.tsx",
-        "apps/web/src/components/StoryOfItem.tsx"
+        "apps/web/src/components/StoryThumbs.tsx"
       ]
     },
     {

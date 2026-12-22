@@ -516,6 +516,61 @@ describe('Item editing', () => {
     });
   });
 
+  // Which row that draws is styles.css's, on a phone's page (issue 2478).
+  describe('a description knows it is being written in until the press that left it has landed', () => {
+    it('stays so while a mouse button is held, and is no longer so once it is up', async () => {
+      render(
+        <>
+          <RichDescription initial="Tolerances" onChange={() => {}} editable />
+          <button type="button">elsewhere</button>
+        </>,
+      );
+      const box = await screen.findByLabelText('Description');
+      const written = () => box.closest('[data-writing]') !== null;
+      const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+      const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+      act(() => box.focus());
+      expect(written()).toBe(true);
+
+      fireEvent.pointerDown(elsewhere);
+      act(() => elsewhere.focus());
+      await pause();
+      expect(written()).toBe(true);
+
+      fireEvent.pointerUp(elsewhere);
+      await pause();
+      expect(written()).toBe(false);
+
+      // Pressed into the text, the row waits for the press to end too, so that nothing moves under it.
+      fireEvent.pointerDown(box);
+      act(() => box.focus());
+      await pause();
+      expect(written()).toBe(false);
+      fireEvent.pointerUp(box);
+      await pause();
+      expect(written()).toBe(true);
+
+      // A right-click's menu takes its release, so the row does not wait for one.
+      act(() => elsewhere.focus());
+      await pause();
+      fireEvent.pointerDown(box, { button: 2 });
+      act(() => box.focus());
+      expect(written()).toBe(true);
+
+      // A press the browser takes over, as a long press, ends it as well, and leaves nothing behind for the next one.
+      fireEvent.pointerDown(elsewhere);
+      act(() => elsewhere.focus());
+      fireEvent.pointerCancel(elsewhere);
+      await pause();
+      expect(written()).toBe(false);
+      fireEvent.pointerDown(box);
+      act(() => box.focus());
+      fireEvent.pointerUp(box);
+      await pause();
+      expect(written()).toBe(true);
+    });
+  });
+
   describe('only an item’s description offers images', () => {
     it('offers no image button, and takes no pasted image, in a panel’s text', async () => {
       const changes: string[] = [];
