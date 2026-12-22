@@ -23,7 +23,8 @@ import { pathsFromDiff, printable } from './lib/what-changed.mjs';
 import { testablePackages } from './lib/workspace.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const BASE = 'origin/main';
+// The branch by its full name: a tag called `origin/main` would win over the short one.
+const BASE = 'refs/remotes/origin/main';
 
 const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 const readManifest = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));

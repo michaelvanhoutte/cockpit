@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { branchHistory, judgeReviews } from './review-check.mjs';
 import { BLOCK_END, BLOCK_START } from './session-record.mjs';
+import { isSecurityPath } from './what-changed.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const packages = [{ name: '@cockpit/web', dir: 'apps/web' }];
@@ -226,6 +227,20 @@ describe('The check cannot be weakened by the pull request it judges', () => {
   });
   it('writes nothing from the pull request into a command', () => {
     assert.doesNotMatch(settings.slice(settings.indexOf('run: |')), /\$\{\{/);
+  });
+});
+
+describe('Every file the check loads is a security path', () => {
+  it('so a change that weakens one gets a security review', () => {
+    const seen = new Set();
+    const load = (path) => {
+      if (seen.has(path)) return;
+      seen.add(path);
+      for (const [, name] of readFileSync(join(root, path), 'utf8').matchAll(/^import .* from '(\.[^']+)';$/gm)) load(posix.join(posix.dirname(path), name));
+    };
+    load('scripts/review-check.mjs');
+    assert.ok(seen.size > 3);
+    assert.deepEqual([...seen].filter((path) => !isSecurityPath(path)), []);
   });
 });
 
