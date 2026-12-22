@@ -17,7 +17,7 @@ Fuzzy scope is where features go wrong, before a line of code or an issue exists
 
 ### 2. Decide whether it has to be seen first
 
-Prose that reads fine fails on contact — two designs agreed in discussion over the new-user onboarding work were rejected the moment they were on screen. So where the work puts a surface in front of the user, decide here, once, which of three things it needs.
+Prose that reads fine fails on contact. So where the work puts a surface in front of the user, decide here, once, which of three things it needs.
 
 | | Answers | Costs | Take it when |
 |---|---|---|---|
@@ -31,15 +31,15 @@ Prose that reads fine fails on contact — two designs agreed in discussion over
 
 **Challenge the result rather than presenting it**: name what you chose and what you rejected, and ask about the concept and its presentation separately — the concept is usually right and the presentation is what comes back.
 
-**Answer a change put as a question ("wouldn't X be more expected?") with the case for and against and your pick, and build it only once the person decides**, since the question is asking for a judgment, not an edit: on "Whiteboard Panel: on a Dashboard it is a still picture…" (issue 2031) a suggested left-drag box went straight into the POC, and was stopped with "challenge me on my assumption".
+**Answer a change put as a question ("wouldn't X be more expected?") with the case for and against and your pick, and build it only once the person decides**, since the question is asking for a judgment, not an edit.
 
 **A POC is throwaway**: in the real app rather than `poc/`, no tests, no docs. Save the diff outside git before reverting, because what it found is an input to step 3 and rows in step 6.
 
-**Build a POC's screen from the nearest existing one's layout and controls, and give it data that shows every case the doubt names**, before handing it over: a new design is judged on its look rather than the doubt, and a case the data never shows cannot be judged at all. On "Inbox filing: only a Panel is ever proposed…" (issue 2036) the first window came back as "completely different vibe/style than the rest of Cockpit" until rebuilt as Move to…'s picker, and its sample notes never produced a sub-task or a merge.
+**Build a POC's screen from the nearest existing one's layout and controls, and give it data that shows every case the doubt names**, before handing it over: a new design is judged on its look rather than the doubt, and a case the data never shows cannot be judged at all.
 
-**Before showing a mock or a POC, check that the product already has the data behind every figure in it, and mark on the screen any figure it does not**, since the person otherwise picks something that cannot be built as shown: a mock for "Harness Monitor: no page shows how long tests hold up a pull request…" (issue 2338) gave Test coverage minutes that nothing records, and came back as "I thought we didn't have that data?".
+**Before showing a mock or a POC, check that the product already has the data behind every figure in it, and mark on the screen any figure it does not**, since the person otherwise picks something that cannot be built as shown.
 
-**Where a POC tries a design already agreed, build every agreed screen as it was drawn, never a patch on today's screens, and check each agreed point against it before handing it over**, since a POC missing what was agreed cannot be judged and is thrown away: the first phone-shell POC on "On a phone Cockpit is a squeezed desk layout…" (issue 2327) kept the old tabs, Panels and forms with a few controls changed, and came back as "somewhat of a mess".
+**Where a POC tries a design already agreed, build every agreed screen as it was drawn, never a patch on today's screens, and check each agreed point against it before handing it over**, since a POC missing what was agreed cannot be judged and is thrown away.
 
 **What the person picks on screen is the spec — a POC, or an artboard chosen on a design canvas — never a prose retelling of it.** Record the pick in their words and by its label ("B · Layout chosen by picture"), confirm it back before filing, and post its source on the ticket as a comment — the POC's saved diff, or the canvas link with the chosen artboard's file — saying so in What to build. Whoever builds it reproduces that source's layout, controls, wording and order, wired to the real data, compares the built screen with it side by side before shipping, and names any deviation in the pull request — because a builder working from a description rebuilds the screen rather than reproducing the one that was chosen.
 
@@ -47,7 +47,7 @@ Prose that reads fine fails on contact — two designs agreed in discussion over
 
 Resolve any term used inconsistently with those docs, and any unstated product decision, before drafting. Never guess, and never ask the user what you could answer by reading the docs or the code.
 
-**A question is unresolved scope, not open scope, whenever two answers to it would produce different diffs.** Close it here through discussion, or — where the doubt is about a surface nobody has seen — via step 2's POC; never carry it forward for whoever builds the issue to answer. "Take the width and the name off a layout, now that its size carries them" (issue 264) is a case discussion alone would have closed: its body named wiping every Layout's arrangement as "the agreed trade," described the alternative, said "Decide before building," and then listed that same question as out of scope anyway; a full review round went on the question that was already known to be open before a line was written.
+**A question is unresolved scope, not open scope, whenever two answers to it would produce different diffs.** Close it here through discussion, or — where the doubt is about a surface nobody has seen — via step 2's POC; never carry it forward for whoever builds the issue to answer.
 
 Use the `grilling` skill's round-based interview (mattpocock-skills): number each open question, give a recommended answer, work one round at a time until nothing about the scope is fuzzy. Skip only when the request is already small and unambiguous.
 
