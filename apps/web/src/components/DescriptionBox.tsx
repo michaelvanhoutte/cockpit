@@ -181,7 +181,7 @@ export function DescriptionBox({
           // into the dialog's own once the two shared a box ("Give the
           // item's form more room, and put clutter out of the way", issue
           // 480).
-          className="mt-1 min-h-0 flex-1 resize-none rounded-md border border-shade/10 bg-field px-3 py-2 font-mono text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
+          className={`mt-1 min-h-0 flex-1 resize-none rounded-md border border-shade/10 bg-field px-3 py-2 font-mono text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40${onAPage ? ' min-h-40 [field-sizing:content]' : ''}`}
         />
       ) : (
         // `RichDescription`'s own `fill` skips its usual border/background/

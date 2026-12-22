@@ -236,13 +236,6 @@ test.describe('Item editing', () => {
         expect(Math.round(pageBox.y + pageBox.height)).toBeLessThanOrEqual(Math.round(bar.y) + 1);
         expect(pageBox.height).toBeGreaterThan(screen.height - bar.height - 24);
 
-        // The description is the tallest field: it takes the height that is left.
-        const heightOf = async (locator: Locator) => (await locator.boundingBox())!.height;
-        const description = await heightOf(descriptionBox(page).locator('xpath=ancestor::*[contains(@class,"rounded-md")][1]'));
-        for (const field of [titleBox(page), chips(page).first()]) {
-          expect(description).toBeGreaterThan(await heightOf(field));
-        }
-
         // The keyboard takes the height, and a narrow handset the width: the
         // screen shortened to 400px with the caret in the description leaves
         // Save and the description on it, and the toolbar - one row, with

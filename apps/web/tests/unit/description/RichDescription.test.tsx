@@ -516,6 +516,33 @@ describe('Item editing', () => {
     });
   });
 
+  // Which row that draws is styles.css's, on a phone's page (issue 2478).
+  describe('a description knows it is being written in until the press that left it has landed', () => {
+    it('stays so while a mouse button is held, and is no longer so once it is up', async () => {
+      render(
+        <>
+          <RichDescription initial="Tolerances" onChange={() => {}} editable />
+          <button type="button">elsewhere</button>
+        </>,
+      );
+      const box = await screen.findByLabelText('Description');
+      const written = () => box.closest('[data-writing]') !== null;
+      const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+      const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+      act(() => box.focus());
+      expect(written()).toBe(true);
+
+      fireEvent.pointerDown(elsewhere);
+      act(() => elsewhere.focus());
+      await pause();
+      expect(written()).toBe(true);
+
+      fireEvent.pointerUp(elsewhere);
+      await pause();
+      expect(written()).toBe(false);
+    });
+  });
+
   describe('only an item’s description offers images', () => {
     it('offers no image button, and takes no pasted image, in a panel’s text', async () => {
       const changes: string[] = [];

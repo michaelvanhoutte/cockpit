@@ -27,6 +27,7 @@ export function ItemFormConversation({
   mailboxes,
   sourceNames,
   phoneLinks,
+  linked,
   withButton,
   disabled = false,
 }: {
@@ -37,6 +38,8 @@ export function ItemFormConversation({
   mailboxes: readonly Mailbox[] | undefined;
   sourceNames: SourceNames;
   phoneLinks?: PhoneLinks;
+  /** The addresses the source line draws (`itemLinks`): the box links none of them again. */
+  linked: readonly string[];
   /** *Write…* or *Reply…* by the conversation: only a phone page whose chips could not load, which has no fields line to hold it. */
   withButton: boolean;
   /** A save is in flight. */
@@ -72,6 +75,7 @@ export function ItemFormConversation({
         sourceName={conversationSourceName(shown, sourceNames)}
         now={Date.now()}
         phoneLinks={phoneLinksOnThisDevice(phoneLinks)}
+        linked={linked}
         // Reply… in a followed conversation, or Write… again on one a click
         // left starting, which only a new draft mends.
         reply={

@@ -90,8 +90,9 @@ import {
 } from '../itemForm';
 import { capturingApp, sourceNamed } from '../itemSource';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
-import { StoryOfItem } from './StoryOfItem';
-import { openEntryFor } from '../conversationLine';
+import { StoryThumbs } from './StoryThumbs';
+import { SourceLines } from './SourceLines';
+import { itemLinks } from '../itemLinks';
 import { isTypedInto } from '../inboxCollapsed';
 import { useUndo } from '../undo';
 import { putCardsBackAfter } from '../cardsPutBack';
@@ -437,7 +438,19 @@ function TheForm({
   }, [item, isFetching]);
   /** The reading digest's story behind this Item, on whichever Panel it is opened from (issue 2447). */
   const story = item ? storyOf(data?.stories, item.id) : undefined;
-  const atSource = item ? openEntryFor(item, conversationOf(data?.conversations, itemId), data?.sourceNames, data?.messageLinks, phoneLinksOnThisDevice(data?.phoneLinks)) : null;
+  /** Each source and its links, drawn under the next action and dropped from the *Conversation* box (issue 2478). */
+  const sourceLines = item
+    ? itemLinks({
+        item,
+        story,
+        conversation: conversationOf(data?.conversations, itemId),
+        conversations: data?.conversations,
+        mailboxes: data?.mailboxes,
+        sourceNames: data?.sourceNames,
+        messageLinks: data?.messageLinks,
+        phone: phoneLinksOnThisDevice(data?.phoneLinks),
+      })
+    : [];
   /**
    * Whether this Item is filed on a Panel, which is what a link to it needs ("Copy an
    * Item's link from its menu and its form", issue 1247): in the Inbox it is
@@ -2262,26 +2275,52 @@ function TheForm({
               >
                 <label className="block shrink-0 text-xs font-semibold uppercase tracking-wide text-ink-faint">
                   <span className={onAPage ? 'sr-only' : undefined}>Title</span>
-                  <input
-                    // A page opens with nothing focused, so no keyboard comes up over what it was opened for.
-                    autoFocus={onAPage ? false : !(openedQuietly && docked)}
-                    // Both boxes are closed while a save is in flight, for the
-                    // reason Cancel and Save are: what is sent is worked out
-                    // before the round trip, so a keystroke landing during it
-                    // would be typed into a draft nobody is going to read and
-                    // lost when the form closes.
-                    disabled={saving}
-                    value={draft.title}
-                    onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                    onBlur={() => {
-                      if (docked) void commitFields(['title']);
-                    }}
-                    className={
-                      onAPage
-                        ? 'w-full border-0 bg-transparent px-0 py-1 text-xl font-semibold normal-case tracking-normal text-ink outline-none'
-                        : 'mt-1 w-full rounded-md border border-shade/10 bg-field px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40'
-                    }
-                  />
+                  {onAPage ? (
+                    // A phone wraps a long title. It is still one line of text, since every list draws it as one. The box is as
+                    // tall as the unseen copy of the text beside it in the same cell.
+                    <span
+                      data-title-copy={draft.title}
+                      className="grid text-xl font-semibold normal-case leading-7 tracking-normal after:invisible after:whitespace-pre-wrap after:py-1 after:[grid-area:1/1] after:[overflow-wrap:anywhere] after:content-[attr(data-title-copy)_'_']"
+                    >
+                      <textarea
+                        rows={1}
+                        enterKeyHint="done"
+                        disabled={saving}
+                        value={draft.title}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.preventDefault();
+                        }}
+                        onChange={(e) => {
+                          // A pasted line break is a space; the caret stays where it was.
+                          const box = e.target;
+                          const title = box.value.replace(/\r\n|\r|\n/g, ' ');
+                          if (title !== box.value) {
+                            const at = box.selectionStart;
+                            box.value = title;
+                            box.setSelectionRange(at, at);
+                          }
+                          setDraft({ ...draft, title });
+                        }}
+                        className="w-full resize-none overflow-hidden border-0 bg-transparent px-0 py-1 text-ink outline-none [grid-area:1/1] [overflow-wrap:anywhere]"
+                      />
+                    </span>
+                  ) : (
+                    <input
+                      autoFocus={!(openedQuietly && docked)}
+                      // Both boxes are closed while a save is in flight, for the
+                      // reason Cancel and Save are: what is sent is worked out
+                      // before the round trip, so a keystroke landing during it
+                      // would be typed into a draft nobody is going to read and
+                      // lost when the form closes.
+                      disabled={saving}
+                      value={draft.title}
+                      onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                      onBlur={() => {
+                        if (docked) void commitFields(['title']);
+                      }}
+                      className="mt-1 w-full rounded-md border border-shade/10 bg-field px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft/40"
+                    />
+                  )}
                 </label>
 
                 {/* The Next action, one line directly under the title: written as the title is
@@ -2305,42 +2344,9 @@ function TheForm({
                   />
                 </label>
 
-                {/* Where this came from, and - where the source gave a link -
-                    the way back to it ("Open an Item at its source", issue
-                    487): the same test the row and its menu apply. Above the
-                    tabs so it shows on both. */}
-                {item.source !== 'internal' && (
-                  <p className="mt-2 shrink-0 text-xs text-ink-faint">
-                    From {capturingApp(item) ?? sourceNamed(data?.sourceNames, item.source)}
-                    {item.sender && !capturingApp(item) ? ` - ${item.sender}` : ''}
-                    {atSource && (
-                      <>
-                        {' · '}
-                        <a
-                          href={atSource.link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-accent-deep underline"
-                        >
-                          Open in {atSource.name}
-                        </a>
-                      </>
-                    )}
-                  </p>
-                )}
-                {/* An item of your own that carries a Teams message link: the way back alone, with no "From Own" ("Open Items captured with a pasted Teams message link in Teams", issue 1738). */}
-                {item.source === 'internal' && atSource && (
-                  <p className="mt-2 shrink-0 text-xs text-ink-faint">
-                    <a
-                      href={atSource.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-accent-deep underline"
-                    >
-                      Open in {atSource.name}
-                    </a>
-                  </p>
-                )}
+                {/* Where this came from and every way back to it, each address once ("Item form: links once, one row of fields,
+                    no gap above the text", issue 2478). Above the tabs so it shows on all of them. */}
+                <SourceLines lines={sourceLines} />
 
                 {/* The tabs: the form, its files ("Give an Item's
                     attachments a tab of their own", issue 1410), its technical
@@ -2526,8 +2532,6 @@ function TheForm({
                     </div>
                   )}
 
-                  {story && item && <StoryOfItem workspaceId={workspaceId} item={item} story={story} phoneLinks={phoneLinksOnThisDevice(data?.phoneLinks)} openRunId={data?.agentRuns?.find((run) => run.itemId === item.id)?.id} onDismissed={onClose} />}
-
                   {/* The fields, the description and the files' line stacked
                     in one column at every width, the description taking the
                     form's full width: the files have a tab of their own
@@ -2543,14 +2547,15 @@ function TheForm({
                       a long list once left it at a genuine zero - found in
                       review, issue 480); the files' line is the fourth, an
                       implicit row, and not drawn at all with no files. */}
+                    {/* On a phone each cell is as tall as what it holds, so what follows the text sits right under it. */}
                     <div
                       className={
                         onAPage
-                          ? 'grid flex-1 grid-cols-1 grid-rows-[auto_minmax(16rem,1fr)_auto] gap-4'
+                          ? 'grid grid-cols-1 content-start gap-4'
                           : 'grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(10rem,1fr)_auto] gap-4'
                       }
                     >
-                      <div className="flex flex-col gap-3">
+                      <div className="flex min-w-0 flex-col gap-3">
                       {!onAPage && (
                         // One line at a desk, docked and modal: a choice is written at once docked, held until Save otherwise (issue 1102).
                         <ItemFormLine
@@ -2625,7 +2630,7 @@ function TheForm({
                         to fit only what it holds (issue 480). */}
                       <div
                         ref={descriptionCell}
-                        className="flex min-h-0 flex-col"
+                        className={onAPage ? 'flex min-w-0 flex-col' : 'flex min-h-0 flex-col'}
                         // Left for something outside the description - the Source
                         // toggle and the editor trade the cursor between them
                         // without leaving it.
@@ -2667,6 +2672,12 @@ function TheForm({
                         />
                       </div>
 
+                      {story && item && (
+                        <section data-story aria-label="Story">
+                          <StoryThumbs inTheForm workspaceId={workspaceId} item={item} story={story} openRunId={data?.agentRuns?.find((run) => run.itemId === item.id)?.id} onDismissed={onClose} />
+                        </section>
+                      )}
+
                       {/* *Split…* is on the fields line and among the chips; a page whose chips could not load has neither, so it sits under the words it takes apart (issues 1828 and 1935). */}
                       {onAPage && chipsFailed && item && !item.completedAt && (
                         <Suspense fallback={null}>
@@ -2688,6 +2699,7 @@ function TheForm({
                           mailboxes={data?.mailboxes}
                           sourceNames={data?.sourceNames}
                           phoneLinks={data?.phoneLinks}
+                          linked={sourceLines.flatMap((line) => line.links.map((link) => link.href))}
                           withButton={onAPage && chipsFailed}
                           disabled={saving}
                         />

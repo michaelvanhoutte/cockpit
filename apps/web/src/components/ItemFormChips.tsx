@@ -15,7 +15,9 @@ import { RepeatsChip, type RepeatsChoice } from './RepeatsChip';
 import type { Swatch } from '@cockpit/shared/board';
 
 /**
- * The Item's fields on a phone's page, as a wrapping row of chips ("Edit an
+ * The Item's fields on a phone's page, as one row of chips that scrolls
+ * sideways, *More…* staying at its right (issue 2478), and wrapping once
+ * *More…* has shown the rest ("Edit an
  * Item's status, priority and due date from chips on a phone", issue 787,
  * with the type since taken off). Each says what is set and opens a picker for its own field; a pick
  * changes the form's draft and nothing is written until Save, like every other
@@ -24,6 +26,9 @@ import type { Swatch } from '@cockpit/shared/board';
  */
 
 const CHIP = 'inline-flex h-9 max-w-full items-center gap-1 rounded-full px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent-soft/60 disabled:opacity-50';
+/** On a phone's page the chips and *More…* are drawn tighter, to hold one row (issue 2478). */
+const ROW = 'flex items-center gap-[5px]';
+const TIGHT = '[&_button]:!px-[9px] [&_button]:!text-[13px]';
 /** A field with nothing set: outline only, named for the field. */
 const UNSET = 'border border-shade/20 bg-transparent text-ink-faint';
 const SET = 'border border-transparent';
@@ -93,8 +98,12 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
   /** The pill the question opens beside, once the Item waits. */
   const pill = useRef<HTMLButtonElement>(null);
 
+  const folded = !!props.foldTheRest && !more;
+
   return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Fields">
+    <div className={`${folded ? ROW : 'flex flex-wrap items-center gap-2'}${props.foldTheRest ? ` ${TIGHT}` : ''}`} role="group" aria-label="Fields">
+      {/* Folded, the four fields are a row of their own that scrolls; the padding keeps a focus ring from being cut off. */}
+      <div data-fields-row="" className={folded ? `-m-0.5 ${ROW} min-w-0 overflow-x-auto p-0.5 [scrollbar-width:none] [&>*]:flex-none [&>*]:whitespace-nowrap` : 'contents'}>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger disabled={disabled} className={`${CHIP} ${SET} bg-shade/5 text-ink`}>
           {statusName}
@@ -244,12 +253,13 @@ export default function ItemFormChips(props: ItemFormChipsProps) {
         </Popover.Root>
       )}
 
-      {props.foldTheRest && !more && (
-        <button type="button" onClick={() => setMore(true)} className={OUTLINE_CHIP}>
+      </div>
+      {folded && (
+        <button type="button" onClick={() => setMore(true)} className={`${OUTLINE_CHIP} flex-none`}>
           More…
         </button>
       )}
-      {(!props.foldTheRest || more) && (
+      {!folded && (
         <>
           {props.colour && (
             <ColourChip
