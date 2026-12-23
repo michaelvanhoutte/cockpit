@@ -7,13 +7,17 @@
 // `node --test`. Only red blames a package.
 //
 // The required checks are the ones branch protection names (docs/deployment.md,
-// "Changing a required check"). They are read as the jobs of the CI workflow's
-// run for the commit, which needs the workflow token's `actions` scope alone;
-// the check runs endpoint would need `checks` too.
+// "Changing a required check"), in two lists: CI's own say whether a package is
+// at fault, the rest only whether the merge may go ahead. They are read as the
+// jobs of each workflow's run for the commit, which needs the workflow token's
+// `actions` scope alone; the check runs endpoint would need `checks` too.
 //
 
-/** The checks branch protection requires, by their names. Several jobs may carry one name (`Test` is a runner and its fan-in). */
+/** The checks of CI that branch protection requires, by their names. Several jobs may carry one name (`Test` is a runner and its fan-in). */
 export const REQUIRED = ['Test', 'E2E (F3)', 'Checks'];
+
+/** The other checks branch protection requires. Each is a job, and its workflow has the same name. */
+export const MERGE_CHECKS = ['Reviews', 'Engineer approval'];
 
 /** The workflow whose run answers. */
 export const CI_WORKFLOW = 'CI';
@@ -74,15 +78,15 @@ export function mainState(runs) {
 }
 
 /**
- * The run of CI for a commit that a wait is about: the newest, past `after` attempts, and only the pull request's own.
+ * The run of a workflow (CI, unless another is named) for a commit that a wait is about: the newest, past `after` attempts, and only the pull request's own.
  * A commit is public, so somebody can push the same one to a fork and open a pull request from it, which makes a newer
  * run of CI for that commit. Only a run of this repository (`repo`), for a pull request, on the branch the night
  * pushed (`branch`) answers; without either, none does.
  */
-export function pickRun(runs, { after = 0, repo, branch } = {}) {
+export function pickRun(runs, { after = 0, repo, branch, workflow = CI_WORKFLOW, event = 'pull_request' } = {}) {
   if (!repo || !branch) return null;
   return (runs ?? [])
-    .filter((run) => run.name === CI_WORKFLOW && run.event === 'pull_request' && run.head_branch === branch && run.head_repository?.full_name?.toLowerCase() === repo.toLowerCase() && (run.run_attempt ?? 1) > after)
+    .filter((run) => run.name === workflow && run.event === event && run.head_branch === branch && run.head_repository?.full_name?.toLowerCase() === repo.toLowerCase() && (run.run_attempt ?? 1) > after)
     .sort((a, b) => Date.parse(b.created_at ?? 0) - Date.parse(a.created_at ?? 0) || (b.run_attempt ?? 1) - (a.run_attempt ?? 1))[0] ?? null;
 }
 
@@ -124,6 +128,46 @@ export async function waitForAnswer({ io, sha, repo, branch, after = 0, limitMs,
       if (unreadable >= MOST_UNREADABLE) throw error;
     }
     if (io.now() - start >= limitMs) return { answer: 'none', detail: seen ? 'never ended' : 'missing', solid: false, runId: seen?.id, attempt: seen?.run_attempt ?? 1 };
+    await io.sleep(pollMs);
+  }
+}
+
+/**
+ * Waits until the checks of `MERGE_CHECKS` have finished on a commit, for at most `limitMs`, and says
+ * whether each passed. The same finished runs have to be seen twice in a row: making a pull request ready
+ * starts the approval again, and for a moment only the older run is listed.
+ *
+ * @param {{ io: object, sha: string, repo: string, branch: string, limitMs: number, pollMs: number }} input `io` as for `waitForAnswer`
+ * @returns {Promise<{ passed: true } | { passed: false, name: string, detail: 'failed' | 'missing' | 'not finished' }>} the first check that did not pass
+ */
+export async function waitForMergeChecks({ io, sha, repo, branch, limitMs, pollMs }) {
+  const start = io.now();
+  let unreadable = 0;
+  let previous = null;
+  let found = [];
+  for (;;) {
+    try {
+      const runs = await io.runs(sha);
+      found = MERGE_CHECKS.map((name) => ({ name, run: pickRun(runs, { repo, branch, workflow: name, event: 'pull_request_target' }) }));
+      const finished = found.every(({ run }) => run?.status === 'completed');
+      const key = finished ? found.map(({ run }) => `${run.id}:${run.run_attempt ?? 1}`).join() : null;
+      if (finished && key === previous) {
+        for (const { name, run } of found) {
+          const named = (await io.jobs(run.id)).filter((job) => job.name === name);
+          if (named.length === 0 || named.some((job) => job.conclusion !== 'success')) return { passed: false, name, detail: 'failed' };
+        }
+        return { passed: true };
+      }
+      previous = key;
+      unreadable = 0;
+    } catch (error) {
+      unreadable += 1;
+      if (unreadable >= MOST_UNREADABLE) throw error;
+    }
+    if (io.now() - start >= limitMs) {
+      const late = found.find(({ run }) => run?.status !== 'completed') ?? { name: MERGE_CHECKS[0] };
+      return { passed: false, name: late.name, detail: late.run === null ? 'missing' : 'not finished' };
+    }
     await io.sleep(pollMs);
   }
 }

@@ -112,7 +112,7 @@ describe('Selection', () => {
       { situation: 'Pick a date… sends the chosen day', value: '2027-01-31', expected: '2027-01-31' },
     ])('due date: $situation', async ({ value, expected }) => {
       const { sent, sending } = aSender();
-      await edit(sending, [anItem('a', { dueDate: '2026-12-24' })], 'dueDate', value);
+      await edit(sending, [anItem('a', { dueDate: '2026-01-15' })], 'dueDate', value);
       expect(sent.map((c) => c.payload)).toMatchObject([{ dueDate: expected }]);
     });
 

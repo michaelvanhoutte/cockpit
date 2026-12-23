@@ -4,10 +4,12 @@
     "contexts": [
       "Checks",
       "Test",
-      "E2E (F3)"
+      "E2E (F3)",
+      "Reviews",
+      "Engineer approval"
     ]
   },
-  "enforce_admins": false,
+  "enforce_admins": true,
   "required_pull_request_reviews": {
     "required_approving_review_count": 0,
     "dismiss_stale_reviews": false,
