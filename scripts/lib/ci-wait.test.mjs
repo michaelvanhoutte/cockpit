@@ -189,6 +189,47 @@ describe('The waiter returns once Reviews has judged the last record written', (
   });
 });
 
+describe('The waiter does not wait for a person', () => {
+  const job = (name, id, suite, status, conclusionOf) => ({ ...run(name, status, conclusionOf), id, suite, url: `https://github.com/o/r/actions/runs/${suite}/job/${id}` });
+  const ci = job('Test', 1, 10);
+  const asking = [job('What needs approval', 5, 20), job('Ask the engineer', 6, 20, 'waiting')];
+
+  it('only the approval left: exits 3 with the link as its last line, the record closed as a success', async () => {
+    const { io, calls } = waiter({ polls: [[ci, ...asking]] });
+    assert.deepEqual(await waitForChecks({ io, sha: 'abc' }), { code: 3, conclusion: 'success' });
+    assert.ok(calls.includes('mark ci-end success'));
+    assert.match(calls.at(-1), /Waiting for the engineer.* https:\/\/github\.com\/o\/r\/actions\/runs\/20$/);
+  });
+  it('a failing check beside it: exits red, and asks nobody', async () => {
+    const { io, calls } = waiter({ polls: [[job('Test', 1, 10, 'completed', 'failure'), ...asking]] });
+    assert.deepEqual(await waitForChecks({ io, sha: 'abc' }), { code: 1, conclusion: 'failure' });
+    assert.ok(!calls.join('\n').includes('Waiting for the engineer'));
+  });
+  it('CI still running beside it: keeps waiting', async () => {
+    const { io } = waiter({ polls: [[job('Test', 1, 10, 'in_progress'), ...asking]] });
+    assert.equal((await waitForChecks({ io, sha: 'abc', limitMs: 60_000 })).conclusion, 'timed_out');
+  });
+  it('the body not written: exits 2, as for a green wait', async () => {
+    const { io } = waiter({ polls: [[ci, ...asking]], failBody: true });
+    assert.equal((await waitForChecks({ io, sha: 'abc' })).code, 2);
+  });
+  it('the refusal from when it was a draft does not count once the engineer is asked', async () => {
+    const draft = [job('What needs approval', 2, 15), job('Ask the engineer', 3, 15, 'completed', 'skipped'), job('Engineer approval', 4, 15, 'completed', 'failure')];
+    const { io } = waiter({ polls: [[ci, ...draft, ...asking]] });
+    assert.equal((await waitForChecks({ io, sha: 'abc' })).code, 3);
+  });
+  it('approved: green, and rejected: red', async () => {
+    const ended = (conclusionOf) => [ci, asking[0], job('Ask the engineer', 6, 20, 'completed', conclusionOf), job('Engineer approval', 7, 20, 'completed', conclusionOf)];
+    assert.equal((await waitForChecks({ io: waiter({ polls: [ended('success')] }).io, sha: 'abc' })).code, 0);
+    assert.equal((await waitForChecks({ io: waiter({ polls: [ended('failure')] }).io, sha: 'abc' })).code, 1);
+  });
+  it('on a conflicted pull request it still says so, since CI never started', async () => {
+    const { io, calls } = waiter({ pulls: [at('abc', 'unknown'), at('abc', 'unknown'), at('abc', 'dirty')], polls: [asking] });
+    assert.equal((await waitForChecks({ io, sha: 'abc' })).code, 1);
+    assert.match(calls.join('\n'), /Conflicted/);
+  });
+});
+
 describe('The waiter waits on the commit just pushed', () => {
   it('keeps waiting while the pull request’s head is still the previous commit, then settles on the pushed one', async () => {
     const { io, calls } = waiter({ pulls: [at('old'), at('old'), at('old'), at('new')], polls: [[run('a')]] });
@@ -255,7 +296,7 @@ describe('A conflict that GitHub computes after the push, and a wait that never 
   it('the timed-out and unreadable exits print the last poll’s checks, so the unfinished one shows', async () => {
     const { io, calls } = waiter({ polls: [[run('a'), run('slow', 'in_progress')]] });
     await waitForChecks({ io, sha: 'abc', limitMs: 60_000 });
-    assert.match(calls.join('\n'), /log slow\tnull/);
+    assert.match(calls.join('\n'), /log slow\tin_progress/);
   });
 
   it('a refused ci-end mark still prints the checks, writes the body, and keeps the checks’ exit', async () => {

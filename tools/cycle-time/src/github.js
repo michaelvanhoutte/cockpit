@@ -268,15 +268,15 @@ async function listAll(path, key, ctx, { paged }) {
   }
 }
 
-/** The check that reads the session record (.github/workflows/reviews.yml): it starts again whenever the description changes, so it says nothing about a round of CI. */
-const REVIEWS = 'Reviews';
+/** The jobs that judge a pull request beside CI (.github/workflows/reviews.yml and engineer-approval.yml): they start again without a push or wait for a person, so they say nothing about a round of CI. */
+const BESIDE_CI = ['Reviews', 'What needs approval', 'Ask the engineer', 'Engineer approval'];
 
-/** Every check run on one commit but `Reviews`, the earlier attempts of a re-run included. @returns {Promise<CheckRun[]>} */
+/** Every check run on one commit but those, the earlier attempts of a re-run included. @returns {Promise<CheckRun[]>} */
 export async function listChecks({ repo, sha, ...ctx }) {
   const raw = await listAll(`/repos/${repo}/commits/${sha}/check-runs?filter=all`, 'check_runs', ctx, {
     paged: byTotal,
   });
-  return raw.filter((check) => check.name !== REVIEWS).map(normalizeCheck);
+  return raw.filter((check) => !BESIDE_CI.includes(check.name)).map(normalizeCheck);
 }
 
 /**

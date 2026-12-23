@@ -12,7 +12,8 @@
 // conflicted (GitHub runs no checks on one; nothing is marked). Exit 2: the wait
 // or the body write could not be done, or the checks had not settled after 90 minutes (`CI_WAIT_LIMIT_MS`), or a later push superseded the commit waited on - the cause is printed, and where ci-end
 // was marked the local record keeps it for `node scripts/pull-request.mjs
-// <number> body`. `--no-record` marks nothing and writes no body, for a branch
+// <number> body`. Exit 3: everything passed and only the engineer's approval is
+// left; the last line is the link to it. `--no-record` marks nothing and writes no body, for a branch
 // that records nothing (a rules branch). Run it from inside the repository.
 //
 
@@ -36,7 +37,7 @@ const interval = Number(process.env.CI_WAIT_INTERVAL_MS) || POLL_MS;
 const io = {
   readPull: async () => readPull(number, process.cwd()),
   checkRuns: async (sha) =>
-    gh(['api', '--paginate', `repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`, '--jq', '.check_runs[] | {id, suite: .check_suite.id, name, status, conclusion, startedAt: .started_at}'])
+    gh(['api', '--paginate', `repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`, '--jq', '.check_runs[] | {id, suite: .check_suite.id, name, status, conclusion, startedAt: .started_at, url: .html_url}'])
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line)),

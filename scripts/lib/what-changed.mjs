@@ -129,7 +129,7 @@ const DELETE = 0x7f;
  * characters closes that route; it does not close `::stop-commands::4f1a` as a
  * *path itself*, since every printed line already carries a two-space indent
  * ahead of it and a runner that strips leading whitespace before matching a
- * command would still read it there — so this breaks every `::` up as well.
+ * command would still read it there — so this breaks every `::` up as well, and `##[`, the older form of a command.
  */
 export function printable(text) {
   return [...String(text ?? '')]
@@ -138,7 +138,8 @@ export function printable(text) {
       return code < FIRST_PRINTABLE || code === DELETE ? '?' : character;
     })
     .join('')
-    .replace(/::/g, ': :');
+    .replace(/::/g, ': :')
+    .replace(/##\[/g, '# #[');
 }
 
 /**
@@ -275,8 +276,9 @@ const BACKUP_RESTORE_GUEST_RESET = [
  * and so is now the only reader of the security answer), and
  * `.github/actions/setup/action.yml` (a sibling of `.github/workflows/`, not
  * a path under it, so the directory-prefix entry above does not already
- * cover it). So are the `Reviews` check, the session record it reads and
- * every file it loads: a weaker one lets a pull request through unreviewed.
+ * cover it). So are the `Reviews` and `Engineer approval` checks, the session
+ * record and every file they load: a weaker one lets a pull request through
+ * unreviewed or unseen.
  */
 const SECURITY_PATHS = [
   'apps/api/src/auth/',
@@ -294,6 +296,9 @@ const SECURITY_PATHS = [
   'scripts/local-changes.mjs',
   'scripts/lib/review-check.mjs',
   'scripts/review-check.mjs',
+  'scripts/lib/engineer-approval.mjs',
+  'scripts/engineer-approval.mjs',
+  'scripts/lib/additive-change.mjs',
   'scripts/session-record.mjs',
   'scripts/lib/session-record.mjs',
   'scripts/lib/gh.mjs',
@@ -322,6 +327,73 @@ const STORED_DATA_PATHS = [
   'apps/api/src/accounts/up-to-date.ts',
   ...BACKUP_RESTORE_GUEST_RESET,
 ];
+
+/**
+ * Paths a change to which waits for the engineer's own approval on GitHub (the
+ * `Engineer approval` check): what is hard to undo, and what decides whether
+ * anything may merge. **Kept short on purpose**, since a request for every
+ * change is one nobody reads: the tests on aged, backed-up and restored
+ * accounts are left out, because nearly every new table changes them. A
+ * stored-data change that only adds does not ask either
+ * (scripts/lib/additive-change.mjs).
+ */
+const APPROVAL_PATHS = [
+  // Stored data.
+  'apps/api/migrations/',
+  'apps/api/src/accounts/changes.ts',
+  'apps/api/src/accounts/rebuild.ts',
+  'apps/api/src/accounts/up-to-date.ts',
+  'apps/api/src/accounts/retire-agents.ts',
+  // Sign-in and access.
+  'apps/api/src/auth/',
+  'apps/web/src/session/',
+  // What runs on GitHub, branch protection included.
+  '.github/',
+  // Claude's guidance.
+  'CLAUDE.md',
+  'REVIEW.md',
+  '.claude/',
+  // What decides a merge: the classifier, the record, the waiter, the recheck, the scripts that run CI's tests, and the two checks.
+  'scripts/lib/what-changed.mjs',
+  'scripts/what-changed.mjs',
+  'scripts/local-changes.mjs',
+  'scripts/lib/session-record.mjs',
+  'scripts/session-record.mjs',
+  'scripts/lib/ci-wait.mjs',
+  'scripts/ci-wait.mjs',
+  'scripts/lib/merge-recheck.mjs',
+  'scripts/merge-recheck.mjs',
+  'scripts/ci-test.mjs',
+  'scripts/ci-test-fan-in.mjs',
+  'scripts/ci-e2e.mjs',
+  'scripts/ci-e2e-fan-in.mjs',
+  'scripts/lib/test-verdict.mjs',
+  'scripts/lib/review-check.mjs',
+  'scripts/review-check.mjs',
+  'scripts/lib/engineer-approval.mjs',
+  'scripts/engineer-approval.mjs',
+  'scripts/lib/additive-change.mjs',
+  'scripts/lib/gh.mjs',
+  'scripts/lib/test-run-record.mjs',
+  'scripts/lib/workspace.mjs',
+  // The tests that hold those rules in place.
+  'apps/api/tests/integration/accounts/separate-accounts.test.ts',
+  'apps/api/tests/integration/db/migration.test.ts',
+  'apps/api/tests/integration/http/sign-in.test.ts',
+  'apps/api/tests/unit/auth/gate.test.ts',
+  'apps/api/tests/unit/auth/session.test.ts',
+  'tests/e2e/sign-in.test.ts',
+  'scripts/lib/what-changed.test.mjs',
+  'scripts/lib/session-record.test.mjs',
+  'scripts/lib/review-check.test.mjs',
+  'scripts/lib/engineer-approval.test.mjs',
+  'scripts/lib/additive-change.test.mjs',
+];
+
+/** Whether a change to `path` waits for the engineer. */
+export function isApprovalPath(path) {
+  return matchesAny(String(path ?? ''), APPROVAL_PATHS);
+}
 
 /** Whether `path` is a security path. */
 export function isSecurityPath(path) {
