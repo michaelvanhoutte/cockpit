@@ -51,3 +51,5 @@ The editor measures itself on screen, which the simulated page in our fast tests
 
 - Milkdown going a year without a release. It is a much smaller project than the other two. Moving to Tiptap keeps the stored Markdown, not the code written around the editor.
 - Several people editing one description at the same time. That needs a different kind of editor, so the choice starts again.
+
+Throwaway line, never merge.
