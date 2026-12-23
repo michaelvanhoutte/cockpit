@@ -36,7 +36,7 @@ import { pathToFileURL } from 'node:url';
 
 import { readAlerts } from './lib/dependency-alerts.mjs';
 import { tokenSource } from './lib/dependency-app.mjs';
-import { mainState, pickRun, waitForAnswer } from './lib/dependency-ci.mjs';
+import { mainState, pickRun, waitForAnswer, waitForMergeChecks } from './lib/dependency-ci.mjs';
 import { git, publishBranch } from './lib/dependency-git.mjs';
 import { isOurMerge, viewOf } from './lib/dependency-merge.mjs';
 import { logText, onActions, renderOutcome, secretsOf, withoutSecrets } from './lib/dependency-log.mjs';
@@ -50,6 +50,8 @@ const MINIMUM_RELEASE_AGE_MINUTES = 3 * 24 * 60;
 /** The longest one round of CI is waited for. A normal run takes about 12 minutes; a round past this is no answer, so one that never ends costs the night 25 minutes and no more. */
 const ROUND_LIMIT_MS = 25 * 60_000;
 const POLL_MS = 30_000;
+/** The longest the checks beside CI are waited for, once CI is green. They take about a minute and start with it. */
+const MERGE_CHECKS_LIMIT_MS = 5 * 60_000;
 
 export function parseArgs(argv) {
   const args = {};
@@ -163,6 +165,9 @@ function ciPorts({ repo, token, timing }) {
     async wait({ sha, after, branch }) {
       const result = await waitForAnswer({ io, sha, repo, branch, after, limitMs: timing?.limitMs ?? ROUND_LIMIT_MS, pollMs: timing?.pollMs ?? POLL_MS });
       return result;
+    },
+    async checks({ sha, branch }) {
+      return waitForMergeChecks({ io, sha, repo, branch, limitMs: timing?.limitMs ?? MERGE_CHECKS_LIMIT_MS, pollMs: timing?.pollMs ?? POLL_MS });
     },
     async rerun({ sha, branch }) {
       const run = pickRun(await io.runs(sha), { repo, branch });

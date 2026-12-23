@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 
 import { githubPorts } from '../dependency-fixes.mjs';
-import { REQUIRED } from './dependency-ci.mjs';
+import { MERGE_CHECKS, REQUIRED } from './dependency-ci.mjs';
 import { missingPorts, runNight } from './dependency-night.mjs';
 
 const REPO = 'o/r';
@@ -141,11 +141,12 @@ function nightOnGitHub({ remote, seeded = [] }) {
       const own = { id: runId(sha), name: 'CI', event: 'pull_request', head_branch: branchAt(sha), head_repository: { full_name: REPO }, status: 'completed', conclusion: 'success', run_attempt: 1, created_at: '2026-12-17T04:00:00Z', head_sha: sha };
       // Somebody pushed the same public commit to a fork: its run is newer, and red.
       const fork = { ...own, id: FORK_RUN, head_repository: { full_name: 'evil/r' }, conclusion: 'failure', created_at: '2026-12-17T05:00:00Z' };
-      return body(200, { workflow_runs: [fork, own] });
+      const beside = MERGE_CHECKS.map((name, index) => ({ ...own, id: own.id + index + 1, name, event: 'pull_request_target' }));
+      return body(200, { workflow_runs: [fork, own, ...beside] });
     }
     if ((match = /^\/actions\/runs\/(\d+)\/jobs$/.exec(path))) {
       const failed = Number(match[1]) === FORK_RUN;
-      return body(200, { total_count: REQUIRED.length, jobs: REQUIRED.map((name) => ({ name, status: 'completed', conclusion: failed ? 'failure' : 'success' })) });
+      return body(200, { total_count: REQUIRED.length + MERGE_CHECKS.length, jobs: [...REQUIRED, ...MERGE_CHECKS].map((name) => ({ name, status: 'completed', conclusion: failed ? 'failure' : 'success' })) });
     }
     if ((match = /^\/pulls\/(\d+)\/update-branch$/.exec(path))) {
       const pull = pulls.get(Number(match[1]));
