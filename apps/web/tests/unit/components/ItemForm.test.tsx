@@ -7411,26 +7411,51 @@ describe('Reading digest', () => {
       expect(sent().at(-1)).toMatchObject({ name: 'rate_story', payload: { rating: null, reopens: false } });
     });
 
-    it('waits for Save while the form holds unsaved text, so no press loses it', async () => {
+    const waits = () => {
+      for (const name of ['Read', 'Really like', 'Not for me']) expect(story().getByRole('button', { name })).toBeDisabled();
+    };
+
+    it('waits for Save, and says so, while the form holds unsaved text', async () => {
       held.stories = [aStory()];
       const user = await theForm();
+      expect(story().queryByText('Save your changes first')).toBeNull();
       await user.type(screen.getByRole('textbox', { name: 'Title' }), ' more');
 
-      for (const name of ['Read', 'Really like', 'Not for me']) expect(story().getByRole('button', { name })).toBeDisabled();
-      expect(story().getByRole('button', { name: 'Read' })).toHaveAttribute('title', 'Save your changes first');
+      waits();
+      expect(story().getByText('Save your changes first')).toBeInTheDocument();
     });
 
-    it('writes what is typed in a docked form before it closes, and stays open where that is refused', async () => {
+    it('waits for Save while the form holds a Panel not saved', async () => {
+      held.stories = [aStory()];
+      held.panels = [aPanelNamed('p-own', 'Falcon')];
+      held.filings = [{ panelId: 'p-own', itemId: 'item-1', position: 0 }];
+      const user = await theForm();
+      await user.click(await screen.findByRole('button', { name: /Falcon/ }));
+
+      waits();
+    });
+
+    it('writes what is typed in a docked form, then closes on the one press', async () => {
       held.itemFormPresentation = 'docked';
       held.stories = [aStory()];
       const user = await theForm();
-      held.send.mockImplementation((...args: unknown[]) => ((args[0] as { name: string }).name === 'set_title' ? Promise.reject(new Error('refused')) : Promise.resolve({ ok: true as const, applied: true })));
       await user.type(screen.getByRole('textbox', { name: 'Title' }), ' more');
 
       await user.click(story().getByRole('button', { name: 'Read' }));
 
-      expect(await screen.findByText(/Close again to leave without it/)).toBeInTheDocument();
-      expect(sent().map((command) => command.name)).toEqual(expect.arrayContaining(['set_title', 'set_done']));
+      expect(sent().map((command) => command.name)).toEqual(['set_title', 'set_done']);
+      expect(held.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits in a docked form for a text that was refused', async () => {
+      held.itemFormPresentation = 'docked';
+      held.stories = [aStory()];
+      const user = await theForm();
+      held.send.mockImplementation(() => Promise.reject(new Error('refused')));
+      await user.type(screen.getByRole('textbox', { name: 'Title' }), ' more');
+      await user.tab();
+
+      await waitFor(waits);
       expect(held.close).not.toHaveBeenCalled();
     });
 

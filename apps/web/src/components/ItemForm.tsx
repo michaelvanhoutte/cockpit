@@ -2673,16 +2673,16 @@ function TheForm({
 
                       {story && item && (
                         <section data-story aria-label="Story">
-                          {/* A docked form writes what is typed as it closes, and stays open where that is refused; the others wait for Save. */}
+                          {/* A press closes the form, so it waits while that would lose something: anything held for Save, or, docked, where a box is written as it is left, a text too long or refused, whose alert already says so. */}
                           <StoryButtons
                             inTheForm
                             workspaceId={workspaceId}
                             item={item}
                             story={story}
                             openRunId={data?.agentRuns?.find((run) => run.itemId === item.id)?.id}
-                            onCleared={docked ? () => void closeDocked() : onClose}
-                            unwritten={!docked && Object.keys(changing).length > 0}
-                            disabled={!docked && saving}
+                            onCleared={onClose}
+                            disabled={docked ? tooLong || refusal !== null : saving || changeCount > 0}
+                            waitsFor={!docked && changeCount > 0 ? 'Save your changes first' : undefined}
                           />
                         </section>
                       )}

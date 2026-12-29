@@ -84,11 +84,11 @@ const THUMB = (
   </svg>
 );
 
-const BUTTON = 'flex shrink-0 items-center justify-center rounded-md border';
+const BUTTON = 'flex shrink-0 items-center justify-center rounded-md border disabled:opacity-50';
 const ON_A_ROW = 'h-7 w-[30px] [&_svg]:size-3.5';
 const IN_THE_FORM = 'h-10 gap-[7px] px-3 max-[399px]:px-2 text-sm whitespace-nowrap [&_svg]:size-4';
 const ON = 'border-accent bg-accent text-on-accent';
-const OFF = 'border-shade/20 bg-transparent hover:bg-accent-tint hover:text-accent-deep';
+const OFF = 'border-shade/20 bg-transparent enabled:hover:bg-accent-tint enabled:hover:text-accent-deep';
 
 interface Props {
   workspaceId: string;
@@ -99,23 +99,23 @@ interface Props {
   openRunId?: string | undefined;
   /** The form's buttons carry words and *Really like*; a row's are icons, without it. */
   inTheForm?: boolean;
-  /** While several rows are picked, a row's buttons do nothing; the form's wait for a save. */
+  /** While several rows are picked, a row's buttons do nothing; the form's wait while closing it would lose something. */
   disabled?: boolean | undefined;
-  /** The form holds typed text not saved yet, which closing it would lose. */
-  unwritten?: boolean;
+  /** Why the form's buttons wait, said beside them. */
+  waitsFor?: string | undefined;
 }
 
 /** The buttons. Not part of the row's own click: a press here neither picks the row nor opens its form. */
-export function StoryButtons({ workspaceId, item, story, onCleared, openRunId, inTheForm = false, disabled, unwritten = false }: Props) {
+export function StoryButtons({ workspaceId, item, story, onCleared, openRunId, inTheForm = false, disabled, waitsFor }: Props) {
   const read = useReadStory(workspaceId, item, openRunId, onCleared);
   const rate = useRateStory(workspaceId, item, story, openRunId, onCleared);
   const button = (label: string, icon: React.ReactNode, press: () => void, pressed?: boolean) => (
     <button
       type="button"
       aria-label={inTheForm ? undefined : label}
-      title={unwritten ? 'Save your changes first' : inTheForm ? undefined : label}
+      title={inTheForm ? undefined : label}
       aria-pressed={pressed}
-      disabled={unwritten || disabled}
+      disabled={disabled}
       onClick={(event) => {
         event.stopPropagation();
         press();
@@ -131,6 +131,7 @@ export function StoryButtons({ workspaceId, item, story, onCleared, openRunId, i
       {!item.completedAt && button('Read', CHECK, read)}
       {inTheForm && button('Really like', THUMB, () => rate('up'), story.rating === 'up')}
       {button('Not for me', <span className="flex rotate-180">{THUMB}</span>, () => rate('down'), story.rating === 'down')}
+      {waitsFor && <span className="text-sm text-ink-soft">{waitsFor}</span>}
     </span>
   );
 }
