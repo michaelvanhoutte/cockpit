@@ -112,6 +112,8 @@ interface Props {
 export function StoryButtons({ workspaceId, item, story, onCleared, openRunId, inTheForm = false, disabled, settles, waitsFor }: Props) {
   const [waiting, setWaiting] = useState(false);
   const here = useRef(true);
+  const now = useRef({ settles, disabled });
+  now.current = { settles, disabled };
   useEffect(() => {
     here.current = true;
     return () => {
@@ -123,13 +125,18 @@ export function StoryButtons({ workspaceId, item, story, onCleared, openRunId, i
   const read = useReadStory(workspaceId, item, openRunId, cleared);
   const rate = useRateStory(workspaceId, item, story, openRunId, cleared);
   const afterSettling = async (press: () => void) => {
-    const settled = settles?.();
+    let settled = settles?.();
     if (!settled) return press();
     setWaiting(true);
-    const landed = await settled;
+    let landed = true;
+    // Asked again until nothing is under way, since the boxes take typing meanwhile.
+    while (settled && landed && here.current) {
+      landed = await settled;
+      if (landed && here.current) settled = now.current.settles?.();
+    }
     setWaiting(false);
-    // Left meanwhile, the press still counts; still open on a refusal, it does nothing and the form says why.
-    if (landed || !here.current) press();
+    // Left meanwhile, the press still counts; still open on a refusal or on something not saved, it does nothing and the form says why.
+    if (!here.current || (landed && !now.current.disabled)) press();
   };
   const button = (label: string, icon: React.ReactNode, press: () => void, pressed?: boolean) => (
     <button

@@ -7485,6 +7485,30 @@ describe('Reading digest', () => {
         expect((screen.getByRole('textbox', { name: 'Title' }) as HTMLTextAreaElement).value).toMatch(/ more$/);
       });
 
+      it('waits for the second of two writes to one box, and for words typed while it waits', async () => {
+        const { user, answer } = await typedInTheDock();
+        const title = screen.getByRole('textbox', { name: 'Title' });
+        await user.tab();
+        const first = answer();
+        await user.type(title, ' again');
+        await user.tab();
+        const second = answer();
+        await act(async () => first.lands());
+
+        await user.click(story().getByRole('button', { name: 'Read' }));
+        expect(names()).toEqual(['set_title', 'set_title']);
+
+        // Typed while the press waits: written too before anything closes.
+        await user.type(title, ' and more');
+        await act(async () => second.lands());
+        await waitFor(() => expect(names()).toEqual(['set_title', 'set_title', 'set_title']));
+        expect(held.close).not.toHaveBeenCalled();
+
+        await act(async () => answer().lands());
+        await waitFor(() => expect(names().at(-1)).toBe('set_done'));
+        expect(held.close).toHaveBeenCalledTimes(1);
+      });
+
       it('still marks the story, and closes nothing, where the form was left meanwhile', async () => {
         const { user, answer } = await typedInTheDock();
         await user.click(story().getByRole('button', { name: 'Read' }));
