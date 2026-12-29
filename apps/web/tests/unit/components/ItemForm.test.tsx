@@ -7347,14 +7347,15 @@ describe('Reading digest', () => {
     it.each([
       { situation: 'a phone', width: 390 },
       { situation: 'a desk', width: 1280 },
-    ])('draws the thumbs under the text and before the Panels on $situation', async ({ width }) => {
+    ])('draws Read, Really like and Not for me, in that order, under the text and before the Panels on $situation', async ({ width }) => {
       const original = window.innerWidth;
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
       try {
         held.stories = [aStory()];
         await theForm();
 
-        const thumbs = screen.getByRole('button', { name: 'Interesting' });
+        const thumbs = await screen.findByRole('region', { name: 'Story' });
+        expect(within(thumbs).getAllByRole('button').map((button) => button.textContent)).toEqual(['Read', 'Really like', 'Not for me']);
         const after = (first: Node, second: Node) => !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
         expect(after(screen.getByLabelText('Description'), thumbs)).toBe(true);
         expect(after(thumbs, await screen.findByRole('group', { name: 'On panels' }))).toBe(true);
@@ -7363,28 +7364,52 @@ describe('Reading digest', () => {
       }
     });
 
-    it('has both thumbs, the one on pressed, and sends a thumb', async () => {
+    const story = () => within(screen.getByRole('region', { name: 'Story' }));
+
+    it('shows the thumb that is on as pressed, and pressing it takes it off and leaves the form open', async () => {
       held.stories = [aStory({ rating: 'down' })];
       const user = await theForm();
 
-      const story = within(screen.getByRole('region', { name: 'Story' }));
-      expect(story.getByRole('button', { name: 'Not interesting, dismiss' })).toHaveAttribute('aria-pressed', 'true');
-      await user.click(story.getByRole('button', { name: 'Interesting' }));
+      expect(story().getByRole('button', { name: 'Not for me' })).toHaveAttribute('aria-pressed', 'true');
+      await user.click(story().getByRole('button', { name: 'Not for me' }));
 
-      expect(sent()).toContainEqual(expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: 'item-1', rating: 'up' }) }));
+      expect(sent()).toContainEqual(expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: 'item-1', rating: null }) }));
+      expect(held.close).not.toHaveBeenCalled();
     });
 
-    it('closes the form on a thumb down, since the Item is dismissed, and not on a thumb up', async () => {
+    it.each([
+      { situation: 'Read', button: 'Read', sends: { name: 'set_done', payload: expect.objectContaining({ done: true }) }, undone: { name: 'set_done', payload: expect.objectContaining({ done: false }) }, says: 'marked done' },
+      { situation: 'Really like', button: 'Really like', sends: { name: 'rate_story', payload: expect.objectContaining({ rating: 'up' }) }, undone: { name: 'rate_story', payload: expect.objectContaining({ rating: null, reopens: true }) }, says: 'really liked' },
+      { situation: 'Not for me', button: 'Not for me', sends: { name: 'rate_story', payload: expect.objectContaining({ rating: 'down' }) }, undone: { name: 'rate_story', payload: expect.objectContaining({ rating: null, bringsBack: true }) }, says: 'dismissed' },
+    ])('closes on $situation, asking for no ending, and offers Undo', async ({ button, sends, undone, says }) => {
       held.stories = [aStory()];
-      const user = await theForm();
-      const story = within(screen.getByRole('region', { name: 'Story' }));
+      // A Panel with two endings, which Done elsewhere asks about.
+      held.stageLists = [{ id: 'list-1', stages: [], endings: [{ id: 'e1', name: 'Rejected', deleted: false }, { id: 'e2', name: 'Withdrew', deleted: false }] } as never];
+      held.panels = [{ ...aPanelNamed('p-own', 'Falcon'), stageListId: 'list-1' }];
+      held.filings = [{ panelId: 'p-own', itemId: 'item-1', position: 0 }];
+      const user = await theForm(undefined, undefined, true);
 
-      await user.click(story.getByRole('button', { name: 'Interesting' }));
-      expect(held.close).not.toHaveBeenCalled();
-      await user.click(story.getByRole('button', { name: 'Not interesting, dismiss' }));
+      await user.click(story().getByRole('button', { name: button }));
 
-      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
-      expect(sent()).toContainEqual(expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ rating: 'down' }) }));
+      expect(held.close).toHaveBeenCalledTimes(1);
+      expect(sent()).toContainEqual(expect.objectContaining(sends));
+      // The open form hides the bar behind it from the accessibility tree, as a dialog does.
+      expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent(says);
+      fireEvent.click(screen.getByRole('button', { name: 'Undo', hidden: true }));
+      expect(sent()).toContainEqual(expect.objectContaining(undone));
+    });
+
+    it('has both thumbs and no Read on a finished story, and its Undo of Really like leaves it finished', async () => {
+      held.stories = [aStory()];
+      const user = await theForm(anItem({ id: 'item-1', completedAt: '2026-12-16T16:00:00.000Z' }), undefined, true);
+
+      expect(story().queryByRole('button', { name: 'Read' })).toBeNull();
+      expect(story().getByRole('button', { name: 'Not for me' })).toBeInTheDocument();
+      await user.click(story().getByRole('button', { name: 'Really like' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo', hidden: true }));
+
+      expect(sent().at(-1)).toMatchObject({ name: 'rate_story', payload: { rating: null } });
+      expect(sent().at(-1)).not.toHaveProperty('payload.reopens');
     });
 
     it('draws no story for an Item that is no story', async () => {
@@ -7392,7 +7417,7 @@ describe('Reading digest', () => {
       await theForm();
 
       expect(screen.queryByRole('region', { name: 'Story' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Interesting' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Really like' })).toBeNull();
     });
   });
 });

@@ -59,12 +59,15 @@ describe('Reading digest', () => {
       expect(await dismissedTitles()).toEqual(['Made 5 days ago', 'Made 6 days ago']);
     });
 
-    it('goes after a thumb, a thumb taken back, a down undone, and a later newsletter that repeated it, since none changes the Item', async () => {
+    it('goes after an up undone, a like taken off, a down undone, and a later newsletter that repeated it, since none changes the Item', async () => {
       await digestHolds(storiesNamed('Thumbed up', 'Thumbed and taken back', 'Thumbed down and undone', 'Repeated'));
       const [up, back, undone, repeated] = [await itemNamed('Thumbed up'), await itemNamed('Thumbed and taken back'), await itemNamed('Thumbed down and undone'), await itemNamed('Repeated')];
       const rate = (itemId: string, rating: 'up' | 'down' | null, more: Record<string, unknown> = {}) => post('rate_story', { itemId, rating, ...more });
+      // Undone, the thumb as it was and the Item open; the second one then has its like taken off.
       await rate(up.id, 'up');
+      await rate(up.id, 'up', { reopens: true });
       await rate(back.id, 'up');
+      await rate(back.id, 'up', { reopens: true });
       await rate(back.id, null);
       await rate(undone.id, 'down');
       await rate(undone.id, null, { bringsBack: true });

@@ -90,7 +90,7 @@ import {
 } from '../itemForm';
 import { capturingApp, sourceNamed } from '../itemSource';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
-import { StoryThumbs } from './StoryThumbs';
+import { StoryButtons } from './StoryButtons';
 import { SourceLines } from './SourceLines';
 import { itemLinks } from '../itemLinks';
 import { isTypedInto } from '../inboxCollapsed';
@@ -2673,7 +2673,7 @@ function TheForm({
 
                       {story && item && (
                         <section data-story aria-label="Story">
-                          <StoryThumbs inTheForm workspaceId={workspaceId} item={item} story={story} openRunId={data?.agentRuns?.find((run) => run.itemId === item.id)?.id} onDismissed={onClose} />
+                          <StoryButtons inTheForm workspaceId={workspaceId} item={item} story={story} openRunId={data?.agentRuns?.find((run) => run.itemId === item.id)?.id} onCleared={onClose} />
                         </section>
                       )}
 

@@ -13,7 +13,7 @@ import { buildSummariseAStory } from './prompts/summarise-a-story.v2.js';
 import { readStorySummary, type StorySummaryRead } from './story-summary.js';
 import { buildSuggestPlaces, SUGGEST_PLACES_LIMITS, type PlacesToSuggestFor } from './prompts/suggest-places.v1.js';
 import { buildSplitANewsletter, SPLIT_LIMITS as NEWSLETTER_SPLIT_LIMITS, type NewsletterToSplit } from './prompts/split-a-newsletter.v1.js';
-import { buildChooseStories, CHOOSE_LIMITS, type StoriesToChooseAmong } from './prompts/choose-stories.v2.js';
+import { buildChooseStories, CHOOSE_LIMITS, type StoriesToChooseAmong } from './prompts/choose-stories.v3.js';
 import { readChoice, readProposals, readSplit as readNewsletterSplit, type ChoiceRead, type ProposalsRead, type SplitRead as NewsletterSplitRead } from './digest-answers.js';
 import { standInChoice, standInProposals, standInSplit, standInStorySummary } from './digest-stand-in.js';
 import { buildRestateAnItem, PICK_STARTS_OFFERED, RESTATE_LIMITS, type ItemToRestate, type StartToPick } from './prompts/restate-an-item.v2.js';
@@ -80,7 +80,7 @@ const REWRITE_A_DESCRIPTION = 'rewrite-a-description.v1';
 const REWRITE_TOKENS_OUT = 16_000;
 const PROPOSE_A_SPLIT = 'propose-a-split.v3';
 const SPLIT_A_NEWSLETTER = 'split-a-newsletter.v1';
-const CHOOSE_STORIES = 'choose-stories.v2';
+const CHOOSE_STORIES = 'choose-stories.v3';
 const SUGGEST_PLACES = 'suggest-places.v1';
 const SUMMARISE_A_STORY = 'summarise-a-story.v2';
 

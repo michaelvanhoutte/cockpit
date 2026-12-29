@@ -297,11 +297,14 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
         ? children.dismissed(snapshot, change.payload.itemId)
         : { ...snapshot, items: snapshot.items.filter((item) => item.id !== change.payload.itemId) };
     case 'rate_story': {
-      // The thumb on the story at once; a down takes the Item off every list as a dismissal does, and its Undo waits for the next read ("Reading digest: a story does not show its article or newsletters…", issue 2447).
-      const { itemId, rating } = change.payload;
+      // The thumb on the story at once; a down takes the Item off every list as a dismissal does and an up finishes it as Done does, and the Undo of either waits for the next read ("Reading digest: thumbs up is the only quick way to mark a story read…", issue 2501).
+      const { itemId, rating, bringsBack, reopens, commandId, issuedAt, workspaceId } = change.payload;
       const rated = snapshot.stories?.some((story) => story.itemId === itemId)
         ? { ...snapshot, stories: snapshot.stories.map((story) => (story.itemId === itemId ? { ...story, rating } : story)) }
         : snapshot;
+      if (rating === 'up' && !bringsBack && !reopens && rated.items.some((item) => item.id === itemId && item.completedAt === null)) {
+        return drawnOnce(rated, { name: 'set_done', payload: { commandId, issuedAt, workspaceId, itemId, done: true } });
+      }
       if (rating !== 'down') return rated;
       return children
         ? children.dismissed(rated, itemId)

@@ -9,7 +9,7 @@ import type { AccountDb } from './client.js';
  * newest titles and headings, the similar notes, the duplicate marks and the backfill read leave a story it holds out, and the 5 days
  * (`dismissOldStories`, `digest-stories.ts`) dismiss only such stories. An ordinary Item is never one, whatever Panel it is on.
  *
- * The same places a move is worked out from for the next choice (`tasteForTheChoice`), so what teaches is what takes part. Where the
+ * Where the
  * placed Panel is gone, or the Item was taken off it, the story is no longer the digest's: it is in the Inbox or somewhere else.
  * Nothing is stored: a story moved back is the digest's again with its first day unchanged, and a change to the Item is a change to
  * what this reads.

@@ -71,18 +71,22 @@ export const setNewsletterReadSchema = commandEnvelopeSchema.extend({
 export type SetNewsletterReadCommand = z.infer<typeof setNewsletterReadSchema>;
 
 /**
- * rate_story - a thumb on the story behind an Item ("Reading digest: a story does not show its article or newsletters and teaches
- * nothing…", issue 2447): `up`, `down`, or `null` for none. **Down and its dismissal are one transaction, and so is its Undo**, which
- * is this command with the thumb there was before and `bringsBack` set: the Item comes back with the thumb. Pressing the thumb that
- * is on sends `null`. Only a person's own press sends it: no connected app, tool or widget has it. It carries the Item's id and the
- * thumb, never a title. Refused for an Item that is no story of this Workspace's digest.
+ * rate_story - a thumb on the story behind an Item ("Reading digest: thumbs up is the only quick way to mark a story read, and it
+ * teaches too much", issue 2501): `up`, `down`, or `null` for none. **Up and its Done, down and its dismissal, are one transaction,
+ * and so is each Undo**, which is this command with the thumb there was before and `reopens` or `bringsBack` set. Pressing the thumb
+ * that is on sends `null`. Only a person's own press sends it: no connected app, tool or widget has it. It carries the Item's id and
+ * the thumb, never a title. Refused for an Item that is no story of this Workspace's digest.
  */
 export const rateStorySchema = commandEnvelopeSchema.extend({
   itemId: z.uuid(),
   rating: storyRatingSchema.nullable(),
   /** The Undo of a down: the dismissal it made is taken back with it. */
   bringsBack: z.boolean().optional(),
-  /** As on `set_dismissed`: the run the dismissal being undone ended. */
+  /** The Undo of an up: the Done it made is taken back with it. */
+  reopens: z.boolean().optional(),
+  /** As on `set_done`: the stage the Item left from, which its Undo puts it back at. */
+  stageId: z.uuid().optional(),
+  /** As on `set_dismissed` and `set_done`: the run the change being undone ended. */
   reopensRunId: z.uuid().optional(),
 });
 export type RateStoryCommand = z.infer<typeof rateStorySchema>;
