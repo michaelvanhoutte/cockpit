@@ -147,6 +147,23 @@ describe('Reading digest', () => {
       expect(await run.endedAt()).toBeNull();
     });
 
+    it.each([
+      { situation: 'open', done: false },
+      { situation: 'finished already', done: true },
+    ])('gives back a thumb down with its Undo and does not dismiss the Item again: a story that was $situation', async ({ done }) => {
+      await digestHolds(one);
+      const first = await itemNamed('Story one');
+      expect((await rate(first.id, 'down', { issuedAt: later(1) })).status).toBe(200);
+      expect((await post('set_dismissed', { itemId: first.id, dismissed: false, issuedAt: later(2) })).status).toBe(200);
+      if (done) expect((await post('set_done', { itemId: first.id, done: true, issuedAt: later(3) })).status).toBe(200);
+      expect((await rate(first.id, 'up', { issuedAt: later(4) })).status).toBe(200);
+
+      expect((await rate(first.id, 'down', { issuedAt: later(5), reopens: !done })).status).toBe(200);
+
+      expect(await itemNamed('Story one')).toMatchObject({ rating: 'down', dismissed: false });
+      expect((await finishing(first.id)).completed_at !== null).toBe(done);
+    });
+
     it('is not a change of yours, so the story still goes after its 5 days once undone, and stays where you had changed it before the press', async () => {
       await digestHolds([...one, newsletter('n2', 'B <b@b.example>', 2, 'Story two')]);
       const first = await itemNamed('Story one');

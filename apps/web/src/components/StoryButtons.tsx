@@ -44,7 +44,7 @@ function useRateStory(workspaceId: string, item: Item, story: Pick<DigestStory, 
   return (pressed: StoryRating) => {
     const was = story.rating;
     const rating: StoryRating | null = was === pressed ? null : pressed;
-    const rate = (more: { rating: StoryRating | null; bringsBack?: true; reopens?: true; stageId?: string; reopensRunId?: string }) =>
+    const rate = (more: { rating: StoryRating | null; bringsBack?: true; reopens?: boolean; stageId?: string; reopensRunId?: string }) =>
       send({ name: 'rate_story', payload: { ...envelope(workspaceId, item.id), ...more } });
     if (rating !== null) onCleared?.();
     const answer = rate({ rating });
@@ -65,7 +65,7 @@ function useRateStory(workspaceId: string, item: Item, story: Pick<DigestStory, 
         rate(
           rating === 'down'
             ? { rating: was, bringsBack: true, ...run }
-            : { rating: was, ...(!item.completedAt && { reopens: true as const, ...(item.stageId && { stageId: item.stageId }), ...run }) },
+            : { rating: was, reopens: !item.completedAt, ...(!item.completedAt && { ...(item.stageId && { stageId: item.stageId }), ...run }) },
         ),
     });
   };
@@ -99,21 +99,23 @@ interface Props {
   openRunId?: string | undefined;
   /** The form's buttons carry words and *Really like*; a row's are icons, without it. */
   inTheForm?: boolean;
-  /** While several rows are picked, a row's buttons do nothing. */
+  /** While several rows are picked, a row's buttons do nothing; the form's wait for a save. */
   disabled?: boolean | undefined;
+  /** The form holds typed text not saved yet, which closing it would lose. */
+  unwritten?: boolean;
 }
 
 /** The buttons. Not part of the row's own click: a press here neither picks the row nor opens its form. */
-export function StoryButtons({ workspaceId, item, story, onCleared, openRunId, inTheForm = false, disabled }: Props) {
+export function StoryButtons({ workspaceId, item, story, onCleared, openRunId, inTheForm = false, disabled, unwritten = false }: Props) {
   const read = useReadStory(workspaceId, item, openRunId, onCleared);
   const rate = useRateStory(workspaceId, item, story, openRunId, onCleared);
   const button = (label: string, icon: React.ReactNode, press: () => void, pressed?: boolean) => (
     <button
       type="button"
       aria-label={inTheForm ? undefined : label}
-      title={inTheForm ? undefined : label}
+      title={unwritten ? 'Save your changes first' : inTheForm ? undefined : label}
       aria-pressed={pressed}
-      disabled={disabled}
+      disabled={unwritten || disabled}
       onClick={(event) => {
         event.stopPropagation();
         press();

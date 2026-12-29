@@ -302,7 +302,8 @@ function drawnOnce(snapshot: WorkspaceSnapshot, change: Drawn): WorkspaceSnapsho
       const rated = snapshot.stories?.some((story) => story.itemId === itemId)
         ? { ...snapshot, stories: snapshot.stories.map((story) => (story.itemId === itemId ? { ...story, rating } : story)) }
         : snapshot;
-      if (rating === 'up' && !bringsBack && !reopens && rated.items.some((item) => item.id === itemId && item.completedAt === null)) {
+      if (bringsBack !== undefined || reopens !== undefined) return rated;
+      if (rating === 'up' && rated.items.some((item) => item.id === itemId && item.completedAt === null)) {
         return drawnOnce(rated, { name: 'set_done', payload: { commandId, issuedAt, workspaceId, itemId, done: true } });
       }
       if (rating !== 'down') return rated;

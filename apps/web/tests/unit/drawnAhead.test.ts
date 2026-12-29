@@ -2087,6 +2087,10 @@ describe('Reading digest', () => {
         expect(off.stories?.find((one) => one.itemId === BART)?.rating).toBeNull();
         expect(off.items).toEqual(up.items);
       }
+      // An Undo giving back a thumb down is no dismissal.
+      const back = drawnAhead(up, { name: 'rate_story', payload: { ...envelope(BART), rating: 'down', reopens: true } } as CommandArgs);
+      expect(back.stories?.find((one) => one.itemId === BART)?.rating).toBe('down');
+      expect(back.items).toEqual(up.items);
     });
 
     it('takes the Item off the Panel with a down, as dismissing it does, and keeps the other story as it was', () => {

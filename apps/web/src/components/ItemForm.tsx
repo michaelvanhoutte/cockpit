@@ -2673,7 +2673,17 @@ function TheForm({
 
                       {story && item && (
                         <section data-story aria-label="Story">
-                          <StoryButtons inTheForm workspaceId={workspaceId} item={item} story={story} openRunId={data?.agentRuns?.find((run) => run.itemId === item.id)?.id} onCleared={onClose} />
+                          {/* A docked form writes what is typed as it closes, and stays open where that is refused; the others wait for Save. */}
+                          <StoryButtons
+                            inTheForm
+                            workspaceId={workspaceId}
+                            item={item}
+                            story={story}
+                            openRunId={data?.agentRuns?.find((run) => run.itemId === item.id)?.id}
+                            onCleared={docked ? () => void closeDocked() : onClose}
+                            unwritten={!docked && Object.keys(changing).length > 0}
+                            disabled={!docked && saving}
+                          />
                         </section>
                       )}
 

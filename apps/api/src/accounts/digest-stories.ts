@@ -182,9 +182,10 @@ export function rateStory(db: AccountDb, tenantId: string, cmd: CommandPayload<'
     const item = story ? getItem(inside, tenantId, cmd.itemId) : null;
     if (!story || !item) throw new DigestNotFoundError('That Item is not a story of this Workspace’s reading digest');
 
-    // A press of up, as against an Undo that carries an up back, which changes nothing the up did not.
-    const likes = cmd.rating === 'up' && cmd.bringsBack !== true && cmd.reopens !== true;
-    const dismisses = cmd.rating === 'down' && item.deletedAt === null;
+    // An Undo gives back the thumb there was, and is no press of it: it neither finishes nor dismisses the Item again.
+    const undoes = cmd.bringsBack !== undefined || cmd.reopens !== undefined;
+    const likes = cmd.rating === 'up' && !undoes;
+    const dismisses = cmd.rating === 'down' && !undoes && item.deletedAt === null;
     const bringsBack = (cmd.bringsBack === true || likes) && item.deletedAt !== null;
     const finishes = likes && item.completedAt === null;
     const reopens = cmd.reopens === true && item.completedAt !== null;
