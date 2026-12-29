@@ -9,6 +9,12 @@ import { useUndo } from '../undo';
  * Drawn at once (`drawnAhead`).
  */
 
+/** The bar's line, whose title is the part cut short, so what happened reads whole on a phone. */
+const said = (item: Item, rest: string) => {
+  const title = `“${itemLabel(item)}”`;
+  return { what: `${title} ${rest}`, split: { title, rest: ` ${rest}` } };
+};
+
 const envelope = (workspaceId: string, itemId: string) => ({ commandId: uuidv7(), issuedAt: new Date().toISOString(), workspaceId, itemId });
 
 /** ✓: the Done a row's menu sends, with no ending asked for. */
@@ -20,7 +26,7 @@ function useReadStory(workspaceId: string, item: Item, openRunId: string | undef
     const answer = send({ name: 'set_done', payload: { ...envelope(workspaceId, item.id), done: true } });
     answer.catch((failure: unknown) => offerToUndo({ what: `“${itemLabel(item)}” was not marked done. ${whyNotDone(failure)}` }));
     offerToUndo({
-      what: `“${itemLabel(item)}” marked done`,
+      ...said(item, 'marked done'),
       unlessRefused: answer,
       undo: () =>
         send({
@@ -52,7 +58,7 @@ function useRateStory(workspaceId: string, item: Item, story: Pick<DigestStory, 
     // Both end the Item's open run, as any Done or dismissal does; the Undo names it, to have it back.
     const run = openRunId && { reopensRunId: openRunId };
     offerToUndo({
-      what: `“${itemLabel(item)}” ${rating === 'up' ? 'really liked' : 'dismissed'}`,
+      ...said(item, rating === 'up' ? 'really liked' : 'dismissed'),
       unlessRefused: answer,
       // The thumb it had, and the Item back with it: one change, as the press was. An up on a finished Item left it finished.
       undo: () =>
@@ -80,7 +86,7 @@ const THUMB = (
 
 const BUTTON = 'flex shrink-0 items-center justify-center rounded-md border';
 const ON_A_ROW = 'h-7 w-[30px] [&_svg]:size-3.5';
-const IN_THE_FORM = 'h-10 gap-[7px] px-3 text-sm whitespace-nowrap [&_svg]:size-4';
+const IN_THE_FORM = 'h-10 gap-[7px] px-3 max-[399px]:px-2 text-sm whitespace-nowrap [&_svg]:size-4';
 const ON = 'border-accent bg-accent text-on-accent';
 const OFF = 'border-shade/20 bg-transparent hover:bg-accent-tint hover:text-accent-deep';
 
@@ -119,7 +125,7 @@ export function StoryButtons({ workspaceId, item, story, onCleared, openRunId, i
     </button>
   );
   return (
-    <span data-story-buttons className={`flex shrink-0 items-center self-center ${inTheForm ? 'gap-2' : 'gap-1'}`}>
+    <span data-story-buttons className={`flex shrink-0 items-center self-center ${inTheForm ? 'flex-wrap gap-2' : 'gap-1'}`}>
       {!item.completedAt && button('Read', CHECK, read)}
       {inTheForm && button('Really like', THUMB, () => rate('up'), story.rating === 'up')}
       {button('Not for me', <span className="flex rotate-180">{THUMB}</span>, () => rate('down'), story.rating === 'down')}
