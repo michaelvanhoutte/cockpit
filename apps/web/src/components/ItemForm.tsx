@@ -1719,6 +1719,14 @@ function TheForm({
       closing.current = false;
     }
   };
+  /**
+   * What a press that closes a docked form waits for: what is typed handed over, and, where a write is still unanswered, whether it
+   * all landed. `null` where nothing is under way. Unlike `closeDocked`, a second press never leaves without the text.
+   */
+  const typedLands = (): Promise<boolean> | null => {
+    const turn = commitFields(FIELDS);
+    return writing.current.size === 0 ? null : turn.then(() => unwritten.current.size === 0);
+  };
   // Tells the rows a plain click now follows this form ("Let the item's form
   // dock to the side of the screen instead of opening as a dialog", issue
   // 481). Cleared on unmount, so a form that closes - or is replaced by
@@ -2673,7 +2681,7 @@ function TheForm({
 
                       {story && item && (
                         <section data-story aria-label="Story">
-                          {/* A press closes the form, so it waits while that would lose something: anything held for Save, or, docked, where a box is written as it is left, a text too long or refused, whose alert already says so. */}
+                          {/* A press closes the form, so it waits while that would lose something: anything held for Save, or, docked, what is still being written, a text too long or a Panel refused, whose alert already says so. */}
                           <StoryButtons
                             inTheForm
                             workspaceId={workspaceId}
@@ -2681,7 +2689,8 @@ function TheForm({
                             story={story}
                             openRunId={data?.agentRuns?.find((run) => run.itemId === item.id)?.id}
                             onCleared={onClose}
-                            disabled={docked ? tooLong || refusal !== null : saving || changeCount > 0}
+                            disabled={docked ? tooLong || onPanels.pending : saving || changeCount > 0}
+                            settles={docked ? typedLands : undefined}
                             waitsFor={!docked && changeCount > 0 ? 'Save your changes first' : undefined}
                           />
                         </section>

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { uuidv7, itemLabel, type DigestStory, type Item, type StoryRating } from '@cockpit/shared';
 import { useSendCommand, whyNotDone } from '../api/queries';
 import { useUndo } from '../undo';
@@ -101,24 +102,45 @@ interface Props {
   inTheForm?: boolean;
   /** While several rows are picked, a row's buttons do nothing; the form's wait while closing it would lose something. */
   disabled?: boolean | undefined;
+  /** What a press waits for before it does anything: false and it does nothing, `null` and there is nothing to wait for. */
+  settles?: (() => Promise<boolean> | null) | undefined;
   /** Why the form's buttons wait, said beside them. */
   waitsFor?: string | undefined;
 }
 
 /** The buttons. Not part of the row's own click: a press here neither picks the row nor opens its form. */
-export function StoryButtons({ workspaceId, item, story, onCleared, openRunId, inTheForm = false, disabled, waitsFor }: Props) {
-  const read = useReadStory(workspaceId, item, openRunId, onCleared);
-  const rate = useRateStory(workspaceId, item, story, openRunId, onCleared);
+export function StoryButtons({ workspaceId, item, story, onCleared, openRunId, inTheForm = false, disabled, settles, waitsFor }: Props) {
+  const [waiting, setWaiting] = useState(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  // A form left while a press waited has nothing to close: another Item's may be open by then.
+  const cleared = onCleared && (() => here.current && onCleared());
+  const read = useReadStory(workspaceId, item, openRunId, cleared);
+  const rate = useRateStory(workspaceId, item, story, openRunId, cleared);
+  const afterSettling = async (press: () => void) => {
+    const settled = settles?.();
+    if (!settled) return press();
+    setWaiting(true);
+    const landed = await settled;
+    setWaiting(false);
+    // Left meanwhile, the press still counts; still open on a refusal, it does nothing and the form says why.
+    if (landed || !here.current) press();
+  };
   const button = (label: string, icon: React.ReactNode, press: () => void, pressed?: boolean) => (
     <button
       type="button"
       aria-label={inTheForm ? undefined : label}
       title={inTheForm ? undefined : label}
       aria-pressed={pressed}
-      disabled={disabled}
+      disabled={disabled || waiting}
       onClick={(event) => {
         event.stopPropagation();
-        press();
+        void afterSettling(press);
       }}
       className={`${BUTTON} ${inTheForm ? IN_THE_FORM : ON_A_ROW} ${pressed ? ON : `${OFF} ${inTheForm ? 'text-ink' : 'text-ink-soft'}`}`}
     >

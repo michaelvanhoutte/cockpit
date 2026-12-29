@@ -7435,28 +7435,66 @@ describe('Reading digest', () => {
       waits();
     });
 
-    it('writes what is typed in a docked form, then closes on the one press', async () => {
-      held.itemFormPresentation = 'docked';
-      held.stories = [aStory()];
-      const user = await theForm();
-      await user.type(screen.getByRole('textbox', { name: 'Title' }), ' more');
+    describe('a press in a docked form waits for what is typed to be written', () => {
+      /** A docked form with a word typed in its title, whose write is answered when told. */
+      const typedInTheDock = async () => {
+        held.itemFormPresentation = 'docked';
+        held.stories = [aStory()];
+        const user = await theForm();
+        let answer: { lands: () => void; refused: () => void } | undefined;
+        held.send.mockImplementation((...args: unknown[]) =>
+          (args[0] as { name: string }).name === 'set_title'
+            ? new Promise((settle, fail) => {
+                answer = { lands: () => settle({ ok: true as const, applied: true }), refused: () => fail(new Error('refused')) };
+              })
+            : Promise.resolve({ ok: true as const, applied: true }),
+        );
+        await user.type(screen.getByRole('textbox', { name: 'Title' }), ' more');
+        return { user, answer: () => answer! };
+      };
+      const names = () => sent().map((command) => command.name);
 
-      await user.click(story().getByRole('button', { name: 'Read' }));
+      it.each([
+        { situation: 'Read', sends: 'set_done' },
+        { situation: 'Really like', sends: 'rate_story' },
+        { situation: 'Not for me', sends: 'rate_story' },
+      ])('$situation: held until the text has landed, then sent once and the form closed', async ({ situation, sends }) => {
+        const { user, answer } = await typedInTheDock();
 
-      expect(sent().map((command) => command.name)).toEqual(['set_title', 'set_done']);
-      expect(held.close).toHaveBeenCalledTimes(1);
-    });
+        await user.click(story().getByRole('button', { name: situation }));
+        expect(names()).toEqual(['set_title']);
+        waits();
+        expect(held.close).not.toHaveBeenCalled();
 
-    it('waits in a docked form for a text that was refused', async () => {
-      held.itemFormPresentation = 'docked';
-      held.stories = [aStory()];
-      const user = await theForm();
-      held.send.mockImplementation(() => Promise.reject(new Error('refused')));
-      await user.type(screen.getByRole('textbox', { name: 'Title' }), ' more');
-      await user.tab();
+        await act(async () => answer().lands());
+        await waitFor(() => expect(names()).toEqual(['set_title', sends]));
+        expect(held.close).toHaveBeenCalledTimes(1);
+      });
 
-      await waitFor(waits);
-      expect(held.close).not.toHaveBeenCalled();
+      it('keeps the form and leaves the story alone where the text is refused, however often it is pressed', async () => {
+        const { user, answer } = await typedInTheDock();
+
+        for (const time of [1, 2]) {
+          await user.click(story().getByRole('button', { name: 'Read' }));
+          await act(async () => answer().refused());
+          await waitFor(() => expect(story().getByRole('button', { name: 'Read' })).toBeEnabled());
+          expect(names()).toEqual(Array.from({ length: time }, () => 'set_title'));
+        }
+
+        expect(held.close).not.toHaveBeenCalled();
+        expect((screen.getByRole('textbox', { name: 'Title' }) as HTMLTextAreaElement).value).toMatch(/ more$/);
+      });
+
+      it('still marks the story, and closes nothing, where the form was left meanwhile', async () => {
+        const { user, answer } = await typedInTheDock();
+        await user.click(story().getByRole('button', { name: 'Read' }));
+
+        cleanup();
+        await act(async () => answer().refused());
+
+        await waitFor(() => expect(names()).toContain('set_done'));
+        expect(held.close).not.toHaveBeenCalled();
+      });
     });
 
     it('draws no story for an Item that is no story', async () => {
