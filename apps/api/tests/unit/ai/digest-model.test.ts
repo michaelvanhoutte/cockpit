@@ -22,7 +22,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const service = () => new ClaudeAiService('a-test-key', undefined, undefined, async () => {});
 const A_NEWSLETTER = { name: 'The Weekly Sample', subject: 'Issue 1', text: 'A story [1]', links: ['https://news.example/a'] };
-const A_BRIEF = { wants: 'agents', atMost: 2, outsideAtMost: 1, categories: [], earlier: 0, rated: [], stories: [{ title: 'A story', summary: 'About it' }] };
+const A_BRIEF = { wants: 'agents', atMost: 2, outsideAtMost: 1, categories: [], earlier: 0, liked: [], disliked: [], stories: [{ title: 'A story', summary: 'About it' }] };
 const A_CALL = { accountName: 'a', itemId: null, triggeredBy: 'reading-digest' } as const;
 
 describe('Reading digest', () => {

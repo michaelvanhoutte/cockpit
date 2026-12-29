@@ -7347,14 +7347,15 @@ describe('Reading digest', () => {
     it.each([
       { situation: 'a phone', width: 390 },
       { situation: 'a desk', width: 1280 },
-    ])('draws the thumbs under the text and before the Panels on $situation', async ({ width }) => {
+    ])('draws Read, Really like and Not for me, in that order, under the text and before the Panels on $situation', async ({ width }) => {
       const original = window.innerWidth;
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
       try {
         held.stories = [aStory()];
         await theForm();
 
-        const thumbs = screen.getByRole('button', { name: 'Interesting' });
+        const thumbs = await screen.findByRole('region', { name: 'Story' });
+        expect(within(thumbs).getAllByRole('button').map((button) => button.textContent)).toEqual(['Read', 'Really like', 'Not for me']);
         const after = (first: Node, second: Node) => !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
         expect(after(screen.getByLabelText('Description'), thumbs)).toBe(true);
         expect(after(thumbs, await screen.findByRole('group', { name: 'On panels' }))).toBe(true);
@@ -7363,28 +7364,161 @@ describe('Reading digest', () => {
       }
     });
 
-    it('has both thumbs, the one on pressed, and sends a thumb', async () => {
+    const story = () => within(screen.getByRole('region', { name: 'Story' }));
+
+    it('shows the thumb that is on as pressed, and pressing it takes it off and leaves the form open', async () => {
       held.stories = [aStory({ rating: 'down' })];
       const user = await theForm();
 
-      const story = within(screen.getByRole('region', { name: 'Story' }));
-      expect(story.getByRole('button', { name: 'Not interesting, dismiss' })).toHaveAttribute('aria-pressed', 'true');
-      await user.click(story.getByRole('button', { name: 'Interesting' }));
+      expect(story().getByRole('button', { name: 'Not for me' })).toHaveAttribute('aria-pressed', 'true');
+      await user.click(story().getByRole('button', { name: 'Not for me' }));
 
-      expect(sent()).toContainEqual(expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: 'item-1', rating: 'up' }) }));
+      expect(sent()).toContainEqual(expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: 'item-1', rating: null }) }));
+      expect(held.close).not.toHaveBeenCalled();
     });
 
-    it('closes the form on a thumb down, since the Item is dismissed, and not on a thumb up', async () => {
+    it.each([
+      { situation: 'Read', button: 'Read', sends: { name: 'set_done', payload: expect.objectContaining({ done: true }) }, undone: { name: 'set_done', payload: expect.objectContaining({ done: false }) }, says: 'marked done' },
+      { situation: 'Really like', button: 'Really like', sends: { name: 'rate_story', payload: expect.objectContaining({ rating: 'up' }) }, undone: { name: 'rate_story', payload: expect.objectContaining({ rating: null, reopens: true }) }, says: 'really liked' },
+      { situation: 'Not for me', button: 'Not for me', sends: { name: 'rate_story', payload: expect.objectContaining({ rating: 'down' }) }, undone: { name: 'rate_story', payload: expect.objectContaining({ rating: null, bringsBack: true }) }, says: 'dismissed' },
+    ])('closes on $situation, asking for no ending, and offers Undo', async ({ button, sends, undone, says }) => {
+      held.stories = [aStory()];
+      // A Panel with two endings, which Done elsewhere asks about.
+      held.stageLists = [{ id: 'list-1', stages: [], endings: [{ id: 'e1', name: 'Rejected', deleted: false }, { id: 'e2', name: 'Withdrew', deleted: false }] } as never];
+      held.panels = [{ ...aPanelNamed('p-own', 'Falcon'), stageListId: 'list-1' }];
+      held.filings = [{ panelId: 'p-own', itemId: 'item-1', position: 0 }];
+      const user = await theForm(undefined, undefined, true);
+
+      await user.click(story().getByRole('button', { name: button }));
+
+      expect(held.close).toHaveBeenCalledTimes(1);
+      expect(sent()).toContainEqual(expect.objectContaining(sends));
+      // The open form hides the bar behind it from the accessibility tree, as a dialog does.
+      expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent(says);
+      fireEvent.click(screen.getByRole('button', { name: 'Undo', hidden: true }));
+      expect(sent()).toContainEqual(expect.objectContaining(undone));
+    });
+
+    it('has both thumbs and no Read on a finished story, and its Undo of Really like leaves it finished', async () => {
+      held.stories = [aStory()];
+      const user = await theForm(anItem({ id: 'item-1', completedAt: '2026-12-16T16:00:00.000Z' }), undefined, true);
+
+      expect(story().queryByRole('button', { name: 'Read' })).toBeNull();
+      expect(story().getByRole('button', { name: 'Not for me' })).toBeInTheDocument();
+      await user.click(story().getByRole('button', { name: 'Really like' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo', hidden: true }));
+
+      expect(sent().at(-1)).toMatchObject({ name: 'rate_story', payload: { rating: null, reopens: false } });
+    });
+
+    const waits = () => {
+      for (const name of ['Read', 'Really like', 'Not for me']) expect(story().getByRole('button', { name })).toBeDisabled();
+    };
+
+    it('waits for Save, and says so, while the form holds unsaved text', async () => {
       held.stories = [aStory()];
       const user = await theForm();
-      const story = within(screen.getByRole('region', { name: 'Story' }));
+      expect(story().queryByText('Save your changes first')).toBeNull();
+      await user.type(screen.getByRole('textbox', { name: 'Title' }), ' more');
 
-      await user.click(story.getByRole('button', { name: 'Interesting' }));
-      expect(held.close).not.toHaveBeenCalled();
-      await user.click(story.getByRole('button', { name: 'Not interesting, dismiss' }));
+      waits();
+      expect(story().getByText('Save your changes first')).toBeInTheDocument();
+    });
 
-      await waitFor(() => expect(held.close).toHaveBeenCalledTimes(1));
-      expect(sent()).toContainEqual(expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ rating: 'down' }) }));
+    it('waits for Save while the form holds a Panel not saved', async () => {
+      held.stories = [aStory()];
+      held.panels = [aPanelNamed('p-own', 'Falcon')];
+      held.filings = [{ panelId: 'p-own', itemId: 'item-1', position: 0 }];
+      const user = await theForm();
+      await user.click(await screen.findByRole('button', { name: /Falcon/ }));
+
+      waits();
+    });
+
+    describe('a press in a docked form waits for what is typed to be written', () => {
+      /** A docked form with a word typed in its title, whose write is answered when told. */
+      const typedInTheDock = async () => {
+        held.itemFormPresentation = 'docked';
+        held.stories = [aStory()];
+        const user = await theForm();
+        let answer: { lands: () => void; refused: () => void } | undefined;
+        held.send.mockImplementation((...args: unknown[]) =>
+          (args[0] as { name: string }).name === 'set_title'
+            ? new Promise((settle, fail) => {
+                answer = { lands: () => settle({ ok: true as const, applied: true }), refused: () => fail(new Error('refused')) };
+              })
+            : Promise.resolve({ ok: true as const, applied: true }),
+        );
+        await user.type(screen.getByRole('textbox', { name: 'Title' }), ' more');
+        return { user, answer: () => answer! };
+      };
+      const names = () => sent().map((command) => command.name);
+
+      it.each([
+        { situation: 'Read', sends: 'set_done' },
+        { situation: 'Really like', sends: 'rate_story' },
+        { situation: 'Not for me', sends: 'rate_story' },
+      ])('$situation: held until the text has landed, then sent once and the form closed', async ({ situation, sends }) => {
+        const { user, answer } = await typedInTheDock();
+
+        await user.click(story().getByRole('button', { name: situation }));
+        expect(names()).toEqual(['set_title']);
+        waits();
+        expect(held.close).not.toHaveBeenCalled();
+
+        await act(async () => answer().lands());
+        await waitFor(() => expect(names()).toEqual(['set_title', sends]));
+        expect(held.close).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the form and leaves the story alone where the text is refused, however often it is pressed', async () => {
+        const { user, answer } = await typedInTheDock();
+
+        for (const time of [1, 2]) {
+          await user.click(story().getByRole('button', { name: 'Read' }));
+          await act(async () => answer().refused());
+          await waitFor(() => expect(story().getByRole('button', { name: 'Read' })).toBeEnabled());
+          expect(names()).toEqual(Array.from({ length: time }, () => 'set_title'));
+        }
+
+        expect(held.close).not.toHaveBeenCalled();
+        expect((screen.getByRole('textbox', { name: 'Title' }) as HTMLTextAreaElement).value).toMatch(/ more$/);
+      });
+
+      it('waits for the second of two writes to one box, and for words typed while it waits', async () => {
+        const { user, answer } = await typedInTheDock();
+        const title = screen.getByRole('textbox', { name: 'Title' });
+        await user.tab();
+        const first = answer();
+        await user.type(title, ' again');
+        await user.tab();
+        const second = answer();
+        await act(async () => first.lands());
+
+        await user.click(story().getByRole('button', { name: 'Read' }));
+        expect(names()).toEqual(['set_title', 'set_title']);
+
+        // Typed while the press waits: written too before anything closes.
+        await user.type(title, ' and more');
+        await act(async () => second.lands());
+        await waitFor(() => expect(names()).toEqual(['set_title', 'set_title', 'set_title']));
+        expect(held.close).not.toHaveBeenCalled();
+
+        await act(async () => answer().lands());
+        await waitFor(() => expect(names().at(-1)).toBe('set_done'));
+        expect(held.close).toHaveBeenCalledTimes(1);
+      });
+
+      it('still marks the story, and closes nothing, where the form was left meanwhile', async () => {
+        const { user, answer } = await typedInTheDock();
+        await user.click(story().getByRole('button', { name: 'Read' }));
+
+        cleanup();
+        await act(async () => answer().refused());
+
+        await waitFor(() => expect(names()).toContain('set_done'));
+        expect(held.close).not.toHaveBeenCalled();
+      });
     });
 
     it('draws no story for an Item that is no story', async () => {
@@ -7392,7 +7526,7 @@ describe('Reading digest', () => {
       await theForm();
 
       expect(screen.queryByRole('region', { name: 'Story' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Interesting' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Really like' })).toBeNull();
     });
   });
 });

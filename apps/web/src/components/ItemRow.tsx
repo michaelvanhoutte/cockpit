@@ -84,8 +84,8 @@ import {
 } from './Menu';
 
 /** The expander of a row holding Items ("Brainstorming: an Item can't hold other Items", issue 1825). */
-/** The reading digest's thumbs, which only its own Panel's rows draw, so the rest of the app does not load them (issue 2447). */
-const StoryThumbs = lazy(() => import('./StoryThumbs').then((loaded) => ({ default: loaded.StoryThumbs })));
+/** The reading digest's ✓ and thumbs, which only its own Panel's rows draw, so the rest of the app does not load them (issue 2447). */
+const StoryButtons = lazy(() => import('./StoryButtons').then((loaded) => ({ default: loaded.StoryButtons })));
 const Unfolder = lazy(() => import('./HeldRows').then((loaded) => ({ default: loaded.Unfolder })));
 /** *How did it end?*, fetched the first time a row closes ("Endings: closing an Item records nothing about how it ended", issue 1956). */
 const EndingQuestion = lazy(() => import('./HowDidItEnd').then((loaded) => ({ default: loaded.EndingQuestion })));
@@ -304,7 +304,7 @@ export function ItemRow({
   underCategoryHeading?: boolean;
   /** A board card drawn under the row of the ending it closed with, which then names it, so the pill says only the day. */
   underEndingHeading?: boolean;
-  /** The reading digest's story behind this Item, with what its second line says and its two thumbs (issue 2447): only the digest's own Panel hands one in. */
+  /** The reading digest's story behind this Item, with what its second line says and its ✓ and thumb down (issues 2447, 2501): only the digest's own Panel hands one in. */
   story?: { story: DigestStory; line: string } | undefined;
   /**
    * That a dragged row would land before this one, or after it when this is the
@@ -1914,7 +1914,7 @@ ${latestText(shownConversation) ?? ''}`}
 
         {story && (
           <Suspense fallback={<span className="h-7 w-16 shrink-0" />}>
-            <StoryThumbs workspaceId={workspaceId} item={item} story={story.story} openRunId={run?.id} />
+            <StoryButtons workspaceId={workspaceId} item={item} story={story.story} openRunId={run?.id} disabled={selecting?.revealed} />
           </Suspense>
         )}
 
@@ -1949,11 +1949,12 @@ ${latestText(shownConversation) ?? ''}`}
 
             Not drawn on an Inbox row: the Inbox is for deciding where an Item
             belongs, and a ✓ under the pointer made finishing it the easiest
-            thing to do there (issue 880). Its menu keeps Status ▸ Done. */}
-        {!inInbox && !finished && selecting?.revealed && (
+            thing to do there (issue 880). Its menu keeps Status ▸ Done. Nor on a
+            story's row, whose own ✓ is always shown (issue 2501). */}
+        {!story && !inInbox && !finished && selecting?.revealed && (
           <span aria-hidden="true" className="size-9 w-6! shrink-0 pointer-coarse:hidden" />
         )}
-        {!inInbox && !selecting?.revealed && !finished && (
+        {!story && !inInbox && !selecting?.revealed && !finished && (
           // The right-click still reaches the row, which moves a single pick
           // here as it does for a right-click anywhere on the row, but the row's
           // full menu stays shut: Radix opens no menu for a right-click whose

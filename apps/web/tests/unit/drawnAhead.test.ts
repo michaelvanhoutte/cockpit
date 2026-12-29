@@ -2068,13 +2068,29 @@ describe('Reading digest', () => {
     const withStories = () => ({ ...workspace([anItem(BART), anItem(LISA)]), stories: [story(BART), story(LISA, 'up')] }) as unknown as WorkspaceSnapshot;
     const rate = (itemId: string, rating: 'up' | 'down' | null) => ({ name: 'rate_story', payload: { ...envelope(itemId), rating } }) as CommandArgs;
 
-    it('draws up and taking it off on the story alone, leaving the Item', () => {
-      const up = drawnAhead(withStories(), rate(BART, 'up'));
-      expect(up.stories?.find((one) => one.itemId === BART)?.rating).toBe('up');
-      expect(up.items.map((item) => item.id)).toEqual([BART, LISA]);
+    it('finishes the Item with an up, as Done does, and keeps the other story, leaving the held copy to go back to if it is refused', () => {
+      const copy = withStories();
 
-      const off = drawnAhead(up, rate(BART, null));
-      expect(off.stories?.find((one) => one.itemId === BART)?.rating).toBeNull();
+      const up = drawnAhead(copy, rate(BART, 'up'));
+
+      expect(up.stories?.map((one) => one.rating)).toEqual(['up', 'up']);
+      expect(up.items.find((item) => item.id === BART)?.completedAt).not.toBeNull();
+      expect(up.items.find((item) => item.id === LISA)?.completedAt).toBeNull();
+      expect(copy).toEqual(withStories());
+    });
+
+    it('draws only the thumb for one taken off, and for an Undo, whose Item waits for the next read', () => {
+      const up = drawnAhead(withStories(), rate(BART, 'up'));
+
+      for (const undo of [{ reopens: true }, {}]) {
+        const off = drawnAhead(up, { name: 'rate_story', payload: { ...envelope(BART), rating: null, ...undo } } as CommandArgs);
+        expect(off.stories?.find((one) => one.itemId === BART)?.rating).toBeNull();
+        expect(off.items).toEqual(up.items);
+      }
+      // An Undo giving back a thumb down is no dismissal.
+      const back = drawnAhead(up, { name: 'rate_story', payload: { ...envelope(BART), rating: 'down', reopens: true } } as CommandArgs);
+      expect(back.stories?.find((one) => one.itemId === BART)?.rating).toBe('down');
+      expect(back.items).toEqual(up.items);
     });
 
     it('takes the Item off the Panel with a down, as dismissing it does, and keeps the other story as it was', () => {

@@ -7428,25 +7428,44 @@ describe('Reading digest', () => {
       expect(lineOf(RUST)).toBe('Data Notes, Weekly · Monday 31 August');
     });
 
-    it('draws both thumbs on every row, the one on shown pressed, on a desk and on a phone', async () => {
+    it('draws ✓ then thumb down on every row, no thumb up and no ✓ of a hover, on a desk and on a phone', async () => {
       for (const width of [A_DESK, A_PHONE]) {
         onAScreen(width);
         await show();
 
         for (const item of [RUST, AGENTS]) {
-          expect(within(rowOf(item)).getByRole('button', { name: 'Interesting' })).toHaveAttribute('aria-pressed', String(item === AGENTS));
-          expect(within(rowOf(item)).getByRole('button', { name: 'Not interesting, dismiss' })).toHaveAttribute('aria-pressed', 'false');
+          expect([...rowOf(item).querySelectorAll('[data-story-buttons] button')].map((button) => button.getAttribute('aria-label'))).toEqual(['Read', 'Not for me']);
+          expect(within(rowOf(item)).queryByRole('button', { name: 'Mark done' })).toBeNull();
+          expect(within(rowOf(item)).getByRole('button', { name: 'Not for me' })).toHaveAttribute('aria-pressed', 'false');
         }
         cleanup();
       }
+    });
+
+    it('draws no ✓ on a finished story, and keeps its thumb down', async () => {
+      await show({ items: [{ ...RUST, completedAt: '2026-09-02T08:00:00.000Z' }] });
+
+      expect(within(rowOf(RUST)).queryByRole('button', { name: 'Read' })).toBeNull();
+      expect(within(rowOf(RUST)).getByRole('button', { name: 'Not for me' })).toBeInTheDocument();
+    });
+
+    it('does nothing on ✓ or thumb down while several rows are picked', async () => {
+      await show();
+
+      act(() => updateSelection(dashboardScope(TODAY.id), () => ({ picked: new Set([RUST.id, AGENTS.id]), reachingFrom: null })));
+
+      for (const name of ['Read', 'Not for me']) expect(within(rowOf(AGENTS)).getByRole('button', { name })).toBeDisabled();
+      act(() => endSelection(dashboardScope(TODAY.id)));
     });
 
     it('draws no thumb and no newsletter line on a row of another Panel, nor on an Item that is no story', async () => {
       held.filings = [{ panelId: 'p-anna', itemId: RUST.id, position: 0 }];
       await showList({ items: [RUST, BART], openDashboardId: TODAY.id, panelId: 'p-anna' });
 
-      expect(screen.queryByRole('button', { name: 'Interesting' })).toBeNull();
+      expect(document.querySelector('[data-story-buttons]')).toBeNull();
       expect(document.querySelector('[data-story-line]')).toBeNull();
+      // The ✓ of a hover as on any row.
+      expect(within(rowOf(RUST)).getByRole('button', { name: 'Mark done' })).toBeInTheDocument();
     });
 
     it('leaves the rows behind with no thumbs once the digest files its stories on another Panel', async () => {
@@ -7454,25 +7473,31 @@ describe('Reading digest', () => {
 
       await show();
 
-      expect(screen.queryByRole('button', { name: 'Interesting' })).toBeNull();
+      expect(document.querySelector('[data-story-buttons]')).toBeNull();
       expect(lineOf(RUST)).toBeUndefined();
     });
 
-    it('sends a thumb, and the same press again takes it off', async () => {
-      const user = await show();
+    it('marks a story done on ✓, asking for no ending where the Panel has several, and Undo names its Claude run and stage', async () => {
+      held.stageLists = [{ id: 'list-1', stages: [], endings: [{ id: 'e1', name: 'Rejected', deleted: false }, { id: 'e2', name: 'Withdrew', deleted: false }] } as never];
+      held.panels = [{ ...aPanel('p-falcon', TODAY.id, 'Falcon'), stageListId: 'list-1' }];
+      held.agentRuns = [{ id: '33333333-3333-7333-8333-000000000001', itemId: RUST.id } as (typeof held.agentRuns)[number]];
+      const staged = { ...RUST, stageId: '44444444-4444-7444-8444-000000000001' };
+      const user = await show({ items: [staged, AGENTS] });
 
-      await user.click(within(rowOf(RUST)).getByRole('button', { name: 'Interesting' }));
-      await user.click(within(rowOf(AGENTS)).getByRole('button', { name: 'Interesting' }));
+      await user.click(within(rowOf(RUST)).getByRole('button', { name: 'Read' }));
+      expect(await screen.findByRole('status')).toHaveTextContent('“Rust async, one year on” marked done');
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
-      expect(held.send).toHaveBeenNthCalledWith(1, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: RUST.id, rating: 'up' }) }));
-      expect(held.send).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'rate_story', payload: expect.objectContaining({ itemId: AGENTS.id, rating: null }) }));
+      expect(held.send).toHaveBeenNthCalledWith(1, expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ itemId: RUST.id, done: true }) }));
+      expect(held.send.mock.calls[0]![0]).not.toHaveProperty('payload.endingId');
+      expect(held.send).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'set_done', payload: expect.objectContaining({ done: false, stageId: staged.stageId, reopensRunId: '33333333-3333-7333-8333-000000000001' }) }));
     });
 
     it('dismisses with a down, and offers Undo, which sends the thumb there was, brings the Item back and has its Claude run back', async () => {
       held.agentRuns = [{ id: '33333333-3333-7333-8333-000000000001', itemId: AGENTS.id } as (typeof held.agentRuns)[number]];
       const user = await show();
 
-      await user.click(within(rowOf(AGENTS)).getByRole('button', { name: 'Not interesting, dismiss' }));
+      await user.click(within(rowOf(AGENTS)).getByRole('button', { name: 'Not for me' }));
       expect(await screen.findByRole('status')).toHaveTextContent('“Agents that test themselves” dismissed');
       await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
@@ -7483,19 +7508,22 @@ describe('Reading digest', () => {
     it('names no run in the Undo of a down on an Item with none', async () => {
       const user = await show();
 
-      await user.click(within(rowOf(AGENTS)).getByRole('button', { name: 'Not interesting, dismiss' }));
+      await user.click(within(rowOf(AGENTS)).getByRole('button', { name: 'Not for me' }));
       await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
       expect(held.send).toHaveBeenNthCalledWith(2, expect.objectContaining({ payload: expect.not.objectContaining({ reopensRunId: expect.anything() }) }));
     });
 
-    it('says so when a down is refused', async () => {
+    it.each([
+      { situation: 'a ✓', button: 'Read', says: 'was not marked done' },
+      { situation: 'a down', button: 'Not for me', says: 'was not dismissed' },
+    ])('says so when $situation is refused', async ({ button, says }) => {
       held.send = vi.fn(() => Promise.reject(new Error('Offline')));
       const user = await show();
 
-      await user.click(within(rowOf(RUST)).getByRole('button', { name: 'Not interesting, dismiss' }));
+      await user.click(within(rowOf(RUST)).getByRole('button', { name: button }));
 
-      expect(await screen.findByText('“Rust async, one year on” was not dismissed. That did not reach the server. Try again.')).toBeInTheDocument();
+      expect(await screen.findByText(`“Rust async, one year on” ${says}. That did not reach the server. Try again.`)).toBeInTheDocument();
     });
   });
 });

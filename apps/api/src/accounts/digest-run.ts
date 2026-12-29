@@ -634,8 +634,8 @@ export interface ChoiceAsk {
   /** Earlier days' stories first, then the new ones. */
   shown: StoryShown[];
   earlier: number;
-  /** What the person's thumbs and moves say they like: at most the newest 60 of each, as titles ("Reading digest: a story does not show its article or newsletters…", issue 2447). */
-  rated: Taste[];
+  /** The titles of the stories the person's thumbs liked and disliked (`tasteOf`). */
+  taste: Taste;
 }
 
 /**
@@ -702,7 +702,7 @@ export function choiceAsk(db: AccountDb, tenantId: string, workspaceId: string, 
         ...waiting.map((one) => ({ id: one.id, title: one.title, summary: one.summary, advertisement: one.advertisement, link: one.link, source: one.source, votes: one.votes })),
       ],
       earlier: earlier.length,
-      rated: tasteForTheChoice(tx as unknown as AccountDb, tenantId, workspaceId),
+      taste: tasteForTheChoice(tx as unknown as AccountDb, tenantId, workspaceId),
     };
   });
 }

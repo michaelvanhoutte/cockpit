@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { CommandPayload, DigestStory, StoryMail } from '@cockpit/shared';
-import { tasteOf, type Move, type Taste, type Thumb, TASTE_MOST } from '../domain/digest-taste.js';
+import { tasteOf, type Taste, THUMBS_LOOKED_AT } from '../domain/digest-taste.js';
 import { calendarDaysBetween, STORY_KEPT_DAYS } from '../domain/digest-time.js';
 import type { AccountDb } from './client.js';
 import { runCommand } from './command-service.js';
@@ -10,8 +10,8 @@ import { getItem, itemsOfTheRead, type ItemsOfTheRead } from './repo.js';
 import { commands, digests, digestEditions, digestSources, digestStories, items } from './schema.js';
 
 /**
- * The reading digest's stories as the Workspace's read, a thumb, and what the next choice learns from both ("Reading digest: a story
- * does not show its article or newsletters and teaches nothing…", issue 2447). Stored in `digest_stories` (`schema.ts`), no schema change.
+ * The reading digest's stories as the Workspace's read, a thumb, and what the next choice learns from the thumbs ("Reading digest: a
+ * story does not show its article or newsletters and teaches nothing…", issue 2447). Stored in `digest_stories` (`schema.ts`), no schema change.
  *
  * **Nothing here names a connector**, and **a title, a name or a subject never goes to a log, an announcement or a queue message**:
  * the command log holds an Item's id and the thumb.
@@ -158,14 +158,16 @@ export function repeatsOfTheRead(db: AccountDb, tenantId: string, workspaceId: s
 // --- the thumb --------------------------------------------------------------
 
 /**
- * `rate_story`: a thumb on the story behind an Item, in one transaction with what it brings. Up and none write the story alone and
- * leave the Item as it is, its last-changed time included. Down also dismisses the Item, and its Undo (`bringsBack`) also brings the Item
- * back; both are the command a person's own dismissal is (`set_dismissed`), inside this one.
+ * `rate_story`: a thumb on the story behind an Item, in one transaction with what it brings. **Down also dismisses the Item** and
+ * **up also marks it done**, bringing it back first where it was dismissed; none writes the story alone and leaves the Item as it
+ * is, its last-changed time included. Each has an Undo that is this command again, with the thumb there was: `bringsBack` takes a
+ * down's dismissal back, `reopens` an up's Done. All are the commands a person's own press is (`set_dismissed`, `set_done`), inside
+ * this one.
  *
- * **Last write wins on the command's time**, a thumb older than the one held changing nothing; so does a dismissal older than the
- * Item's last change, which leaves the thumb as it was too, since the two are one. `left_at` is the Item's last-changed time as the
- * digest left it, which the dismissal and its Undo move with the Item where nothing else had changed it, so they never count as a
- * change of the person's.
+ * **Last write wins on the command's time**, a thumb older than the one held changing nothing; so does one that would change an Item
+ * changed since, which leaves the thumb as it was too, since the two are one. `left_at` is the Item's last-changed time as the
+ * digest left it, which these changes move with the Item where nothing else had changed it, so they never count as a change of the
+ * person's.
  *
  * Refused as not found for an Item that is no story of this Workspace's digest, another Workspace's included.
  */
@@ -180,10 +182,16 @@ export function rateStory(db: AccountDb, tenantId: string, cmd: CommandPayload<'
     const item = story ? getItem(inside, tenantId, cmd.itemId) : null;
     if (!story || !item) throw new DigestNotFoundError('That Item is not a story of this Workspace’s reading digest');
 
-    const dismisses = cmd.rating === 'down' && item.deletedAt === null;
-    const bringsBack = cmd.bringsBack === true && item.deletedAt !== null;
+    // An Undo gives back the thumb there was, and is no press of it: it neither finishes nor dismisses the Item again.
+    const undoes = cmd.bringsBack !== undefined || cmd.reopens !== undefined;
+    const likes = cmd.rating === 'up' && !undoes;
+    const dismisses = cmd.rating === 'down' && !undoes && item.deletedAt === null;
+    const bringsBack = (cmd.bringsBack === true || likes) && item.deletedAt !== null;
+    const finishes = likes && item.completedAt === null;
+    const reopens = cmd.reopens === true && item.completedAt !== null;
+    const changesTheItem = dismisses || bringsBack || finishes || reopens;
     // Older than the thumb held, or than the Item's last change where the Item is to change: it changes nothing.
-    if ((story.ratedAt !== null && cmd.issuedAt < story.ratedAt) || ((dismisses || bringsBack) && cmd.issuedAt < item.updatedAt)) {
+    if ((story.ratedAt !== null && cmd.issuedAt < story.ratedAt) || (changesTheItem && cmd.issuedAt < item.updatedAt)) {
       tx.insert(commands).values(commandRow).run();
       return false;
     }
@@ -193,21 +201,18 @@ export function rateStory(db: AccountDb, tenantId: string, cmd: CommandPayload<'
       .set({ rating: cmd.rating, ratedAt: cmd.issuedAt })
       .where(and(eq(digestStories.tenantId, tenantId), eq(digestStories.id, story.id)))
       .run();
-    if (dismisses || bringsBack) {
-      runCommand(inside, tenantId, 'set_dismissed', {
-        commandId: crypto.randomUUID(),
-        issuedAt: cmd.issuedAt,
-        workspaceId: cmd.workspaceId,
-        itemId: cmd.itemId,
-        dismissed: dismisses,
-        ...(bringsBack && cmd.reopensRunId ? { reopensRunId: cmd.reopensRunId } : {}),
-      });
-      if (untouched) {
-        tx.update(digestStories)
-          .set({ leftAt: getItem(inside, tenantId, cmd.itemId)?.updatedAt ?? story.leftAt })
-          .where(and(eq(digestStories.tenantId, tenantId), eq(digestStories.id, story.id)))
-          .run();
-      }
+    const envelope = () => ({ commandId: crypto.randomUUID(), issuedAt: cmd.issuedAt, workspaceId: cmd.workspaceId, itemId: cmd.itemId });
+    const run = cmd.reopensRunId ? { reopensRunId: cmd.reopensRunId } : {};
+    if (bringsBack) runCommand(inside, tenantId, 'set_dismissed', { ...envelope(), dismissed: false, ...(cmd.bringsBack ? run : {}) });
+    if (finishes || reopens) {
+      runCommand(inside, tenantId, 'set_done', { ...envelope(), done: finishes, ...(reopens ? { ...run, ...(cmd.stageId ? { stageId: cmd.stageId } : {}) } : {}) });
+    }
+    if (dismisses) runCommand(inside, tenantId, 'set_dismissed', { ...envelope(), dismissed: true });
+    if (changesTheItem && untouched) {
+      tx.update(digestStories)
+        .set({ leftAt: getItem(inside, tenantId, cmd.itemId)?.updatedAt ?? story.leftAt })
+        .where(and(eq(digestStories.tenantId, tenantId), eq(digestStories.id, story.id)))
+        .run();
     }
     tx.insert(commands).values(commandRow).run();
     return true;
@@ -216,48 +221,23 @@ export function rateStory(db: AccountDb, tenantId: string, cmd: CommandPayload<'
 
 // --- what the next choice learns --------------------------------------------
 
-/** How many stories with an Item are looked at for moves: the newest. */
-const STORIES_LOOKED_AT = 1_500;
-
-/**
- * The titles of the newest sixty thumbs and the newest sixty stories moved, each as interesting or not (`tasteOf`). **Moved is worked
- * out here, from where the Item is filed now**: on a live Panel other than the one the digest put it on, on a live whiteboard, or inside
- * an Item, whether or not it is finished since. Back in the Inbox, finished and dismissed alone are none of those.
- */
-export function tasteForTheChoice(db: AccountDb, tenantId: string, workspaceId: string): Taste[] {
-  const thumbs: Thumb[] = db
-    .select({ title: digestStories.title, rating: digestStories.rating, ratedAt: digestStories.ratedAt })
+/** The statement the thumbs are read with, apart so its plan can be read: newest first by `digest_stories_rated`, and no further than 500. */
+export function thumbsOfTheChoice(db: AccountDb, tenantId: string, workspaceId: string) {
+  return db
+    .select({ title: digestStories.title, rating: digestStories.rating })
     .from(digestStories)
     .where(and(eq(digestStories.tenantId, tenantId), eq(digestStories.workspaceId, workspaceId), isNotNull(digestStories.ratedAt), isNotNull(digestStories.rating)))
     .orderBy(desc(digestStories.ratedAt), desc(digestStories.id))
-    .limit(TASTE_MOST)
-    .all()
-    .flatMap((row) => ((row.rating === 'up' || row.rating === 'down') && row.ratedAt !== null ? [{ title: row.title, rating: row.rating, ratedAt: row.ratedAt }] : []));
-  const looked = db.all<{ title: string; rating: string | null; movedAt: string | null }>(sql`
-    SELECT s.title AS title, s.rating AS rating,
-      (SELECT MAX(t) FROM (
-        SELECT MAX(COALESCE(f.filed_at, f.created_at)) AS t
-          FROM panel_items f JOIN panels p ON p.id = f.panel_id JOIN dashboards d ON d.id = p.dashboard_id
-          WHERE f.tenant_id = s.tenant_id AND f.item_id = s.item_id AND f.panel_id IS NOT s.placed_panel_id
-            AND p.deleted_at IS NULL AND p.kind <> 'text' AND d.deleted_at IS NULL
-        UNION ALL
-        SELECT MAX(c.created_at)
-          FROM board_cards c JOIN panels p ON p.id = c.panel_id JOIN dashboards d ON d.id = p.dashboard_id
-          WHERE c.tenant_id = s.tenant_id AND c.item_id = s.item_id AND c.deleted_at IS NULL
-            AND p.deleted_at IS NULL AND p.kind = 'whiteboard' AND d.deleted_at IS NULL
-        UNION ALL
-        SELECT MAX(ic.created_at)
-          FROM item_children ic JOIN items parent ON parent.id = ic.parent_id
-          WHERE ic.tenant_id = s.tenant_id AND ic.child_id = s.item_id AND ic.deleted_at IS NULL AND parent.deleted_at IS NULL
-      )) AS movedAt
-    FROM digest_stories s
-    WHERE s.tenant_id = ${tenantId} AND s.workspace_id = ${workspaceId} AND s.item_id IS NOT NULL
-    ORDER BY s.created_at DESC, s.id DESC
-    LIMIT ${STORIES_LOOKED_AT}`);
-  const moves: Move[] = looked.flatMap((row) =>
-    row.movedAt === null ? [] : [{ title: row.title, movedAt: row.movedAt, hasAThumb: row.rating === 'up' || row.rating === 'down' }],
+    .limit(THUMBS_LOOKED_AT);
+}
+
+/** The titles the next choice is told were liked and disliked (`tasteOf`). */
+export function tasteForTheChoice(db: AccountDb, tenantId: string, workspaceId: string): Taste {
+  return tasteOf(
+    thumbsOfTheChoice(db, tenantId, workspaceId)
+      .all()
+      .flatMap((row) => (row.rating === 'up' || row.rating === 'down' ? [{ title: row.title, rating: row.rating }] : [])),
   );
-  return tasteOf(thumbs, moves);
 }
 
 // --- the 5 days -------------------------------------------------------------
@@ -275,7 +255,7 @@ const DAY = 86_400_000;
  * is not its creation (the digest's own capture leaves it a moment later), so it is not known to be untouched. Only local data holds one.
  *
  * Each goes as Cockpit's own change, `set_dismissed` in the command log as a thumb's down is, and teaches nothing: no thumb is written,
- * and a dismissal is no move. Brought back, the Item has been written since, so it stays. Run twice, the second finds nothing. Inside the
+ * and only a thumb teaches. Brought back, the Item has been written since, so it stays. Run twice, the second finds nothing. Inside the
  * caller's transaction. Returns how many went.
  */
 export function dismissOldStories(db: AccountDb, tenantId: string, workspaceId: string, zone: string, now: Date): number {

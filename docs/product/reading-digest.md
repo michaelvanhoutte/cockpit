@@ -56,8 +56,8 @@
 - **Each picked story is an Item** on your Panel, from the source *Reading digest*, not in the Inbox. It shows the story's title and summary and links to the article, or to the email where the story has none. The best is on top.
 - **A picked story from a place gets Claude’s summary of its article** after its Item is made, unless the address is over 250 characters or a newsletter told the story too. It is not written if you changed, finished or dismissed the Item first, and is not your change.
 - **A story is never made an Item twice**, nor one that tells news an earlier story told. Stories not picked stay passed over.
-- **A story left where the digest put it is dismissed after 5 days**, counted in days where you are: made on Monday, it goes on Saturday morning. It stays if you changed it (its words, category, a note, a file, a child, a link or a Claude run), moved it or finished it. A thumb alone does not keep it.
-- **That happens first thing each morning**, also with no mail, never while the digest is off or paused. It teaches nothing.
+- **A story left where the digest put it is dismissed after 5 days**, counted in days where you are: made on Monday, it goes on Saturday morning. It stays if you changed it (its words, category, a note, a file, a child, a link or a Claude run), moved it or finished it. Taking a thumb off does not keep it.
+- **That happens first thing each morning**, also with no mail, never while the digest is off or paused.
 - **Settings says what became of the last digest**: being made, made with how many stories from how many places and newsletters, or why it could not be made.
 - **A morning that fails costs nothing**: the stories wait for the next digest.
 - **The emails a digest went through are marked as read in Gmail**, one at a time, and no other mail. A failed morning marks none. Turning the digest off does not undo it.
@@ -66,10 +66,12 @@
 
 **A story opens to its article and its newsletters, and a thumb teaches the next digest.**
 
-- **A row on the digest's Panel names its newsletters or sites, then the category where the Panel is grouped by date, or the day it came in where it is not.** It has two thumbs, on a phone too. No other Item has thumbs, and a story has none on a row of another Panel.
-- **The form shows the story on every Panel the Item is on**: a line per newsletter or site, with *Read article* on the first and *Open email*, *Open post* or *Open discussion* (Hacker News, with votes), each address once; and both thumbs under the text. An email opens as a Gmail Item does on a phone.
-- **Up leaves the Item where it is. Down dismisses it, with Undo, which also brings back the thumb there was.** Pressing the thumb that is on takes it off. Where two devices disagree, the last press holds.
-- **Moving a story counts as interesting**: to another Panel, a whiteboard or inside an Item, finished since or not. Back to the Inbox, *Done*, *Dismiss* and expiry teach nothing, and a thumb wins over a move.
+- **A row on the digest's Panel names its newsletters or sites, then the category where the Panel is grouped by date, or the day it came in where it is not.** It has ✓ and a thumb down, on touch too; no other row has them.
+- **The form shows the story on every Panel the Item is on**: a line per newsletter or site, with *Read article* on the first and *Open email*, *Open post* or *Open discussion* (Hacker News, with votes), each address once; and *Read*, *Really like* and *Not for me* under the text. An email opens as a Gmail Item does on a phone.
+- **✓, *Read*, marks a story done and teaches nothing**, since reading is not liking. *Really like*, in the form only, marks it done and teaches. *Not for me*, the thumb down, dismisses it and teaches. None asks how it ended.
+- **Each offers Undo, which also takes back what it taught.** Pressing a thumb that is on only takes it off. Between devices, the last press holds.
+- **Only a thumb teaches**, not filing, *Done*, *Dismiss* or expiry.
 - **Until moved, a story takes no part in suggestions or duplicate marks**: it is not suggested as a place or a match, nor shown to Claude beside another note, nor marked a duplicate. Moved to another Panel, a whiteboard or inside an Item, it is read as a new capture is; moved back, it is the digest's again.
-- **Each morning's choice is told the titles of your newest 60 thumbs and newest 60 moves**, each as interesting or not.
+- **Each morning's choice is told the titles you liked and disliked**, the newest 60 of each among your newest 500 thumbs.
+- **A like never takes a place from another subject**, so it cannot narrow the digest; it only helps pick within a subject, and among stories outside what you wrote.
 - **The digest's Panel has *Reading digest* in its header**, which opens Settings on that Workspace. A phone has none.

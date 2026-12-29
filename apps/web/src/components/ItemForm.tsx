@@ -90,7 +90,7 @@ import {
 } from '../itemForm';
 import { capturingApp, sourceNamed } from '../itemSource';
 import { phoneLinksOnThisDevice } from '../phoneDevice';
-import { StoryThumbs } from './StoryThumbs';
+import { StoryButtons } from './StoryButtons';
 import { SourceLines } from './SourceLines';
 import { itemLinks } from '../itemLinks';
 import { isTypedInto } from '../inboxCollapsed';
@@ -1518,6 +1518,8 @@ function TheForm({
    * item no longer has.
    */
   const inTurn = useRef<Promise<void>>(Promise.resolve());
+  /** How many commits are still unanswered: `writing` holds a field once, however many of its writes are out. */
+  const underWay = useRef(0);
   /**
    * Fields a refused write left unwritten. The refusal stays up until every
    * one of them is written or put back by hand, so an unrelated field's
@@ -1631,6 +1633,8 @@ function TheForm({
       }
     });
     inTurn.current = turn;
+    underWay.current += 1;
+    void turn.finally(() => (underWay.current -= 1));
     if (started.length > 0) {
       offerToUndo({
         // Taken back if none of it landed: there is nothing to put back.
@@ -1718,6 +1722,14 @@ function TheForm({
     } finally {
       closing.current = false;
     }
+  };
+  /**
+   * What a press that closes a docked form waits for: what is typed handed over, and, where a write is still unanswered, whether it
+   * all landed. `null` where nothing is under way. Unlike `closeDocked`, a second press never leaves without the text.
+   */
+  const typedLands = (): Promise<boolean> | null => {
+    const turn = commitFields(FIELDS);
+    return underWay.current === 0 ? null : turn.then(() => unwritten.current.size === 0);
   };
   // Tells the rows a plain click now follows this form ("Let the item's form
   // dock to the side of the screen instead of opening as a dialog", issue
@@ -2673,7 +2685,18 @@ function TheForm({
 
                       {story && item && (
                         <section data-story aria-label="Story">
-                          <StoryThumbs inTheForm workspaceId={workspaceId} item={item} story={story} openRunId={data?.agentRuns?.find((run) => run.itemId === item.id)?.id} onDismissed={onClose} />
+                          {/* A press closes the form, so it waits while that would lose something: anything held for Save, or, docked, what is still being written, a text too long or a Panel refused, whose alert already says so. */}
+                          <StoryButtons
+                            inTheForm
+                            workspaceId={workspaceId}
+                            item={item}
+                            story={story}
+                            openRunId={data?.agentRuns?.find((run) => run.itemId === item.id)?.id}
+                            onCleared={onClose}
+                            disabled={docked ? tooLong || onPanels.pending : saving || changeCount > 0}
+                            settles={docked ? typedLands : undefined}
+                            waitsFor={!docked && changeCount > 0 ? 'Save your changes first' : undefined}
+                          />
                         </section>
                       )}
 

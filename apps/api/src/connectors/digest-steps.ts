@@ -137,8 +137,9 @@ export async function chooseStories(env: Env, account: Account, job: ChooseJob, 
           ...(one.source === '' ? {} : { source: itemTitleOf(one.source), votes: one.votes }),
         })),
         earlier: asked.earlier,
-        // What the thumbs and moves say they like, as titles, like every title the prompt carries.
-        rated: asked.rated.map((one) => ({ title: itemTitleOf(one.title), interesting: one.interesting })),
+        // What the thumbs say they liked and disliked, as titles, like every title the prompt carries.
+        liked: asked.taste.liked.map(itemTitleOf),
+        disliked: asked.taste.disliked.map(itemTitleOf),
       },
       callFor(job.accountName),
     );

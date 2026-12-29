@@ -208,7 +208,8 @@ const deps = {
         stories: brief.stories.map((story) => ({ title: itemTitleOf(story.title), summary: [...story.summary.trim()].slice(0, SUMMARY_LENGTH).join('') })),
         earlier: 0,
         // The proof has no earlier days and no thumbs.
-        rated: [],
+        liked: [],
+        disliked: [],
       },
       callFor,
       model,
