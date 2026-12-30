@@ -1,9 +1,9 @@
 ---
 name: pull-request
-description: Cockpit's steps from finished work to a merged pull request - which review a change gets and at what level, opening the draft, waiting for checks, answering review comments and merging. Use before the first push of any change, documents included, and again for every later push, review comment or merge. `/build` follows it too.
+description: Cockpit's steps from finished work to a merged pull request - reviews, fixes, the draft, checks, comments and merging. Use before the first push of any change, documents included, and again for every later push, review comment or merge.
 ---
 
-# From finished work to a merged pull request
+# Shipping
 
 ## Review findings
 
@@ -14,7 +14,7 @@ description: Cockpit's steps from finished work to a merged pull request - which
 1. **Commit, then mark each review's start**, as the phases in [build.md](../../commands/build.md) say.
 2. **Send the prompt below with only its blanks filled**: no summary, nothing on what was decided or checked. `<folder>` is this worktree, `<from>` is `git merge-base origin/main HEAD`, `<to>` the last commit.
 3. **Wait for every report; change nothing meanwhile.**
-4. **Fix or decline each finding yourself.**
+4. **Fix each finding as below, or decline it.**
 
 ```text
 Review one change in <folder>. Change, commit and post nothing.
@@ -34,7 +34,14 @@ Run `git show origin/main:REVIEW.md` and follow what it counts as a finding. Rea
 Then call the Skill tool once, with skill `security-review`, and follow its steps, sub-tasks included, on `git diff <from>..<to>`, whatever diff it shows you.
 ```
 
-**Without a ticket**, quote the person's request word for word, in place of the number and of what the args say about the ticket.
+**Without a ticket**, quote the person's request word for word instead of the number and the args' ticket sentences.
+
+### Fixing a finding
+
+1. **For a finding about behaviour, first see an assertion fail on the finding's own example**, placed as the `testing` skill says. Where no test can show it, say why under `## Review`.
+2. **Before changing a line, name what it handles correctly today**, and keep that working.
+3. **Change only what the finding needs.**
+4. **Before committing, read the fix** for a new branch without a test, and for a comment or document it made untrue.
 
 ### After the fixes
 
@@ -53,13 +60,13 @@ and this before the mark:
 Read the fixes yourself too, and say for each finding above whether it is solved, and by which line. One that is not solved counts as a finding.
 ```
 
-Run every review the change needs again only where a fix touches a stored-data path, or the fixes change more than 25% of the original diff or 40 lines, whichever is larger. A conflict resolved by hand counts as a fix.
+Run every review the change needs again only where a fix touches a stored-data path, or the fixes change more than 25% of the original diff or 40 lines, whichever is larger, tests and documents not counted. A conflict resolved by hand counts as a fix.
 
-**The `Reviews` check judges this from the session record** and names what is missing. Run that review; never mark one that did not run.
+**The `Reviews` check reads the session record** and names what is missing. Run that review; never mark one that did not run.
 
-## Opening it
+## Opening
 
-**Open a draft while the work is unfinished, then mark it ready.**
+**Open a draft while unfinished, then mark it ready.**
 
 ```bash
 gh api repos/{owner}/{repo}/pulls -f title="..." -f head=<branch> -f base=main -F body=@<file> -F draft=true
@@ -68,29 +75,29 @@ node scripts/pull-request.mjs <number> ready
 
 The body holds:
 
-- **How to see it work**: what to open, what to click, what should happen, kept to what a reader would not guess. Where there is nothing on screen, say that.
-- **`Real device: <device> - <what happened>`**, on a line of its own, for each check the issue or pull request asks for on a real device.
-- **`## Review`**: each declined finding with a one-line reason, since local reviews leave no thread and `/periodic-review` learns from it.
-- **Each defect you fixed on the way**, and what you cut from a document to stay within its maximum.
+- **How to see it work**: what to open, click and expect, kept to what a reader would not guess. Where nothing is on screen, say that.
+- **`Real device: <device> - <what happened>`**, on its own line, for each real-device check the issue or pull request asks for.
+- **`## Review`**: each declined finding, with a one-line reason, since local reviews leave no thread for `/periodic-review` to learn from.
+- **Each defect you fixed on the way**, and what you cut to fit a document's maximum.
 
 ## After every push
 
-1. **Run `node scripts/ci-wait.mjs <number>`**, from inside the repository. It writes the session record into the body and prints each check.
-2. **Run it in the background where the session is woken when a command ends**, and elsewhere in the foreground with the longest timeout (600000 ms), again if it is cut off. Carry on when it returns.
-3. **Fix what fails**, and push again.
+1. **Run `node scripts/ci-wait.mjs <number>`** inside the repository; it writes the record into the body.
+2. **Run it in the background where its end wakes the session**, elsewhere in the foreground with the longest timeout (600000 ms), again if cut off. Then carry on.
+3. **Fix what fails**, then push.
 4. **On exit 3, stop and give the user the link it prints**, to approve on GitHub. Never approve it yourself. Then wait again.
 
-Where you skip the wait, write the record yourself: `node scripts/pull-request.mjs <number> body`. Do that when you open it and mark it ready too.
+Write the record yourself when you open it, mark it ready or skip the wait: `node scripts/pull-request.mjs <number> body`.
 
 ## Review comments
 
-Answer a comment in its own thread, since a push does not resolve one:
+Answer a comment in its thread; a push does not resolve it:
 
-1. `node scripts/pull-request.mjs <number> threads` lists the open ones with their comment ids.
+1. `node scripts/pull-request.mjs <number> threads` lists open ones with their comment ids.
 2. Reply with the commit that fixed it and what changed, after checking the committed code: `gh api repos/{owner}/{repo}/pulls/<number>/comments/<comment_id>/replies -f body=...`
 3. `node scripts/pull-request.mjs <number> resolve <comment_id>`.
 
-Where you decline, or the fix did not land, reply with the reason and leave the thread open for the user. An open thread blocks the merge, so say so.
+Where you decline, or the fix did not land, reply why and leave the thread open for the user. It blocks the merge, so say so.
 
 ## Merging
 
@@ -104,13 +111,13 @@ gh api -X PUT repos/{owner}/{repo}/pulls/<number>/merge -f merge_method=squash
 |---|---|
 | 1 | merge `main` in, fix what it names, push |
 | 2 | it could not check: fix the cause and run it again |
-| 3 | a limit refuses it, and merging `main` in does not help |
+| 3 | a limit refuses it; merging `main` does not help |
 
-- **Merge `main` into the branch only when GitHub reports a conflict or that script exits 1.** A conflicted pull request gets no checks.
-- **Over the limit on test time, no feature merges.** The next change makes the tests faster, moves them to a cheaper kind or removes them, and says so in its body: `Lowers test time: <from> to <to>, <how>`. Adding runners does not count.
-- **Only the engineer raises a limit**, on test time or on a document's length, or lets an urgent fix past one. The body quotes them, in the words the script prints.
+- **Merge `main` in only when GitHub reports a conflict or that script exits 1.** A conflicted pull request gets no checks.
+- **Over the limit on test time, no feature merges.** The next change makes the tests faster, moves them to a cheaper kind or removes them, not by adding runners, and says so in its body: `Lowers test time: <from> to <to>, <how>`.
+- **Only the engineer raises a limit**, on test time or document length, or lets an urgent fix past one. Quote them in the body as the script prints.
 
-**Before you finish, read the rules `main` gained while you worked.**
+**Before you finish, read rules `main` gained while you worked.**
 
 ```bash
 git fetch origin main
