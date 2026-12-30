@@ -10,6 +10,9 @@
 // The review is asked about those (REVIEW.md).
 //
 
+/** What follows a name that is called, `?.(` included. */
+const CALLED = '(?=\\s*(?:\\?\\.)?\\()';
+
 const RISKY = new RegExp(
   [
     'DELETE\\s+FROM\\b',
@@ -18,9 +21,9 @@ const RISKY = new RegExp(
     'TRUNCATE\\s+TABLE\\b',
     'REPLACE\\s+INTO\\b',
     // Full wipes that are not SQL: an account's store, stored files, a browser's database, a class with every store it holds.
-    'deleteAll(?=\\()',
-    'ATTACHMENTS\\.delete(?=\\()',
-    'deleteDatabase(?=\\()',
+    `deleteAll${CALLED}`,
+    `ATTACHMENTS\\s*[?!]?\\.\\s*delete${CALLED}`,
+    `deleteDatabase${CALLED}`,
     'deleted_classes\\b',
   ]
     .map((form) => `\\b${form}`)

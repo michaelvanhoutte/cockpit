@@ -336,8 +336,8 @@ const STORED_DATA_PATHS = [
  * anything may merge. **Kept short on purpose**, since a request for every
  * change is one nobody reads: the tests on aged, backed-up and restored
  * accounts are left out, because nearly every new table changes them. A
- * stored-data change that only adds does not ask either
- * (scripts/lib/additive-change.mjs). Code that deletes or restructures stored data
+ * change that only adds to Cockpit's own stored data does not ask either
+ * (scripts/lib/additive-change.mjs); one to the Harness Monitor's does. Code that deletes or restructures stored data
  * anywhere else fails a test, unless APPROVAL_EXCEPTIONS names it.
  */
 const APPROVAL_PATHS = [
@@ -402,6 +402,7 @@ const APPROVAL_PATHS = [
   'scripts/lib/engineer-approval.test.mjs',
   'scripts/lib/additive-change.test.mjs',
   'scripts/lib/risky-code.test.mjs',
+  'scripts/lib/deployable.test.mjs',
 ];
 
 /**
