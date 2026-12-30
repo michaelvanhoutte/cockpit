@@ -563,9 +563,8 @@ export function buildReport({ projectDirs, resolveIssue, resolveMarks = null, ma
         }
       }
 
-      // `/code-review` runs inline, so its Skill call lives in the main session; `/security-review`
-      // runs as its own Agent subagent per the pull-request skill, so its Skill call lives in the subagent's
-      // transcript instead - both are counted the same way, wherever the line came from.
+      // A review runs in a subagent of its own per the pull-request skill, so its Skill call lives in that
+      // subagent's transcript; older sessions ran `/code-review` themselves. Both are counted, wherever the line came from.
       for (const call of reviewSkillCallsOnLine(line)) {
         if (call.skill === 'code-review') bump(stats.reviews.codeReview, call.level ?? '(no level)');
         else stats.reviews.securityReview += 1;

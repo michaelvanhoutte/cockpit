@@ -7,17 +7,51 @@ description: Cockpit's steps from finished work to a merged pull request - which
 
 ## Review findings
 
-**Run the reviews yourself before pushing.** They are the only review a change gets. `node scripts/local-changes.mjs` prints which ones it needs, and at what level, on its `Reviews:` line.
+**Have the change reviewed before pushing.** `node scripts/local-changes.mjs` names the reviews and their level. Never `max` (too slow) or `ultra` (billed).
 
-- **Commit, then mark each review's start and end**, as the table of phases in [build.md](../../commands/build.md) says. The start records the commit the review reads, and is refused while a tracked file has uncommitted changes.
-- **Type the level**: a bare `/code-review` reuses the last one typed. Never `max`, which is too slow, nor `ultra`, which is billed and only the user can start.
-- **`/code-review` runs inline.**
-- **`/security-review` runs as a foreground `general-purpose` `Agent` call**, on the session's model or stronger. Run inline, its closing instruction ends your own turn before the fixes and the push.
-- **What counts as a finding is in [REVIEW.md](../../../REVIEW.md)**, which `/code-review` reads from `main` by itself. `/security-review` does not, so tell its agent to run `git show origin/main:REVIEW.md` first and follow it.
+**Every review and recheck, at every level, runs in a new `general-purpose` `Agent`**, on the session's model or stronger, since one that saw the change designed, built or fixed shares its assumptions.
+
+1. **Commit, then mark each review's start**, as the phases in [build.md](../../commands/build.md) say.
+2. **Send the prompt below with only its blanks filled**: no summary, nothing on what was decided or checked. `<from>` is `git merge-base origin/main HEAD`, `<to>` the last commit.
+3. **Wait for every report, and change nothing meanwhile**, since reviewers read this worktree.
+4. **Fix or decline each finding yourself.**
+
+```text
+Review one change. Change, commit and post nothing.
+Ticket: <number>. Commits: <from>..<to>. Level: <level>.
+
+Call the Skill tool once, with skill `code-review` and these args:
+<level> <from>..<to> Before judging, read the ticket and its Technical design with `gh api repos/{owner}/{repo}/issues/<number> --jq .body`: it says which choices were made on purpose. You may still question one, as REVIEW.md allows.
+
+Then run `node scripts/session-record.mjs mark review-end code-review <level> <count>`, where <count> is how many findings you report, 0 for none. If the review did not run, mark nothing and say so.
+Report every finding in full.
+```
+
+**For `/security-review`**, replace the middle paragraph, and the kind in the mark:
+
+```text
+Run `git show origin/main:REVIEW.md` and follow what it counts as a finding. Read the ticket and its Technical design with `gh api repos/{owner}/{repo}/issues/<number> --jq .body`: it says which choices were made on purpose. You may still question one, as REVIEW.md allows.
+Then call the Skill tool once, with skill `security-review`, and follow its steps, sub-tasks included, on `git diff <from>..<to>`, whatever diff it shows you.
+```
+
+**Without a ticket**, quote the person's request word for word instead.
 
 ### After the fixes
 
-**Commit the fixes, then recheck them, not the whole diff**: one `/code-review` over the files they touched, and a `/security-review` only where a fix touches a security path. Mark each recheck too. Fix or decline what it finds, without another pass. Fixes to documents or tests alone need none.
+**Commit the fixes, then recheck their commits, not the whole diff**: one `/code-review`, and a `/security-review` only where a fix touches a security path. Fix or decline what it finds, without another pass. Fixes to documents or tests alone need none.
+
+Use the same prompt, from the commit first reviewed to the last fix. End the args, or the security prompt's middle paragraph, with:
+
+```text
+These commits are fixes for the findings below. Report each finding they do not solve, and anything they break.
+<the findings they answer, word for word, from whichever review>
+```
+
+and this before the mark:
+
+```text
+Read the fixes yourself too, and say for each finding above whether it is solved, and by which line. One that is not solved counts as a finding.
+```
 
 Run every review the change needs again only where a fix touches a stored-data path, or the fixes change more than 25% of the original diff or 40 lines, whichever is larger. A conflict resolved by hand counts as a fix.
 
