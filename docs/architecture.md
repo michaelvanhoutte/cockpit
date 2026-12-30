@@ -779,7 +779,8 @@ These hold for every row:
 #### Checking a change
 
 - **The review is run by whoever makes the change, before pushing.** A change to a security path also gets a security review (the `pull-request` skill, "Review findings"). The `Reviews` check reads the pull request's session record for both. It catches a review that was forgotten, not a false record, since the session writes that itself.
-- **A change that is hard to undo waits for the engineer's approval on GitHub**: stored data, sign-in, GitHub's own files, Claude's guidance and what decides a merge (`isApprovalPath` in `scripts/lib/what-changed.mjs`). A stored-data change that only adds does not ask. An agent that uses the engineer's GitHub login can approve too, so this shows the engineer the change and does not keep an agent out.
+- **A change that is hard to undo waits for the engineer's approval on GitHub**: stored data, sign-in and access, GitHub's own files, Claude's guidance and what decides a merge or a deploy (`isApprovalPath` in `scripts/lib/what-changed.mjs`). A change that only adds to Cockpit's own stored data does not ask. An agent that uses the engineer's GitHub login can approve too, so this shows the engineer the change and does not keep an agent out.
+- **Code that deletes or restructures stored data is on that list, or a named exception with a count and a reason.** A test fails otherwise (`scripts/lib/risky-code.mjs`). It misses a delete written through the query builder, a changed condition or a new caller of a delete that is there, and anything hard to undo that is not stored data. For those the review is asked, and it can miss one.
 - **CodeQL reads `main`, not pull requests**, after each merge and weekly. So it finds a problem after it has merged, and nobody should count on it earlier. It reads the workflow files too, since those hold deploy keys and a Claude token.
 
 ### 8.1 App login: hand-rolled Google OIDC + own sessions

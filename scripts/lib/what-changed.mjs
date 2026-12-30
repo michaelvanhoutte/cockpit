@@ -258,7 +258,7 @@ const BACKUP_RESTORE_GUEST_RESET = [
 
 /**
  * Paths a change to which needs a security review: sign-in and the register
- * (`auth/`), the Android widget (it keeps a sign-in token on a phone), the web session, a connector, the gate composition and the
+ * (`auth/`), the Android widget (it keeps a sign-in token on a phone), the web session, a connector, what a connected app may do (`mcp/oauth.ts`, `mcp/grant.ts`), the gate composition and the
  * Google OIDC and ingress-webhook routes it mounts (`http/app.ts` - there is
  * no perimeter to fall back on for this app's auth model), the CI workflows,
  * the composite action they share, and the branch protection payload they
@@ -286,6 +286,8 @@ const SECURITY_PATHS = [
   'apps/web/src/session/',
   'apps/api/src/connectors/',
   'apps/api/src/accounts/register.ts',
+  'apps/api/src/mcp/oauth.ts',
+  'apps/api/src/mcp/grant.ts',
   'apps/api/src/http/app.ts',
   '.github/workflows/',
   '.github/actions/setup/action.yml',
@@ -334,8 +336,9 @@ const STORED_DATA_PATHS = [
  * anything may merge. **Kept short on purpose**, since a request for every
  * change is one nobody reads: the tests on aged, backed-up and restored
  * accounts are left out, because nearly every new table changes them. A
- * stored-data change that only adds does not ask either
- * (scripts/lib/additive-change.mjs).
+ * change that only adds to Cockpit's own stored data does not ask either
+ * (scripts/lib/additive-change.mjs); one to the Harness Monitor's does. Code that deletes or restructures stored data
+ * anywhere else fails a test, unless APPROVAL_EXCEPTIONS names it.
  */
 const APPROVAL_PATHS = [
   // Stored data.
@@ -344,9 +347,14 @@ const APPROVAL_PATHS = [
   'apps/api/src/accounts/rebuild.ts',
   'apps/api/src/accounts/up-to-date.ts',
   'apps/api/src/accounts/retire-agents.ts',
-  // Sign-in and access.
+  'apps/api/src/accounts/restore.ts',
+  'apps/harness-monitor/migrations/',
+  // Sign-in and access: people, their accounts, and what a connected app may do.
   'apps/api/src/auth/',
   'apps/web/src/session/',
+  'apps/api/src/accounts/register.ts',
+  'apps/api/src/mcp/oauth.ts',
+  'apps/api/src/mcp/grant.ts',
   // What runs on GitHub, branch protection included.
   '.github/',
   // Claude's guidance.
@@ -376,6 +384,11 @@ const APPROVAL_PATHS = [
   'scripts/lib/gh.mjs',
   'scripts/lib/test-run-record.mjs',
   'scripts/lib/workspace.mjs',
+  // What decides whether a commit may be deployed.
+  'scripts/deployable.mjs',
+  'scripts/lib/deployable.mjs',
+  // What finds code that should be on this list.
+  'scripts/lib/risky-code.mjs',
   // The tests that hold those rules in place.
   'apps/api/tests/integration/accounts/separate-accounts.test.ts',
   'apps/api/tests/integration/db/migration.test.ts',
@@ -388,6 +401,27 @@ const APPROVAL_PATHS = [
   'scripts/lib/review-check.test.mjs',
   'scripts/lib/engineer-approval.test.mjs',
   'scripts/lib/additive-change.test.mjs',
+  'scripts/lib/risky-code.test.mjs',
+  'scripts/lib/deployable.test.mjs',
+];
+
+/**
+ * Files that hold code which deletes or restructures stored data and still do
+ * not ask, each with how many such statements it holds and why. One more or
+ * fewer fails the test (scripts/lib/risky-code.mjs), and mending that changes
+ * this file, so the engineer sees it.
+ */
+export const APPROVAL_EXCEPTIONS = [
+  { path: 'apps/api/src/accounts/store.ts', statements: 4, why: 'Changes in most features, so listing it would ask nearly every time.' },
+  { path: 'apps/api/src/accounts/index.ts', statements: 2, why: 'Changes in most features, so listing it would ask nearly every time.' },
+  { path: 'apps/api/src/gateway/record.ts', statements: 1, why: 'Only removes records of paid calls older than 12 months.' },
+  { path: 'apps/harness-monitor/src/store.ts', statements: 4, why: 'Clears what the nightly rebuild works out again from the stored requests, in the same batch.' },
+  { path: 'apps/harness-monitor/src/claude-calls.ts', statements: 2, why: 'Clears totals worked out again in the same batch, and copies older than 12 months.' },
+  { path: 'apps/harness-monitor/src/ci-attempts-store.ts', statements: 4, why: 'Replaces the rows of what is sent again, in the same batch.' },
+  { path: 'apps/harness-monitor/src/cycle-time-store.ts', statements: 4, why: 'Replaces the rows of what is sent again, in the same batch.' },
+  { path: 'apps/harness-monitor/src/selection-store.ts', statements: 4, why: 'Replaces the rows of what is sent again, in the same batch.' },
+  { path: 'apps/harness-monitor/src/stability-store.ts', statements: 2, why: 'Replaces the rows of what is sent again, in the same batch.' },
+  { path: 'apps/harness-monitor/src/tests-store.ts', statements: 5, why: 'Keeps only the latest list of tests, which CI sends again after every run.' },
 ];
 
 /** Whether a change to `path` waits for the engineer. */

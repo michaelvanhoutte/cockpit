@@ -310,6 +310,12 @@ describe('isSecurityPath and isStoredDataPath', () => {
     assert.equal(isStoredDataPath('apps/api/src/accounts/up-to-date.ts'), true);
   });
 
+  it('calls what a connected app may do security, and not the rest of what it is offered', () => {
+    assert.equal(isSecurityPath('apps/api/src/mcp/oauth.ts'), true);
+    assert.equal(isSecurityPath('apps/api/src/mcp/grant.ts'), true);
+    assert.equal(isSecurityPath('apps/api/src/mcp/find-items.ts'), false);
+  });
+
   it('calls the Android widget security, since it keeps a sign-in token on a phone', () => {
     assert.equal(isSecurityPath('apps/android-widget/app/src/main/java/com/conselit/cockpit/widget/Storage.kt'), true);
     assert.equal(isStoredDataPath('apps/android-widget/app/src/main/java/com/conselit/cockpit/widget/Storage.kt'), false);

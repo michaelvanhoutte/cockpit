@@ -24,6 +24,12 @@ describe('Only a listed path asks for the engineer', () => {
     'apps/api/src/accounts/changes.ts',
     'apps/api/src/accounts/rebuild.ts',
     'apps/api/src/accounts/retire-agents.ts',
+    'apps/api/src/accounts/restore.ts',
+    'apps/api/src/accounts/register.ts',
+    'apps/api/src/mcp/oauth.ts',
+    'apps/api/src/mcp/grant.ts',
+    'apps/harness-monitor/migrations/0099_new.sql',
+    'scripts/lib/deployable.mjs',
     AUTH,
     'apps/web/src/session/forget.ts',
     '.github/workflows/ci.yml',
@@ -54,7 +60,7 @@ describe('Only a listed path asks for the engineer', () => {
   it('asks where no files could be read', () => {
     assert.equal(judge({ changes: [] }).answer, 'ask');
   });
-  it('every single file on the list exists, so a renamed one is noticed', () => {
+  it('every file and folder on the list exists, so a renamed one is noticed', () => {
     const list = /const APPROVAL_PATHS = \[(.*?)\n\];/s.exec(readFileSync(join(root, 'scripts/lib/what-changed.mjs'), 'utf8'))[1];
     const paths = [...list.matchAll(/^ {2}'(.+)',$/gm)].map(([, path]) => path);
     assert.ok(paths.length > 20);
