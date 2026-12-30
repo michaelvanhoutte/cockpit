@@ -65,7 +65,7 @@ gh api repos/{owner}/{repo}/issues/<number>/sub_issues --paginate --jq '.[] | {n
 |---|---|---|---|
 | Build | 3–6, then commit; no push | a subagent | the child's |
 | Review | 7's reviews | a new subagent each, started by this session as Review findings says | the child's |
-| Fix | 7's fixes, their tests and the outcome marks, then commit | one subagent, started at the first finding or failing check and kept for later ones through `SendMessage` | the child's |
+| Fix | 7's fixes, each as the pull-request skill's "Fixing a finding" says, their tests and the outcome marks, then commit | one subagent, started at the first finding or failing check and kept for later ones through `SendMessage` | the child's |
 | Recheck | 7's rechecks | a new subagent each, like Review | the child's |
 | Ship | 8: the push and the draft pull request, ready, the waiter, merge | this session; a failing check goes to the Fix subagent | — |
 
