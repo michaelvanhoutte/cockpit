@@ -9,6 +9,7 @@ Report these even when they need an unlikely coincidence:
 - A migration breaks the code that is still running, or removes something in the release that stops using it.
 - A message is sent twice, or something is sent or deleted that the person did not ask for.
 - A secret or a person's content reaches a log, or a place it was not meant for.
+- A change adds something hard to undo, such as deleting stored data, widening access or acting in another system, in a file that is not on `APPROVAL_PATHS` (`scripts/lib/what-changed.mjs`). Never a nit.
 
 A bug that was there before, in what the change builds or touches, is graded like a new one. One in unrelated code is left out.
 
