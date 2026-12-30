@@ -5,7 +5,7 @@ description: Cockpit's process for learning from the last four weeks and keeping
 
 # Learning from the last four weeks
 
-The answer is a short list the person decides on in a minute, not a report. Speed and cost of the harness belong to [harness-cost-review](../harness-cost-review/SKILL.md), corrections inside a live session to [session-review](../session-review/SKILL.md).
+Speed and cost of the harness belong to [harness-cost-review](../harness-cost-review/SKILL.md), corrections inside a live session to [session-review](../session-review/SKILL.md).
 
 Use REST (`gh api`) or the GitHub MCP tools: a cloud session blocks GraphQL.
 
@@ -29,9 +29,9 @@ Count three kinds:
 
 ## 2. Group by cause
 
-Group instances by why the mistake got through, not by what it looked like. Keep a group only if it is **broad**: it was seen in at least two unrelated features, and its fix would change how the next feature is built, whatever that feature is.
+Group instances by why the mistake got through. Keep a group only if it is **broad**: it was seen in at least two unrelated features, and its fix would change how the next feature is built, whatever that feature is.
 
-A fault in one feature is not a lesson, however bad. Where it is still broken and no open issue covers it, name it in the closing line.
+Name a fault in one feature only in the closing line, where it is still broken and no open issue covers it.
 
 ## 3. Look back
 
@@ -41,7 +41,7 @@ Find what earlier runs filed, and compare each with your groups:
 gh api --paginate 'search/issues?q=repo:{owner}/{repo}+"periodic-review"+in:body&per_page=100' --jq '.items[] | {number, title, state, closed_at}'
 ```
 
-**Where a problem came back, find out why before proposing anything**: the fix was never followed, it covers too little, or it cannot work. The proposal then replaces the earlier fix, and never adds a second rule beside it.
+**Where a problem came back, find out why before proposing anything**: the fix was never followed, it covers too little, or it cannot work. The proposal then replaces the earlier fix.
 
 A fix that landed less than two weeks ago is too new to judge: leave the problem out, and say so in the closing line.
 
@@ -59,7 +59,17 @@ Rules that protect deployed data, uncommitted work or security stay. Where the k
 
 Take at most ten removals or merges. Add the open pull requests that only change guidance, each with a yes or a no.
 
-## 5. Choose three
+## 5. Check the approval list
+
+A test finds unlisted code that deletes stored data; only the review looks for other risks. List the window's changed files, with how often each changed:
+
+```bash
+git log origin/main --since=<start> --format= --name-only | sort | uniq -c
+```
+
+Find each that is not on `APPROVAL_PATHS` (`scripts/lib/what-changed.mjs`) and gained code that decides who gets in or what may merge or deploy, or changes another system for good. Show it after the clean-up, whatever its impact, with how often it would ask.
+
+## 6. Choose three
 
 Give each group an impact, and rank by it:
 
@@ -71,7 +81,7 @@ Give each group an impact, and rank by it:
 
 **Show the top three, and fewer where fewer reach Medium.** Within one level, what cost the person most comes first, then what happened most. Prefer a fix a test or check can enforce, then an edit to an existing rule, and a new rule last. A fix for what reviews report goes to [REVIEW.md](../../../REVIEW.md).
 
-## 6. Show them
+## 7. Show them
 
 At most 250 words in all, in what the person would notice in the product or in their day, with no internal term and no list of pull request numbers:
 
@@ -83,11 +93,11 @@ At most 250 words in all, in what the person would notice in the product or in t
 >
 > **Left out:** <n> groups, <the largest and why>. <Any fault still broken.>
 >
-> Which should I do: 1, 2, 3, the clean-up?
+> Which should I do: 1, 2, 3, the clean-up, the list?
 
-Give more only when asked. Keep the instances in the scratchpad for that.
+Keep the instances in the scratchpad for questions.
 
-## 7. Do what they picked
+## 8. Do what they picked
 
 Change nothing before they answer. For the clean-up, name each pull request you would close in one line, and close none before they agree. Then:
 
