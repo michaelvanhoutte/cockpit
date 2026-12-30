@@ -10,7 +10,7 @@
 //
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
@@ -872,6 +872,15 @@ describe('the mechanical checks', () => {
     const analyze = job(yaml, 'analyze');
     assert.deepEqual(needsOf(analyze), [], 'the analysis should wait for nothing');
     assert.doesNotMatch(analyze, /product_changed/, 'the analysis should not read the classifier');
+  });
+
+  it('report every required check on every pull request into main, so none waits for ever on a name nothing reports under', () => {
+    const required = JSON.parse(readFileSync(join(repo, '.github/branch-protection.json'), 'utf8')).required_status_checks.contexts;
+    const onPulls = readdirSync(join(repo, '.github/workflows'))
+      .map((name) => workflow(name).replaceAll('\r\n', '\n'))
+      .filter((yaml) => /^on:$/m.test(yaml) && /^ {2}pull_request(?:_target)?:/m.test(triggersOf(yaml)) && !/^ {4}paths(?:-ignore)?:/m.test(triggersOf(yaml)));
+    const reported = new Set(onPulls.flatMap((yaml) => [...yaml.matchAll(/^ {4}name: (.+)$/gm)].map((match) => match[1].trim())));
+    assert.deepEqual(required.filter((name) => !reported.has(name)), []);
   });
 
   it('keep CodeQL off the pull-request gate, out of branch protection, and on the schedule that replaced it', () => {

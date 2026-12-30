@@ -58,13 +58,14 @@ export const NOTES = {
   'clean-red': (url) => `The pull request without the packages at fault is still red, so it was not made ready.${url ? ` Run: ${url}` : ''}`,
   'not-ready': (url) => `The pull request without the packages at fault is green, but GitHub would not make it ready.${url ? ` Pull request: ${url}` : ''} Mark it ready by hand; tomorrow's run closes it.`,
   'no-answer': () => 'CI gave no answer in time on one round, so no package was blamed for it.',
+  'check-not-passed': (url, name) => `${code(name)} did not pass on tonight's pull request, so it was not merged and stays open.${url ? ` Pull request: ${url}` : ''} Tomorrow's run closes it and starts over.`,
   // Said once the merge was tried and GitHub would not have it; every other reason for leaving the pull request is visible on the pull request itself.
   'merge-refused': (url) => `GitHub would not merge tonight's pull request, which is green, so it stays open.${url ? ` Pull request: ${url}` : ''} Merge it by hand; tomorrow's run closes it and starts over.`,
 };
 
 /** The body for a night that worked. The same list and notes give the same text, which is how an unchanged night writes nothing. */
 export function renderIssue(stuck, notes = []) {
-  const said = notes.filter((note) => Object.hasOwn(NOTES, note.kind)).map((note) => NOTES[note.kind](note.url));
+  const said = notes.filter((note) => Object.hasOwn(NOTES, note.kind)).map((note) => NOTES[note.kind](note.url, note.name));
   const above = said.length > 0 ? `\n${said.join('\n')}\n` : '';
   return `${MARKER}\n${INTRO}\n${above}\n${listBlock(stuck)}\n`;
 }
@@ -174,7 +175,7 @@ export const isOwn = (issue) => String(issue?.body ?? '').includes(MARKER);
  * What to do with the issue after a night.
  *
  * @param {{ number: number, state: 'open'|'closed', body: string } | null} existing the newest issue carrying the marker
- * @param {{ stuck: { package: string, line: string, reason: { kind: string, detail?: string }, partly: boolean }[], notes?: { kind: string, url?: string }[] } | { failed: { step?: string, runUrl?: string } }} night
+ * @param {{ stuck: { package: string, line: string, reason: { kind: string, detail?: string }, partly: boolean }[], notes?: { kind: string, url?: string, name?: string }[] } | { failed: { step?: string, runUrl?: string } }} night
  * @returns {{ kind: 'none' } | { kind: 'create', title: string, body: string } | { kind: 'edit', number: number, body: string, reopen: boolean } | { kind: 'close', number: number, body: string }}
  */
 export function decideIssue(existing, night) {
@@ -183,9 +184,9 @@ export function decideIssue(existing, night) {
     if (!existing) return { kind: 'create', title: ISSUE_TITLE, body };
     return { kind: 'edit', number: existing.number, body, reopen: existing.state === 'closed' };
   }
-  // Nothing stuck closes the issue, unless it has to say that GitHub would not merge: then it stays, with that and an empty list.
-  const refused = (night.notes ?? []).some((note) => note.kind === 'merge-refused');
-  if (night.stuck.length === 0 && !refused) {
+  // Nothing stuck closes the issue, unless it has to say that the pull request was not merged: then it stays, with that and an empty list.
+  const unmerged = (night.notes ?? []).some((note) => ['merge-refused', 'check-not-passed'].includes(note.kind));
+  if (night.stuck.length === 0 && !unmerged) {
     if (!existing || existing.state === 'closed') return { kind: 'none' };
     return { kind: 'close', number: existing.number, body: renderIssue([]) };
   }

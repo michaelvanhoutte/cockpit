@@ -170,7 +170,7 @@ describe('Harness Monitor', () => {
       assert.match(body, /CI gave no answer in time/);
       assert.match(renderIssue([], [{ kind: 'merge-refused', url: 'https://github.com/o/r/pull/9' }]), /GitHub would not merge tonight's pull request, which is green, so it stays open\. Pull request: https:\/\/github\.com\/o\/r\/pull\/9 Merge it by hand/);
       assert.ok(!body.includes('made-up'));
-      assert.deepEqual(Object.keys(NOTES).sort(), ['clean-red', 'merge-refused', 'no-answer', 'not-ready', 'rounds']);
+      assert.deepEqual(Object.keys(NOTES).sort(), ['check-not-passed', 'clean-red', 'merge-refused', 'no-answer', 'not-ready', 'rounds']);
     });
 
     it('lists what was not settled without a date, since it is tried again tomorrow', () => {

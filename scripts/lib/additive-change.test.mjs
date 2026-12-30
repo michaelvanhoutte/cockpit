@@ -130,6 +130,10 @@ describe('In the register, only a new migration file counts as adding', () => {
     assert.equal(migrationAdds("CREATE TABLE `a` (`x` text DEFAULT '\n--'); DELETE FROM users; CREATE TABLE `b` (`y` text DEFAULT '\n');\n"), false);
     assert.equal(migrationAdds("CREATE TABLE `a` (`x` text DEFAULT \"'\" '\n--'); DELETE FROM users; CREATE TABLE `b` (`y` text DEFAULT \"'\" '\n');\n"), false);
   });
+  it('a row deletion in a comment that wrangler would run, after a `$` it reads as the start of a text, asks', () => {
+    assert.equal(migrationAdds("CREATE TABLE t (b text);\n-- ' ; DELETE FROM users;\nCREATE TABLE u (c text);\n"), true);
+    assert.equal(migrationAdds("CREATE TABLE t (b$'text');\n-- ' ; DELETE FROM users;\nCREATE TABLE u (c text);\n"), false);
+  });
   it('an empty file, another kind of file, and SQL behind a comment on its line ask', () => {
     assert.equal(migrationAdds('-- Nothing.\n'), false);
     assert.equal(migrationAdds(sql, { path: 'apps/api/migrations/0099_new.js' }), false);

@@ -23,7 +23,7 @@ name: Dependency fixes
 # cannot read it. The App merges, as itself: a merge made with the workflow's
 # own token starts no CI on `main`, so staging would get nothing. The App is
 # not exempt from branch protection and makes no check pass; it merges only a
-# commit that CI already passed in all three. The test time limit
+# commit that every required check passed on. The test time limit
 # (scripts/merge-recheck.mjs) is never asked: an upgrade adds no tests. When CI is red the job halves the set on a draft pull request
 # that never merges ("Find the package that breaks CI, leave it out and list
 # it", issue 2421); scripts/lib/dependency-search.mjs holds the search.
@@ -57,7 +57,7 @@ jobs:
     runs-on: ubuntu-latest
     # The worst night: 8 rounds of CI, each waited for at most 25 minutes (ROUND_LIMIT_MS in scripts/dependency-fixes.mjs), so 200 minutes,
     # and under 3 minutes each to resolve and push, or to bring `main` in (the round after `main` moved is one of the 8, and the merge is a
-    # few calls), so under 224; 240 leaves the rest for the checkout and the issue. GitHub's own limit
+    # few calls), so under 224, and the checks beside CI at most 5 minutes twice, so 234; 240 leaves the rest for the checkout and the issue. GitHub's own limit
     # for a job is 6 hours. A round that never ends is cut at 25 minutes and counts as no answer, so it cannot take the night.
     timeout-minutes: 240
     environment: dependency-fixes

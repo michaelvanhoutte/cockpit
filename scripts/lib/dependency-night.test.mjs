@@ -165,10 +165,10 @@ ${names.map((name) => `  ${name}@${fixed.has(name) ? '1.0.1' : '1.0.0'}: {}`).jo
 const fixedOf = (text) => new Set([...text.matchAll(/^ {2}([\w-]+)@1\.0\.1:/gm)].map((match) => match[1]));
 
 /** Everything a night reaches, over plain data; `calls` is the order GitHub was written to in. */
-function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], faulty = (fixed) => fixed.has('zod'), open = [], issue = null, main = { red: false }, answer, failTrial = false, failReady = false, readyError, resolves, views = [], bring = 'ok', mergeAnswer = { merged: true }, solid = true } = {}) {
+function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], faulty = (fixed) => fixed.has('zod'), open = [], issue = null, main = { red: false }, answer, failTrial = false, failReady = false, readyError, resolves, views = [], bring = 'ok', mergeAnswer = { merged: true }, solid = true, checks = () => ({ passed: true }) } = {}) {
   const calls = [];
   const published = new Map();
-  const state = { next: 0, waits: 0, resolves: [], marked: [], views: 0, head: new Map(), mergedAt: [], kinds: new Map(), asked: [] };
+  const state = { next: 0, waits: 0, resolves: [], marked: [], views: 0, head: new Map(), mergedAt: [], kinds: new Map(), asked: [], checked: [] };
   const alerts = names.map((name, index) => ({ number: index + 1, package: name, range: '< 1.0.1', fixed: '1.0.1', severity: 'high' }));
   const github = {
     openPulls: async () => open,
@@ -222,6 +222,10 @@ function world({ names = ['alpha', 'beta', 'gamma', 'delta', 'zod', 'epsilon'], 
         const result = custom ?? { answer: faulty(fixedOf(published.get(sha))) ? 'red' : 'green' };
         calls.push(`wait ${sha}: ${result.answer}`);
         return { detail: '', solid: result.answer === 'green' && solid, runId: 5000 + state.waits, attempt: after + 1, ...result };
+      },
+      checks: async ({ sha }) => {
+        state.checked.push(sha);
+        return checks(sha);
       },
       rerun: async ({ sha, branch }) => {
         state.asked.push({ sha, branch });
@@ -611,6 +615,33 @@ describe('Harness Monitor', () => {
       assert.equal(outcome.issue.kind, 'create');
       assert.match(outcome.issue.body, /GitHub would not merge tonight's pull request, which is green, so it stays open\. Pull request: https:\/\/github\.com\/o\/r\/pull\/300 Merge it by hand/);
       assert.doesNotMatch(outcome.issue.body, /GHSA|@someone|422|severity|critical/);
+    });
+
+    it('a required check beside CI did not pass: not merged, the pull request stays, and the issue says which until a night merges', async () => {
+      const failing = { ...green, checks: () => ({ passed: false, name: 'Engineer approval', detail: 'not finished' }) };
+      const w = world(failing);
+      const outcome = await tonight(w);
+      assert.ok(!w.calls.some((call) => /^(merge|close)/.test(call)));
+      assert.equal(outcome.merge.why, 'Engineer approval not finished');
+      assert.match(outcome.issue.body, /`Engineer approval` did not pass on tonight's pull request, so it was not merged and stays open\. Pull request: https:\/\/github\.com\/o\/r\/pull\/300 /);
+      const issue = { number: 8, state: 'open', body: outcome.issue.body };
+      assert.equal((await tonight(world({ ...failing, issue }))).issue.kind, 'none');
+      assert.equal((await tonight(world({ ...green, issue }))).issue.kind, 'close');
+    });
+
+    it('the checks are read again on the commit that brought main in, and one that fails there stops the merge', async () => {
+      const w = world({ ...green, views: [{ main: 'main1' }], checks: (sha) => (sha === 'sha2' ? { passed: false, name: 'Reviews', detail: 'failed' } : { passed: true }) });
+      const outcome = await tonight(w);
+      assert.deepEqual(w.state.checked, ['sha1', 'sha2']);
+      assert.equal(outcome.merge.why, 'Reviews failed');
+      assert.ok(!w.calls.some((call) => call.startsWith('merge')));
+    });
+
+    it('somebody pushed, which stops the checks of the older commit: that is a push, and the issue is not written', async () => {
+      const w = world({ ...green, views: [{ sha: 'theirs' }], checks: () => ({ passed: false, name: 'Reviews', detail: 'failed' }) });
+      const outcome = await tonight(w);
+      assert.equal(outcome.merge.why, 'head-moved');
+      assert.equal(outcome.issue.kind, 'none');
     });
 
     for (const row of [

@@ -7,9 +7,10 @@
 //
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
-import { REQUIRED, answerOf, mainState, pickRun, waitForAnswer } from './dependency-ci.mjs';
+import { MERGE_CHECKS, REQUIRED, answerOf, mainState, pickRun, waitForAnswer, waitForMergeChecks } from './dependency-ci.mjs';
 
 const REPO = 'o/r';
 const BRANCH = 'dependency-fixes/2026-12-17';
@@ -56,6 +57,44 @@ describe('Harness Monitor', () => {
       assert.equal(answerOf([job('Test', 'failure'), job('E2E (F3)', 'success'), job('Checks', 'success')]).solid, false);
       assert.equal(answerOf([job('Test', 'success'), job('E2E (F3)', 'cancelled'), job('Checks', 'success')]).solid, false);
       assert.equal(answerOf([]).solid, false);
+    });
+  });
+
+  describe('the nightly dependency fixes merge only once the required checks beside CI passed', () => {
+    const run = (name, extra = {}) => ({ id: MERGE_CHECKS.indexOf(name) + 1, name, status: 'completed', run_attempt: 1, created_at: '2026-12-17T04:00:00Z', event: 'pull_request_target', head_branch: BRANCH, head_repository: { full_name: REPO }, ...extra });
+    const [reviews, approval] = MERGE_CHECKS;
+    const both = [run(reviews), run(approval)];
+    /** The answer where the n-th read lists `reads[n]` (the last keeps holding) and run `failed` did not pass. */
+    const wait = async (reads, { failed } = {}) => {
+      let at = 0;
+      let looks = 0;
+      const io = { now: () => at, sleep: async (ms) => { at += ms; }, runs: async () => reads[Math.min(looks++, reads.length - 1)], jobs: async (id) => [job('What needs approval', 'success'), job(MERGE_CHECKS[(id - 1) % 10], id === failed ? 'failure' : 'success')] };
+      return { ...(await waitForMergeChecks({ io, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 5 * 60_000, pollMs: 30_000 })), waited: at };
+    };
+
+    for (const row of [
+      { situation: 'both passed', reads: [both], passed: true },
+      { situation: 'one still running, and passed later', reads: [[both[0], run(approval, { status: 'in_progress' })], both], passed: true },
+      { situation: 'one still running at the limit', reads: [[both[0], run(approval, { status: 'queued' })]], passed: false, name: approval, detail: 'not finished', waited: 5 * 60_000 },
+      { situation: 'one failed', reads: [both], failed: 1, passed: false, name: reviews, detail: 'failed' },
+      { situation: 'one never started', reads: [[both[0]]], passed: false, name: approval, detail: 'missing', waited: 5 * 60_000 },
+      { situation: 'one passed on a fork alone, for the same commit', reads: [[both[0], run(approval, { head_repository: { full_name: 'evil/r' } })]], passed: false, name: approval, detail: 'missing' },
+      { situation: 'one started again a moment later, and failed that time', reads: [both, [...both, run(approval, { id: 12, created_at: '2026-12-17T04:20:00Z' })]], failed: 12, passed: false, name: approval, detail: 'failed' },
+    ]) {
+      it(`${row.situation}: ${row.passed ? 'merges' : 'does not merge, and says which'}`, async () => {
+        const result = await wait(row.reads, { failed: row.failed });
+        for (const key of ['passed', 'name', 'detail', 'waited']) if (key in row) assert.equal(result[key], row[key], key);
+      });
+    }
+
+    it('gives up on a read that keeps failing', async () => {
+      const io = { now: () => 0, sleep: async () => {}, runs: async () => { throw new Error('502'); }, jobs: async () => [] };
+      await assert.rejects(waitForMergeChecks({ io, sha: 'a', repo: REPO, branch: BRANCH, limitMs: 5 * 60_000, pollMs: 30_000 }), /502/);
+    });
+
+    it('knows every check branch protection requires', () => {
+      const payload = JSON.parse(readFileSync(new URL('../../.github/branch-protection.json', import.meta.url), 'utf8'));
+      assert.deepEqual([...REQUIRED, ...MERGE_CHECKS].sort(), payload.required_status_checks.contexts.toSorted());
     });
   });
 

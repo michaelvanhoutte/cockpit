@@ -19,8 +19,8 @@
 //    or no answer: left a draft and said in the issue.
 // 5. Merge the pull request that is green ("Merge the green pull request, then
 //    switch off Dependabot's own", issue 2422): only the one this night opened, at the
-//    commit it made, in a round of its own that counts towards the same 8. If `main`
-//    moved since the base the set was built on, bring it in once and run CI once more;
+//    commit it made, once the required checks beside CI passed there too. If `main`
+//    moved since the base the set was built on, bring it in once and run CI once more, a round of the same 8;
 //    if it moved again, or the merge conflicts, leave it for tomorrow.
 // 6. Write the issue, last, so it is true of what was merged.
 //
@@ -46,11 +46,11 @@ import { MOST_ROUNDS, searchAtFault, worstTrials } from './dependency-search.mjs
  * @property {() => number} now
  * @property {() => Promise<{ red: boolean, runUrl?: string }>} [mainIsRed] a read, so a dry run has it too; a real night has it among the `github` ports
  * @property {() => Promise<{ number: number, state: 'open'|'closed', body: string } | null>} [findIssue] a read, so a dry run has it too
- * @property {{ openPulls: () => Promise<{ number: number, trial?: boolean }[]>, closePull: (number: number, note: string) => Promise<void>, publish: (pull: { kind: 'pull'|'trial'|'clean', date: string, files: { path: string, text: string }[], body: string, draft?: boolean, existing?: number }) => Promise<{ url: string, number?: number, sha?: string }>, markReady?: (number: number) => Promise<void>, findIssue: () => Promise<{ number: number, state: 'open'|'closed', body: string } | null>, writeIssue: (action: object) => Promise<void>, ci?: { wait: (input: { sha: string, branch: string, after?: number }) => Promise<{ answer: 'green'|'red'|'none', detail: string, solid?: boolean, runId?: number, attempt?: number }>, rerun: (input: { sha: string, branch: string }) => Promise<void> }, viewPull?: (number: number) => Promise<import('./dependency-merge.mjs').View>, updateBranch?: (input: { number: number, expected: string, main: string }) => Promise<{ sha?: string }>, merge?: (input: { number: number, sha: string, method: string }) => Promise<{ merged: boolean, status?: number }> }} [github] (with `mainIsRed` too) left out in a dry run, where nothing is written to GitHub; without `ci` the night does not wait for it, and with it the night needs `viewPull`, `updateBranch` and `merge` too (`missingPorts`), so a night cannot quietly never merge
+ * @property {{ openPulls: () => Promise<{ number: number, trial?: boolean }[]>, closePull: (number: number, note: string) => Promise<void>, publish: (pull: { kind: 'pull'|'trial'|'clean', date: string, files: { path: string, text: string }[], body: string, draft?: boolean, existing?: number }) => Promise<{ url: string, number?: number, sha?: string }>, markReady?: (number: number) => Promise<void>, findIssue: () => Promise<{ number: number, state: 'open'|'closed', body: string } | null>, writeIssue: (action: object) => Promise<void>, ci?: { wait: (input: { sha: string, branch: string, after?: number }) => Promise<{ answer: 'green'|'red'|'none', detail: string, solid?: boolean, runId?: number, attempt?: number }>, checks: (input: { sha: string, branch: string }) => Promise<{ passed: boolean, name?: string, detail?: string }>, rerun: (input: { sha: string, branch: string }) => Promise<void> }, viewPull?: (number: number) => Promise<import('./dependency-merge.mjs').View>, updateBranch?: (input: { number: number, expected: string, main: string }) => Promise<{ sha?: string }>, merge?: (input: { number: number, sha: string, method: string }) => Promise<{ merged: boolean, status?: number }> }} [github] (with `mainIsRed` too) left out in a dry run, where nothing is written to GitHub; without `ci` the night does not wait for it, and with it the night needs `viewPull`, `updateBranch` and `merge` too (`missingPorts`), so a night cannot quietly never merge
  */
 
 /** Every port a night that waits for CI calls on GitHub, which is the whole of a real night. */
-export const CI_PORTS = ['wait', 'rerun'];
+export const CI_PORTS = ['wait', 'checks', 'rerun'];
 export const GITHUB_PORTS = ['openPulls', 'closePull', 'publish', 'markReady', 'findIssue', 'writeIssue', 'mainIsRed', 'viewPull', 'updateBranch', 'merge'];
 
 /** The names a night with these GitHub ports would call and does not find: empty for a real night. */
@@ -164,6 +164,7 @@ export async function runNight({ ports, date, repo = '', log: write = () => {}, 
     if (trial) await github.closePull(trial, 'Closed: the night is over.').catch(() => {});
   }
 
+  if (outcome.merge?.check) outcome.notes.push({ kind: 'check-not-passed', url: outcome.merge.url, name: outcome.merge.check });
   if (outcome.merge?.refused) outcome.notes.push({ kind: 'merge-refused', url: outcome.merge.url });
   outcome.issue = decideIssue(await within('issue', () => github.findIssue()), { stuck: outcome.stuck, notes: outcome.notes });
   if (outcome.issue.kind !== 'none') await within('issue', () => github.writeIssue(outcome.issue));
@@ -271,6 +272,10 @@ function asker({ github, outcome, log }) {
  * marker, the account that opened it), is not a draft, has no unresolved conversation, and is still at the
  * commit the night made. Any other answer is "not merged" and writes nothing.
  *
+ * The required checks beside CI (`Reviews`, `Engineer approval`) are waited for on every commit it would
+ * merge, since GitHub refuses the merge while one is still running. One that does not pass leaves the pull
+ * request open and is said in the issue.
+ *
  * If `main` is no longer where the set was built, it is brought in once and CI runs once more, if a round is left
  * of the 8. If `main` moves again meanwhile, or bringing it in conflicts, the pull request stays and tomorrow
  * starts over. The merge call carries the commit CI passed, so a push in the last moment is refused by GitHub.
@@ -289,6 +294,17 @@ async function mergeWhenGreen({ github, outcome, date, repo, log }) {
     log(`not merged: ${why}`);
   };
 
+  /** Whether the checks beside CI passed on the commit; where not, says so, unless the pull request is no longer the night's to merge. */
+  const checked = async () => {
+    const result = await within('merge', () => github.ci.checks({ sha: expected.sha, branch: expected.branch }));
+    if (result.passed) return true;
+    const now = judge(await within('merge', () => github.viewPull(number)), expected);
+    stay(now.ok ? `${result.name} ${result.detail}` : now.why);
+    if (now.ok) Object.assign(outcome.merge, { check: result.name, url: `https://github.com/${repo}/pull/${number}` });
+    return false;
+  };
+
+  if (!(await checked())) return undefined;
   let view = await within('merge', () => github.viewPull(number));
   let verdict = judge(view, expected);
   if (!verdict.ok) return stay(verdict.why);
@@ -301,6 +317,7 @@ async function mergeWhenGreen({ github, outcome, date, repo, log }) {
     built = view.main;
     const result = await ask(expected.sha, 0, 'after bringing main in', expected.branch);
     if (result.answer !== 'green' || !result.solid) return stay('not-green');
+    if (!(await checked())) return undefined;
     view = await within('merge', () => github.viewPull(number));
     verdict = judge(view, expected);
     if (!verdict.ok) return stay(verdict.why);

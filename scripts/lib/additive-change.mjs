@@ -40,8 +40,11 @@ const QUOTED = /'[^']*'|"[^"]*"|`[^`]*`/g;
  * A migration file's statements, or `null` where a comment is anywhere but on
  * a line of its own, or a quote is open at the end of a line: what looks like a
  * comment on the next line would then be text, and SQL after it would run unread.
+ * A `$` anywhere is `null` too: wrangler splits a file itself, and reads `$'` as
+ * the start of a longer text, so it can run what stands in a comment here.
  */
 function migrationStatements(text) {
+  if (text.includes('$')) return null;
   const lines = unixLines(text)
     .split('--> statement-breakpoint')
     .join(';')

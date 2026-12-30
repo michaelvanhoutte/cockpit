@@ -408,14 +408,14 @@ Set them on the repository, with `gh secret set <NAME>` and `gh variable set <NA
 
 `dependency-fixes.yml` opens one pull request a night (03:43 UTC, or by hand from the Actions tab) with every security fix it can apply to the app's lockfile, and keeps one issue, labelled `dependency-fixes`, listing each package it left out and why. It merges the pull request itself once CI is green. `poc/` is left out.
 
-- **A fix goes in** at the lowest version that clears the package's alerts, with the same first number (for 0.x, the same second number too), released at least 3 days ago unless one of its alerts is critical. Packages that must share a version (`vitest` and its coverage packages) move together, and so does the direct dependency whose newer version is the only way a parent lets the fix in.
+- **A fix goes in** at the lowest version that clears the package's alerts, with the same first number (for 0.x, the same second number too), released at least 3 days ago unless one of its alerts is critical.
 - **A fix stays out** when only a new major version has it, its parent does not allow it, or Cockpit patches the package at one exact version (`wrangler`). A fix only too new waits, unlisted.
-- **The job runs no package code.** It resolves versions into the lockfile (`pnpm install --lockfile-only --ignore-scripts`) and installs nothing. CI is where package code first runs, so a night's pull request is red whenever an upgrade breaks something.
-- **When `Test`, `E2E (F3)` or `Checks` is red,** the job runs the failed part once more. Still red, it halves the set on a draft that never merges, then opens what held up as a draft, ready once its own CI is green. A package at fault is listed with its version, the day and the run, and tried again after 7 days or with a newer fix. No answer blames nobody.
-- **The job does not start while `main` is red,** and a night stops after 8 rounds of CI, each waited for at most 25 minutes. What is not settled is tried the next night.
-- **It merges as the App,** squash, at the commit CI passed, so staging gets it; production waits for a promotion. Only its own pull request of that night; a later push, an open conversation or a close by hand stops it. The limit on test time does not apply.
-- **If `main` moved,** it is brought in once and CI runs again, within the 8 rounds; a second move or a conflict leaves the pull request for the next night. If GitHub refuses the merge, the issue says so.
-- **To see a night without writing anything**, run `node scripts/dependency-fixes.mjs --dry-run`, or the workflow with `dry_run`: it prints the plan and writes nothing.
+- **The job runs no package code.** It resolves versions into the lockfile (`pnpm install --lockfile-only --ignore-scripts`) and installs nothing.
+- **When `Test`, `E2E (F3)` or `Checks` is red,** the job runs the failed part once more. Still red, it finds the package at fault on a draft that never merges, and opens the rest without it. That package is tried again after 7 days or with a newer fix.
+- **The job does not start while `main` is red,** and a night stops after 8 rounds of CI, each waited for at most 25 minutes.
+- **It merges as the App,** squash, at the commit CI, `Reviews` and `Engineer approval` passed, so staging gets it; production waits for a promotion. Only its own pull request of that night; a later push, an open conversation or a close by hand stops it.
+- **If `main` moved,** it is brought in once and CI runs again; a second move or a conflict leaves the pull request for the next night. The issue says when a check or GitHub stopped the merge.
+- **To see a night without writing anything**, run `node scripts/dependency-fixes.mjs --dry-run`, or the workflow with `dry_run`.
 
 **Set up once, by hand,** before the first real run:
 
@@ -591,7 +591,7 @@ The steps below are settings on GitHub. Most need the repository owner's account
 
    Without the zone permissions a promotion fails after the new version is already live, and its health check is skipped. Fix the token and promote again.
 
-2. **Apply branch protection to `main`**, then read back what GitHub enforces. Checking in a change to [the payload](../.github/branch-protection.json) does not apply it, and nothing reports a difference.
+2. **Apply branch protection to `main`, after step 7,** then read back what GitHub enforces. Checking in a change to [the payload](../.github/branch-protection.json) does not apply it, and nothing reports a difference.
 
    ```bash
    gh api -X PUT repos/michaelvanhoutte/cockpit/branches/main/protection --input .github/branch-protection.json
@@ -641,7 +641,7 @@ GitHub matches a required check by its exact name and does not know whether anyt
 
 | Change | Order |
 |---|---|
-| Add a check | Merge the workflow, read the name off a real run, add it to the payload, apply it |
+| Add a check | Merge the workflow, read the name off a real run, add it to the payload, apply it. An open pull request gets the check at its next push |
 | Rename a check | Take the old name out and apply, merge the rename, then add the new name as above |
 | Remove a check | Take it out of the payload and apply, then merge the workflow change |
 
@@ -653,8 +653,18 @@ These settings in the payload look like mistakes and are not:
 |---|---|
 | `required_approving_review_count: 0` | GitHub does not let you approve your own pull request, so requiring one locks out a lone developer |
 | `strict: false` | `true` would ask for an update of every branch each time `main` moves; two merges that clash reach staging, not production |
-| `enforce_admins: false` | Leaves the owner a way to merge in an emergency |
+| `enforce_admins: true` | Claude merges with the owner's login, which could otherwise merge past every check |
 | `required_linear_history: true` | Enforces the squash merge of "The branch model" |
+
+**In an emergency, such as a check on `main` that fails every pull request,** the owner opens the rules, merges and closes them at once. The last command has to print `true`:
+
+```bash
+gh api -X DELETE repos/michaelvanhoutte/cockpit/branches/main/protection/enforce_admins
+gh pr merge <number> --squash --admin
+gh api -X POST repos/michaelvanhoutte/cockpit/branches/main/protection/enforce_admins --jq .enabled
+```
+
+**The rules stop a mistake, not somebody working around them.** Whoever has the owner's login can open them, and a pull request can add a job with a required check's name. What `Reviews` and `Engineer approval` miss is in "Checking a change" in [architecture.md](architecture.md).
 
 ### Commit attribution
 
