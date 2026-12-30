@@ -13,7 +13,7 @@ description: Cockpit's steps from finished work to a merged pull request - which
 
 1. **Commit, then mark each review's start**, as the phases in [build.md](../../commands/build.md) say.
 2. **Send the prompt below with only its blanks filled**: no summary, nothing on what was decided or checked. `<folder>` is this worktree, `<from>` is `git merge-base origin/main HEAD`, `<to>` the last commit.
-3. **Wait for every report, and change nothing meanwhile.**
+3. **Wait for every report; change nothing meanwhile.**
 4. **Fix or decline each finding yourself.**
 
 ```text
