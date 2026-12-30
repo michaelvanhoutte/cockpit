@@ -9,7 +9,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` prepares the local database, then runs the API, the web app and the stand-in for Google you sign in against. Re-running is safe, and Ctrl+C stops all of it. The [readme](readme.md) has the other commands.
+`pnpm dev` prepares the local database, then runs the API, the web app and the stand-in for Google you sign in against. Re-running is safe, and Ctrl+C stops it. The [readme](readme.md) has the other commands.
 
 **Read the ports off what `pnpm dev` prints**, since each worktree has its own. Never write a port into a document or a test: ask `portsFor` (`scripts/lib/ports.mjs`).
 
@@ -30,7 +30,7 @@ This repeats `docs/deployment.md`, the document of record, because it has to hol
 
 **Say it once, in as few sentences as it takes.** This holds for documents, issues, pull requests and review replies.
 
-- **Before adding a line to a document, ask whether somebody who reads the code would decide wrongly without it.** If not, leave it out. Most changes need no document change.
+- **Add a line to a document only where somebody who reads the code would decide wrongly without it.** Most changes need none.
 - **Give the instruction, then the reason in a clause.** Say what to do, not how the tool behaves.
 - **No history.** The incident, the measurements and what was weighed stay in the issue or pull request.
 - **Say it in one place.** Point to a rule a skill holds. Repeat it only where it has to hold in a session that never loads that skill, and say so there.
@@ -45,9 +45,10 @@ This repeats `docs/deployment.md`, the document of record, because it has to hol
 
 ## Asking the engineer
 
-- **Put a design choice in what they would see in the product, before any internal term.** Use a small case ("your Rent Panel holds A, B and C, and you reopen B"), say what they would see under each option, then which you would pick.
-- **Open a request for approval with one sentence saying what they decide and what happens on a yes.** The details come after it.
-- **When you point them at the running app, say what changed, then give the address, the sign-in and the clicks that show it.** First check that the app they will open holds the change, built fresh.
+- **Put a design choice in what they would see in the product, before any internal term.** Use a small case ("you reopen B on your Rent Panel"), what they would see under each option, and your pick.
+- **When they push back, test their idea before you agree or disagree.** Walk it through real cases, say what it breaks, and change your pick only for a reason you name, since agreeing at once leaves them to find the holes.
+- **Open a request for approval with one sentence saying what they decide and what happens on a yes**, then the details.
+- **When you point them at the running app, say what changed, then give the address, the sign-in and the clicks that show it.** First check that app holds the change, built fresh.
 - **When the app or its tooling cannot do what they need, change the tooling** rather than handing them manual steps.
 
 ## Scoping new work
@@ -73,14 +74,14 @@ done
 
 ## Working in parallel
 
-Some tools named here exist only in the desktop app. Without one, skip its rule unless it gives another way.
+Skip a rule whose tool is missing here, unless it gives another way.
 
-- **Fix a defect in what the issue builds or touches in the same pull request**, whether or not a test case names it, and say so in the body. A ticket for each leaves the engineer sorting what was meant to work from what is optional.
+- **Fix a defect in what the issue builds or touches in the same pull request**, whether or not a test case names it, and say so in the body, since a ticket for each leaves the engineer to sort them.
 - **A defect in unrelated code goes elsewhere**: propose a session with `start_session`, giving the files and the symptom, or open a short issue. Name each in your final report, with whether it blocks anything.
-- **Look up the live state of issues and pull requests before saying what is left or what to run next**, since other sessions merge work while this one waits.
+- **Look up the live state of issues and pull requests before saying what is left or what to run next**, since other sessions merge meanwhile.
 - **Before running a skill in the middle of a session, follow `main`'s version where it is newer**: `git fetch origin main`, then `git show origin/main:.claude/skills/<name>/SKILL.md`.
 - **Mark a chapter at each phase boundary** with `mark_chapter`, three to eight in a session.
-- **Rename the session only when the deliverable it was started for changes**, with `set_session_title`. A `/build` run keeps the title of its issue throughout.
+- **Rename the session only when the deliverable it was started for changes**, with `set_session_title`. A `/build` run keeps its issue's title.
 
 ## Tests
 
