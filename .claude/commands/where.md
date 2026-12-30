@@ -18,3 +18,5 @@ Where the session drifted off the issue it started on, say so on the **Outstandi
 Answer from what is already in context. This command is the cheap alternative to scrolling, so call nothing over the network — no `gh`, no check runs, no review threads — and resume no work. Where the state of CI or a review thread is not in context, say when you last saw it rather than going to look.
 
 A throwaway line.
+
+Throwaway line two, never merge.
