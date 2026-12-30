@@ -467,6 +467,31 @@ describe('Harness Monitor', () => {
     });
   });
 
+  describe("the panel's Copy prompt for missing tests leaves out a file decided not worth a test, for as long as the decision holds", () => {
+    /** wiring.ts and sync.ts, both under 80% with a branch untaken; wiring.ts has 40 statements not run. */
+    const decidedWith = (notRun: number) =>
+      model(
+        [
+          area('Offline', [], [], {
+            statements: [statements('apps/web/src/wiring.ts', 50, 10), statements('apps/api/src/sync.ts', 100, 30)],
+            branchesNothingTakes: [{ file: 'apps/web/src/wiring.ts', line: 7 }, { file: 'apps/api/src/sync.ts', line: 9 }],
+          }),
+        ],
+        { coverageAvailable: true, notWorthATest: [{ file: 'apps/web/src/wiring.ts', reason: 'Wiring only', notRun }] },
+      );
+
+    it.each([
+      { situation: 'decided with 40 not run, 40 now', notRun: 40, files: ['apps/api/src/sync.ts (30%)', 'apps/api/src/sync.ts: lines 9'] },
+      { situation: 'decided with 3 not run, 40 now', notRun: 3, files: ['apps/web/src/wiring.ts (20%)', 'apps/api/src/sync.ts (30%)', 'apps/api/src/sync.ts: lines 9', 'apps/web/src/wiring.ts: lines 7'] },
+    ])('$situation: the prompt names only the files still to test', async ({ notRun, files }) => {
+      await sendTestsModel(decidedWith(notRun));
+
+      const prompt = /<textarea id="pane-prompt" hidden>(.*?)<\/textarea>/s.exec(paneOf(await thePage('?tests=Offline%7E%7E')))![1]!;
+
+      expect([...prompt.matchAll(/^- (.+)$/gm)].map((m) => m[1])).toEqual(files);
+    });
+  });
+
   describe('the branch counts read unknown without coverage, and count each file’s untaken branches with it', () => {
     it('a snapshot without coverage says branches nothing takes are unknown, never 0', async () => {
       await sendTestsModel(SNAPSHOT);
