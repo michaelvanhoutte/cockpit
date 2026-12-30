@@ -8,6 +8,7 @@ import {
   branchGaps,
   countOf,
   coverageOf,
+  decisionsOf,
   DEFAULT_QUERY,
   deepRules,
   filesCovered,
@@ -304,12 +305,17 @@ ${tiles}`;
     const summary = [plural(nRules, 'rule'), plural(nCases, 'case'), files === null ? 'coverage unknown' : cover ? `${percent(cover)} of ${plural(cover.total, 'statement')} run` : 'no statements to run'].join(' · ');
 
     const thin = (files ?? []).filter((f) => isThin(f)).sort((a, b) => a.covered / a.total - b.covered / b.total || (a.file < b.file ? -1 : 1));
+    // The prompt asks for tests, so it names no file whose decision not to test it still holds; the panel's tabs still list it.
+    const decisionOf = decisionsOf(model.notWorthATest);
+    const held = new Set((files ?? []).filter((f) => decisionOf(f)?.holds).map((f) => f.file));
+    const toTest = thin.filter((f) => !held.has(f.file));
+    const branchesToTest = branchRows.filter(([f]) => !held.has(f));
     const label = at ? at.label : 'Cockpit';
     const prompt =
-      thin.length || branchRows.length
+      toTest.length || branchesToTest.length
         ? [
-            ...(thin.length ? [`These files in the "${label}" feature area have under ${THIN}% of their statements run by any test:`, ...thin.map((f) => `- ${f.file} (${percent(f)})`)] : []),
-            ...(branchRows.length ? [...(thin.length ? [''] : []), `These branches in the "${label}" feature area are never taken by a test:`, ...branchRows.map(([f, own]) => `- ${f}: lines ${[...new Set(own.lines)].sort((x, y) => x - y).join(', ')}`)] : []),
+            ...(toTest.length ? [`These files in the "${label}" feature area have under ${THIN}% of their statements run by any test:`, ...toTest.map((f) => `- ${f.file} (${percent(f)})`)] : []),
+            ...(branchesToTest.length ? [...(toTest.length ? [''] : []), `These branches in the "${label}" feature area are never taken by a test:`, ...branchesToTest.map(([f, own]) => `- ${f}: lines ${[...new Set(own.lines)].sort((x, y) => x - y).join(', ')}`)] : []),
             '',
             "Use this repo's test strategy and guidance when defining tests, to figure out which tests may need to be added to ensure this is covered.",
           ].join('\n')
